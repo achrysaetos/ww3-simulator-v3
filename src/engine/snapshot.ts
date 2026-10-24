@@ -150,7 +150,7 @@ export function parseWorld(raw: RawWorld): World {
   });
   const partners = new Uint8Array(O * O);
   for (const t of ties) if (t.kind === 'partner') partners[t.i * O + t.j] = partners[t.j * O + t.i] = 1;
-  const planes0 = new Float64Array(O);
+  const planes0 = new Float64Array(O), personnel0 = new Float64Array(O);
   const tradeShare = new Float64Array(O * O);
   for (const t of raw.trade) {
     const i = ownerIndex.get(t.a), j = ownerIndex.get(t.b);
@@ -158,7 +158,7 @@ export function parseWorld(raw: RawWorld): World {
   }
 
   const geo: Geography = {
-    date: raw.date, regions, links, lanes, owners, homeOwner, partners, tradeShare, planes0, adjStart: adjacency.start, adjLink: adjacency.link,
+    date: raw.date, regions, links, lanes, owners, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
     farm, mine, energyPerDollar, energyPerPerson, revenueShare, spend0, outputTrend, popTrend, exportShare, quality, satellites, electionTerm, capital,
     foodTargetDays, energyTargetDays, homeFood, homeEnergy, needFood, needEnergy,
   };
@@ -200,6 +200,7 @@ export function parseWorld(raw: RawWorld): World {
     a[forceCell(geo, f.region, o, FORCE.ships)] += f.ships;
     a[forceCell(geo, f.region, o, FORCE.planes)] += f.planes;
     planes0[o] += f.planes;
+    personnel0[o] += f.troops + f.ships + f.planes;
   }
   for (const t of ties) if (t.kind === 'ally') state.stance[t.i * O + t.j] = state.stance[t.j * O + t.i] = STANCE.ally;
   return { geo, state };

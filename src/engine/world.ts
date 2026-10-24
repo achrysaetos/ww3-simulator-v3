@@ -99,6 +99,8 @@ export interface Geography {
   readonly tradeShare: Float64Array;
   /** Planes per owner at the snapshot, the measure a nation's gifts are held against. */
   readonly planes0: Float64Array;
+  /** Forces per owner at the snapshot, all services: the peacetime strength a nation trains and works around. */
+  readonly personnel0: Float64Array;
   /** Land neighbours per region (CSR over link ids), for movement and flow. */
   readonly adjStart: Int32Array;
   readonly adjLink: Int32Array;

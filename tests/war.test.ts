@@ -399,15 +399,16 @@ describe('politics', () => {
 describe('reservists and sanctions, by who started it', () => {
   const iso = (sim: Sim, code: string) => sim.world.geo.owners.findIndex((o) => o.iso === code);
 
-  it('call up the whole pool within callUpDays when money is no object', () => {
+  it('call up every reservist the nation can arm within callUpDays when money is no object, and no more', () => {
     const sim = createSim(raw, { params: { reservistCostUsd: 1 } });
     const g = sim.world.geo, s = sim.world.state, O = g.owners.length;
     const twn = iso(sim, 'TWN'), chn = iso(sim, 'CHN');
     sim.player = twn;
     declareWar(s, O, chn, twn);
     s.setting[twn * SETTINGS + SETTING.militaryBudget] *= 4;
+    const paper = s.amount[cell(seatHolder(g, twn), KIND.reservists)];
     sim.advance(sim.params.callUpDays + 5);
-    expect(s.amount[cell(seatHolder(g, twn), KIND.reservists)]).toBeLessThan(1);
+    expect(s.amount[cell(seatHolder(g, twn), KIND.reservists)]).toBeCloseTo((1 - sim.params.reserveKit) * paper, -1);
   }, 30_000);
 
   it('do not sanction the victim when the partner is the one who attacked', () => {

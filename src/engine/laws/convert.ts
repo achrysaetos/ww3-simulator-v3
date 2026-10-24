@@ -6,12 +6,13 @@ import { moodPer, people, setting } from './shared';
 
 export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, report: DayReport, rx: Reactions) {
   const R = g.regions.length;
+  const drafted = draftShare(g, s, P);
   for (let r = 0; r < R; r++) {
     const reg = g.regions[r];
     const o = s.holder[r];
     if (reg.kind !== 'land' || o < 0 || g.owners[o].depth !== 'deep' && reg.people0 === 0) continue;
     const pp = people(s, r);
-    const labour = reg.people0 > 0 ? Math.min(1.2, pp / reg.people0) : 0;
+    const labour = reg.people0 > 0 ? Math.min(1.2, pp / reg.people0) * (g.homeOwner[r] === o ? 1 - drafted[o] : 1) : 0;
     const mood = moodPer(s, r);
     const moodFactor = Math.max(0.2, Math.min(1.1, 1 - P.moodWork * (P.moodBase - mood) / P.moodBase));
     const exportFactor = 1 - g.exportShare[o] * (1 - report.exportAccess[o]);
@@ -64,6 +65,17 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
   }
 }
 
+/** Per owner: the share of its workers in uniform beyond its peacetime strength, wherever they serve. */
+function draftShare(g: Geography, s: State, P: Params): Float64Array {
+  const O = g.owners.length, forces = new Float64Array(O), home = new Float64Array(O);
+  for (let r = 0; r < g.regions.length; r++) {
+    if (g.homeOwner[r] >= 0) home[g.homeOwner[r]] += people(s, r);
+    for (let o = 0; o < O; o++) for (let f = 0; f < FORCE_KINDS; f++) forces[o] += s.amount[forceCell(g, r, o, f as 0 | 1 | 2)];
+  }
+  for (let o = 0; o < O; o++) forces[o] = home[o] > 0 ? Math.min(0.9, Math.max(0, forces[o] - g.personnel0[o]) / (home[o] * P.workforceShare)) : 0;
+  return forces;
+}
+
 /**
  * Military spending above the snapshot's budget raises forces. It calls up trained reservists
  * first, which is fast and cheap, then pays for new recruits in the services' current proportions.
@@ -81,9 +93,10 @@ function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number
   if (personnel <= 0) return;
 
   const pool = cell(seatHolder(g, o), KIND.reservists);
-  // The whole snapshot pool reports over callUpDays, at an even pace, as far as the budget allows.
-  const pace = (g.owners[o].facts.reservists?.value ?? 0) / P.callUpDays;
-  const callUp = Math.min(s.amount[pool], pace, extra / P.reservistCostUsd);
+  // The reservists a nation can arm report over callUpDays, at an even pace, as far as the budget
+  // allows; the rest of the paper reserve has no kit to field.
+  const paper = g.owners[o].facts.reservists?.value ?? 0;
+  const callUp = Math.min(s.amount[pool] - (1 - P.reserveKit) * paper, (P.reserveKit * paper) / P.callUpDays, extra / P.reservistCostUsd);
   if (callUp > 0 && total[0] > 0) {
     rx.begin(LAW.callUp, seatHolder(g, o), callUp, callUp * P.reservistCostUsd < extra ? packLimit(LIMIT.reserves, o) : packLimit(LIMIT.budget, o));
     rx.term(cell(seatHolder(g, o), KIND.money), -P.reservistCostUsd);
@@ -95,7 +108,7 @@ function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number
 
   // Dollars per new person, at the current mix of services.
   const perPerson = (total[0] * cost[0] + total[1] * cost[1] + total[2] * cost[2]) / personnel;
-  const rate = Math.min(extra, P.mobilisePerDay * personnel * perPerson);
+  const rate = Math.min(extra, P.mobilisePerDay * g.personnel0[o] * perPerson);
   rx.begin(LAW.build, seatHolder(g, o), rate, rate < extra ? packLimit(LIMIT.training, o) : packLimit(LIMIT.budget, o));
   rx.term(cell(seatHolder(g, o), KIND.money), -1);
   join(g, s, o, total.map((x) => x / personnel / perPerson), total, rate, P.recruitReadiness, rx);

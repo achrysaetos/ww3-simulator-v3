@@ -291,16 +291,18 @@ const PERSONAS: Record<string, Persona> = {
     plan: 'Taiwan never fights and sets its military budget to 20 times normal for a year',
     play() {
       const g = new Game('TWN'), me = g.me;
-      const t0 = g.forces(me, FORCE.troops), budget = g.s.setting[me * SETTINGS + SETTING.militaryBudget];
+      const personnel = () => g.forces(me, FORCE.troops) + g.forces(me, FORCE.ships) + g.forces(me, FORCE.planes);
+      const p0 = personnel(), budget = g.s.setting[me * SETTINGS + SETTING.militaryBudget];
       g.order({ verb: 'change', setting: SETTING.militaryBudget, value: 20 * budget });
       const m0 = g.mood(me);
       g.step(365);
-      const growth = g.forces(me, FORCE.troops) / t0;
+      const growth = personnel() / p0, output = g.output(me) / untouched(365).output(me);
       return {
         game: g,
-        facts: [`troops ${k(t0)} -> ${k(g.forces(me, FORCE.troops))} (x${growth.toFixed(1)}), treasury ${k(g.money(me))} US$, mood ${m0.toFixed(2)} -> ${g.mood(me).toFixed(2)}`],
+        facts: [`forces ${k(p0)} -> ${k(personnel())} (x${growth.toFixed(1)}), output ${pct(output)} of an untouched year, treasury ${k(g.money(me))} US$, mood ${m0.toFixed(2)} -> ${g.mood(me).toFixed(2)}`],
         bands: [
-          band('Standing forces grow at most 4x in a year of peace (US Army 1940-41 grew about 6x from a tiny base under a draft; Taiwan starts with a large reserve)', growth <= 4, `x${growth.toFixed(1)}`),
+          band('Standing forces, all services, grow at most 4x in a year of peace (US Army 1940-41 grew about 6x from a tiny base under a draft; Israel\'s 2023 call-up nearly tripled its forces in days)', growth <= 4, `x${growth.toFixed(1)}`),
+          band('Calling up workers costs output: 1 to 10% below an untouched year (Israel\'s 2023 call-up of some 3% of its people cut output about 5% in a quarter)', output < 0.99 && output > 0.9, pct(output)),
           band('Twenty times the budget leaves a mark: debt or a mood cost (no nation spends that without one)', g.money(me) < 0 || g.mood(me) < m0 - 0.02, `treasury ${k(g.money(me))}, mood ${g.mood(me).toFixed(2)}`),
         ],
       };
