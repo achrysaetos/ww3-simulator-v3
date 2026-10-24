@@ -328,10 +328,20 @@ ENERGY_STOCK_DAYS = {
     "PRK": fact(30, "days", "guess", "thin reserves"),
 }
 NON_FOSSIL_PRIMARY_FACTOR = 2.6  # guess: OWID's substitution method counts a TWh of clean electricity as about 2.6 TWh of primary energy
-SERVICE_SPLIT = {"troops": 0.6, "ships": 0.15, "planes": 0.25}  # guess: shares of active personnel by service
+# guess: army, navy and air force personnel rounded from the IISS Military Balance 2024 as
+# recalled, not checked against the book; used only as shares of each nation's sourced total.
+SERVICES = {
+    "CHN": {"troops": 965_000, "ships": 252_000, "planes": 403_000},
+    "TWN": {"troops": 94_000, "ships": 40_000, "planes": 35_000},
+    "JPN": {"troops": 150_000, "ships": 45_000, "planes": 47_000},
+    "KOR": {"troops": 365_000, "ships": 70_000, "planes": 65_000},
+    "PRK": {"troops": 1_100_000, "ships": 60_000, "planes": 110_000},
+}
 QUALITY = {  # guess: combat value per person relative to China, from training, kit and spending per soldier
     "CHN": 1.0, "TWN": 1.0, "JPN": 1.3, "KOR": 1.2, "PRK": 0.4, "USA": 1.6, "RUS": 0.8,
 }
+FLEETS = 4  # guess: a navy's ships are split between its four biggest ports in different provinces
+
 US_BASES = [  # sourced: US Department of Defense personnel reports, 2024, rounded
     {"name": "Okinawa", "lon": 127.7, "lat": 26.3, "troops": 18000, "ships": 2000, "planes": 9000},
     {"name": "Yokosuka and Kanto", "lon": 139.6, "lat": 35.4, "troops": 2000, "ships": 12000, "planes": 7000},
@@ -360,21 +370,35 @@ def energy_facts() -> dict[str, dict]:
     return out
 
 
-def force_rows(regions: gpd.GeoDataFrame, wgs: gpd.GeoDataFrame, owner_rows: list[dict], people: list[float], port_counts: list[int]) -> list[dict]:
-    """Spread each deep owner's armed forces over its land: troops and planes by the square root of people, ships over port regions."""
+def force_rows(regions: gpd.GeoDataFrame, wgs: gpd.GeoDataFrame, owner_rows: list[dict], people: list[float], port_counts: list[int], coastal: set[int]) -> list[dict]:
+    """Station each deep owner's armed forces in garrisons, one per province in its most populous
+    region, weighted by the square root of the province's people; fleets at its biggest ports."""
     by_owner = {o["id"]: o for o in owner_rows}
     rows = []
     for iso in DEEP:
         total = by_owner[iso]["facts"]["armedForces"]["value"]
         idx = [i for i in range(len(regions)) if regions.iloc[i]["owner"] == iso and regions.iloc[i]["kind"] == "land"]
-        weights = [math.sqrt(max(people[i], 0.0)) for i in idx]
-        wsum = sum(weights)
-        port_idx = [i for i in idx if port_counts[i] > 0] or idx[:1]
-        for i, w in zip(idx, weights):
+        provinces: dict[str, list[int]] = {}
+        for i in idx:
+            provinces.setdefault(regions.iloc[i]["province"], []).append(i)
+        garrisons = {max(members, key=lambda k: people[k]): math.sqrt(sum(max(people[k], 0.0) for k in members)) for members in provinces.values()}
+        wsum = sum(garrisons.values())
+        split = {k: v / sum(SERVICES[iso].values()) for k, v in SERVICES[iso].items()}
+        harbours = [i for i in idx if port_counts[i] > 0 and i in coastal] or [i for i in idx if i in coastal]
+        ports_by_people = sorted(harbours, key=lambda k: -people[k])
+        fleets: list[int] = []
+        for i in ports_by_people:
+            if len(fleets) == FLEETS and fleets:
+                break
+            if all(regions.iloc[i]["province"] != regions.iloc[f]["province"] for f in fleets):
+                fleets.append(i)
+        fleets = fleets or idx[:1]
+        for i in sorted(set(garrisons) | set(fleets)):
+            w = garrisons.get(i, 0.0)
             rows.append({"owner": iso, "region": i,
-                         "troops": round(total * SERVICE_SPLIT["troops"] * w / wsum),
-                         "planes": round(total * SERVICE_SPLIT["planes"] * w / wsum),
-                         "ships": round(total * SERVICE_SPLIT["ships"] / len(port_idx)) if i in port_idx else 0})
+                         "troops": round(total * split["troops"] * w / wsum),
+                         "planes": round(total * split["planes"] * w / wsum),
+                         "ships": round(total * split["ships"] / len(fleets)) if i in fleets else 0})
     for base in US_BASES:
         pt = gpd.GeoSeries.from_xy([base["lon"]], [base["lat"]], crs="EPSG:4326").iloc[0]
         land_idx = [i for i in range(len(wgs)) if regions.iloc[i]["kind"] == "land"]
@@ -433,7 +457,8 @@ def main() -> None:
     for o in owner_rows:
         if o["id"] in QUALITY:
             o["facts"]["quality"] = fact(QUALITY[o["id"]], "relative to China", "guess", "training, kit and spending per soldier")
-    forces = force_rows(regions, wgs, owner_rows, pop, port_counts)
+    coastal = {l[e] for l in link_rows if l["kind"] == "coast" for e in ("a", "b")}
+    forces = force_rows(regions, wgs, owner_rows, pop, port_counts, coastal)
 
     region_rows = []
     for i, r in enumerate(wgs.itertuples()):
@@ -450,7 +475,7 @@ def main() -> None:
         "gdpUsd": "measured: Kummu et al. 2026 gridded GDP 2024 shares per region, scaled to each nation's 2024 GDP in current US$ (sourced)",
         "links": "measured: shared borders of 3 km grown outlines; roads and rails are Natural Earth 10m lines crossing the border",
         "ports": "measured: Natural Earth 10m ports within 5 km",
-        "forces": "guess: each nation's active personnel (sourced) spread over its land by the square root of people; ships at ports; US bases sourced from DoD reports",
+        "forces": "guess: each nation's active personnel (sourced) in one garrison per province, weighted by the square root of its people; ships at the four biggest ports; US bases sourced from DoD reports",
     }
     world = {"date": "2025-01-01", "labels": labels, "owners": owner_rows, "regions": region_rows, "links": link_rows, "forces": forces}
     (OUT / "world.json").write_text(json.dumps(world, separators=(",", ":")))
