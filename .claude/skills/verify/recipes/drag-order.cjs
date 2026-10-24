@@ -5,7 +5,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await page.waitForTimeout(100);
   const target = await game(() => window.game.screenPoint('Taipei'));
   const badges = await game(() => window.game.badges());
-  const own = badges.filter((b) => b.owner === 'CHN')
+  const own = badges.filter((b) => b.owner === 'CHN' && b.arm === 'army')
     .sort((a, b) => Math.hypot(a.x - target[0], a.y - target[1]) - Math.hypot(b.x - target[0], b.y - target[1]))[0];
   log('dragging badge', own);
   await mouse.drag([own.x, own.y], target);

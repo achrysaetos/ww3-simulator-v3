@@ -18,6 +18,7 @@ const ARM_KINDS: Record<Arm, readonly number[]> = {
 export type Act =
   | { readonly verb: 'move'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm }
   | { readonly verb: 'take'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm }
+  | { readonly verb: 'blockade'; readonly from: number; readonly coast: number }
   | { readonly verb: 'hold'; readonly at: number }
   | { readonly verb: 'change'; readonly setting: number; readonly value: number }
   | { readonly verb: 'peace'; readonly with: number };
@@ -109,8 +110,13 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
     case 'move':
     case 'take': {
       if (act.from === act.to) return { ok: false, reason: 'already there' };
-      const arm = act.arm ?? 'all';
-      const path = findPath(g, s, order.owner, act.from, act.to, arm);
+      // An army that cannot march there embarks on the ships in its port, if there are any.
+      let arm = act.arm ?? 'all';
+      let path = findPath(g, s, order.owner, act.from, act.to, arm);
+      if (!path && arm === 'army' && s.amount[forceCell(g, act.from, order.owner, FORCE.ships)] > 0) {
+        arm = 'all';
+        path = findPath(g, s, order.owner, act.from, act.to, arm);
+      }
       const share = Math.max(0, Math.min(1, act.share));
       if (!path) return { ok: false, reason: 'no route the force can travel' };
       // A player's order replaces any habit order already moving forces from the same place.
@@ -139,6 +145,26 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       intents.push(intent);
       return { ok: true, intent, note };
     }
+    case 'blockade': {
+      // The fleet spreads over the seas along that stretch of coast. Shipping to the coast's holder
+      // through any zone the fleet holds is denied once they are at war.
+      const target = s.holder[act.coast];
+      if (target < 0 || target === order.owner) return { ok: false, reason: 'not a foreign coast' };
+      const zones = blockadeZones(g, s, act.coast, target);
+      const sent: Intent[] = [];
+      let reason = 'no sea the fleet can reach along that coast';
+      for (const z of zones) {
+        const res = issue(w, intents, { owner: order.owner, origin: order.origin, act: { verb: 'move', from: act.from, to: z, share: 1 / zones.length, arm: 'fleet' } }, nextId);
+        if (res.ok && res.intent) sent.push(res.intent); else if (!res.ok) reason = res.reason;
+      }
+      if (!sent.length) return { ok: false, reason };
+      let note = `blockading from ${sent.length} sea zones`;
+      if (s.stance[order.owner * O + target] !== STANCE.war) {
+        declareWar(s, O, order.owner, target);
+        note += `, war with ${g.owners[target].name}`;
+      }
+      return { ok: true, intent: sent[0], note };
+    }
     case 'hold': {
       let n = 0;
       for (const it of intents) {
@@ -165,6 +191,22 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       return { ok: true, note: `peace with ${g.owners[b].name}` };
     }
   }
+}
+
+/** guess: how far along a coast one blockade order reaches, so a whole small nation or a stretch of a large one. */
+const BLOCKADE_REACH_KM = 500;
+
+/** Sea zones touching the target's coast within reach of the coast region the fleet was sent to. */
+function blockadeZones(g: Geography, s: State, coast: number, target: number): number[] {
+  const c = g.regions[coast];
+  const km = (r: number) => Math.hypot((g.regions[r].lon - c.lon) * Math.cos((c.lat * Math.PI) / 180), g.regions[r].lat - c.lat) * 111;
+  const zones = new Set<number>();
+  for (const l of g.links) {
+    if (l.kind !== 'coast') continue;
+    const [land, sea] = g.regions[l.a].kind === 'sea' ? [l.b, l.a] : [l.a, l.b];
+    if (s.holder[land] === target && km(land) <= BLOCKADE_REACH_KM) zones.add(sea);
+  }
+  return [...zones].sort((a, b) => a - b);
 }
 
 /** Both sides accepted: the war ends on current lines and attacks between them stop. */

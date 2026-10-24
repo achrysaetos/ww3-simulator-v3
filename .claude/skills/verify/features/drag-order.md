@@ -1,6 +1,6 @@
 # Drag orders
 
-The player gives orders by dragging their forces' badge onto a region. Onto their own or allied ground, or open sea, the forces move. Onto a region of a nation already at war, they take it. Onto a nation at peace, a verb ring asks first, because taking starts a war, and allies join. A toast confirms the order, and the forces then travel, fight and capture over the following days.
+The player gives orders by dragging a badge onto a region. Armies (troops and planes) are discs and fleets are diamonds, and each drags on its own. Onto their own or allied ground, or open sea, the forces move. An army onto a region of a nation already at war takes it, embarking on the ships in its port when it must cross water. A fleet onto an enemy coast blockades it (see [Blockade](./blockade.md)). Onto a nation at peace, a verb ring asks first, because taking starts a war, and allies join. A toast confirms the order, and the forces then travel, fight and capture over the following days.
 
 ## Sub-features
 
@@ -20,7 +20,7 @@ Preconditions:
 
 - `doctor.sh` passes. The page is at `?play=CHN`. China is at peace with Taiwan on day 0.
 
-- **Drag.** Zoom to Quanzhou at k 45 and drag China's badge nearest Taipei onto Taipei. Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/drag-order.cjs`. The ring reads `Take Taipei (war with Taiwan)`.
+- **Drag.** Zoom to Quanzhou at k 45 and drag China's army disc nearest Taipei onto Taipei. Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/drag-order.cjs`. The ring reads `Take Taipei (war with Taiwan)`.
 - **Confirm.** Click `#ring button.danger`. A toast reads `Taking Taipei…` and `game.sim.intents` holds a `moving` intent.
 - **Outcome.** Fast-forward 40 days with `advance`. The log shows the intent's status each 5 days and a battle count. Around day 20 a capture toast such as `Zhongli taken by China from Taiwan` appears.
 - **Proof.** The screenshots `ring` and `after-40-days`, and the intent statuses in `log.txt`.
