@@ -1,0 +1,159 @@
+// One order type for the player and every AI nation. An order is an owner applying a verb to a
+// target. It becomes an intent, and intents become reactions in the daily step, so an order takes
+// as long as the world allows. Limits are consequences: an order the world cannot carry out stalls
+// and says why, it is not refused.
+
+import { FORCE, STANCE, SETTINGS, forceCell, type Geography, type State, type World } from './world';
+
+export type Verb = 'take' | 'hold' | 'strike' | 'give' | 'move' | 'change' | 'watch';
+
+export type Act =
+  | { readonly verb: 'move'; readonly from: number; readonly to: number; readonly share: number }
+  | { readonly verb: 'take'; readonly from: number; readonly to: number; readonly share: number }
+  | { readonly verb: 'hold'; readonly at: number }
+  | { readonly verb: 'change'; readonly setting: number; readonly value: number }
+  | { readonly verb: 'peace'; readonly with: number };
+
+export interface Order {
+  readonly owner: number;
+  readonly act: Act;
+  /** 'will' is the player; 'habit' is the nation carrying on by itself. Will overrides habit. */
+  readonly origin: 'will' | 'habit';
+}
+
+export type IntentStatus = 'moving' | 'arrived' | 'stalled' | 'impossible' | 'cancelled';
+
+export interface Intent {
+  readonly id: number;
+  readonly owner: number;
+  readonly verb: 'move' | 'take';
+  readonly origin: 'will' | 'habit';
+  readonly path: readonly number[];
+  at: number;
+  progressKm: number;
+  /** Share of the owner's forces at the current place that belong to this group (first step only). */
+  share: number;
+  status: IntentStatus;
+  reason: string;
+  readonly issuedDay: number;
+}
+
+export type Issued =
+  | { readonly ok: true; readonly intent?: Intent; readonly note: string }
+  | { readonly ok: false; readonly reason: string };
+
+/** Shortest path by km that a group can travel: troops need land (or ships to carry them), ships need water or a port. */
+export function findPath(g: Geography, s: State, owner: number, from: number, to: number): number[] | null {
+  const hasShips = s.amount[forceCell(g, from, owner, FORCE.ships)] > 0;
+  const hasTroops = s.amount[forceCell(g, from, owner, FORCE.troops)] > 0 || s.amount[forceCell(g, from, owner, FORCE.planes)] > 0;
+  const canEnter = (r: number) => {
+    const k = g.regions[r].kind;
+    if (k === 'sea') return hasShips;
+    if (!hasTroops && hasShips) return r === to || g.regions[r].ports > 0;
+    return true;
+  };
+  const n = g.regions.length;
+  const dist = new Float64Array(n).fill(Infinity);
+  const prev = new Int32Array(n).fill(-1);
+  const done = new Uint8Array(n);
+  dist[from] = 0;
+  // A binary heap would be faster; paths are found once per order, so a simple frontier is enough.
+  const frontier: number[] = [from];
+  while (frontier.length) {
+    let bi = 0;
+    for (let i = 1; i < frontier.length; i++) if (dist[frontier[i]] < dist[frontier[bi]]) bi = i;
+    const u = frontier[bi];
+    frontier[bi] = frontier[frontier.length - 1];
+    frontier.pop();
+    if (done[u]) continue;
+    done[u] = 1;
+    if (u === to) break;
+    for (let k = g.adjStart[u]; k < g.adjStart[u + 1]; k++) {
+      const l = g.links[g.adjLink[k]];
+      const v = l.a === u ? l.b : l.a;
+      if (done[v] || !canEnter(v)) continue;
+      const d = dist[u] + l.km;
+      if (d < dist[v]) {
+        dist[v] = d;
+        prev[v] = u;
+        frontier.push(v);
+      }
+    }
+  }
+  if (dist[to] === Infinity) return null;
+  const path: number[] = [];
+  for (let v = to; v >= 0; v = prev[v]) path.push(v);
+  return path.reverse();
+}
+
+/**
+ * Apply an order. Moves and attacks become intents; settings and stances change at once (their
+ * effects still take real time through the world). Taking land from a nation at peace starts a war,
+ * and the defender's allies join it.
+ */
+export function issue(w: World, intents: Intent[], order: Order, nextId: () => number): Issued {
+  const { geo: g, state: s } = w;
+  const O = g.owners.length;
+  const act = order.act;
+  switch (act.verb) {
+    case 'move':
+    case 'take': {
+      if (act.from === act.to) return { ok: false, reason: 'already there' };
+      const path = findPath(g, s, order.owner, act.from, act.to);
+      if (!path) return { ok: false, reason: 'no route the force can travel' };
+      // A player's order replaces any habit order already moving the same forces.
+      for (const it of intents) {
+        if (it.owner === order.owner && it.status === 'moving' && it.path[it.at] === act.from &&
+          (order.origin === 'will' || it.origin === 'habit')) {
+          it.status = 'cancelled';
+          it.reason = 'replaced by a new order';
+        }
+      }
+      let note = '';
+      if (act.verb === 'take') {
+        const target = s.holder[act.to];
+        if (target >= 0 && target !== order.owner && s.stance[order.owner * O + target] !== STANCE.war) {
+          declareWar(s, O, order.owner, target);
+          note = `war with ${g.owners[target].name}`;
+        }
+      }
+      const intent: Intent = {
+        id: nextId(), owner: order.owner, verb: act.verb, origin: order.origin, path, at: 0, progressKm: 0,
+        share: Math.max(0, Math.min(1, act.share)), status: 'moving', reason: '', issuedDay: s.day,
+      };
+      intents.push(intent);
+      return { ok: true, intent, note };
+    }
+    case 'hold': {
+      let n = 0;
+      for (const it of intents) {
+        if (it.owner === order.owner && it.status === 'moving' && it.path[it.at] === act.at) {
+          it.status = 'cancelled';
+          it.reason = 'ordered to hold';
+          n++;
+        }
+      }
+      return { ok: true, note: n ? `${n} movement stopped` : 'holding' };
+    }
+    case 'change': {
+      s.setting[order.owner * SETTINGS + act.setting] = act.value;
+      return { ok: true, note: 'setting changed' };
+    }
+    case 'peace': {
+      s.stance[order.owner * O + act.with] = STANCE.peace;
+      s.stance[act.with * O + order.owner] = STANCE.peace;
+      return { ok: true, note: `peace with ${g.owners[act.with].name}` };
+    }
+  }
+}
+
+/** War between two owners, and every formal ally of the defender joins against the attacker. */
+export function declareWar(s: State, O: number, attacker: number, defender: number) {
+  const set = (a: number, b: number) => {
+    if (a === b) return;
+    s.stance[a * O + b] = STANCE.war;
+    s.stance[b * O + a] = STANCE.war;
+  };
+  set(attacker, defender);
+  for (let o = 0; o < O; o++) if (s.stance[defender * O + o] === STANCE.ally && o !== attacker) set(attacker, o);
+}

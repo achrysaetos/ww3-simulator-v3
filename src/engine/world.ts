@@ -1,0 +1,190 @@
+// The world's data: regions holding amounts, joined by links, owned by owners.
+//
+// Every amount lives in one Float64Array of cells. A holder is a region or an owner's seat
+// (a region with no area that holds what belongs to the nation as a whole: its treasury).
+// Forces get their own cells after the holder cells because several owners can stand in
+// one region: force cell = (region * owners + owner) * FORCE_KINDS + forceKind.
+
+export const KIND = { people: 0, mood: 1, food: 2, energy: 3, capacity: 4, money: 5 } as const;
+export const KINDS = 6;
+export type Kind = (typeof KIND)[keyof typeof KIND];
+export const KIND_NAMES = ['people', 'mood', 'food', 'energy', 'capacity', 'money'] as const;
+/** Units of each kind. Mood is stored as a total over people (mood mass), so moving people moves their mood. */
+export const KIND_UNITS = ['persons', 'person-mood', 'person-days of food', 'TWh', 'US$ per day of output', 'US$'] as const;
+
+export const FORCE = { troops: 0, ships: 1, planes: 2 } as const;
+export const FORCE_KINDS = 3;
+export const FORCE_NAMES = ['troops', 'ships', 'planes'] as const;
+export type ForceKind = (typeof FORCE)[keyof typeof FORCE];
+
+export type Label = 'measured' | 'sourced' | 'guess';
+export interface Fact {
+  readonly value: number;
+  readonly unit: string;
+  readonly label: Label;
+  readonly source: string;
+}
+
+export type RegionKind = 'land' | 'sea' | 'outside';
+
+export interface Region {
+  readonly id: number;
+  readonly name: string;
+  readonly province: string;
+  readonly kind: RegionKind;
+  readonly areaKm2: number;
+  readonly lon: number;
+  readonly lat: number;
+  readonly ports: number;
+  /** Snapshot values, the baseline that labour and losses are measured against. */
+  readonly people0: number;
+  readonly output0: number;
+}
+
+export type LinkKind = 'land' | 'sea' | 'coast';
+
+export interface Link {
+  readonly a: number;
+  readonly b: number;
+  readonly kind: LinkKind;
+  readonly borderKm: number;
+  readonly roads: number;
+  readonly rails: number;
+  /** Distance between the two region centres. */
+  readonly km: number;
+}
+
+/**
+ * A sea lane or an overland trade route: a link between a source holder and a port region that
+ * crosses a list of sea zones. A hostile navy in any of those zones denies part of its capacity.
+ */
+export interface Lane {
+  readonly id: number;
+  /** Source holder: a seat of an overseas power, or an outside region. */
+  readonly from: number;
+  readonly to: number;
+  readonly via: readonly number[];
+  readonly purpose: 'import' | 'coastal';
+}
+
+export interface Owner {
+  readonly id: number;
+  readonly iso: string;
+  readonly name: string;
+  readonly depth: 'deep' | 'thin';
+  readonly facts: Readonly<Record<string, Fact>>;
+}
+
+export const STANCE = { peace: 0, war: 1, ally: 2 } as const;
+export type Stance = (typeof STANCE)[keyof typeof STANCE];
+
+/** Owner-level settings: laws and policies. Changed with the `change` verb. */
+export const SETTING = { taxRate: 0, militaryBudget: 1, tradeOpen: 2 } as const;
+export const SETTINGS = 3;
+export const SETTING_NAMES = ['tax rate', 'military budget', 'trade open'] as const;
+
+/** Things that never change after load. */
+export interface Geography {
+  readonly date: string;
+  readonly regions: readonly Region[];
+  readonly links: readonly Link[];
+  readonly lanes: readonly Lane[];
+  readonly owners: readonly Owner[];
+  /** Land neighbours per region (CSR over link ids), for movement and flow. */
+  readonly adjStart: Int32Array;
+  readonly adjLink: Int32Array;
+  /** Per region: food it grows and energy it produces per day at full labour (snapshot). */
+  readonly farm: Float64Array;
+  readonly mine: Float64Array;
+  /** Per owner: energy used per US$ of output, the tax share and baseline daily spending. */
+  readonly energyPerDollar: Float64Array;
+  readonly revenueShare: Float64Array;
+  readonly spend0: Float64Array;
+  /** Per owner: growth of output per person per day, and births minus deaths per person per day. */
+  readonly outputTrend: Float64Array;
+  readonly popTrend: Float64Array;
+  /** Per owner: share of output that depends on export lanes. */
+  readonly exportShare: Float64Array;
+  readonly quality: Float64Array;
+  readonly foodTargetDays: Float64Array;
+  readonly energyTargetDays: Float64Array;
+  /** Per owner: food and energy produced at home, per day, nationally. */
+  readonly homeFood: Float64Array;
+  readonly homeEnergy: Float64Array;
+  readonly needFood: Float64Array;
+  readonly needEnergy: Float64Array;
+}
+
+/** Everything that changes. Plain typed arrays so a save, a fork or a fingerprint is a copy. */
+export interface State {
+  day: number;
+  readonly amount: Float64Array;
+  /** Readiness of each (region, owner) force group, 0 to 1. */
+  readonly readiness: Float64Array;
+  /** Owner of each region; -1 for sea zones. */
+  readonly holder: Int32Array;
+  /** owners x owners. */
+  readonly stance: Int8Array;
+  /** owners x SETTINGS. */
+  readonly setting: Float64Array;
+}
+
+export interface World {
+  readonly geo: Geography;
+  readonly state: State;
+}
+
+export const regionCount = (g: Geography) => g.regions.length;
+export const ownerCount = (g: Geography) => g.owners.length;
+export const holderCount = (g: Geography) => g.regions.length + g.owners.length;
+export const seatHolder = (g: Geography, owner: number) => g.regions.length + owner;
+export const cell = (holder: number, kind: Kind) => holder * KINDS + kind;
+export const forceBase = (g: Geography) => holderCount(g) * KINDS;
+export const forceCell = (g: Geography, region: number, owner: number, f: ForceKind) =>
+  forceBase(g) + (region * g.owners.length + owner) * FORCE_KINDS + f;
+export const cellCount = (g: Geography) => forceBase(g) + g.regions.length * g.owners.length * FORCE_KINDS;
+
+export function forcesOf(w: World, region: number, owner: number): number {
+  const base = forceCell(w.geo, region, owner, 0);
+  const a = w.state.amount;
+  return a[base] + a[base + 1] + a[base + 2];
+}
+
+export function moodOf(w: World, region: number): number {
+  const a = w.state.amount;
+  const p = a[cell(region, KIND.people)];
+  return p > 0 ? a[cell(region, KIND.mood)] / p : 0;
+}
+
+export function stanceOf(s: State, owners: number, a: number, b: number): Stance {
+  return s.stance[a * owners + b] as Stance;
+}
+
+export function cloneState(s: State): State {
+  return {
+    day: s.day,
+    amount: s.amount.slice(),
+    readiness: s.readiness.slice(),
+    holder: s.holder.slice(),
+    stance: s.stance.slice(),
+    setting: s.setting.slice(),
+  };
+}
+
+/** A cheap deterministic hash of the whole state, for determinism checks across runs and hosts. */
+export function fingerprint(s: State): string {
+  let h1 = 0x811c9dc5 ^ s.day;
+  let h2 = 0x01000193;
+  const mix = (arr: ArrayLike<number> & { buffer: ArrayBufferLike; byteOffset: number; byteLength: number }) => {
+    const u = new Uint32Array(arr.buffer, arr.byteOffset, arr.byteLength >>> 2);
+    for (let i = 0; i < u.length; i++) {
+      h1 = Math.imul(h1 ^ u[i], 0x01000193);
+      h2 = Math.imul(h2 + u[i], 0x5bd1e995) ^ (h2 >>> 15);
+    }
+  };
+  mix(s.amount);
+  mix(s.readiness);
+  mix(s.holder);
+  mix(s.setting);
+  return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
+}

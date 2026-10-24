@@ -1,0 +1,306 @@
+// The one boundary where outside data enters: parse data-build/out/world.json into a World.
+// Everything inside the engine trusts the shapes built here.
+
+import {
+  FORCE,
+  KIND,
+  SETTING,
+  SETTINGS,
+  STANCE,
+  cell,
+  cellCount,
+  forceCell,
+  seatHolder,
+  type Fact,
+  type Geography,
+  type Lane,
+  type Link,
+  type Owner,
+  type Region,
+  type State,
+  type World,
+} from './world';
+
+interface RawRegion {
+  id: number; name: string; province: string; owner: string; kind: 'land' | 'sea' | 'outside';
+  areaKm2: number; lon: number; lat: number; people: number; gdpUsd: number; ports: number;
+}
+interface RawLink { a: number; b: number; kind: 'land' | 'sea' | 'coast'; borderKm: number; roads: number; rails: number }
+interface RawOwner { id: string; name: string; depth: 'deep' | 'thin'; facts: Record<string, Fact> }
+interface RawForce { owner: string; region: number; troops: number; ships: number; planes: number }
+export interface RawWorld {
+  date: string;
+  owners: RawOwner[];
+  regions: RawRegion[];
+  links: RawLink[];
+  forces: RawForce[];
+}
+
+/** Where imports from the rest of the world enter the box: the approach to the Strait of Malacca. */
+const WORLD_GATEWAY = { lon: 104.75, lat: 4.75 };
+/** guess: share of output that keeps running with export lanes cut, when exports are not known. */
+const DEFAULT_EXPORT_SHARE = 0.2;
+const DEFAULT_REVENUE_SHARE = 0.2;
+const START_READINESS = 0.8;
+const START_TREASURY_DAYS = 30;
+/** guess: coastal shipping links each port to this many nearest ports of the same nation. */
+const COASTAL_NEIGHBOURS = 2;
+
+export function parseWorld(raw: RawWorld): World {
+  const problems: string[] = [];
+  if (!Array.isArray(raw.regions) || !Array.isArray(raw.links) || !Array.isArray(raw.owners)) {
+    throw new Error('world.json: regions, links and owners must be arrays');
+  }
+  raw.regions.forEach((r, i) => {
+    if (r.id !== i) problems.push(`regions[${i}].id is ${r.id}`);
+  });
+  if (problems.length) throw new Error(`world.json: ${problems.join('; ')}`);
+
+  const owners: Owner[] = raw.owners.map((o, i) => ({ id: i, iso: o.id, name: o.name, depth: o.depth, facts: o.facts }));
+  const ownerIndex = new Map(owners.map((o) => [o.iso, o.id]));
+  const O = owners.length;
+  const R = raw.regions.length;
+
+  const regions: Region[] = raw.regions.map((r) => ({
+    id: r.id, name: r.name, province: r.province, kind: r.kind, areaKm2: r.areaKm2,
+    lon: r.lon, lat: r.lat, ports: r.ports, people0: r.people, output0: r.gdpUsd / 365,
+  }));
+  const links: Link[] = raw.links.map((l) => ({ ...l, km: distanceKm(regions[l.a], regions[l.b]) }));
+
+  const fact = (o: number, key: string, fallback: number) => owners[o].facts[key]?.value ?? fallback;
+  const perOwner = () => new Float64Array(O);
+  const energyPerDollar = perOwner(), revenueShare = perOwner(), spend0 = perOwner(), outputTrend = perOwner();
+  const popTrend = perOwner(), exportShare = perOwner(), quality = perOwner(), foodTargetDays = perOwner();
+  const energyTargetDays = perOwner(), homeFood = perOwner(), homeEnergy = perOwner(), needFood = perOwner(), needEnergy = perOwner();
+  for (const o of owners) {
+    const i = o.id;
+    const gdp = fact(i, 'gdpUsd', 0);
+    const pop = fact(i, 'population', 0);
+    const energyUse = fact(i, 'energyUseTWh', 0);
+    energyPerDollar[i] = gdp > 0 ? energyUse / gdp : 0;
+    revenueShare[i] = fact(i, 'revenuePctGdp', DEFAULT_REVENUE_SHARE * 100) / 100;
+    spend0[i] = (revenueShare[i] * gdp) / 365;
+    const popGrowth = (fact(i, 'birthsPer1000', 0) - fact(i, 'deathsPer1000', 0)) / 1000;
+    popTrend[i] = popGrowth / 365;
+    // Output per person grows at the nation's real growth minus its population growth, so that
+    // output grows at the sourced rate while people change on their own.
+    outputTrend[i] = (fact(i, 'gdpGrowthPct', 0) / 100 - popGrowth) / 365;
+    exportShare[i] = gdp > 0 && owners[i].facts.exportsUsd ? Math.min(0.8, fact(i, 'exportsUsd', 0) / gdp) : DEFAULT_EXPORT_SHARE;
+    quality[i] = fact(i, 'quality', 0.8);
+    foodTargetDays[i] = fact(i, 'foodStockDays', 30);
+    energyTargetDays[i] = fact(i, 'energyStockDays', 30);
+    needFood[i] = pop;
+    needEnergy[i] = energyUse / 365;
+    homeFood[i] = pop * fact(i, 'foodSelfSufficiency', 1);
+    homeEnergy[i] = fact(i, 'energyDomesticTWh', energyUse) / 365;
+  }
+
+  // Food is grown where there is land and labour; energy is produced near where people live.
+  // Both are guesses at the spread inside each nation; national totals are sourced.
+  const farm = new Float64Array(R), mine = new Float64Array(R);
+  for (const o of owners) {
+    if (o.depth !== 'deep') continue;
+    const mine_ = raw.regions.filter((r) => r.owner === o.iso && r.kind === 'land');
+    const farmW = mine_.map((r) => Math.sqrt(r.areaKm2 * Math.max(r.people, 0)));
+    const fw = farmW.reduce((s, x) => s + x, 0), pw = mine_.reduce((s, r) => s + r.people, 0);
+    mine_.forEach((r, k) => {
+      farm[r.id] = fw > 0 ? (homeFood[o.id] * farmW[k]) / fw : 0;
+      mine[r.id] = pw > 0 ? (homeEnergy[o.id] * r.people) / pw : 0;
+    });
+  }
+
+  const adjacency = buildAdjacency(R, links);
+  const lanes = buildLanes(raw, regions, links, ownerIndex);
+
+  const geo: Geography = {
+    date: raw.date, regions, links, lanes, owners, adjStart: adjacency.start, adjLink: adjacency.link,
+    farm, mine, energyPerDollar, revenueShare, spend0, outputTrend, popTrend, exportShare, quality,
+    foodTargetDays, energyTargetDays, homeFood, homeEnergy, needFood, needEnergy,
+  };
+
+  const state: State = {
+    day: 0,
+    amount: new Float64Array(cellCount(geo)),
+    readiness: new Float64Array(R * O).fill(START_READINESS),
+    holder: new Int32Array(R).fill(-1),
+    stance: new Int8Array(O * O),
+    setting: new Float64Array(O * SETTINGS),
+  };
+  const a = state.amount;
+  for (const r of raw.regions) {
+    state.holder[r.id] = r.kind === 'sea' ? -1 : ownerIndex.get(r.owner) ?? -1;
+    const o = state.holder[r.id];
+    if (r.kind !== 'land' || o < 0) continue;
+    a[cell(r.id, KIND.people)] = r.people;
+    a[cell(r.id, KIND.mood)] = r.people * 0.6; // guess: a settled, middling public mood everywhere
+    a[cell(r.id, KIND.capacity)] = r.gdpUsd / 365;
+    a[cell(r.id, KIND.food)] = r.people * foodTargetDays[o];
+    const energyShareOfNation = fact(o, 'gdpUsd', 0) > 0 ? r.gdpUsd / fact(o, 'gdpUsd', 1) : 0;
+    a[cell(r.id, KIND.energy)] = needEnergy[o] * energyShareOfNation * energyTargetDays[o];
+  }
+  for (const o of owners) {
+    a[cell(seatHolder(geo, o.id), KIND.money)] = spend0[o.id] * START_TREASURY_DAYS;
+    state.setting[o.id * SETTINGS + SETTING.taxRate] = revenueShare[o.id];
+    state.setting[o.id * SETTINGS + SETTING.militaryBudget] = fact(o.id, 'militaryUsd', 0) / 365;
+    state.setting[o.id * SETTINGS + SETTING.tradeOpen] = 1;
+  }
+  for (const f of raw.forces) {
+    const o = ownerIndex.get(f.owner);
+    if (o === undefined) continue;
+    a[forceCell(geo, f.region, o, FORCE.troops)] += f.troops;
+    a[forceCell(geo, f.region, o, FORCE.ships)] += f.ships;
+    a[forceCell(geo, f.region, o, FORCE.planes)] += f.planes;
+  }
+  // sourced: standing alliances at the snapshot date.
+  const ally = (x: string, y: string) => {
+    const i = ownerIndex.get(x), j = ownerIndex.get(y);
+    if (i === undefined || j === undefined) return;
+    state.stance[i * O + j] = STANCE.ally;
+    state.stance[j * O + i] = STANCE.ally;
+  };
+  ally('USA', 'JPN');
+  ally('USA', 'KOR');
+  ally('CHN', 'PRK');
+  ally('RUS', 'PRK');
+  return { geo, state };
+}
+
+function distanceKm(a: { lon: number; lat: number }, b: { lon: number; lat: number }): number {
+  const rad = Math.PI / 180;
+  const x = (b.lon - a.lon) * rad * Math.cos(((a.lat + b.lat) / 2) * rad);
+  const y = (b.lat - a.lat) * rad;
+  return Math.sqrt(x * x + y * y) * 6371;
+}
+
+function buildAdjacency(R: number, links: readonly Link[]) {
+  const count = new Int32Array(R + 1);
+  for (const l of links) {
+    count[l.a + 1]++;
+    count[l.b + 1]++;
+  }
+  for (let i = 0; i < R; i++) count[i + 1] += count[i];
+  const start = count.slice();
+  const fill = count.slice();
+  const link = new Int32Array(links.length * 2);
+  links.forEach((l, id) => {
+    link[fill[l.a]++] = id;
+    link[fill[l.b]++] = id;
+  });
+  return { start, link };
+}
+
+/** Shortest sea paths (Dijkstra over sea zones) from one zone to every zone. */
+function seaPaths(regions: readonly Region[], links: readonly Link[], from: number) {
+  const n = regions.length;
+  const dist = new Float64Array(n).fill(Infinity);
+  const prev = new Int32Array(n).fill(-1);
+  const nbr: number[][] = Array.from({ length: n }, () => []);
+  const len: number[][] = Array.from({ length: n }, () => []);
+  for (const l of links) {
+    if (l.kind !== 'sea') continue;
+    nbr[l.a].push(l.b); len[l.a].push(l.km);
+    nbr[l.b].push(l.a); len[l.b].push(l.km);
+  }
+  dist[from] = 0;
+  const done = new Uint8Array(n);
+  // n is about 1,700; a linear scan is simpler than a heap and fast enough at load.
+  for (;;) {
+    let u = -1;
+    for (let i = 0; i < n; i++) if (!done[i] && dist[i] < Infinity && (u < 0 || dist[i] < dist[u])) u = i;
+    if (u < 0) break;
+    done[u] = 1;
+    for (let k = 0; k < nbr[u].length; k++) {
+      const v = nbr[u][k], d = dist[u] + len[u][k];
+      if (d < dist[v]) { dist[v] = d; prev[v] = u; }
+    }
+  }
+  const pathTo = (to: number): number[] | null => {
+    if (dist[to] === Infinity) return null;
+    const p: number[] = [];
+    for (let v = to; v >= 0; v = prev[v]) p.push(v);
+    return p.reverse();
+  };
+  return { dist, pathTo };
+}
+
+function buildLanes(raw: RawWorld, regions: readonly Region[], links: readonly Link[], ownerIndex: Map<string, number>): Lane[] {
+  const R = regions.length;
+  const seaOf = (r: number) => regions[r].kind === 'sea';
+  const coastZones: number[][] = Array.from({ length: R }, () => []);
+  for (const l of links) {
+    if (l.kind !== 'coast') continue;
+    if (seaOf(l.a)) coastZones[l.b].push(l.a); else coastZones[l.a].push(l.b);
+  }
+  const nearestSea = (p: { lon: number; lat: number }) => {
+    let best = -1, bd = Infinity;
+    for (const r of regions) if (r.kind === 'sea') {
+      const d = distanceKm(r, p);
+      if (d < bd) { bd = d; best = r.id; }
+    }
+    return best;
+  };
+  const lanes: Lane[] = [];
+  const add = (from: number, to: number, via: number[], purpose: Lane['purpose']) =>
+    lanes.push({ id: lanes.length, from, to, via, purpose });
+
+  const ports = (iso: string) => {
+    const own = raw.regions.filter((r) => r.owner === iso && r.kind === 'land' && coastZones[r.id].length > 0);
+    const withPort = own.filter((r) => r.ports > 0);
+    return (withPort.length ? withPort : own).map((r) => r.id);
+  };
+  const viaFrom = (paths: ReturnType<typeof seaPaths>, port: number): number[] | null => {
+    let best: number[] | null = null;
+    for (const z of coastZones[port]) {
+      const p = paths.pathTo(z);
+      if (p && (!best || p.length < best.length)) best = p;
+    }
+    return best;
+  };
+
+  const gateway = nearestSea(WORLD_GATEWAY);
+  const fromGateway = seaPaths(regions, links, gateway);
+  const world = ownerIndex.get('WLD');
+  for (const o of raw.owners) {
+    if (o.depth !== 'deep') continue;
+    const own = ports(o.id);
+    if (world !== undefined) {
+      for (const port of own) {
+        const via = viaFrom(fromGateway, port);
+        if (via) add(R + world, port, via, 'import');
+      }
+    }
+    // Coastal shipping between a nation's own coastal regions, so islands are supplied by sea.
+    const coast = raw.regions.filter((r) => r.owner === o.id && r.kind === 'land' && coastZones[r.id].length > 0).map((r) => r.id);
+    // Each coastal region links to its nearest coastal neighbours and to its nearest port, so that
+    // every island reaches the ports where imports land.
+    const seen = new Set<string>();
+    for (const here of coast) {
+      const paths = seaPaths(regions, links, coastZones[here][0]);
+      const reach = (list: number[]) => list.filter((q) => q !== here)
+        .map((q) => ({ q, via: viaFrom(paths, q) }))
+        .filter((x): x is { q: number; via: number[] } => x.via !== null)
+        .sort((x, y) => x.via.length - y.via.length);
+      const chosen = [...reach(coast).slice(0, COASTAL_NEIGHBOURS), ...reach(own).slice(0, 1)];
+      for (const { q, via } of chosen) {
+        const key = here < q ? `${here}-${q}` : `${q}-${here}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        add(here, q, via, 'coastal');
+      }
+    }
+  }
+  // Russia's pipelines and railways into China and North Korea run overland: no sea zones to deny.
+  const rus = raw.regions.find((r) => r.owner === 'RUS');
+  if (rus) {
+    for (const iso of ['CHN', 'PRK']) {
+      const border = links
+        .filter((l) => (l.a === rus.id || l.b === rus.id) && l.kind === 'land')
+        .map((l) => (l.a === rus.id ? l.b : l.a))
+        .filter((r) => raw.regions[r].owner === iso)
+        .sort((x, y) => (raw.links.find((l) => (l.a === y || l.b === y) && (l.a === rus.id || l.b === rus.id))?.rails ?? 0) -
+          (raw.links.find((l) => (l.a === x || l.b === x) && (l.a === rus.id || l.b === rus.id))?.rails ?? 0));
+      if (border.length) add(rus.id, border[0], [], 'import');
+    }
+  }
+  return lanes;
+}

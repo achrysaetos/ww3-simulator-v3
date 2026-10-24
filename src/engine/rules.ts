@@ -1,0 +1,58 @@
+// Every coefficient the engine uses that is not read from the snapshot. Each is labelled.
+// National figures (growth, energy, food, forces) come from the snapshot's sourced facts;
+// what is here is how the world behaves, mostly guesses awaiting calibration by the harness.
+
+import type { Label } from './world';
+
+export interface ParamDef {
+  readonly value: number;
+  readonly label: Label;
+  readonly note: string;
+}
+
+const p = (value: number, label: Label, note: string): ParamDef => ({ value, label, note });
+
+export const PARAM_DEFS = {
+  // Convert
+  moodWork: p(0.5, 'guess', 'how much output falls as mood falls: output scales by 1 - moodWork * (0.6 - mood) / 0.6'),
+  famine: p(0.004, 'guess', 'share of people who die per day with no food at all (about 1 in 250)'),
+
+  // Change over time
+  moodTauDays: p(30, 'guess', 'days for public mood to settle toward its target'),
+  moodBase: p(0.6, 'guess', 'mood of a settled public with enough of everything'),
+  moodFood: p(0.6, 'guess', 'mood lost per unit of unmet food need'),
+  moodEnergy: p(0.25, 'guess', 'mood lost per unit of unmet energy need'),
+  moodWork_: p(0.3, 'guess', 'mood lost per unit of lost output'),
+  moodOccupied: p(0.25, 'guess', 'mood lost when the region is held by a foreign power'),
+  moodWar: p(0.05, 'guess', 'mood lost while the nation is at war'),
+  readinessTauDays: p(20, 'guess', 'days for readiness to recover toward its supplied level'),
+
+  // Flow
+  marketShare: p(0.5, 'guess', 'share of the gap to an even spread of days of supply closed per day inside a supply network'),
+  restockDays: p(60, 'guess', 'days a nation takes to rebuild its stocks to target by importing'),
+  laneHeadroom: p(2.0, 'guess', 'how much more than its normal share one sea lane can carry when others are cut'),
+  navalFloor: p(4000, 'guess', 'naval personnel-equivalents of escort that a blockade must overcome even with no navy present'),
+
+  // Contest
+  attrition: p(0.004, 'guess', 'share of hostile strength inflicted as losses per day (Lanchester, linear)'),
+  defenderBonus: p(1.5, 'guess', 'strength multiplier for forces defending their own land'),
+  captureRatio: p(0.08, 'guess', 'a region falls when its defenders drop below this share of the attackers'),
+  shipWeight: p(1.0, 'guess', 'strength per ship crew member, relative to a soldier'),
+  planeWeight: p(2.0, 'guess', 'strength per air force member, relative to a soldier'),
+  liftPerShip: p(3.0, 'guess', 'troops one naval crew member can carry across a sea zone'),
+
+  // Movement
+  marchKmPerDay: p(25, 'guess', 'km a force advances per day through friendly or empty land'),
+  sailKmPerDay: p(400, 'guess', 'km a naval group covers per day'),
+  contestedKmPerDay: p(4, 'guess', 'km a force advances per day while fighting'),
+} satisfies Record<string, ParamDef>;
+
+export type ParamName = keyof typeof PARAM_DEFS;
+export type Params = Record<ParamName, number>;
+
+/** A fresh, independent set of the default values. Each simulation owns its own. */
+export function defaultParams(): Params {
+  const out = {} as Params;
+  for (const k of Object.keys(PARAM_DEFS) as ParamName[]) out[k] = PARAM_DEFS[k].value;
+  return out;
+}

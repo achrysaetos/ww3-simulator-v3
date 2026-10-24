@@ -267,6 +267,10 @@ def owners() -> list[dict]:
         "gdpGrowthPct": {"value": 4.6, "unit": "%", "label": "sourced", "source": "Taiwan DGBAS national accounts 2024"},
         "militaryUsd": {"value": 1.9e10, "unit": "US$", "label": "sourced", "source": "Taiwan 2024 defence budget, about NT$607 billion"},
         "armedForces": {"value": 215_000, "unit": "people", "label": "sourced", "source": "IISS Military Balance as reported on Wikipedia, active personnel"},
+        "birthsPer1000": {"value": 5.8, "unit": "per 1,000", "label": "sourced", "source": "Taiwan Ministry of the Interior, 2024 births about 135,000"},
+        "deathsPer1000": {"value": 8.6, "unit": "per 1,000", "label": "sourced", "source": "Taiwan Ministry of the Interior, 2024 deaths about 201,000"},
+        "exportsUsd": {"value": 5.0e11, "unit": "US$", "label": "sourced", "source": "Taiwan Ministry of Finance, 2024 merchandise and service exports, rounded"},
+        "revenuePctGdp": {"value": 12.0, "unit": "%", "label": "guess", "source": "central government revenue is low by OECD standards"},
     })
     # The World Bank publishes no GDP for North Korea.
     prk = next(o for o in out if o["id"] == "PRK")
@@ -274,6 +278,92 @@ def owners() -> list[dict]:
     prk["facts"].setdefault("gdpGrowthPct", {"value": 3.1, "unit": "%", "label": "sourced", "source": "Bank of Korea estimate of North Korea's 2023 growth"})
     prk["facts"].setdefault("militaryUsd", {"value": 4.0e9, "unit": "US$", "label": "guess", "source": "order of magnitude from US State Department WMEAT estimates"})
     return out
+
+
+# Hand-entered national facts. Each carries its label and where the number comes from.
+def fact(value, unit, label, source):
+    return {"value": value, "unit": unit, "label": label, "source": source}
+
+
+FOOD_SELF_SUFFICIENCY = {
+    "CHN": fact(0.90, "share of calories", "guess", "China grows most of its grain but imports most of its soybeans"),
+    "TWN": fact(0.31, "share of calories", "sourced", "Taiwan Ministry of Agriculture, 2023 calorie self-sufficiency about 31%"),
+    "JPN": fact(0.38, "share of calories", "sourced", "Japan MAFF, FY2023 calorie self-sufficiency 38%"),
+    "KOR": fact(0.33, "share of calories", "guess", "Korean calorie self-sufficiency is reported in the low to mid 30s"),
+    "PRK": fact(0.85, "share of calories", "guess", "chronic shortfall covered by imports and aid"),
+}
+FOOD_STOCK_DAYS = {
+    "CHN": fact(365, "days", "guess", "China states its grain reserves cover more than a year"),
+    "TWN": fact(90, "days", "guess", "rice and grain reserves of a few months"),
+    "JPN": fact(60, "days", "guess", "about 1 million tonnes of reserve rice plus commercial stocks"),
+    "KOR": fact(60, "days", "guess", "government and commercial grain stocks"),
+    "PRK": fact(30, "days", "guess", "thin reserves"),
+}
+ENERGY_STOCK_DAYS = {
+    "CHN": fact(60, "days", "guess", "oil reserves of about 100 days but most energy is coal held for weeks"),
+    "TWN": fact(40, "days", "guess", "oil stocks of about 90 days but LNG of about 11 days"),
+    "JPN": fact(120, "days", "guess", "oil reserves of about 240 days; gas and coal for weeks"),
+    "KOR": fact(90, "days", "guess", "oil reserves of about 200 days; gas and coal for weeks"),
+    "PRK": fact(30, "days", "guess", "thin reserves"),
+}
+NON_FOSSIL_PRIMARY_FACTOR = 2.6  # guess: OWID's substitution method counts a TWh of clean electricity as about 2.6 TWh of primary energy
+SERVICE_SPLIT = {"troops": 0.6, "ships": 0.15, "planes": 0.25}  # guess: shares of active personnel by service
+QUALITY = {  # guess: combat value per person relative to China, from training, kit and spending per soldier
+    "CHN": 1.0, "TWN": 1.0, "JPN": 1.3, "KOR": 1.2, "PRK": 0.4, "USA": 1.6, "RUS": 0.8,
+}
+US_BASES = [  # sourced: US Department of Defense personnel reports, 2024, rounded
+    {"name": "Okinawa", "lon": 127.7, "lat": 26.3, "troops": 18000, "ships": 2000, "planes": 9000},
+    {"name": "Yokosuka and Kanto", "lon": 139.6, "lat": 35.4, "troops": 2000, "ships": 12000, "planes": 7000},
+    {"name": "Iwakuni and Sasebo", "lon": 130.0, "lat": 33.5, "troops": 1000, "ships": 3000, "planes": 3000},
+    {"name": "Pyeongtaek and Osan", "lon": 127.0, "lat": 37.0, "troops": 20000, "ships": 500, "planes": 8000},
+]
+
+
+def energy_facts() -> dict[str, dict]:
+    import csv
+    rows = list(csv.DictReader(open(CACHE / "owid" / "energy.csv")))
+    out = {}
+    for iso in DEEP:
+        have = [r for r in rows if r["iso_code"] == iso and r["primary_energy_consumption"]]
+        r = have[-1]
+        num = lambda k: float(r[k]) if r.get(k) else 0.0
+        use = num("primary_energy_consumption")
+        domestic = num("oil_production") + num("gas_production") + num("coal_production") + \
+            NON_FOSSIL_PRIMARY_FACTOR * (num("nuclear_electricity") + num("renewables_electricity"))
+        src = f"Our World in Data energy dataset, {r['year']}"
+        out[iso] = {
+            "energyUseTWh": fact(use, "TWh per year", "sourced", src),
+            "energyDomesticTWh": fact(domestic, "TWh per year", "measured", src + ", fossil production plus clean electricity times 2.6"),
+        }
+    out["PRK"]["energyDomesticTWh"] = fact(out["PRK"]["energyUseTWh"]["value"] * 0.9, "TWh per year", "guess", "mostly domestic coal and hydro")
+    return out
+
+
+def force_rows(regions: gpd.GeoDataFrame, wgs: gpd.GeoDataFrame, owner_rows: list[dict], people: list[float], port_counts: list[int]) -> list[dict]:
+    """Spread each deep owner's armed forces over its land: troops and planes by the square root of people, ships over port regions."""
+    by_owner = {o["id"]: o for o in owner_rows}
+    rows = []
+    for iso in DEEP:
+        total = by_owner[iso]["facts"]["armedForces"]["value"]
+        idx = [i for i in range(len(regions)) if regions.iloc[i]["owner"] == iso and regions.iloc[i]["kind"] == "land"]
+        weights = [math.sqrt(max(people[i], 0.0)) for i in idx]
+        wsum = sum(weights)
+        port_idx = [i for i in idx if port_counts[i] > 0] or idx[:1]
+        for i, w in zip(idx, weights):
+            rows.append({"owner": iso, "region": i,
+                         "troops": round(total * SERVICE_SPLIT["troops"] * w / wsum),
+                         "planes": round(total * SERVICE_SPLIT["planes"] * w / wsum),
+                         "ships": round(total * SERVICE_SPLIT["ships"] / len(port_idx)) if i in port_idx else 0})
+    for base in US_BASES:
+        pt = gpd.GeoSeries.from_xy([base["lon"]], [base["lat"]], crs="EPSG:4326").iloc[0]
+        land_idx = [i for i in range(len(wgs)) if regions.iloc[i]["kind"] == "land"]
+        i = min(land_idx, key=lambda k: wgs.geometry.iloc[k].distance(pt))
+        rows.append({"owner": "USA", "region": i, "troops": base["troops"], "ships": base["ships"], "planes": base["planes"], "base": base["name"]})
+    rus = [i for i in range(len(regions)) if regions.iloc[i]["owner"] == "RUS"]
+    if rus:
+        rows.append({"owner": "RUS", "region": rus[0], "troops": 80000, "ships": 15000, "planes": 20000,
+                     "base": "Eastern Military District in the box (guess)"})
+    return rows
 
 
 def main() -> None:
@@ -312,6 +402,17 @@ def main() -> None:
             gdp[i] = gdp_raw[i] / gs * gdp_total if gs > 0 else pop[i] / pop_total * gdp_total
     port_counts = ports(regions)
     link_rows = links(regions)
+    energy = energy_facts()
+    for iso in DEEP:
+        o = by_owner[iso]["facts"]
+        o.update(energy[iso])
+        o["foodSelfSufficiency"] = FOOD_SELF_SUFFICIENCY[iso]
+        o["foodStockDays"] = FOOD_STOCK_DAYS[iso]
+        o["energyStockDays"] = ENERGY_STOCK_DAYS[iso]
+    for o in owner_rows:
+        if o["id"] in QUALITY:
+            o["facts"]["quality"] = fact(QUALITY[o["id"]], "relative to China", "guess", "training, kit and spending per soldier")
+    forces = force_rows(regions, wgs, owner_rows, pop, port_counts)
 
     region_rows = []
     for i, r in enumerate(wgs.itertuples()):
@@ -328,8 +429,9 @@ def main() -> None:
         "gdpUsd": "measured: Kummu et al. 2026 gridded GDP 2024 shares per region, scaled to each nation's 2024 GDP in current US$ (sourced)",
         "links": "measured: shared borders of 3 km grown outlines; roads and rails are Natural Earth 10m lines crossing the border",
         "ports": "measured: Natural Earth 10m ports within 5 km",
+        "forces": "guess: each nation's active personnel (sourced) spread over its land by the square root of people; ships at ports; US bases sourced from DoD reports",
     }
-    world = {"date": "2025-01-01", "labels": labels, "owners": owner_rows, "regions": region_rows, "links": link_rows}
+    world = {"date": "2025-01-01", "labels": labels, "owners": owner_rows, "regions": region_rows, "links": link_rows, "forces": forces}
     (OUT / "world.json").write_text(json.dumps(world, separators=(",", ":")))
 
     simple = wgs.copy()

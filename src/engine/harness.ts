@@ -1,0 +1,70 @@
+// Checks a simulated year against the real figures in the snapshot. Shared by tools/year.ts and tests.
+
+import type { Sim } from './sim';
+import type { DayReport } from './step';
+import { KIND, cell, moodOf } from './world';
+
+export interface YearRun {
+  readonly sim: Sim;
+  readonly days: number;
+  reports: DayReport[];
+}
+
+export interface Check {
+  readonly owner: string;
+  readonly name: string;
+  readonly got: number | string;
+  readonly want: string;
+  readonly pass: boolean;
+}
+
+/**
+ * An untouched year is believable when every deep nation grows at its real rate, its population
+ * changes at its real rate, nobody goes hungry or short of energy, moods hold, imports match real
+ * import needs, and nothing fights.
+ */
+export function checkYear(run: YearRun): { checks: Check[] } {
+  const { sim, days, reports } = run;
+  const w = sim.world;
+  const g = w.geo;
+  const checks: Check[] = [];
+  const years = days / 365;
+  for (const o of g.owners) {
+    if (o.depth !== 'deep') continue;
+    const regions = g.regions.filter((r) => r.kind === 'land' && r.people0 > 0 && w.state.holder[r.id] === o.id);
+    const fact = (k: string) => o.facts[k]?.value ?? 0;
+    const out0 = regions.reduce((s, r) => s + r.output0, 0);
+    const outEnd = regions.reduce((s, r) => s + reports[reports.length - 1].output[r.id], 0);
+    const growth = (Math.pow(outEnd / out0, 1 / years) - 1) * 100;
+    const wantGrowth = fact('gdpGrowthPct');
+    checks.push({ owner: o.iso, name: 'output growth, % a year', got: growth, want: `${wantGrowth.toFixed(2)} +-1.0`, pass: Math.abs(growth - wantGrowth) <= 1.0 });
+
+    const p0 = regions.reduce((s, r) => s + r.people0, 0);
+    const pEnd = regions.reduce((s, r) => s + w.state.amount[cell(r.id, KIND.people)], 0);
+    const popGrowth = (Math.pow(pEnd / p0, 1 / years) - 1) * 100;
+    const wantPop = (fact('birthsPer1000') - fact('deathsPer1000')) / 10;
+    checks.push({ owner: o.iso, name: 'population change, % a year', got: popGrowth, want: `${wantPop.toFixed(2)} +-0.15`, pass: Math.abs(popGrowth - wantPop) <= 0.15 });
+
+    let worstFood = 1, worstEnergy = 1;
+    for (const rep of reports) for (const r of regions) {
+      if (rep.foodMet[r.id] < worstFood) worstFood = rep.foodMet[r.id];
+      if (rep.energyMet[r.id] < worstEnergy) worstEnergy = rep.energyMet[r.id];
+    }
+    checks.push({ owner: o.iso, name: 'worst food need met, any day', got: worstFood, want: '>= 0.98', pass: worstFood >= 0.98 });
+    checks.push({ owner: o.iso, name: 'worst energy need met, any day', got: worstEnergy, want: '>= 0.98', pass: worstEnergy >= 0.98 });
+
+    const pw = (f: (r: number) => number) => regions.reduce((s, r) => s + f(r.id) * w.state.amount[cell(r.id, KIND.people)], 0) / pEnd;
+    const mood = pw((r) => moodOf(w, r));
+    checks.push({ owner: o.iso, name: 'mean mood at year end', got: mood, want: '0.6 +-0.05', pass: Math.abs(mood - 0.6) <= 0.05 });
+
+    const energyImports = reports.reduce((s, rep) => s + rep.imports[o.id * 2 + 1], 0) / years;
+    const wantImports = fact('energyUseTWh') - fact('energyDomesticTWh');
+    const ratio = wantImports > 0 ? energyImports / wantImports : 1;
+    checks.push({ owner: o.iso, name: 'energy imports / real net imports', got: ratio, want: '1 +-0.25', pass: Math.abs(ratio - 1) <= 0.25 });
+  }
+  const battles = reports.reduce((s, rep) => s + rep.battles.length, 0);
+  const captures = reports.reduce((s, rep) => s + rep.captures.length, 0);
+  checks.push({ owner: 'all', name: 'battle-days in a peaceful year', got: battles, want: '0', pass: battles === 0 });
+  checks.push({ owner: 'all', name: 'regions changing hands', got: captures, want: '0', pass: captures === 0 });
+  return { checks };
+}
