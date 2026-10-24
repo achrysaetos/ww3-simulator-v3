@@ -3,6 +3,7 @@
 
 import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';
+import type { Group } from './badges';
 import { KIND, cell, moodOf, type Geography, type World } from '../engine/world';
 
 export const OWNER_COLOURS: Record<string, string> = {
@@ -132,15 +133,23 @@ export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8
   }
 }
 
-export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: readonly [number, number][], k: number, px: number) {
+/** Place names, biggest places first, each skipped where it would cover a badge or another name. */
+export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: readonly [number, number][], k: number, px: number, badges: readonly Group[]) {
   if (k < 40) return;
   ctx.font = `italic ${11.5 * px}px "IBM Plex Serif", Georgia, serif`;
   ctx.fillStyle = 'rgba(31,42,51,0.75)';
   ctx.textAlign = 'center';
   const minPeople = k > 120 ? 0 : k > 70 ? 2e6 : 6e6;
-  for (const r of g.regions) {
-    if (r.kind !== 'land' || r.people0 < minPeople) continue;
+  type Box = { x0: number; y0: number; x1: number; y1: number };
+  const taken: Box[] = badges.map((b) => ({ x0: b.x - b.radius * px, y0: b.y - b.radius * 1.25 * px, x1: b.x + b.radius * px, y1: b.y + (b.radius + 13) * px }));
+  const hits = (a: Box) => taken.some((b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1);
+  const places = g.regions.filter((r) => r.kind === 'land' && r.people0 >= minPeople).sort((a, b) => b.people0 - a.people0);
+  for (const r of places) {
     const [x, y] = centre[r.id];
-    ctx.fillText(r.name, x, y - 12 * px);
+    const half = ctx.measureText(r.name).width / 2, base = y - 12 * px;
+    const box = { x0: x - half, y0: base - 10 * px, x1: x + half, y1: base + 3 * px };
+    if (hits(box)) continue;
+    taken.push(box);
+    ctx.fillText(r.name, x, base);
   }
 }

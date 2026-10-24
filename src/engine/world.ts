@@ -117,6 +117,8 @@ export interface Geography {
   /** Per owner: share of output that depends on export lanes. */
   readonly exportShare: Float64Array;
   readonly quality: Float64Array;
+  /** Per owner: 1 where its own imaging satellites watch the whole map. */
+  readonly satellites: Uint8Array;
   readonly foodTargetDays: Float64Array;
   readonly energyTargetDays: Float64Array;
   /** Per owner: food and energy produced at home, per day, nationally. */

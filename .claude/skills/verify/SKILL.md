@@ -60,8 +60,8 @@ Shipped recipes, one per feature in `features/`:
 `window.game` reference:
 
 - `screenPoint(name)` returns `[x, y]`, the region's screen point at the current view.
-- `zoomTo(name, k)` centres the view on the region at scale `k`, which is required. The opening view fits the window, about 28 at 1400x900. Labels show at 40 and above.
-- `badges()` returns the force badges as last drawn: `{ owner, arm, total, regions, x, y }`. `arm` is `army` (a disc, troops), `fleet` (a diamond, ships) or `air` (a triangle, planes). `total` is exact even where the drawn label is a fogged estimate, so it cannot prove what the player sees. Badges group per 46 px screen cell, so one badge can cover several regions.
+- `zoomTo(name, k)` centres the view on the region at scale `k`, which is required. The opening view fits the window, about 28 at 1400x900. Place names show at 40 and above, except where they would cover a badge or a bigger place's name.
+- `badges()` returns the force badges as last drawn: `{ owner, arm, total, regions, x, y }`. `arm` is `army` (a disc, troops), `fleet` (a diamond, ships) or `air` (a triangle, planes). `total` is exact even where the drawn label is a fogged estimate, so it cannot prove what the player sees. Forces of one owner and arm within 46 px on screen share a badge, so one badge can cover several regions, and overlapping badges are pushed apart, so a badge can sit a little off its regions.
 - `panelText()` returns the panel's text.
 - `select(name)` opens the panel without clicking. It is a shortcut and not a user path.
 - `advance(days)` steps the world without the clock. Use it to fast-forward after the user path is proven, and say so in the proof.
@@ -92,7 +92,7 @@ It kills only the process group this skill started on that port and removes `.ve
 ## Gotchas
 
 - The UI runs the simulation in the page. At 30 days a second, a slow day costs frame rate. Use `advance` for long fast-forwards.
-- Foreign force badge labels are rounded estimates, foreign forces show only where the player can see, and foreign regions hide their mood, food and output. A missing row is fog, not a bug. Read results about other nations in `Watch the world`.
+- Foreign force badge labels are rounded estimates: two significant figures next to your land or forces, one significant figure and drawn faint where only imaging satellites see (yours or an ally's; China, Japan and South Korea have them, Taiwan and North Korea do not). Foreign forces show only where the player can see, and foreign regions hide their mood, food and output. A missing row is fog, not a bug. Read results about other nations in `Watch the world`.
 - A drag starts only on the player's own badge or on a region holding the player's forces. Anywhere else, a drag pans the map.
 - A drag onto a nation at peace opens the ring, which pauses the clock and offers the act of war, a gift, or Cancel. A drag onto a nation already at war, or an air wing onto enemy forces at sea, orders at once. A drag onto an ally's ground is always a move.
 - The player's nation runs its own war habits (reserves, retakes, air support, sorties) wherever the player has not ordered. Only peace and aid wait for the player. Expect habit arrows and strikes beside yours.

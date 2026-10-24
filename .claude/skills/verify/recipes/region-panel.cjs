@@ -1,4 +1,5 @@
-// Click a region on the map, read its panel, open a why-chain, and check fog on a foreign region.
+// Click a region on the map, read its panel, open a why-chain, and check fog on foreign regions:
+// China sees Taiwan from orbit as rough counts, and Taiwan, with no satellites, sees nothing inland.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   await game(() => window.game.zoomTo('Shanghai', 60));
@@ -22,4 +23,11 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('foreign panel:', foreign.replace(/\n/g, ' | '));
   assert(/Taipei/.test(foreign) && !/Public mood/.test(foreign), 'foreign region hides inner state');
   await shot('foreign');
+  const rough = foreign.match(/Taiwan forces\s+about ([\d.]+)(k|m) troops/);
+  assert(rough && /^[1-9]0*$/.test(rough[1]), 'China sees Taiwan\'s troops from orbit, to one significant figure');
+  await page.selectOption('#who', { label: 'Play Taiwan' });
+  await game(() => window.game.select('Chengdu'));
+  const blind = await game(() => window.game.panelText());
+  log('Taiwan on Chengdu:', blind.replace(/\n/g, ' | '));
+  assert(/Chengdu/.test(blind) && !/China forces/.test(blind), 'Taiwan, with no imaging satellites, cannot see the forces inland in China');
 };

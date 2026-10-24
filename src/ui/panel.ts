@@ -50,7 +50,7 @@ export function panelHtml(sim: Sim, seen: Uint8Array, r: number, whyFor: number)
     if (t + sh + pl <= 0) continue;
     const mine = o === sim.player || sim.player < 0;
     if (!mine && !visible) continue;
-    const seenAs = (x: number) => (mine ? x : estimate(x));
+    const seenAs = (x: number) => (mine ? x : estimate(x, seen[r]));
     const arms = ([[t, 'troops'], [sh, 'navy'], [pl, 'air']] as const).filter(([x]) => seenAs(x) >= 1).map(([x, name]) => `${fmt(seenAs(x))} ${name}`);
     if (!arms.length) continue;
     rows.push({ label: `${g.owners[o].name} forces`, value: `${mine ? '' : 'about '}${arms.join(', ')}`, cell: base });

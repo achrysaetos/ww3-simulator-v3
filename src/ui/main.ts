@@ -6,7 +6,7 @@ import geometryUrl from '../../data-build/out/geometry.json?url';
 import { createSim, type Sim } from '../engine/sim';
 import type { RawWorld } from '../engine/snapshot';
 import { FORCE, SETTING, STANCE, forceCell, type World } from '../engine/world';
-import { sight } from '../engine/knowledge';
+import { SIGHT, sight } from '../engine/knowledge';
 import type { DayReport } from '../engine/report';
 import type { Act, Arm, Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
@@ -208,7 +208,7 @@ class Game {
     const arm = ARMS.find((k) => a[forceCell(g, r, p, ARM_FORCE[k])] > 0);
     if (!arm) return null;
     const [x, y] = this.shapes.centre[r];
-    return { owner: p, arm, regions: [r], total: a[forceCell(g, r, p, ARM_FORCE[arm])], x, y, sx: px, sy: py, radius: 0, tucked: false };
+    return { owner: p, arm, regions: [r], total: a[forceCell(g, r, p, ARM_FORCE[arm])], sight: SIGHT.own, x, y, sx: px, sy: py, radius: 0, tucked: false };
   }
 
   /**
@@ -449,7 +449,7 @@ class Game {
         ctx.stroke(this.shapes.paths[this.hover]);
       }
     }
-    drawLabels(ctx, g, this.shapes.centre, this.k, px);
+    drawLabels(ctx, g, this.shapes.centre, this.k, px, this.groups);
   }
 
   // ------------------------------------------------------------ details on demand

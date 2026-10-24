@@ -1,6 +1,6 @@
 # Region panel and why-chains
 
-Clicking a region opens a panel with what the player's nation knows about it. The heading is the region and the line below is `<province> · <holder>`, or `Sea zone`. For its own regions, and for every region in `Watch the world`, it covers people, public mood, food and energy in store in days, output as a share of capacity, and output per year. Forces show one row per nation: exact for your own, `about N` for foreign forces, and foreign forces only where your nation can see. Where nothing shows, it reads `Your nation cannot see here.` or `Nothing here.`. Clicking a row opens the why-chain, a few plain sentences that trace why the number moved, and clicking it again closes it. Changes from uprisings under occupation and people fleeing fighting or hunger show up here, in the people and forces rows' why-chains. The panel refreshes every tick of the clock.
+Clicking a region opens a panel with what the player's nation knows about it. The heading is the region and the line below is `<province> · <holder>`, or `Sea zone`. For its own regions, and for every region in `Watch the world`, it covers people, public mood, food and energy in store in days, output as a share of capacity, and output per year. Forces show one row per nation: exact for your own, `about N` for foreign forces (two significant figures up close, one where only satellites see), and foreign forces only where your nation can see. Where nothing shows, it reads `Your nation cannot see here.` or `Nothing here.`. Clicking a row opens the why-chain, a few plain sentences that trace why the number moved, and clicking it again closes it. Changes from uprisings under occupation and people fleeing fighting or hunger show up here, in the people and forces rows' why-chains. The panel refreshes every tick of the clock.
 
 ## Sub-features
 
@@ -25,6 +25,7 @@ Preconditions:
 - **Open own region.** Zoom to Shanghai and click it. Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/region-panel.cjs`. The panel shows `Shanghai`, `Public mood` and `Food in store`.
 - **Why-chain.** Click the `Food in store` row. A `.why` box appears under the row with at least one sentence.
 - **Foreign region.** Click Taipei. The panel shows `Taipei · Taiwan` (Taipei's province is also Taipei) and `People`, but no `Public mood`, and `You are at peace with Taiwan.`.
+- **Sight from orbit.** The same Taipei panel reads `Taiwan forces  about N troops` with N to one significant figure, since China sees Taiwan only by satellite. The recipe then plays Taiwan and selects Chengdu: the panel shows people but no `China forces` row, since Taiwan has no imaging satellites.
 - **Proof.** The run's screenshots `zoomed`, `why-open` and `foreign`, and the panel text in `log.txt`.
 
 ## Gotchas

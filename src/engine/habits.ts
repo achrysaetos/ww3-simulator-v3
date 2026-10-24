@@ -104,8 +104,8 @@ class View {
           this.friends[r] += raw;
           this.friendTroops[r] += this.s.amount[forceCell(this.g, r, b, FORCE.troops)];
         } else if (this.s.stance[owner * O + b] === STANCE.war && this.seen[r]) {
-          this.enemies[r] += estimate(raw);
-          this.enemyTroops[r] += estimate(this.s.amount[forceCell(this.g, r, b, FORCE.troops)]);
+          this.enemies[r] += estimate(raw, this.seen[r]);
+          this.enemyTroops[r] += estimate(this.s.amount[forceCell(this.g, r, b, FORCE.troops)], this.seen[r]);
         }
       }
     }
@@ -143,7 +143,7 @@ class View {
     const O = this.g.owners.length;
     const planes = (x: number) => {
       let p = 0;
-      for (let b = 0; b < O; b++) if (this.s.stance[this.owner * O + b] === STANCE.war && this.seen[x]) p += estimate(this.s.amount[forceCell(this.g, x, b, FORCE.planes)]);
+      for (let b = 0; b < O; b++) if (this.s.stance[this.owner * O + b] === STANCE.war && this.seen[x]) p += estimate(this.s.amount[forceCell(this.g, x, b, FORCE.planes)], this.seen[x]);
       return p;
     };
     let d = planes(r);

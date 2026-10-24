@@ -303,10 +303,25 @@ def owners() -> list[dict]:
         if o["id"] in RESERVISTS:
             o["facts"]["reservists"] = {"value": RESERVISTS[o["id"]], "unit": "people", "label": "sourced",
                                         "source": "IISS Military Balance as reported on Wikipedia's list of countries by military personnel, reserve personnel (read 2026-10-24)"}
+        if o["id"] in IMAGING_SATELLITES:
+            o["facts"]["imagingSatellites"] = {"value": 1, "unit": "yes", "label": "sourced", "source": IMAGING_SATELLITES[o["id"]]}
     return out
 
 
 RESERVISTS = {"CHN": 510_000, "TWN": 1_657_000, "JPN": 55_900, "KOR": 3_100_000, "PRK": 600_000}
+
+# Nations that ran their own military or government imaging satellites on 1 January 2025. North
+# Korea's Malligyong-1 (November 2023) is left out: South Korea's military judged it was not working.
+IMAGING_SATELLITES = {
+    "USA": "UCS Satellite Database (2023): NRO KH-11 and radar constellations",
+    "CHN": "UCS Satellite Database (2023): Yaogan series, over 100 satellites",
+    "RUS": "UCS Satellite Database (2023): Persona, Bars-M and Kondor-FKA",
+    "JPN": "UCS Satellite Database (2023): Information Gathering Satellites (IGS)",
+    "KOR": "Korea's 425 Project: three military reconnaissance satellites launched by December 2024",
+    "IND": "UCS Satellite Database (2023): Cartosat and RISAT series",
+    "EUU": "UCS Satellite Database (2023): France CSO, Germany SARah, Italy COSMO-SkyMed",
+    "PAK": "UCS Satellite Database (2023): PRSS-1 (2018)",
+}
 
 
 # UN M49 codes for the nations in play; the European Union is the sum of its members.
