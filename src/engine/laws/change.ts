@@ -16,7 +16,7 @@ export function changeLaws(g: Geography, s: State, P: Params, prev: DayReport, r
     const m = moodPer(s, r);
     const hunger = 1 - prev.foodMet[r];
     const trend = nation >= 0 ? g.popTrend[nation] : 0;
-    const dPeople = pp * trend - pp * hunger * P.famine;
+    const dPeople = pp * trend - pp * P.famine * hunger ** P.famineCurve;
     rx.begin(LAW.people, r, dPeople, hunger > 0.01 ? packLimit(LIMIT.hunger, r) : packLimit(LIMIT.trend, o));
     rx.term(cell(r, KIND.people), 1);
     rx.term(cell(r, KIND.mood), m);

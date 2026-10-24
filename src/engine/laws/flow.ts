@@ -73,7 +73,8 @@ export function flowLaws(g: Geography, s: State, P: Params, report: DayReport, r
     const normal = (k: Kind) => Math.max(0, (k === KIND.food ? g.needFood[o] - g.homeFood[o] : g.needEnergy[o] - g.homeEnergy[o])) / laneCount[o];
     for (const k of [KIND.food, KIND.energy] as const) {
       const perLane = laneOpenSum[o] > 0 ? wanted(k) / laneOpenSum[o] : 0;
-      const rate = open * Math.min(perLane, normal(k) * P.laneHeadroom);
+      // Shippers and their insurers shun a contested lane, so what it can carry shrinks with how open it is.
+      const rate = open * Math.min(perLane, normal(k) * P.laneHeadroom * open);
       if (rate <= 0) continue;
       const limit = open < 0.999 ? packLimit(LIMIT.lane, lane.id) : packLimit(LIMIT.stock, o);
       rx.begin(LAW.import, lane.to, rate, limit);

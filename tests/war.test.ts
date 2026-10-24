@@ -27,6 +27,16 @@ describe('a blockade', () => {
     const reports = sim.advance(21);
     expect(reports[reports.length - 1].exportAccess[twn]).toBeLessThan(0.3);
   }, 30_000);
+
+  it('drains Taiwan\'s energy stocks: shippers will not run a mostly closed lane at double volume', () => {
+    const { sim, chn, twn, id } = china();
+    const g = sim.world.geo, s = sim.world.state;
+    const energy = () => g.regions.reduce((a, r) => a + (s.holder[r.id] === twn && r.kind === 'land' ? s.amount[cell(r.id, KIND.energy)] : 0), 0);
+    const e0 = energy();
+    for (const port of ['Quanzhou', 'Shanghai', 'Guangzhou']) sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id(port), coast: id('Kaohsiung') } });
+    sim.advance(90);
+    expect(energy() / e0).toBeLessThan(0.75);
+  }, 60_000);
 });
 
 describe('peace', () => {

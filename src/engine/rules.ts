@@ -15,7 +15,8 @@ const p = (value: number, label: Label, note: string): ParamDef => ({ value, lab
 export const PARAM_DEFS = {
   // Convert
   moodWork: p(0.5, 'guess', 'how much output falls as mood falls: output scales by 1 - moodWork * (0.6 - mood) / 0.6'),
-  famine: p(0.004, 'guess', 'share of people who die per day with no food at all (about 1 in 250)'),
+  famine: p(0.015, 'guess', 'share of people who die per day with no food at all; with famineCurve, fitted to the Dutch Hunger Winter (about half of need, 0.4% dead in six months) and the siege of Leningrad (about a fifth of need, near 0.15% a day at its worst)'),
+  famineCurve: p(9, 'guess', 'how steeply deaths rise as the food shortfall deepens: a rationed nation short of a third of its food loses almost no one'),
 
   // Change over time
   moodTauDays: p(30, 'guess', 'days for public mood to settle toward its target'),
@@ -35,7 +36,7 @@ export const PARAM_DEFS = {
   // Flow
   marketShare: p(0.5, 'guess', 'share of the gap to an even spread of days of supply closed per day inside a supply network'),
   restockDays: p(60, 'guess', 'days a nation takes to rebuild its stocks to target by importing'),
-  laneHeadroom: p(2.0, 'guess', 'how much more than its normal share one sea lane can carry when others are cut'),
+  laneHeadroom: p(2.0, 'guess', 'how much more than its normal share a fully open sea lane can carry when others are cut; a contested lane carries less in proportion to how open it is'),
   navalFloor: p(1500, 'guess', 'naval personnel-equivalents of escort that a blockade must overcome even with no navy present'),
 
   // Contest
