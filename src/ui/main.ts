@@ -8,7 +8,7 @@ import type { RawWorld } from '../engine/snapshot';
 import { FORCE, SETTING, STANCE, forceCell, type World } from '../engine/world';
 import { sight } from '../engine/knowledge';
 import type { DayReport } from '../engine/report';
-import type { Arm } from '../engine/orders';
+import type { Act, Arm, Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { ARMS, ARM_FORCE, drawBadges, groupForces, type Group } from './badges';
 import { SEA, drawIntents, drawLabels, drawWar, regionFill } from './paint';
@@ -45,6 +45,9 @@ class Game {
   private seen: Uint8Array;
   private dirty = true;
   private readonly offersSeen = new Set<number>();
+  /** The player's stance toward each nation, and whether each trades with the player, as last told. */
+  private stanceSeen = new Int8Array(0);
+  private cutSeen = new Uint8Array(0);
 
   constructor(private readonly sim: Sim, geometry: Geometry, private readonly raw: RawWorld) {
     this.shapes = buildShapes(sim.world.geo, geometry);
@@ -148,6 +151,7 @@ class Game {
     who.addEventListener('change', () => {
       this.sim.player = Number(who.value);
       this.seen = sight(this.sim.world, this.sim.player);
+      this.syncRelations();
       this.dirty = true;
       this.renderPanel();
     });
@@ -155,7 +159,29 @@ class Game {
     const closeHelp = () => { help.hidden = true; };
     help.querySelector('.close')!.addEventListener('click', closeHelp);
     document.getElementById('help-go')!.addEventListener('click', closeHelp);
+    this.syncRelations();
     this.setSpeed(0);
+  }
+
+  /**
+   * An order of the player's own. Its own toast names the war it starts; allies of the target who
+   * join that war get one more.
+   */
+  private will(act: Act): Issued {
+    const res = this.sim.order({ owner: this.sim.player, origin: 'will', act });
+    const s = this.sim.world.state, g = this.sim.world.geo, p = this.sim.player, O = g.owners.length;
+    const target = 'to' in act ? s.holder[act.to] : 'coast' in act ? s.holder[act.coast] : -1;
+    for (let b = 0; b < O; b++) {
+      if (b !== target && this.stanceSeen[b] !== STANCE.war && s.stance[p * O + b] === STANCE.war) this.toast(`${g.owners[b].name} is at war with you too.`);
+    }
+    this.syncRelations();
+    return res;
+  }
+
+  private syncRelations() {
+    const s = this.sim.world.state, p = this.sim.player, O = this.sim.world.geo.owners.length;
+    this.stanceSeen = p < 0 ? new Int8Array(0) : s.stance.slice(p * O, p * O + O);
+    this.cutSeen = p < 0 ? new Uint8Array(0) : Uint8Array.from({ length: O }, (_, b) => s.embargo[b * O + p]);
   }
 
   private setSpeed(days: number) {
@@ -234,7 +260,7 @@ class Game {
     const g = this.sim.world.geo;
     let sent = 0, reason = '', note = '';
     for (const r of from) {
-      const res = this.sim.order({ owner: this.sim.player, origin: 'will', act: { verb: 'strike', from: r, to } });
+      const res = this.will({ verb: 'strike', from: r, to });
       if (res.ok) { sent++; note ||= res.note; } else reason ||= res.reason;
     }
     if (sent) this.toast(`Air wings striking ${g.regions[to].name} every day${note ? `: ${note}` : ''}.`);
@@ -246,7 +272,7 @@ class Game {
     const g = this.sim.world.geo;
     let sent = 0, reason = '', note = '';
     for (const r of from) {
-      const res = this.sim.order({ owner: this.sim.player, origin: 'will', act: { verb: 'blockade', from: r, coast } });
+      const res = this.will({ verb: 'blockade', from: r, coast });
       if (res.ok) { sent++; note ||= res.note; } else reason ||= res.reason;
     }
     if (sent) this.toast(`Fleet sailing to blockade ${g.owners[this.sim.world.state.holder[coast]].name}: ${note}.`);
@@ -259,7 +285,7 @@ class Game {
     const g = this.sim.world.geo;
     let sent = 0, reason = '', note = '';
     for (const r of from) {
-      const res = this.sim.order({ owner: this.sim.player, origin: 'will', act: { verb, from: r, to, share: 1, arm } });
+      const res = this.will({ verb, from: r, to, share: 1, arm });
       if (res.ok) { sent++; note ||= res.note ?? ''; } else reason ||= res.reason;
     }
     const left = sent < from.length ? ` ${from.length - sent} of ${from.length} places could not go: ${reason}.` : '';
@@ -332,7 +358,18 @@ class Game {
           if (this.speed > 1) this.setSpeed(1);
         }
         if (offer) this.offersSeen.add(b); else this.offersSeen.delete(b);
+        const name = g.owners[b].name, stance = s.stance[p * O + b], cut = s.embargo[b * O + p];
+        if (b !== p && stance !== this.stanceSeen[b]) {
+          if (stance === STANCE.war) this.toast(`${name} is at war with you.`);
+          else if (this.stanceSeen[b] === STANCE.war) this.toast(`Peace with ${name}.`);
+          if (this.speed > 1) this.setSpeed(1);
+        }
+        if (b !== p && cut !== this.cutSeen[b]) {
+          this.toast(cut ? `${name} stopped trading with you.` : `${name} trades with you again.`);
+          if (this.speed > 1) this.setSpeed(1);
+        }
       }
+      this.syncRelations();
     }
     for (const it of rep.ended) {
       if (it.owner !== p || it.origin !== 'will') continue;
@@ -441,14 +478,14 @@ class Game {
     }
     panel.querySelector<HTMLButtonElement>('button[data-peace]')?.addEventListener('click', (e) => {
       const b = Number((e.currentTarget as HTMLButtonElement).dataset.peace);
-      const res = this.sim.order({ owner: this.sim.player, origin: 'will', act: { verb: 'peace', with: b } });
+      const res = this.will({ verb: 'peace', with: b });
       this.toast(res.ok ? `${capitalise(res.note)}.` : `Cannot make peace: ${res.reason}.`);
       this.renderPanel();
       this.dirty = true;
     });
     panel.querySelector<HTMLButtonElement>('button[data-trade]')?.addEventListener('click', (e) => {
       const el = e.currentTarget as HTMLButtonElement, b = Number(el.dataset.trade), open = el.dataset.open === '1';
-      const res = this.sim.order({ owner: this.sim.player, origin: 'will', act: { verb: 'trade', with: b, open } });
+      const res = this.will({ verb: 'trade', with: b, open });
       const name = this.sim.world.geo.owners[b].name;
       this.toast(res.ok ? `${open ? 'Trading again with' : 'Stopped trading with'} ${name}: ${res.note}.` : `Cannot change trade with ${name}: ${res.reason}.`);
       this.renderPanel();
@@ -458,7 +495,7 @@ class Game {
       el.addEventListener('change', () => {
         const k = Number(el.dataset.setting);
         const v = Number(el.value) * (k === SETTING.militaryBudget ? baseMilitary(this.sim, this.sim.player) : 1);
-        this.sim.order({ owner: this.sim.player, origin: 'will', act: { verb: 'change', setting: k, value: v } });
+        this.will({ verb: 'change', setting: k, value: v });
         this.toast(`Changed ${el.dataset.name}.`);
       });
     }
