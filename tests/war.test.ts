@@ -420,3 +420,17 @@ describe('reservists and sanctions, by who started it', () => {
     expect(s.embargo[usa * O + chn]).toBe(0);
   }, 30_000);
 });
+
+describe('supply', () => {
+  it('keeps a force on its own ground ready and lets one out of reach of friendly ground run down', () => {
+    const { sim, twn, id } = china();
+    const g = sim.world.geo, s = sim.world.state, O = g.owners.length;
+    const home = id('Taipei'), away = id('Changsha');
+    s.amount[forceCell(g, away, twn, FORCE.troops)] = 5000;
+    const reports = sim.advance(60);
+    expect(reports[59].supplied[home * O + twn]).toBe(1);
+    expect(reports[59].supplied[away * O + twn]).toBe(sim.params.forage);
+    expect(s.readiness[away * O + twn]).toBeLessThan(0.4);
+    expect(s.readiness[home * O + twn]).toBeGreaterThan(0.8);
+  }, 30_000);
+});

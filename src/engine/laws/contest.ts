@@ -325,15 +325,9 @@ export function captures(g: Geography, s: State, P: Params, intents: Intent[], r
   }
 }
 
-export function readinessDrift(g: Geography, s: State, P: Params) {
-  const O = g.owners.length;
-  for (let r = 0; r < g.regions.length; r++) {
-    const supplied = g.regions[r].kind === 'land' ? Math.min(1, s.amount[cell(r, KIND.energy)] > 0 ? 1 : 0.5) : 0.9;
-    for (let o = 0; o < O; o++) {
-      const i = r * O + o;
-      s.readiness[i] += (Math.min(0.9, 0.9 * supplied) - s.readiness[i]) / P.readinessTauDays;
-    }
-  }
+/** Readiness settles toward how well each force was supplied today. */
+export function readinessDrift(s: State, P: Params, supplied: Float64Array) {
+  for (let i = 0; i < s.readiness.length; i++) s.readiness[i] += (0.9 * supplied[i] - s.readiness[i]) / P.readinessTauDays;
 }
 
 /**

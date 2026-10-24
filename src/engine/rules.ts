@@ -61,6 +61,15 @@ export const PARAM_DEFS = {
   planeWeight: p(2.0, 'guess', 'strength per air force member, relative to a soldier'),
   liftPerShip: p(0.1, 'guess', 'troops one naval crew member can carry across a sea zone in one wave; China\'s amphibious fleet is usually put at one or two divisions, about 20 to 40 thousand troops, per wave'),
 
+  // Supply
+  foodPerMember: p(1, 'guess', 'person-days of food each soldier, sailor or airman eats a day, drawn where they are supplied; those at home are also counted among the people, a double count under 0.2%'),
+  fuelPerSoldier: p(4e-7, 'guess', 'TWh of fuel a soldier burns a day in combat; US forces in Iraq used some 15 to 22 gallons per soldier per day, aviation included'),
+  fuelPerSailor: p(2.4e-6, 'guess', 'TWh a naval crew member burns a day at sea; a destroyer of about 300 crew burns some 60 t of fuel a day under way'),
+  fuelPerAirman: p(1.2e-6, 'guess', 'TWh an air force member burns a day in combat, at about one sortie a day per 60 to 100 personnel'),
+  idleFuel: p(0, 'guess', 'share of combat fuel a force burns beyond the snapshot where it is not fighting; peacetime training and garrison use is already in each nation\'s sourced energy use'),
+  forage: p(0.25, 'guess', 'share of its needs a force cut off from friendly ground finds by living off the land and captured stocks'),
+  seaEndurance: p(0.8, 'guess', 'share of its needs a fleet out of reach of a friendly port still meets from its replenishment ships'),
+
   // Movement
   marchKmPerDay: p(25, 'guess', 'km a force advances per day through friendly or empty land'),
   roadPerDay: p(15000, 'guess', 'troops with their vehicles that one major road carries across a border in a day; a division takes about a day to pass a point'),

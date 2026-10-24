@@ -5,6 +5,7 @@
 //
 //   laws/convert   produce, farm, mine, eat, spend        (Leontief: the scarcest input binds)
 //   laws/flow      land links, coastal lanes, imports     (pressure: gap in days of supply)
+//   laws/supply    forces eat and burn fuel where they are supplied from
 //   laws/contest   battles on land and at sea, captures   (Lanchester, linear)
 //   laws/change    people, capacity trend, mood           (growth and relaxation)
 //   laws/sea       sea control and which lanes are open
@@ -24,6 +25,7 @@ import { peopleLaws } from './laws/people';
 import { flowLaws } from './laws/flow';
 import { battleLaws, captures, moveLaws, readinessDrift, strikeLaws } from './laws/contest';
 import { politics } from './laws/politics';
+import { createArmySupply, planSupply, readSupply, supplyLaws, type ArmySupply } from './laws/supply';
 
 export interface StepScratch {
   readonly rx: Reactions;
@@ -31,6 +33,7 @@ export interface StepScratch {
   readonly ratio: Float64Array;
   readonly causeMag: Float64Array;
   readonly touched: Int32Array;
+  readonly supply: ArmySupply;
   report: DayReport;
 }
 
@@ -41,6 +44,7 @@ export function createScratch(g: Geography, cells: number): StepScratch {
     ratio: new Float64Array(cells).fill(1),
     causeMag: new Float64Array(cells),
     touched: new Int32Array(cells),
+    supply: createArmySupply(g),
     report: snapshotReport(g),
   };
 }
@@ -60,16 +64,19 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   convertLaws(g, s, P, prev, report, rx);
   changeLaws(g, s, P, prev, rx);
   peopleLaws(g, s, P, prev, rx);
-  flowLaws(g, s, P, report, rx);
+  planSupply(g, s, P, sc.supply);
+  flowLaws(g, s, P, sc.supply, report, rx);
+  supplyLaws(g, sc.supply, rx);
   moveLaws(g, s, P, intents, rx);
   battleLaws(g, s, P, report, rx);
   strikeLaws(g, s, P, intents, report, rx);
 
   ration(g, s, sc);
+  readSupply(g, P, sc.supply, rx, report.supplied);
   apply(g, s, sc, causes);
   readCompletion(sc, report);
   captures(g, s, P, intents, report);
-  readinessDrift(g, s, P);
+  readinessDrift(s, P, report.supplied);
   politics(g, s, P, report);
   for (const it of live) {
     if (isLive(it)) continue;

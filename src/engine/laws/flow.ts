@@ -3,15 +3,17 @@ import { KIND, cell, type Geography, type Kind, type State } from '../world';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { people } from './shared';
+import type { ArmySupply } from './supply';
 
-function foodScale(g: Geography, s: State, r: number, o: number) {
-  return Math.max(1, people(s, r)) * g.foodTargetDays[o];
+// A region's share of the network's stocks counts the forces drawing on it, so supplies flow to the front.
+function foodScale(g: Geography, s: State, sup: ArmySupply, r: number, o: number) {
+  return Math.max(1, people(s, r) + sup.foodAt[r]) * g.foodTargetDays[o];
 }
-function energyScale(g: Geography, s: State, r: number, o: number) {
-  return Math.max(1e-6, s.amount[cell(r, KIND.capacity)] * g.energyPerDollar[o] + people(s, r) * g.energyPerPerson[o]) * g.energyTargetDays[o];
+function energyScale(g: Geography, s: State, sup: ArmySupply, r: number, o: number) {
+  return Math.max(1e-6, s.amount[cell(r, KIND.capacity)] * g.energyPerDollar[o] + people(s, r) * g.energyPerPerson[o] + sup.fuelAt[r]) * g.energyTargetDays[o];
 }
 
-export function flowLaws(g: Geography, s: State, P: Params, report: DayReport, rx: Reactions) {
+export function flowLaws(g: Geography, s: State, P: Params, sup: ArmySupply, report: DayReport, rx: Reactions) {
   const O = g.owners.length;
   // Within each connected supply network of a nation, food and energy flow toward the regions with
   // the fewest days of supply. A region cut off from the rest lives on what it holds.
@@ -24,16 +26,16 @@ export function flowLaws(g: Geography, s: State, P: Params, report: DayReport, r
     if (c < 0) continue;
     const o = s.holder[r];
     totStock[c * 2] += s.amount[cell(r, KIND.food)];
-    totScale[c * 2] += foodScale(g, s, r, o);
+    totScale[c * 2] += foodScale(g, s, sup, r, o);
     totStock[c * 2 + 1] += s.amount[cell(r, KIND.energy)];
-    totScale[c * 2 + 1] += energyScale(g, s, r, o);
+    totScale[c * 2 + 1] += energyScale(g, s, sup, r, o);
   }
   for (let r = 0; r < R; r++) {
     const c = net[r];
     if (c < 0) continue;
     const o = s.holder[r];
     const limit = packLimit(LIMIT.network, c);
-    for (const [k, scale, j] of [[KIND.food, foodScale(g, s, r, o), 0], [KIND.energy, energyScale(g, s, r, o), 1]] as const) {
+    for (const [k, scale, j] of [[KIND.food, foodScale(g, s, sup, r, o), 0], [KIND.energy, energyScale(g, s, sup, r, o), 1]] as const) {
       const fair = (totStock[c * 2 + j] / totScale[c * 2 + j]) * scale;
       const rate = P.marketShare * (fair - s.amount[cell(r, k)]);
       if (Math.abs(rate) < 1e-9) continue;

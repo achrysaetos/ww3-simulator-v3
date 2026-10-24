@@ -16,7 +16,7 @@ import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, forceCell, moodOf, seatHo
 const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 
 /** A game under way, with the helpers a persona plays through. */
-class Game {
+export class Game {
   readonly sim: Sim;
   readonly reports: DayReport[] = [];
   readonly notes: string[] = [];
