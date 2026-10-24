@@ -32,3 +32,19 @@ Three independent reviewers (two Opus, one Sonnet) read the work after commit ce
 ## Agreement
 
 All three found the gift recipient bug, the packed-limit bug, the endless take, and the aid drain on their own, which is the strongest signal. The fleet-overland bug came from one reviewer who ran a script over the real paths; it was confirmed and fixed with a test.
+
+## Second round (counter-attacks, debt and taxes, redirects)
+
+Three reviewers (two Opus, one Sonnet) read the commits from 05f0e15 to dfb7fc6. Acted on:
+
+- **The war-budget habit overrode the player** (all three). It now runs only for nations the player does not inhabit, and it has hysteresis: it drops to peacetime past the debt tolerance and resumes only below half of it.
+- **Thin nations' drifting books counted as debt** (all three). `debtYears` now lives in `world.ts` and returns 0 for thin nations, so interest, mood and the budget habit agree.
+- **Staging and retake measured strength in different units** (two). Defence now compares troops with troops (`friendTroops` against `enemyTroops`), and a nation stages a counter-attack only if it could gather the needed troops from 60% of its army. RETAKE_ODDS went from 2.5 to 2 (guess). A new test fails before the fix: Taiwan retakes a Taichung held by 8k troops within 60 days.
+- **Reserves marched through enemy armies** (one). Defence now uses `findSafePath`, which never falls back to the route through enemy ground.
+- **A counter-attack was cut by the order cap and double-booked its garrisons** (one). A retake goes out whole beside the review's other orders, and its garrisons are committed so defence cannot send them elsewhere.
+- **Redirects cancelled whole combined orders** (three). A new order now takes only its own kinds of forces from an earlier one; the earlier order ends only if nothing is left or its troops would be left at sea without ships.
+- **Armies crossed nations at peace** (one). Ground forces no longer cross land of a nation they are at peace with, except the target. The safe route is used only when it is at most 1.5 times the shortest.
+- **The treasury paid for private capital** (two). Rebuilding is charged at the treasury's revenue share, and the test bounds the cost to the expected magnitude.
+- **Smaller items.** "No forces there to send" is checked before routing; the debt explanation no longer says every debt prints money.
+
+Noted, not done: defence calls the path search per candidate, so a large war runs slower (about 1.5 times, measured by one reviewer); the year gate is unaffected.

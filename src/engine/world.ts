@@ -149,6 +149,18 @@ export const ownerCount = (g: Geography) => g.owners.length;
 export const holderCount = (g: Geography) => g.regions.length + g.owners.length;
 export const seatHolder = (g: Geography, owner: number) => g.regions.length + owner;
 export const cell = (holder: number, kind: Kind) => holder * KINDS + kind;
+
+/** A nation's yearly output in the snapshot, the yardstick for its debt. */
+export const gdp0 = (g: Geography, o: number) => (g.revenueShare[o] > 0 ? (g.spend0[o] * 365) / g.revenueShare[o] : 0);
+
+/**
+ * What a nation owes, in years of its snapshot output; 0 while its treasury is in credit. Only
+ * nations modelled whole keep books that balance, so a thin one never owes.
+ */
+export function debtYears(g: Geography, s: State, o: number): number {
+  const y = gdp0(g, o), money = s.amount[cell(seatHolder(g, o), KIND.money)];
+  return g.owners[o].depth === 'deep' && y > 0 && money < 0 ? -money / y : 0;
+}
 export const forceBase = (g: Geography) => holderCount(g) * KINDS;
 export const forceCell = (g: Geography, region: number, owner: number, f: ForceKind) =>
   forceBase(g) + (region * g.owners.length + owner) * FORCE_KINDS + f;

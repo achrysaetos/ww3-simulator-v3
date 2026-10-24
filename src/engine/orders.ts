@@ -60,12 +60,26 @@ export type Issued =
 
 /** Shortest path by km that a group can travel: troops need land (or ships to carry them), ships need water or a port. */
 export function findPath(g: Geography, s: State, owner: number, from: number, to: number, arm: Arm = 'all'): number[] | null {
-  return route(g, s, owner, from, to, arm, true) ?? route(g, s, owner, from, to, arm, false);
+  const any = route(g, s, owner, from, to, arm, false);
+  if (!any) return null;
+  const safe = route(g, s, owner, from, to, arm, true);
+  return safe && safe.km <= SAFE_DETOUR * any.km ? safe.path : any.path;
 }
 
-/** Shortest route; a safe one keeps off land held by an enemy at war, except the destination. */
-function route(g: Geography, s: State, owner: number, from: number, to: number, arm: Arm, safe: boolean): number[] | null {
-  const O = g.owners.length;
+/** A route that keeps off land held by an enemy at war, except the destination, or null. */
+export function findSafePath(g: Geography, s: State, owner: number, from: number, to: number, arm: Arm = 'all'): number[] | null {
+  return route(g, s, owner, from, to, arm, true)?.path ?? null;
+}
+
+/** How much longer than the shortest route a way round enemy ground may be. A guess. */
+const SAFE_DETOUR = 1.5;
+
+/**
+ * Shortest route by km. Ground forces never cross land of a nation they are at peace with, other
+ * than their own, an ally's or the destination; a safe route also keeps off land held by an enemy.
+ */
+function route(g: Geography, s: State, owner: number, from: number, to: number, arm: Arm, safe: boolean): { path: number[]; km: number } | null {
+  const O = g.owners.length, target = s.holder[to];
   const kinds = ARM_KINDS[arm];
   const has = (f: number) => kinds.includes(f) && s.amount[forceCell(g, from, owner, f as 0 | 1 | 2)] > 0;
   const hasShips = has(FORCE.ships);
@@ -75,7 +89,11 @@ function route(g: Geography, s: State, owner: number, from: number, to: number, 
     const k = g.regions[r].kind;
     if (flying) return true;
     const h = s.holder[r];
-    if (safe && k === 'land' && r !== to && h >= 0 && s.stance[owner * O + h] === STANCE.war) return false;
+    if (k === 'land' && r !== to && h >= 0 && h !== owner) {
+      // The destination's holder counts as an enemy: an order to take its land starts the war.
+      const stance = h === target ? STANCE.war : s.stance[owner * O + h];
+      if (stance === STANCE.peace || (safe && stance === STANCE.war)) return false;
+    }
     if (k === 'sea') return hasShips;
     if (!hasTroops && hasShips) return r === to; // a fleet sails into port only at the end
     return true;
@@ -111,7 +129,7 @@ function route(g: Geography, s: State, owner: number, from: number, to: number, 
   if (dist[to] === Infinity) return null;
   const path: number[] = [];
   for (let v = to; v >= 0; v = prev[v]) path.push(v);
-  return path.reverse();
+  return { path: path.reverse(), km: dist[to] };
 }
 
 /**
@@ -131,8 +149,10 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       const recipient = s.holder[act.to];
       if (act.verb === 'give' && (recipient < 0 || recipient === order.owner)) return { ok: false, reason: 'nobody there to give to' };
       if (act.verb === 'give' && s.stance[order.owner * O + recipient] === STANCE.war) return { ok: false, reason: 'at war with them' };
+      const asked = act.arm ?? 'all';
+      if (ARM_KINDS[asked].every((f) => s.amount[forceCell(g, act.from, order.owner, f as 0 | 1 | 2)] <= 0)) return { ok: false, reason: 'no forces there to send' };
       // An army that cannot march there embarks on the ships in its port, if there are any.
-      let arm = act.arm ?? 'all';
+      let arm = asked;
       let path = findPath(g, s, order.owner, act.from, act.to, arm);
       if (!path && arm === 'army' && s.amount[forceCell(g, act.from, order.owner, FORCE.ships)] > 0) {
         arm = 'landing';
@@ -142,16 +162,20 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       if (!path && arm === 'army') return { ok: false, reason: 'no ships there to carry the troops across the water' };
       if (!path) return { ok: false, reason: 'no route the force can travel' };
       let redirected = -1;
-      // A player's order redirects forces already on the way from the same place: a habit order
-      // gives way to it, and so does an earlier order of the player's when this one sends all of
-      // the same kind of forces.
+      // A player's order redirects forces already on the way from the same place. A habit order
+      // gives way to it whole. An earlier order of the player's, when this one sends all of a kind,
+      // loses those forces, and ends if nothing is left or its troops would be left without ships.
       for (const it of intents) {
         if (it.owner !== order.owner || it.status !== 'moving' || it.path[it.at] !== act.from || order.origin !== 'will') continue;
-        if (it.origin === 'habit' || (share >= 1 && ARM_KINDS[arm].some((f) => it.carry[f] > 0))) {
-          it.status = 'cancelled';
-          it.reason = 'replaced by a new order';
-          if (it.origin === 'will') redirected = it.path[it.path.length - 1];
+        if (it.origin === 'will') {
+          if (share < 1 || !ARM_KINDS[arm].some((f) => it.carry[f] > 0)) continue;
+          for (const f of ARM_KINDS[arm]) it.carry[f] = 0;
+          const stranded = it.carry[FORCE.troops] > 0 && it.carry[FORCE.ships] <= 0 && it.path.slice(it.at).some((r) => g.regions[r].kind === 'sea');
+          if (it.carry.some((x) => x > 0) && !stranded) continue;
+          redirected = it.path[it.path.length - 1];
         }
+        it.status = 'cancelled';
+        it.reason = 'replaced by a new order';
       }
       let note = act.verb === 'give' ? `${g.owners[recipient].name} takes them on arrival` : redirected >= 0 ? `redirected from ${g.regions[redirected].name}` : '';
       if (act.verb === 'take') {

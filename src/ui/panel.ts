@@ -2,8 +2,7 @@
 // that has one, and the nation-level controls that belong there (settings at home, peace abroad).
 
 import type { Sim } from '../engine/sim';
-import { KIND, SETTING, SETTINGS, STANCE, cell, forceCell, moodOf, seatHolder } from '../engine/world';
-import { debtYears } from '../engine/laws/shared';
+import { KIND, SETTING, SETTINGS, STANCE, cell, debtYears, forceCell, moodOf, seatHolder } from '../engine/world';
 import { estimate } from '../engine/knowledge';
 import { why } from '../engine/why';
 

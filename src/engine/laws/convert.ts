@@ -1,8 +1,8 @@
 import { type Params } from '../rules';
-import { FORCE_KINDS, KIND, SETTING, cell, forceCell, seatHolder, type Geography, type State } from '../world';
+import { FORCE_KINDS, KIND, SETTING, cell, debtYears, forceCell, gdp0, seatHolder, type Geography, type State } from '../world';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
-import { debtYears, gdp0, moodPer, people, setting } from './shared';
+import { moodPer, people, setting } from './shared';
 
 export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, report: DayReport, rx: Reactions) {
   const R = g.regions.length;
@@ -53,8 +53,7 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
       rx.term(cell(seatHolder(g, o), KIND.money), -1);
     }
     if (extra > 0) raiseForces(g, s, P, o, extra, rx);
-    // Only nations modelled whole have a treasury that balances; a thin one's books are not kept.
-    const debt = g.owners[o].depth === 'deep' ? debtYears(g, s, o) : 0;
+    const debt = debtYears(g, s, o);
     if (debt > 0) {
       rx.begin(LAW.interest, seatHolder(g, o), (debt * gdp0(g, o) * (P.interestRate + P.riskPremium * debt)) / 365, packLimit(LIMIT.debt, o));
       rx.term(cell(seatHolder(g, o), KIND.money), -1);

@@ -1,8 +1,8 @@
 import { type Params } from '../rules';
-import { KIND, SETTING, cell, type Geography, type State } from '../world';
+import { KIND, SETTING, cell, debtYears, type Geography, type State } from '../world';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
-import { debtYears, inNationAtWar, isOccupied, moodPer, people, setting } from './shared';
+import { inNationAtWar, isOccupied, moodPer, people, setting } from './shared';
 
 export function changeLaws(g: Geography, s: State, P: Params, prev: DayReport, rx: Reactions) {
   const O = g.owners.length;

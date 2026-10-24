@@ -1,10 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
-import { findPath } from '../src/engine/orders';
+import { findPath, findSafePath } from '../src/engine/orders';
 import type { RawWorld } from '../src/engine/snapshot';
-import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, forceCell, moodOf, seatHolder } from '../src/engine/world';
-import { gdp0 } from '../src/engine/laws/shared';
+import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, forceCell, gdp0, moodOf, seatHolder } from '../src/engine/world';
 
 const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 
@@ -209,10 +208,17 @@ describe('an occupied city', () => {
 
   it('is marched around, not through, when there is a way around', () => {
     const { twn, id, g, s, r } = occupy();
-    const path = findPath(g, s, twn, id('Chiayi'), id('Zhubei'), 'army');
+    const path = findSafePath(g, s, twn, id('Chiayi'), id('Zhubei'), 'army');
     expect(path).not.toBeNull();
     expect(path).not.toContain(r);
   });
+
+  it('is retaken when its nation can gather the odds', () => {
+    const { sim, s, r, chn, twn, g } = occupy();
+    s.amount[forceCell(g, r, chn, FORCE.troops)] = 8_000;
+    sim.advance(60);
+    expect(s.holder[r]).toBe(twn);
+  }, 30_000);
 
   it('draws reserves to its edges even with an enemy fleet offshore', () => {
     const { sim, chn, twn, id, g, s, r } = occupy();
@@ -250,8 +256,27 @@ describe('the treasury', () => {
     calm.sim.advance(10);
     struck.sim.advance(10);
     const lostRevenue = 10 * 0.5 * g.regions[taipei].output0 * g.revenueShare[struck.twn];
-    expect(money(calm.sim, calm.twn) - money(struck.sim, struck.twn)).toBeGreaterThan(2 * lostRevenue);
+    // Lost taxes plus the public share of rebuilding: about 0.4% of the gap a day at three years of output.
+    const ratio = (money(calm.sim, calm.twn) - money(struck.sim, struck.twn)) / lostRevenue;
+    expect(ratio).toBeGreaterThan(4);
+    expect(ratio).toBeLessThan(7);
   });
+
+  it('keeps no books for a nation modelled only in part', () => {
+    const { sim } = china();
+    const g = sim.world.geo, rus = g.owners.findIndex((o) => o.iso === 'RUS');
+    sim.world.state.amount[cell(seatHolder(g, rus), KIND.money)] = -gdp0(g, rus);
+    expect(debtYears(g, sim.world.state, rus)).toBe(0);
+  });
+
+  it('leaves the player\'s war budget to the player', () => {
+    const { sim, chn, id } = china();
+    sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id('Quanzhou'), coast: id('Kaohsiung') } });
+    const base = (sim.world.geo.owners[chn].facts.militaryUsd?.value ?? 0) / 365;
+    sim.order({ owner: chn, origin: 'will', act: { verb: 'change', setting: SETTING.militaryBudget, value: 3 * base } });
+    sim.advance(14);
+    expect(sim.world.state.setting[chn * SETTINGS + SETTING.militaryBudget]).toBeCloseTo(3 * base);
+  }, 30_000);
 
   it('collects more from higher taxes, at a cost in mood', () => {
     const calm = china(), taxed = china();

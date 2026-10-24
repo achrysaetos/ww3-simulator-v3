@@ -99,7 +99,7 @@ export function why(w: World, P: Params, causes: Causes, report: DayReport, inte
         steps.push({ text: `${g.owners[lim.index].name} taxes more than its people are used to.` });
         break;
       case LIMIT.debt:
-        steps.push({ text: `${g.owners[lim.index].name} is in debt: it pays interest, and once lenders balk it prints money and prices rise.` });
+        steps.push({ text: `${g.owners[lim.index].name} is in debt and pays interest on it. Past what lenders will take, it prints money and prices rise.` });
         break;
       case LIMIT.stock:
         steps.push({ text: `${g.owners[lim.index].name} is buying abroad to cover what it does not make and to keep its stocks full.` });

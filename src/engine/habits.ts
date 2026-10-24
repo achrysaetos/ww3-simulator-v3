@@ -7,11 +7,11 @@
 // nation arms a partner that is at war.
 
 import { estimate, sight } from './knowledge';
-import { debtYears, distanceKm } from './laws/shared';
+import { distanceKm } from './laws/shared';
 import type { Params } from './rules';
 import type { DayReport } from './report';
-import { findPath, type Intent, type Order } from './orders';
-import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, forceCell, type Geography, type State, type World } from './world';
+import { findSafePath, type Intent, type Order } from './orders';
+import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, forceCell, type Geography, type State, type World } from './world';
 
 // Every constant below is a guess: judgement about how governments behave, not data.
 
@@ -24,7 +24,9 @@ const RESERVE_SHARE = 0.5;
 /** Smallest group worth sending, in weighted strength; smaller garrisons stay put. */
 const MIN_SEND = 2000;
 /** Local odds a nation wants before it attacks to retake its land. */
-const RETAKE_ODDS = 2.5;
+const RETAKE_ODDS = 2;
+/** Share of a nation's whole army it will gather for one counter-attack. */
+const GATHER_SHARE = 0.6;
 /** Share of each neighbouring garrison that joins a counter-attack. */
 const ATTACK_SHARE = 0.8;
 /** Odds against it at which a navy still sails to break a blockade. */
@@ -52,14 +54,16 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
       continue;
     }
     const view = new View(w, o, intents, P);
+    // A counter-attack goes out whole, so it does not count against the review's other orders.
+    const attacks: Order[] = [];
+    retake(view, attacks);
     const mine: Order[] = [];
-    warBudget(w, o, P, mine);
-    retake(view, mine);
+    if (o !== player) warBudget(w, o, P, mine);
     defend(view, mine);
     breakBlockade(view, report, mine);
     airSupport(view, intents, mine);
     if (o !== player) peace(w, o, mine);
-    orders.push(...mine.slice(0, MAX_ORDERS));
+    orders.push(...attacks, ...mine.slice(0, MAX_ORDERS));
   }
   return orders;
 }
@@ -72,10 +76,13 @@ class View {
   /** Per region: own and allied strength (exact), and enemy strength (estimated, 0 where unseen). */
   readonly friends: Float64Array;
   readonly enemies: Float64Array;
-  /** Enemy troops (estimated): what can take ground, unlike ships offshore or planes overhead. */
+  /** Troops alone, own and allied (exact) and enemy (estimated): what takes and holds ground. */
+  readonly friendTroops: Float64Array;
   readonly enemyTroops: Float64Array;
   /** Regions whose forces a player's order is using; habits leave them alone. */
   readonly busy = new Set<number>();
+  /** Regions whose troops this review's counter-attack has already called on. */
+  readonly committed = new Set<number>();
   /** Strength already on its way to each region under a habit order. */
   readonly incoming = new Map<number, number>();
 
@@ -86,13 +93,16 @@ class View {
     this.seen = sight(w, owner);
     this.friends = new Float64Array(R);
     this.enemies = new Float64Array(R);
+    this.friendTroops = new Float64Array(R);
     this.enemyTroops = new Float64Array(R);
     for (let r = 0; r < R; r++) {
       for (let b = 0; b < O; b++) {
         const raw = this.raw(r, b);
         if (raw <= 0) continue;
-        if (b === owner || this.s.stance[owner * O + b] === STANCE.ally) this.friends[r] += raw;
-        else if (this.s.stance[owner * O + b] === STANCE.war && this.seen[r]) {
+        if (b === owner || this.s.stance[owner * O + b] === STANCE.ally) {
+          this.friends[r] += raw;
+          this.friendTroops[r] += this.s.amount[forceCell(this.g, r, b, FORCE.troops)];
+        } else if (this.s.stance[owner * O + b] === STANCE.war && this.seen[r]) {
           this.enemies[r] += estimate(raw);
           this.enemyTroops[r] += estimate(this.s.amount[forceCell(this.g, r, b, FORCE.troops)]);
         }
@@ -160,8 +170,10 @@ class View {
 function warBudget(w: World, o: number, P: Params, out: Order[]) {
   const base = (w.geo.owners[o].facts.militaryUsd?.value ?? 0) / 365;
   const now = w.state.setting[o * SETTINGS + SETTING.militaryBudget];
-  // Once lenders balk, the nation stops paying for more than its peacetime forces.
-  const want = debtYears(w.geo, w.state, o) < P.debtTolerance ? base * WAR_BUDGET : base;
+  // Once lenders balk the nation pays only for its peacetime forces, until its debt is well down.
+  const debt = debtYears(w.geo, w.state, o);
+  const raised = now > base * 1.01;
+  const want = debt > P.debtTolerance || (!raised && debt > P.debtTolerance / 2) ? base : base * WAR_BUDGET;
   if (base > 0 && Math.abs(now - want) > 0.01 * want) {
     out.push({ owner: o, origin: 'habit', act: { verb: 'change', setting: SETTING.militaryBudget, value: want } });
   }
@@ -182,7 +194,10 @@ function retake(v: View, out: Order[]) {
       str += v.own(n, FORCE.troops) * ATTACK_SHARE;
     });
     if (!from.length || str < RETAKE_ODDS * Math.max(v.enemies[r], 1)) continue;
-    for (const n of from) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'take', from: n, to: r, share: ATTACK_SHARE, arm: 'army' } });
+    for (const n of from) {
+      out.push({ owner: v.owner, origin: 'habit', act: { verb: 'take', from: n, to: r, share: ATTACK_SHARE, arm: 'army' } });
+      v.committed.add(n);
+    }
     v.incoming.set(r, str);
   }
 }
@@ -195,28 +210,32 @@ function occupiedHome(v: View): number[] {
 }
 
 /**
- * Friendly ground under threat gets reserves from the nearest garrisons with troops to spare that can
+ * Friendly ground under threat gets troops from the nearest garrisons with troops to spare that can
  * march there: up to half of each, and never so many that the garrison falls below its own threat.
- * Sending troops overseas is left to the player's will.
+ * Ground next to occupied home land also gathers enough for a counter-attack, if the nation could
+ * ever gather that many; otherwise it only holds. Sending troops overseas is left to the player.
  */
 function defend(v: View, out: Order[]) {
   const { g } = v;
   const threatened: { r: number; deficit: number }[] = [];
   const spare = new Map<number, number>();
-  // Ground next to occupied home land stages enough for a counter-attack, shared among its neighbours.
+  let army = 0;
+  for (let r = 0; r < g.regions.length; r++) if (v.friendlyGround(r)) army += v.own(r, FORCE.troops);
   const staging = new Map<number, number>();
   for (const occ of occupiedHome(v)) {
+    const needed = (RETAKE_ODDS * v.enemies[occ]) / ATTACK_SHARE;
+    if (needed > GATHER_SHARE * army) continue;
     const sides: number[] = [];
     v.eachNeighbour(occ, (n) => { if (v.friendlyGround(n)) sides.push(n); });
-    for (const n of sides) staging.set(n, (staging.get(n) ?? 0) + (RETAKE_ODDS * v.enemies[occ]) / ATTACK_SHARE / sides.length);
+    for (const n of sides) staging.set(n, (staging.get(n) ?? 0) + needed / sides.length);
   }
   for (let r = 0; r < g.regions.length; r++) {
     if (!v.friendlyGround(r)) continue;
     const need = Math.max(v.threat(r), staging.get(r) ?? 0);
-    const deficit = need - v.friends[r] - (v.incoming.get(r) ?? 0);
+    const deficit = need - v.friendTroops[r] - (v.incoming.get(r) ?? 0);
     if (deficit > 0) threatened.push({ r, deficit });
-    else if (!v.busy.has(r)) {
-      const free = Math.min(v.own(r, FORCE.troops) * RESERVE_SHARE, v.friends[r] - need);
+    else if (!v.busy.has(r) && !v.committed.has(r)) {
+      const free = Math.min(v.own(r, FORCE.troops) * RESERVE_SHARE, v.friendTroops[r] - need);
       if (free >= MIN_SEND) spare.set(r, free);
     }
   }
@@ -226,7 +245,7 @@ function defend(v: View, out: Order[]) {
     const near = [...spare.keys()].sort((a, b) => distanceKm(g, a, r) - distanceKm(g, b, r));
     for (const q of near) {
       if (left <= 0) break;
-      if (!findPath(g, v.s, v.owner, q, r, 'army')) continue;
+      if (!findSafePath(g, v.s, v.owner, q, r, 'army')) continue;
       const send = spare.get(q)!;
       out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', from: q, to: r, share: send / v.own(q, FORCE.troops), arm: 'army' } });
       spare.delete(q);

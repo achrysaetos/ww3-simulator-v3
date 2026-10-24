@@ -67,7 +67,7 @@ export const PARAM_DEFS = {
   rebuildPerDay: p(0.004, 'guess', 'share of lost output capacity rebuilt each day where the nation still rules'),
   rebuildMinGap: p(0.01, 'guess', 'share of trend capacity lost before rebuilding starts'),
   fleeFoodMet: p(0.8, 'guess', 'share of food need met below which people start to flee'),
-  rebuildCostYears: p(3, 'guess', 'years of output a rebuilt capacity costs, near the capital-output ratios of about 3 in national accounts'),
+  rebuildCostYears: p(3, 'guess', 'years of output a rebuilt capacity costs, near the capital-output ratios of about 3 in national accounts; the treasury pays its revenue share of it'),
   strikeFloor: p(0.3, 'guess', 'share of a region\'s normal output capacity too dispersed for air strikes to reach'),
   airDefence: p(0.03, 'guess', 'share of the smaller air force lost per day where one strikes and the other defends'),
   contestedKmPerDay: p(4, 'guess', 'km a force advances per day while fighting'),

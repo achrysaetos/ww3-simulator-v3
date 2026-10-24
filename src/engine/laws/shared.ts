@@ -1,5 +1,5 @@
 import { type Params } from '../rules';
-import { KIND, SETTINGS, STANCE, cell, forceCell, seatHolder, type Geography, type State } from '../world';
+import { KIND, SETTINGS, STANCE, cell, forceCell, type Geography, type State } from '../world';
 
 export const people = (s: State, r: number) => s.amount[cell(r, KIND.people)];
 export const moodPer = (s: State, r: number) => {
@@ -7,13 +7,6 @@ export const moodPer = (s: State, r: number) => {
   return pp > 0 ? s.amount[cell(r, KIND.mood)] / pp : 0;
 };
 export const setting = (s: State, o: number, k: number) => s.setting[o * SETTINGS + k];
-/** A nation's yearly output in the snapshot, the yardstick for its debt. */
-export const gdp0 = (g: Geography, o: number) => (g.revenueShare[o] > 0 ? (g.spend0[o] * 365) / g.revenueShare[o] : 0);
-/** What a nation owes, in years of its snapshot output; 0 while its treasury is in credit. */
-export function debtYears(g: Geography, s: State, o: number): number {
-  const y = gdp0(g, o), money = s.amount[cell(seatHolder(g, o), KIND.money)];
-  return y > 0 && money < 0 ? -money / y : 0;
-}
 export const atWar = (s: State, O: number, a: number, b: number) => s.stance[a * O + b] === STANCE.war;
 export const friendly = (s: State, O: number, a: number, b: number) => a === b || s.stance[a * O + b] === STANCE.ally;
 
