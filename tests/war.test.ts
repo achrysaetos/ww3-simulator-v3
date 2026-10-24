@@ -138,6 +138,7 @@ describe('a war budget', () => {
   it('raises new forces at home, no faster than a nation can train them', () => {
     const { sim, chn } = china();
     const gg = sim.world.geo, s = sim.world.state;
+    s.amount[cell(seatHolder(gg, chn), KIND.reservists)] = 0;
     const forces = () => gg.regions.reduce((a, r) => a + [0, 1, 2].reduce((b, f) => b + s.amount[forceCell(gg, r.id, chn, f as 0 | 1 | 2)], 0), 0);
     const start = forces();
     const base = gg.owners[chn].facts.militaryUsd!.value / 365;
@@ -146,6 +147,19 @@ describe('a war budget', () => {
     const grown = forces() / start - 1;
     expect(grown).toBeGreaterThan(0.01);
     expect(grown).toBeLessThan(30 * 0.001 * 1.05);
+  }, 30_000);
+
+  it('calls up reservists first, as many as the budget pays for', () => {
+    const { sim, twn } = china();
+    const gg = sim.world.geo, s = sim.world.state, pool = cell(seatHolder(gg, twn), KIND.reservists);
+    const troops = () => gg.regions.reduce((a, r) => a + s.amount[forceCell(gg, r.id, twn, FORCE.troops)], 0);
+    const start = troops(), reservists = s.amount[pool];
+    const base = gg.owners[twn].facts.militaryUsd!.value / 365;
+    sim.order({ owner: twn, origin: 'will', act: { verb: 'change', setting: SETTING.militaryBudget, value: base * 2 } });
+    sim.advance(30);
+    const called = reservists - s.amount[pool];
+    expect(called).toBeCloseTo((30 * base) / sim.params.reservistCostUsd, -3);
+    expect(troops() - start).toBeCloseTo(called, -3);
   }, 30_000);
 
   it('raises nothing at the peacetime budget', () => {

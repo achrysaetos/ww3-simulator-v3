@@ -298,7 +298,15 @@ def owners() -> list[dict]:
     prk["facts"].setdefault("gdpUsd", {"value": 3.1e10, "unit": "US$", "label": "sourced", "source": "Bank of Korea estimate of North Korea's 2023 nominal GNI, 40.2 trillion won"})
     prk["facts"].setdefault("gdpGrowthPct", {"value": 3.1, "unit": "%", "label": "sourced", "source": "Bank of Korea estimate of North Korea's 2023 growth"})
     prk["facts"].setdefault("militaryUsd", {"value": 4.0e9, "unit": "US$", "label": "guess", "source": "order of magnitude from US State Department WMEAT estimates"})
+    # Trained reservists a nation can call up, for the nations modelled whole.
+    for o in out:
+        if o["id"] in RESERVISTS:
+            o["facts"]["reservists"] = {"value": RESERVISTS[o["id"]], "unit": "people", "label": "sourced",
+                                        "source": "IISS Military Balance as reported on Wikipedia's list of countries by military personnel, reserve personnel (read 2026-10-24)"}
     return out
+
+
+RESERVISTS = {"CHN": 510_000, "TWN": 1_657_000, "JPN": 55_900, "KOR": 3_100_000, "PRK": 600_000}
 
 
 # Standing ties between nations at the snapshot date. Allies fight for each other; partners arm each other short of that.

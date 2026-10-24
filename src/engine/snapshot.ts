@@ -166,6 +166,7 @@ export function parseWorld(raw: RawWorld): World {
   }
   for (const o of owners) {
     a[cell(seatHolder(geo, o.id), KIND.money)] = spend0[o.id] * START_TREASURY_DAYS;
+    a[cell(seatHolder(geo, o.id), KIND.reservists)] = fact(o.id, 'reservists', 0);
     state.setting[o.id * SETTINGS + SETTING.taxRate] = revenueShare[o.id];
     state.setting[o.id * SETTINGS + SETTING.militaryBudget] = fact(o.id, 'militaryUsd', 0) / 365;
     state.setting[o.id * SETTINGS + SETTING.tradeOpen] = 1;

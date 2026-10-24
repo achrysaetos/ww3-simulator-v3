@@ -40,6 +40,8 @@ export function panelHtml(sim: Sim, seen: Uint8Array, r: number, whyFor: number)
         cell: cell(seatHolder(g, holder), KIND.money),
         cls: owed > sim.params.debtTolerance ? 'bad' : owed > 0 ? 'warn' : '',
       });
+      const pool = cell(seatHolder(g, holder), KIND.reservists);
+      if (s.amount[pool] >= 1) rows.push({ label: 'Reservists not called up', value: fmt(s.amount[pool]), cell: pool });
     }
   }
   for (let o = 0; o < g.owners.length; o++) {

@@ -1,16 +1,17 @@
 // The world's data: regions holding amounts, joined by links, owned by owners.
 //
 // Every amount lives in one Float64Array of cells. A holder is a region or an owner's seat
-// (a region with no area that holds what belongs to the nation as a whole: its treasury).
+// (a region with no area that holds what belongs to the nation as a whole: its treasury and
+// its trained reservists not yet called up).
 // Forces get their own cells after the holder cells because several owners can stand in
 // one region: force cell = (region * owners + owner) * FORCE_KINDS + forceKind.
 
-export const KIND = { people: 0, mood: 1, food: 2, energy: 3, capacity: 4, money: 5 } as const;
-export const KINDS = 6;
+export const KIND = { people: 0, mood: 1, food: 2, energy: 3, capacity: 4, money: 5, reservists: 6 } as const;
+export const KINDS = 7;
 export type Kind = (typeof KIND)[keyof typeof KIND];
-export const KIND_NAMES = ['people', 'mood', 'food', 'energy', 'capacity', 'money'] as const;
+export const KIND_NAMES = ['people', 'mood', 'food', 'energy', 'capacity', 'money', 'reservists'] as const;
 /** Units of each kind. Mood is stored as a total over people (mood mass), so moving people moves their mood. */
-export const KIND_UNITS = ['persons', 'person-mood', 'person-days of food', 'TWh', 'US$ per day of output', 'US$'] as const;
+export const KIND_UNITS = ['persons', 'person-mood', 'person-days of food', 'TWh', 'US$ per day of output', 'US$', 'persons'] as const;
 
 export const FORCE = { troops: 0, ships: 1, planes: 2 } as const;
 export const FORCE_KINDS = 3;

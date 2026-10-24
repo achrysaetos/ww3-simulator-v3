@@ -62,9 +62,10 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
 }
 
 /**
- * Military spending above the snapshot's budget raises new forces, in the services' current
- * proportions, where each service already stands at home. Growth per day is capped: soldiers
- * take months to train and ships and aircraft years to build, whatever the budget.
+ * Military spending above the snapshot's budget raises forces. It calls up trained reservists
+ * first, which is fast and cheap, then pays for new recruits in the services' current proportions.
+ * Both join where each service already stands at home. Recruits are capped per day: soldiers take
+ * months to train and ships and aircraft years to build, whatever the budget.
  */
 function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number, rx: Reactions) {
   const cost = [P.troopCostUsd, P.shipCostUsd, P.planeCostUsd];
@@ -75,22 +76,43 @@ function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number
   }
   const personnel = total[0] + total[1] + total[2];
   if (personnel <= 0) return;
+
+  const pool = cell(seatHolder(g, o), KIND.reservists);
+  const callUp = Math.min(s.amount[pool] / P.callUpDays, extra / P.reservistCostUsd);
+  if (callUp > 0 && total[0] > 0) {
+    rx.begin(LAW.callUp, seatHolder(g, o), callUp, callUp * P.reservistCostUsd < extra ? packLimit(LIMIT.reserves, o) : packLimit(LIMIT.budget, o));
+    rx.term(cell(seatHolder(g, o), KIND.money), -P.reservistCostUsd);
+    rx.term(pool, -1);
+    join(g, s, o, [1, 0, 0], total, callUp, P.reserveReadiness, rx);
+    extra -= callUp * P.reservistCostUsd;
+  }
+  if (extra <= 0) return;
+
   // Dollars per new person, at the current mix of services.
   const perPerson = (total[0] * cost[0] + total[1] * cost[1] + total[2] * cost[2]) / personnel;
-  const capped = P.mobilisePerDay * personnel * perPerson;
-  const rate = Math.min(extra, capped);
+  const rate = Math.min(extra, P.mobilisePerDay * personnel * perPerson);
   rx.begin(LAW.build, seatHolder(g, o), rate, rate < extra ? packLimit(LIMIT.training, o) : packLimit(LIMIT.budget, o));
   rx.term(cell(seatHolder(g, o), KIND.money), -1);
+  join(g, s, o, total.map((x) => x / personnel / perPerson), total, rate, P.recruitReadiness, rx);
+}
+
+/**
+ * Terms adding `perUnit[f]` of each service per unit of the reaction, spread over home regions in
+ * proportion to where that service stands. The newcomers pull each region's readiness down.
+ */
+function join(g: Geography, s: State, o: number, perUnit: number[], total: number[], rate: number, readiness: number, rx: Reactions) {
   for (let r = 0; r < g.regions.length; r++) {
     if (s.holder[r] !== o || g.homeOwner[r] !== o) continue;
+    let here = 0, added = 0;
     for (let f = 0; f < FORCE_KINDS; f++) {
-      const here = s.amount[forceCell(g, r, o, f as 0 | 1 | 2)];
-      if (here > 0) rx.term(forceCell(g, r, o, f as 0 | 1 | 2), here / personnel / perPerson);
+      const c = forceCell(g, r, o, f as 0 | 1 | 2), x = s.amount[c];
+      here += x;
+      if (x <= 0 || total[f] <= 0) continue;
+      const share = (x / total[f]) * perUnit[f];
+      rx.term(c, share);
+      added += rate * share;
     }
-    // Recruits arrive green: they pull the region's readiness down by their share.
-    const here = s.amount[forceCell(g, r, o, 0)] + s.amount[forceCell(g, r, o, 1)] + s.amount[forceCell(g, r, o, 2)];
-    const added = (rate * here) / personnel / perPerson;
     const i = r * g.owners.length + o;
-    if (here + added > 0) s.readiness[i] = (s.readiness[i] * here + P.recruitReadiness * added) / (here + added);
+    if (here + added > 0) s.readiness[i] = (s.readiness[i] * here + readiness * added) / (here + added);
   }
 }
