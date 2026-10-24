@@ -26,5 +26,6 @@ This directory is the maintained source for verifying what a player can do on th
 - [Drag orders](./drag-order.md) covers dragging forces to move or take, the verb ring for momentous takes, toasts, and the order playing out.
 - [Clock](./clock.md) covers the speed buttons, the space key and pausing.
 - [Blockade](./blockade.md) covers dragging a fleet onto a foreign coast and the closing of its sea lanes.
+- [Air strikes](./strike.md) covers air wings striking forces or industry every day, and AI air support.
 - [Peace](./peace.md) covers offering and accepting peace on current lines from the panel, and AI offers.
 - [Nation picker](./nation-picker.md) covers switching which nation you play, or watching with no fog.

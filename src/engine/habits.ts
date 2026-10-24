@@ -41,6 +41,7 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
     retake(view, mine);
     defend(view, mine);
     breakBlockade(view, report, mine);
+    airSupport(view, intents, mine);
     if (o !== player) peace(w, o, mine);
     orders.push(...mine.slice(0, MAX_ORDERS));
   }
@@ -102,6 +103,19 @@ class View {
   friendlyGround(r: number): boolean {
     const h = this.s.holder[r], O = this.g.owners.length;
     return this.g.regions[r].kind === 'land' && h >= 0 && (h === this.owner || this.s.stance[this.owner * O + h] === STANCE.ally);
+  }
+
+  /** Enemy planes (estimated) that would meet a strike on this region: there, and half of those next to it. */
+  airDefence(r: number): number {
+    const O = this.g.owners.length;
+    const planes = (x: number) => {
+      let p = 0;
+      for (let b = 0; b < O; b++) if (this.s.stance[this.owner * O + b] === STANCE.war && this.seen[x]) p += estimate(this.s.amount[forceCell(this.g, x, b, FORCE.planes)]);
+      return p;
+    };
+    let d = planes(r);
+    this.eachNeighbour(r, (n) => { d += 0.5 * planes(n); });
+    return d;
   }
 
   /** Enemy strength in a region and its neighbours: what could hit it next. */
@@ -197,6 +211,34 @@ function breakBlockade(v: View, report: DayReport, out: Order[]) {
   const total = fleets.reduce((a, r) => a + v.own(r, FORCE.ships), 0);
   if (total * RESERVE_SHARE * v.P.shipWeight < SORTIE_ODDS * worstEnemy) return;
   for (const r of fleets) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', from: r, to: worst, share: RESERVE_SHARE, arm: 'fleet' } });
+}
+
+/**
+ * Idle air wings strike the biggest enemy force they can see within range that stands on friendly
+ * ground or in the seas next to it, such as invaders or a blockading fleet.
+ */
+function airSupport(v: View, intents: readonly Intent[], out: Order[]) {
+  const { g, s } = v;
+  const striking = new Set(intents.filter((i) => i.owner === v.owner && i.status === 'striking').map((i) => i.path[0]));
+  const targets: number[] = [];
+  for (let r = 0; r < g.regions.length; r++) {
+    if (v.enemies[r] <= 0) continue;
+    let near = v.friendlyGround(r);
+    if (!near && g.regions[r].kind === 'sea') v.eachNeighbour(r, (n) => { if (v.friendlyGround(n)) near = true; });
+    if (near) targets.push(r);
+  }
+  if (!targets.length) return;
+  for (let r = 0; r < g.regions.length; r++) {
+    const planes = v.own(r, FORCE.planes);
+    if (planes * v.P.planeWeight < MIN_SEND || striking.has(r) || v.busy.has(r) || s.holder[r] !== v.owner) continue;
+    // A wing does not fly into air defences stronger than itself.
+    let best = -1;
+    for (const t of targets) {
+      if (v.km(r, t) > v.P.airRangeKm || v.airDefence(t) >= planes) continue;
+      if (best < 0 || v.enemies[t] > v.enemies[best]) best = t;
+    }
+    if (best >= 0) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'strike', from: r, to: best } });
+  }
 }
 
 /**

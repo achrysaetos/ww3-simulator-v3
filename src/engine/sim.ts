@@ -52,7 +52,7 @@ export function createSim(raw: RawWorld, opts: SimOptions = {}): Sim {
         // Keep the intent list short: finished intents older than a month are dropped.
         for (let i = intents.length - 1; i >= 0; i--) {
           const it = intents[i];
-          if (it.status !== 'moving' && world.state.day - it.issuedDay > 30) intents.splice(i, 1);
+          if (it.status !== 'moving' && it.status !== 'striking' && world.state.day - it.issuedDay > 30) intents.splice(i, 1);
         }
       }
       return out;

@@ -208,17 +208,17 @@ class Game {
     const r = this.regionAt(px, py);
     if (r < 0) return null;
     const g = this.sim.world.geo, a = this.sim.world.state.amount;
-    const army = a[forceCell(g, r, p, FORCE.troops)] + a[forceCell(g, r, p, FORCE.planes)];
-    const fleet = a[forceCell(g, r, p, FORCE.ships)];
-    if (army + fleet <= 0) return null;
+    const arm = ARMS.find((k) => a[forceCell(g, r, p, ARM_FORCE[k])] > 0);
+    if (!arm) return null;
     const [x, y] = this.centre[r];
-    return { owner: p, arm: army > 0 ? 'army' : 'fleet', regions: [r], total: army || fleet, x, y, sx: px, sy: py, radius: 0 };
+    return { owner: p, arm, regions: [r], total: a[forceCell(g, r, p, ARM_FORCE[arm])], x, y, sx: px, sy: py, radius: 0 };
   }
 
   /**
    * The obvious verb for a drag of your forces: move onto your own or allied ground or the sea.
-   * An army onto enemy ground takes it; a fleet onto an enemy coast blockades it. Doing either to
-   * a nation at peace starts a war, so it asks through the verb ring.
+   * An army onto enemy ground takes it, a fleet onto an enemy coast blockades it, and an air wing
+   * onto anything hostile strikes it. Doing any of these to a nation at peace starts a war, so it
+   * asks through the verb ring.
    */
   private dragOrder(group: Group, to: number, px: number, py: number) {
     const w = this.sim.world, g = w.geo, p = this.sim.player, O = g.owners.length;
@@ -226,15 +226,40 @@ class Game {
     const holder = w.state.holder[to];
     const stance = holder >= 0 ? w.state.stance[p * O + holder] : STANCE.peace;
     const foreign = holder >= 0 && holder !== p && stance !== STANCE.ally;
-    if (!foreign) return this.give('move', from, to, group.arm);
-    const fleet = group.arm === 'fleet';
-    const act = fleet ? () => this.blockade(from, to) : () => this.give('take', from, to, 'army');
-    if (stance === STANCE.war) return act();
-    const label = fleet ? `Blockade ${g.owners[holder].name}'s coast` : `Take ${g.regions[to].name}`;
+    const hostileAtSea = holder < 0 && group.arm === 'air' && this.enemiesAt(to);
+    if (!foreign && !hostileAtSea) return this.give('move', from, to, group.arm);
+    const act = group.arm === 'fleet' ? () => this.blockade(from, to)
+      : group.arm === 'air' ? () => this.strike(from, to)
+        : () => this.give('take', from, to, 'army');
+    if (hostileAtSea || stance === STANCE.war) return act();
+    const label = group.arm === 'fleet' ? `Blockade ${g.owners[holder].name}'s coast`
+      : group.arm === 'air' ? `Strike ${g.regions[to].name}` : `Take ${g.regions[to].name}`;
     this.showRing(px, py, [
       { label: `${label} (war with ${g.owners[holder].name})`, danger: true, run: act },
       { label: 'Cancel', run: () => undefined },
     ]);
+  }
+
+  private enemiesAt(r: number): boolean {
+    const w = this.sim.world, g = w.geo, p = this.sim.player, O = g.owners.length;
+    for (let b = 0; b < O; b++) {
+      if (w.state.stance[p * O + b] !== STANCE.war) continue;
+      const c = forceCell(g, r, b, FORCE.troops);
+      if (w.state.amount[c] + w.state.amount[c + 1] + w.state.amount[c + 2] > 0) return true;
+    }
+    return false;
+  }
+
+  private strike(from: number[], to: number) {
+    const g = this.sim.world.geo;
+    let sent = 0, reason = '', note = '';
+    for (const r of from) {
+      const res = this.sim.order({ owner: this.sim.player, origin: 'will', act: { verb: 'strike', from: r, to } });
+      if (res.ok) { sent++; note ||= res.note; } else reason ||= res.reason;
+    }
+    if (sent) this.toast(`Air wings striking ${g.regions[to].name} every day${note ? `: ${note}` : ''}.`);
+    else this.toast(`Cannot strike ${g.regions[to].name}: ${reason}.`);
+    this.dirty = true;
   }
 
   private blockade(from: number[], coast: number) {
@@ -452,6 +477,24 @@ class Game {
   private drawIntents(px: number) {
     const ctx = this.ctx, p = this.sim.player;
     for (const it of this.sim.intents) {
+      if (it.status === 'striking' && (it.owner === p || p < 0 || this.seen[it.path[1]])) {
+        const [ax, ay] = this.centre[it.path[0]], [bx, by] = this.centre[it.path[1]];
+        const mx = (ax + bx) / 2 - (by - ay) * 0.2, my = (ay + by) / 2 + (bx - ax) * 0.2;
+        ctx.strokeStyle = 'rgba(180,68,47,0.75)';
+        ctx.lineWidth = 1.4 * px;
+        ctx.setLineDash([2 * px, 3 * px]);
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.quadraticCurveTo(mx, my, bx, by);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.beginPath();
+        ctx.arc(bx, by, 5 * px, 0, Math.PI * 2);
+        ctx.moveTo(bx - 8 * px, by); ctx.lineTo(bx + 8 * px, by);
+        ctx.moveTo(bx, by - 8 * px); ctx.lineTo(bx, by + 8 * px);
+        ctx.stroke();
+        continue;
+      }
       if (it.status !== 'moving') continue;
       const own = it.owner === p || p < 0;
       if (!own && !this.seen[it.path[it.at]]) continue;
@@ -487,8 +530,8 @@ class Game {
       if (sx < -cellPx || sy < -cellPx || sx > innerWidth + cellPx || sy > innerHeight + cellPx) continue;
       for (let o = 0; o < O; o++) {
         const base = forceCell(g, r.id, o, 0);
-        for (const arm of ['army', 'fleet'] as const) {
-          const total = arm === 'army' ? s.amount[base + FORCE.troops] + s.amount[base + FORCE.planes] : s.amount[base + FORCE.ships];
+        for (const arm of ARMS) {
+          const total = s.amount[base + ARM_FORCE[arm]];
           if (total < 1) continue;
           const key = `${Math.floor(sx / cellPx)},${Math.floor(sy / cellPx)},${o},${arm}`;
           const gr = byKey.get(key) ?? { owner: o, arm, regions: [], total: 0, x: 0, y: 0, sx: 0, sy: 0, radius: 0 };
@@ -519,15 +562,17 @@ class Game {
       gr.sx = gr.x * this.k + this.tx;
       gr.sy = gr.y * this.k + this.ty;
       gr.radius = r;
-      ctx.fillStyle = OWNER_COLOURS[g.owners[gr.owner].iso] ?? NEUTRAL;
+      ctx.fillStyle = shade(OWNER_COLOURS[g.owners[gr.owner].iso] ?? NEUTRAL, 0.72);
       ctx.strokeStyle = own ? '#1f2a33' : 'rgba(31,42,51,0.6)';
       ctx.lineWidth = (own ? 1.6 : 1) * px;
       ctx.beginPath();
-      // Armies are discs, fleets are diamonds.
+      // Armies are discs, fleets diamonds, air wings triangles.
+      const d = r * 1.25 * px;
       if (gr.arm === 'army') ctx.arc(gr.x, gr.y, r * px, 0, Math.PI * 2);
-      else {
-        const d = r * 1.25 * px;
+      else if (gr.arm === 'fleet') {
         ctx.moveTo(gr.x, gr.y - d); ctx.lineTo(gr.x + d, gr.y); ctx.lineTo(gr.x, gr.y + d); ctx.lineTo(gr.x - d, gr.y); ctx.closePath();
+      } else {
+        ctx.moveTo(gr.x, gr.y - d); ctx.lineTo(gr.x + d * 0.95, gr.y + d * 0.7); ctx.lineTo(gr.x - d * 0.95, gr.y + d * 0.7); ctx.closePath();
       }
       ctx.fill();
       ctx.stroke();
@@ -696,10 +741,14 @@ class Game {
   }
 }
 
+type BadgeArm = 'army' | 'fleet' | 'air';
+const ARMS: readonly BadgeArm[] = ['army', 'fleet', 'air'];
+const ARM_FORCE: Record<BadgeArm, 0 | 1 | 2> = { army: FORCE.troops, fleet: FORCE.ships, air: FORCE.planes };
+
 interface Group {
   owner: number;
-  /** Troops and planes march and fly; ships sail. They are drawn and dragged apart. */
-  arm: 'army' | 'fleet';
+  /** Troops march, ships sail and planes fly. They are drawn and dragged apart. */
+  arm: BadgeArm;
   regions: number[];
   total: number;
   /** World position (force-weighted centre), then its screen position and radius in pixels. */
@@ -708,6 +757,13 @@ interface Group {
   sx: number;
   sy: number;
   radius: number;
+}
+
+/** A hex colour scaled toward black, so badges stand out on ground of the same nation. */
+function shade(hex: string, k: number): string {
+  const n = parseInt(hex.slice(1), 16);
+  const c = (v: number) => Math.round(v * k).toString(16).padStart(2, '0');
+  return `#${c(n >> 16)}${c((n >> 8) & 255)}${c(n & 255)}`;
 }
 
 const capitalise = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);

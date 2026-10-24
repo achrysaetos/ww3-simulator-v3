@@ -8,17 +8,19 @@ import { FORCE, STANCE, SETTINGS, forceCell, type Geography, type State, type Wo
 export type Verb = 'take' | 'hold' | 'strike' | 'give' | 'move' | 'change' | 'watch';
 
 /** Which of a place's forces a move sends: all of them, only the ships, or only troops and planes. */
-export type Arm = 'all' | 'fleet' | 'army';
+export type Arm = 'all' | 'fleet' | 'army' | 'air';
 const ARM_KINDS: Record<Arm, readonly number[]> = {
   all: [FORCE.troops, FORCE.ships, FORCE.planes],
   fleet: [FORCE.ships],
-  army: [FORCE.troops, FORCE.planes],
+  army: [FORCE.troops],
+  air: [FORCE.planes],
 };
 
 export type Act =
   | { readonly verb: 'move'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm }
   | { readonly verb: 'take'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm }
   | { readonly verb: 'blockade'; readonly from: number; readonly coast: number }
+  | { readonly verb: 'strike'; readonly from: number; readonly to: number }
   | { readonly verb: 'hold'; readonly at: number }
   | { readonly verb: 'change'; readonly setting: number; readonly value: number }
   | { readonly verb: 'peace'; readonly with: number };
@@ -30,12 +32,13 @@ export interface Order {
   readonly origin: 'will' | 'habit';
 }
 
-export type IntentStatus = 'moving' | 'arrived' | 'stalled' | 'impossible' | 'cancelled';
+/** 'moving' and 'striking' are the live states; the rest are ends. */
+export type IntentStatus = 'moving' | 'striking' | 'arrived' | 'stalled' | 'impossible' | 'cancelled';
 
 export interface Intent {
   readonly id: number;
   readonly owner: number;
-  readonly verb: 'move' | 'take';
+  readonly verb: 'move' | 'take' | 'strike';
   readonly origin: 'will' | 'habit';
   readonly path: readonly number[];
   at: number;
@@ -56,9 +59,11 @@ export function findPath(g: Geography, s: State, owner: number, from: number, to
   const kinds = ARM_KINDS[arm];
   const has = (f: number) => kinds.includes(f) && s.amount[forceCell(g, from, owner, f as 0 | 1 | 2)] > 0;
   const hasShips = has(FORCE.ships);
-  const hasTroops = has(FORCE.troops) || has(FORCE.planes);
+  const hasTroops = has(FORCE.troops);
+  const flying = !hasShips && !hasTroops && has(FORCE.planes);
   const canEnter = (r: number) => {
     const k = g.regions[r].kind;
+    if (flying) return true;
     if (k === 'sea') return hasShips;
     if (!hasTroops && hasShips) return r === to || g.regions[r].ports > 0;
     return true;
@@ -165,6 +170,29 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       }
       return { ok: true, intent: sent[0], note };
     }
+    case 'strike': {
+      // Air wings stay at their base and strike the target every day until told otherwise.
+      const planes = s.amount[forceCell(g, act.from, order.owner, FORCE.planes)];
+      if (planes <= 0) return { ok: false, reason: 'no air wing there' };
+      const target = s.holder[act.to];
+      let note = '';
+      if (target >= 0 && target !== order.owner && s.stance[order.owner * O + target] !== STANCE.war) {
+        declareWar(s, O, order.owner, target);
+        note = `war with ${g.owners[target].name}`;
+      }
+      for (const it of intents) {
+        if (it.owner === order.owner && it.verb === 'strike' && it.status === 'striking' && it.path[0] === act.from) {
+          it.status = 'cancelled';
+          it.reason = 'replaced by a new target';
+        }
+      }
+      const intent: Intent = {
+        id: nextId(), owner: order.owner, verb: 'strike', origin: order.origin, path: [act.from, act.to], at: 0, progressKm: 0,
+        carry: [0, 0, planes], status: 'striking', reason: '', issuedDay: s.day,
+      };
+      intents.push(intent);
+      return { ok: true, intent, note };
+    }
     case 'hold': {
       let n = 0;
       for (const it of intents) {
@@ -214,7 +242,7 @@ function makePeace(s: State, O: number, intents: Intent[], a: number, b: number)
   s.stance[a * O + b] = s.stance[b * O + a] = STANCE.peace;
   s.offers[a * O + b] = s.offers[b * O + a] = 0;
   for (const it of intents) {
-    if (it.status !== 'moving' || it.verb !== 'take' || (it.owner !== a && it.owner !== b)) continue;
+    if ((it.status !== 'moving' && it.status !== 'striking') || it.verb === 'move' || (it.owner !== a && it.owner !== b)) continue;
     const target = s.holder[it.path[it.path.length - 1]];
     if (target === a || target === b) {
       it.status = 'cancelled';

@@ -2,7 +2,7 @@
 //
 //   npx tsx tools/scenario.ts <name> [days] [--events]
 //
-// Names: blockade-taiwan, invade-taiwan, invade-korea-north.
+// Names: blockade-taiwan, invade-taiwan, strike-taiwan, invade-korea-north.
 
 import { readFileSync } from 'node:fs';
 import { createSim, type Sim } from '../src/engine/sim';
@@ -63,6 +63,19 @@ export const SCENARIOS: Record<string, Scenario> = {
         const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'take', from: r.id, to: (i % 2 ? taichung : taipei).id, share: 1 } });
         console.log(`take from ${r.name}: ${res.ok ? 'ok ' + (res.intent?.path.length ?? 0) + ' steps' : res.reason}`);
       }
+    },
+  },
+  'strike-taiwan': {
+    watch: 'TWN',
+    player: 'CHN',
+    setup(sim) {
+      const g = sim.world.geo, s = sim.world.state, chn = owner(sim, 'CHN');
+      const bases = g.regions.filter((r) => s.holder[r.id] === chn && s.amount[forceCell(g, r.id, chn, FORCE.planes)] > 0 && r.lon > 110 && r.lat < 32);
+      const targets = ['Taipei', 'New Taipei', 'Taichung', 'Kaohsiung'].map((n) => g.regions.find((r) => r.name === n)!.id);
+      bases.forEach((b, i) => {
+        const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', from: b.id, to: targets[i % targets.length] } });
+        console.log(`strike from ${b.name}: ${res.ok ? 'ok' : res.reason}`);
+      });
     },
   },
   'invade-korea-north': {

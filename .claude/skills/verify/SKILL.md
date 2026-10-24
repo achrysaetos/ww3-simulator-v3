@@ -49,12 +49,13 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/clock.cjs`
 - `recipes/peace.cjs`
 - `recipes/blockade.cjs`
+- `recipes/strike.cjs`
 
 `window.game` reference:
 
 - `screenPoint(name)` returns `[x, y]`, the region's screen point at the current view.
 - `zoomTo(name, k)` centres the view on the region. The default `k` is about 28 for the national view. Labels show at 40 and above.
-- `badges()` returns the force badges as last drawn: `{ owner, arm, total, regions, x, y }`. `arm` is `army` (a disc) or `fleet` (a diamond).
+- `badges()` returns the force badges as last drawn: `{ owner, arm, total, regions, x, y }`. `arm` is `army` (a disc, troops), `fleet` (a diamond, ships) or `air` (a triangle, planes).
 - `panelText()` returns the panel's text.
 - `select(name)` opens the panel without clicking. It is a shortcut and not a user path.
 - `advance(days)` steps the world without the clock. Use it to fast-forward after the user path is proven, and say so in the proof.

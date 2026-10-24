@@ -1,0 +1,67 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { createSim, type Sim } from '../src/engine/sim';
+import type { RawWorld } from '../src/engine/snapshot';
+import { FORCE, KIND, STANCE, cell, forceCell } from '../src/engine/world';
+
+const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
+
+function china(): { sim: Sim; chn: number; twn: number; id: (name: string) => number } {
+  const sim = createSim(raw);
+  const g = sim.world.geo;
+  const chn = g.owners.findIndex((o) => o.iso === 'CHN'), twn = g.owners.findIndex((o) => o.iso === 'TWN');
+  sim.player = chn;
+  return { sim, chn, twn, id: (name) => g.regions.find((r) => r.name === name)!.id };
+}
+
+const stance = (sim: Sim, a: number, b: number) => sim.world.state.stance[a * sim.world.geo.owners.length + b];
+
+describe('a blockade', () => {
+  it('closes most of Taiwan\'s trade within three weeks and starts a war', () => {
+    const { sim, chn, twn, id } = china();
+    for (const port of ['Quanzhou', 'Shanghai', 'Guangzhou']) {
+      expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id(port), coast: id('Kaohsiung') } }).ok).toBe(true);
+    }
+    expect(stance(sim, chn, twn)).toBe(STANCE.war);
+    const reports = sim.advance(21);
+    expect(reports[reports.length - 1].exportAccess[twn]).toBeLessThan(0.3);
+  }, 30_000);
+});
+
+describe('peace', () => {
+  it('needs both sides: an offer alone keeps the war', () => {
+    const { sim, chn, twn, id } = china();
+    sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id('Quanzhou'), coast: id('Kaohsiung') } });
+    const offer = sim.order({ owner: chn, origin: 'will', act: { verb: 'peace', with: twn } });
+    expect(offer.ok).toBe(true);
+    expect(stance(sim, chn, twn)).toBe(STANCE.war);
+    sim.order({ owner: twn, origin: 'will', act: { verb: 'peace', with: chn } });
+    expect(stance(sim, chn, twn)).toBe(STANCE.peace);
+  });
+});
+
+describe('an air strike', () => {
+  it('destroys capacity where no forces stand, every day, until told otherwise', () => {
+    const { sim, chn, id } = china();
+    const target = id('Taichung'), g = sim.world.geo, s = sim.world.state;
+    for (let o = 0; o < g.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(g, target, o, f)] = 0;
+    const cap0 = s.amount[cell(target, KIND.capacity)];
+    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', from: id('Quanzhou'), to: target } }).ok).toBe(true);
+    sim.advance(10);
+    expect(s.amount[cell(target, KIND.capacity)]).toBeLessThan(cap0 * 0.95);
+    expect(sim.intents.some((i) => i.verb === 'strike' && i.status === 'striking')).toBe(true);
+  }, 30_000);
+});
+
+describe('a landing', () => {
+  it('ends one way or another within a month instead of fighting forever', () => {
+    const { sim, chn, id } = china();
+    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'take', from: id('Quanzhou'), to: id('Taipei'), share: 1, arm: 'army' } }).ok).toBe(true);
+    const reports = sim.advance(45);
+    const stillFighting = reports.slice(-5).some((r) => r.battles.some((b) => g(sim).regions[b.region].name === 'Zhongli'));
+    const landing = sim.intents.find((i) => i.owner === chn && i.origin === 'will')!;
+    expect(stillFighting && landing.status === 'moving').toBe(false);
+  }, 30_000);
+});
+
+const g = (sim: Sim) => sim.world.geo;

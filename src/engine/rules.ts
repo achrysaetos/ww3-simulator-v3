@@ -45,6 +45,12 @@ export const PARAM_DEFS = {
   // Movement
   marchKmPerDay: p(25, 'guess', 'km a force advances per day through friendly or empty land'),
   sailKmPerDay: p(400, 'guess', 'km a naval group covers per day'),
+  flyKmPerDay: p(1500, 'guess', 'km an air wing covers per day when it rebases'),
+  airRangeKm: p(1200, 'guess', 'farthest a target can be from the air base for daily strikes'),
+  strikePower: p(0.05, 'guess', 'strength destroyed per day per unit of striking air strength'),
+  strikeCapacityUsd: p(5000, 'guess', 'US$ of daily output capacity destroyed per unit of strike damage where no forces stand'),
+  strikeFloor: p(0.3, 'guess', 'share of a region\'s normal output capacity too dispersed for air strikes to reach'),
+  airDefence: p(0.03, 'guess', 'share of the smaller air force lost per day where one strikes and the other defends'),
   contestedKmPerDay: p(4, 'guess', 'km a force advances per day while fighting'),
 } satisfies Record<string, ParamDef>;
 

@@ -56,12 +56,12 @@ export const LAW = {
   produce: 0, farm: 1, mine: 2, eat: 3, spend: 4,
   market: 5, homes: 6, import: 7,
   people: 8, trend: 9, mood: 10,
-  move: 11, battle: 12,
+  move: 11, battle: 12, strike: 13,
 } as const;
 export type Law = (typeof LAW)[keyof typeof LAW];
 export const LAW_NAMES = ['production', 'farming', 'energy production', 'eating', 'government spending',
   'supply network', 'household use', 'imports', 'births and deaths', 'growth trend', 'public mood',
-  'movement', 'battle'] as const;
+  'movement', 'battle', 'air strikes'] as const;
 
 /** Cells that may go negative: a treasury below zero is debt. */
 const mayGoNegative = (g: Geography, c: number) => c < g.regions.length * KINDS + g.owners.length * KINDS && c % KINDS === KIND.money;
@@ -161,6 +161,7 @@ export interface DayReport {
   readonly imports: Float64Array; // per owner x 2 (food, energy) today
   readonly captures: { region: number; from: number; to: number; order: number }[];
   readonly battles: { region: number; sides: number[]; losses: number }[];
+  readonly strikes: { from: number; to: number; owner: number; damage: number }[];
 }
 
 export interface StepScratch {
@@ -202,6 +203,7 @@ function emptyReport(g: Geography): DayReport {
     imports: new Float64Array(O * 2),
     captures: [],
     battles: [],
+    strikes: [],
   };
 }
 
@@ -221,6 +223,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   flowLaws(g, s, P, report, rx);
   moveLaws(g, s, P, intents, rx);
   battleLaws(g, s, P, report, rx);
+  strikeLaws(g, s, P, intents, report, rx);
 
   ration(g, s, sc);
   apply(g, s, sc, causes);
@@ -533,7 +536,8 @@ function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], rx: Reac
     const enemyThere = enemyStrength(g, s, P, next, it.owner) > 0;
     const enemyHere = enemyStrength(g, s, P, here, it.owner) > 0;
     if (enemyHere) continue; // pinned: fight where it stands first
-    const speed = atSea ? P.sailKmPerDay : enemyThere ? P.contestedKmPerDay : P.marchKmPerDay;
+    const flying = it.carry[FORCE.troops] <= 0 && it.carry[FORCE.ships] <= 0;
+    const speed = flying ? P.flyKmPerDay : atSea ? P.sailKmPerDay : enemyThere ? P.contestedKmPerDay : P.marchKmPerDay;
     it.progressKm += speed;
     const link = linkBetween(g, here, next);
     const km = link >= 0 ? g.links[link].km : 100;
@@ -657,6 +661,74 @@ function battleLaws(g: Geography, s: State, P: Params, report: DayReport, rx: Re
     }
     report.battles.push({ region: r, sides, losses });
   }
+}
+
+/**
+ * Air wings strike a target from their base each day. Damage falls on enemy forces there, or on
+ * the region's output capacity and energy stocks where none stand. Enemy planes in and next to
+ * the target defend, and each side loses a share of the smaller air force.
+ */
+function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[], report: DayReport, rx: Reactions) {
+  const O = g.owners.length;
+  for (const it of intents) {
+    if (it.verb !== 'strike' || it.status !== 'striking') continue;
+    const base = it.path[0], target = it.path[1], o = it.owner;
+    const planes = Math.min(it.carry[FORCE.planes], s.amount[forceCell(g, base, o, FORCE.planes)]);
+    if (planes <= 0) { it.status = 'impossible'; it.reason = 'no planes left at the base'; continue; }
+    if (distanceKm(g, base, target) > P.airRangeKm) { it.status = 'impossible'; it.reason = 'the target is out of range'; continue; }
+    const holder = s.holder[target];
+    const enemyLand = holder >= 0 && atWar(s, O, o, holder);
+    const enemies = enemyForcesAt(g, s, target, o);
+    if (!enemyLand && enemies <= 0) { it.status = 'impossible'; it.reason = 'nothing hostile left there'; continue; }
+    const sortie = planes * g.quality[o] * s.readiness[base * O + o];
+    let defence = 0;
+    const defendFrom = (r: number, w: number) => {
+      for (let b = 0; b < O; b++) if (atWar(s, O, o, b)) defence += w * s.amount[forceCell(g, r, b, FORCE.planes)] * g.quality[b];
+    };
+    defendFrom(target, 1);
+    for (let k = g.adjStart[target]; k < g.adjStart[target + 1]; k++) {
+      const l = g.links[g.adjLink[k]];
+      defendFrom(l.a === target ? l.b : l.a, 0.5);
+    }
+    const why = packLimit(LIMIT.order, it.id);
+    const damage = P.strikePower * sortie * (sortie / (sortie + defence));
+    if (enemies > 0) {
+      rx.begin(LAW.strike, target, damage, why);
+      for (let b = 0; b < O; b++) {
+        if (!atWar(s, O, o, b)) continue;
+        for (let f = 0; f < FORCE_KINDS; f++) {
+          const c = forceCell(g, target, b, f as 0 | 1 | 2);
+          if (s.amount[c] > 0) rx.term(c, -s.amount[c] / enemies);
+        }
+      }
+    } else {
+      const exposed = s.amount[cell(target, KIND.capacity)] - P.strikeFloor * g.regions[target].output0;
+      const lost = exposed > 0 ? Math.min(1, (damage * P.strikeCapacityUsd) / exposed) : 0;
+      if (lost > 0) {
+        rx.begin(LAW.strike, target, lost, why);
+        rx.term(cell(target, KIND.capacity), -exposed);
+        rx.term(cell(target, KIND.energy), -s.amount[cell(target, KIND.energy)]);
+      }
+    }
+    if (defence > 0) {
+      const loss = P.airDefence * Math.min(sortie, defence);
+      rx.begin(LAW.strike, base, loss, packLimit(LIMIT.enemy, holder));
+      rx.term(forceCell(g, base, o, FORCE.planes), -1);
+    }
+    report.strikes.push({ from: base, to: target, owner: o, damage });
+  }
+}
+
+function enemyForcesAt(g: Geography, s: State, r: number, o: number): number {
+  const O = g.owners.length;
+  let e = 0;
+  for (let b = 0; b < O; b++) if (atWar(s, O, o, b)) e += forceTotal(g, s, r, b);
+  return e;
+}
+
+function distanceKm(g: Geography, a: number, b: number): number {
+  const ra = g.regions[a], rb = g.regions[b];
+  return Math.hypot((ra.lon - rb.lon) * Math.cos((((ra.lat + rb.lat) / 2) * Math.PI) / 180), ra.lat - rb.lat) * 111;
 }
 
 /** Where a beaten side retreats: the neighbouring region held by it or an ally with most of its own forces. */
