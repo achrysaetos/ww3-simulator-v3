@@ -1,0 +1,5 @@
+ts	phase	decision	why	evidence	result
+2026-10-24T09:02:56Z	frame	Defined done for the unattended run: a believable headless year, a watchable map, nations deciding, China playable, published link	Cal is away about 10 hours and asked to go as far as possible	docs/design.md	open
+2026-10-24T09:02:56Z	design	Ran three competing core designs and a cross-judge; picked the reaction network and grafted per-write causes, money counter-flow, totals for properties	the core data shape is a one-way door	docs/core.md, docs/arena/	picked c1 base
+2026-10-24T09:02:56Z	data	Built regions from geoBoundaries districts merged within provinces to 4,000 km2, plus 1.5 degree sea cells and outside countries	real districts are the agreed region; merging gives 20-150 km	data-build/scripts/build.py	1,739 regions, 6,056 links
+2026-10-24T09:02:56Z	data	Did not reuse anything from v2	v2 data is Ukraine battle data; Cal challenged the reuse	data-build/scripts/fetch.py	done
