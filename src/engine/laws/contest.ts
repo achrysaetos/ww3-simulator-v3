@@ -145,7 +145,8 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
 /**
  * Air wings strike a target from their base each day. Damage falls on enemy forces there, or on
  * the region's output capacity and energy stocks where none stand. Enemy planes in and next to
- * the target defend, and each side loses a share of the smaller air force.
+ * the target defend, and the attacker loses a share of the smaller air force. The day's report
+ * lists a strike only when it hit something.
  */
 export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[], report: DayReport, rx: Reactions) {
   const O = g.owners.length;
@@ -171,6 +172,7 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
     }
     const why = packLimit(LIMIT.order, it.id);
     const damage = P.strikePower * sortie * (sortie / (sortie + defence));
+    let hit = enemies > 0;
     if (enemies > 0) {
       rx.begin(LAW.strike, target, damage, why);
       for (let b = 0; b < O; b++) {
@@ -183,6 +185,7 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
     } else {
       const exposed = s.amount[cell(target, KIND.capacity)] - P.strikeFloor * g.regions[target].output0;
       const lost = exposed > 0 ? Math.min(1, (damage * P.strikeCapacityUsd) / exposed) : 0;
+      hit = lost > 0;
       if (lost > 0) {
         rx.begin(LAW.strike, target, lost, why);
         rx.term(cell(target, KIND.capacity), -exposed);
@@ -194,7 +197,7 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
       rx.begin(LAW.strike, base, loss, packLimit(LIMIT.enemy, holder));
       rx.term(forceCell(g, base, o, FORCE.planes), -1);
     }
-    report.strikes.push({ from: base, to: target, owner: o, damage });
+    if (hit) report.strikes.push({ from: base, to: target, owner: o, damage });
   }
 }
 
