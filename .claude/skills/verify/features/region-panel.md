@@ -1,6 +1,6 @@
 # Region panel and why-chains
 
-Clicking a region opens a panel with what the player's nation knows about it. The heading is the region and the line below is `<province> · <holder>`, or `Sea zone`. For its own regions, and for every region in `Watch the world`, it covers people, public mood, food and energy in store in days, output as a share of capacity, and output per year. Forces show one row per nation: exact for your own, `about N` for foreign forces (two significant figures up close, one where only satellites see), and foreign forces only where your nation can see. Where nothing shows, it reads `Your nation cannot see here.` or `Nothing here.`. Clicking a row opens the why-chain, a few plain sentences that trace why the number moved, and clicking it again closes it. Changes from uprisings under occupation and people fleeing fighting or hunger show up here, in the people and forces rows' why-chains. The panel refreshes every tick of the clock.
+Clicking a region opens a panel with what the player's nation knows about it. The heading is the region and the line below is `<province> · <holder>`, or `Sea zone`. For its own regions, and for every region in `Watch the world`, it covers people, public mood, food and energy in store in days, output as a share of capacity, and output per year. Your own regions add the treasury or national debt, `Next election` where the nation holds them, `Government  the public has turned against it` when it has, reservists not called up, and the `Tax rate N%` and `Military budget ×N.N` sliders. Forces show one row per nation: exact for your own, `about N` for foreign forces (two significant figures up close, one where only satellites see), and foreign forces only where your nation can see. Where nothing shows, it reads `Your nation cannot see here.` or `Nothing here.`. Clicking a row opens the why-chain, a few plain sentences that trace why the number moved, and clicking it again closes it. Changes from uprisings under occupation and people fleeing fighting or hunger show up here, in the people and forces rows' why-chains. The panel refreshes every tick of the clock.
 
 ## Sub-features
 
@@ -32,3 +32,5 @@ Preconditions:
 
 - On day 0 every why-chain reads "has not changed since the start". Advance a few days first to see a real chain.
 - A press that moves more than 5 px counts as a drag. It pans the map, or gives an order when it starts on your own forces.
+- `Your nation cannot see here.` shows only when a region has no rows at all; foreign land always shows `People`.
+- Escape closes the panel, deselects the region and hides the ring.

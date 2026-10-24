@@ -6,9 +6,9 @@ Air wings are triangles. Dragging one onto a hostile region, or onto an enemy fo
 
 - `strike-ring` offers `Strike <region> (war with <nation>)` against a nation at peace.
 - `strike-daily` keeps the strike live (`striking`) and records damage in the day's report.
-- `strike-end` ends the strike as `impossible` on the next daily step when the target is out of range (1,200 km; not checked when ordering), nothing hostile is left, or no planes are left. Making peace cancels it.
+- `strike-end` ends the strike as `impossible` on the next daily step when the target is out of range (1,200 km; not checked when ordering), nothing hostile is left, or no planes are left. Making peace cancels it when the target is held by one of the two sides; a strike on a fleet at sea carries on.
 - `strike-ai` makes idle wings of 2,000 weighted strength or more, the player's own included, strike invaders or blockaders near their ground, but not into more enemy planes than they have.
-- `air-rebase` moves a wing dragged onto your own ground there in a day, within 1,500 km.
+- `air-rebase` moves a wing dragged onto your own ground there at 1,500 km a day, so a far base takes several days.
 
 ## How to get to it (user POV)
 
@@ -27,3 +27,5 @@ Preconditions:
 ## Gotchas
 
 - A strike's damage goes to forces first, so a garrisoned city loses troops before its industry.
+- Already at war, or onto an enemy fleet at sea, the strike starts with no ring. Onto an ally's ground the ring offers Move and Give instead.
+- A new strike from the same base replaces the old one (`replaced by a new target`). A refusal toasts `Cannot strike <region>: <reason>.`

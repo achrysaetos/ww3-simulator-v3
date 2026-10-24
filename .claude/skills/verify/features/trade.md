@@ -30,3 +30,5 @@ Preconditions:
 - The year gate checks that no trade stops in an untouched year.
 - Stopping trade cuts export markets on both sides. Food and energy imports come from the world market and do not change.
 - The AI sanctions only a nation that started a war on one of its partners (or an ally's partner), never the victim.
+- Resuming toasts `Trading again with <nation>: <note>.` A repeated click toasts `Cannot change trade with <nation>: already trading.` or `already stopped`.
+- At war, the panel shows the peace button instead of the trade button.

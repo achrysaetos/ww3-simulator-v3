@@ -25,3 +25,4 @@ Preconditions:
 ## Gotchas
 
 - `Start` is pressed by the driver on every run, so every recipe already covers it.
+- The card has no `hidden` attribute in the markup, so it shows on every load by design. Escape also deselects the region and hides the ring.

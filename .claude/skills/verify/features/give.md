@@ -1,6 +1,6 @@
 # Gifts of forces
 
-Any badge dragged onto a nation at peace opens the verb ring, which pauses the clock and offers `Give these forces to <nation>` beside the act of war and `Cancel`. Onto an ally's ground the ring offers `Move to <region>`, `Give these forces to <nation>` and `Cancel`. A gift travels like a move and changes hands on arrival: the forces join the recipient's own forces in that region. The giver stays at peace. At peace, the AI arms a partner at war. Ties come from the data build (`ties` in `data-build/out/world.json`). The only partner pair is the USA and Taiwan (Taiwan Relations Act), so the USA flies a tenth of the planes at its base nearest Taiwan's main airfield (Naha in practice; bases need at least 20) every week of a war on Taiwan. Partnership works both ways.
+Any badge dragged onto a nation at peace opens the verb ring, which pauses the clock and offers `Give these forces to <nation>` beside the act of war and `Cancel`. Onto an ally's ground the ring offers `Move to <region>`, `Give these forces to <nation>` and `Cancel`. A gift travels like a move and changes hands on arrival: the forces join the recipient's own forces in that region. The giver stays at peace. At peace with everyone, an AI nation (never the player's) arms a partner at war. Ties come from the data build (`ties` in `data-build/out/world.json`). The only partner pair is the USA and Taiwan (Taiwan Relations Act), so the USA flies a tenth of the planes at its base nearest Taiwan's main airfield (Naha in practice; bases need at least 20) every week of a war on Taiwan. Partnership works both ways.
 
 ## Sub-features
 
@@ -29,3 +29,5 @@ Preconditions:
 
 - The player's own fog hides the recipient's forces, so read the result in `Watch the world`.
 - The USA is a thin nation and cannot be played, so the browser recipe gives as Japan.
+- A refused gift toasts `Cannot give <place>: nobody there to give to.` or `Cannot give <place>: at war with them.` A gift landing ashore toasts `The gift reached <place>.`
+- The ring's war option reads `<Take|Strike|Blockade…> (war with <nation>)` and is `button.danger`.

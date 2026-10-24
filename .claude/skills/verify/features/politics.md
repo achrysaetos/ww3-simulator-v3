@@ -26,3 +26,5 @@ Preconditions:
 
 - A fall needs months of a miserable public, which takes a long war or a long blockade. The engine tests drive it with a lowered `collapseMood`; the browser recipe does not.
 - The toasts list keeps only the latest few. Read them straight after `advance`.
+- Other toasts: `<nation> held its election; the government stays.`, `<nation>'s government lost the election.`, `<nation>'s election is put off while enemies hold its land.`, `<nation>'s government fell: its people turned against it.` At war, a loss or fall adds `The new government offers peace to its enemies.` (`every enemy` for yours). Any loss, not only a fall, slows the clock.
+- The panel rows show only on the player's own regions.

@@ -5,7 +5,7 @@ The bar's `select#who` sets which nation the player inhabits. Fog, the panel's d
 ## Sub-features
 
 - `picker-switch` makes another nation the player. Its regions show full detail and its forces become draggable.
-- `picker-watch` with `Watch the world` shows every force exactly and every region in full, with no tint, nation controls or diplomacy, a toast for every capture and none for peace offers.
+- `picker-watch` with `Watch the world` shows every force exactly and every region in full, with no tint, nation controls or diplomacy, a toast for every capture and every election, and none for peace offers, war or trade.
 - `picker-url` starts as a nation from the URL, as in `?play=TWN`.
 
 ## How to get to it (user POV)
@@ -28,3 +28,4 @@ Preconditions:
 - `game.badges()` totals are exact in every mode; only the drawn labels are fogged. Prove fog through the panel, not through `badges()`.
 - The nation you leave goes on by habit, and the one you pick stops offering peace and aid by itself.
 - An unknown `?play=` code watches the world; a thin nation's code makes it the player with no matching picker option.
+- With no `?play=` the page plays China.

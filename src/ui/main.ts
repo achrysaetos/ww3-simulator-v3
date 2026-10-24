@@ -44,7 +44,7 @@ class Game {
   private hover = -1;
   private seen: Uint8Array;
   private dirty = true;
-  private readonly offersSeen = new Set<number>();
+  private offersSeen = new Uint8Array(0);
   /** The player's stance toward each nation, and whether each trades with the player, as last told. */
   private stanceSeen = new Int8Array(0);
   private cutSeen = new Uint8Array(0);
@@ -182,6 +182,7 @@ class Game {
     const s = this.sim.world.state, p = this.sim.player, O = this.sim.world.geo.owners.length;
     this.stanceSeen = p < 0 ? new Int8Array(0) : s.stance.slice(p * O, p * O + O);
     this.cutSeen = p < 0 ? new Uint8Array(0) : Uint8Array.from({ length: O }, (_, b) => s.embargo[b * O + p]);
+    this.offersSeen = p < 0 ? new Uint8Array(0) : Uint8Array.from({ length: O }, (_, b) => s.offers[b * O + p]);
   }
 
   private setSpeed(days: number) {
@@ -353,11 +354,10 @@ class Game {
     if (p >= 0) {
       for (let b = 0; b < O; b++) {
         const offer = s.offers[b * O + p] === 1;
-        if (offer && !this.offersSeen.has(b)) {
+        if (offer && !this.offersSeen[b]) {
           this.toast(`${g.owners[b].name} offers peace on current lines. Click any of its regions to answer.`);
           if (this.speed > 1) this.setSpeed(1);
         }
-        if (offer) this.offersSeen.add(b); else this.offersSeen.delete(b);
         const name = g.owners[b].name, stance = s.stance[p * O + b], cut = s.embargo[b * O + p];
         if (b !== p && stance !== this.stanceSeen[b]) {
           if (stance === STANCE.war) this.toast(`${name} is at war with you.`);
