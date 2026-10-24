@@ -301,6 +301,16 @@ def owners() -> list[dict]:
     return out
 
 
+# Standing ties between nations at the snapshot date. Allies fight for each other; partners arm each other short of that.
+TIES = [
+    {"a": "USA", "b": "JPN", "kind": "ally", "label": "sourced", "source": "US-Japan Treaty of Mutual Cooperation and Security, 1960"},
+    {"a": "USA", "b": "KOR", "kind": "ally", "label": "sourced", "source": "US-ROK Mutual Defense Treaty, 1953"},
+    {"a": "CHN", "b": "PRK", "kind": "ally", "label": "sourced", "source": "Sino-North Korean Treaty of Friendship, 1961"},
+    {"a": "RUS", "b": "PRK", "kind": "ally", "label": "sourced", "source": "Russia-DPRK Comprehensive Strategic Partnership Treaty, 2024"},
+    {"a": "USA", "b": "TWN", "kind": "partner", "label": "sourced", "source": "Taiwan Relations Act, 1979"},
+]
+
+
 # Hand-entered national facts. Each carries its label and where the number comes from.
 def fact(value, unit, label, source):
     return {"value": value, "unit": unit, "label": label, "source": source}
@@ -477,7 +487,7 @@ def main() -> None:
         "ports": "measured: Natural Earth 10m ports within 5 km",
         "forces": "guess: each nation's active personnel (sourced) in one garrison per province, weighted by the square root of its people; ships at the four biggest ports; US bases sourced from DoD reports",
     }
-    world = {"date": "2025-01-01", "labels": labels, "owners": owner_rows, "regions": region_rows, "links": link_rows, "forces": forces}
+    world = {"date": "2025-01-01", "labels": labels, "owners": owner_rows, "regions": region_rows, "links": link_rows, "forces": forces, "ties": TIES}
     (OUT / "world.json").write_text(json.dumps(world, separators=(",", ":")))
 
     simple = wgs.copy()

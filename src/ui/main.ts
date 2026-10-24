@@ -324,10 +324,10 @@ class Game {
     }
     for (const it of rep.ended) {
       if (it.owner !== p || it.origin !== 'will') continue;
-      const place = g.regions[it.path[it.path.length - 1]].name;
-      const ashore = g.regions[it.path[it.path.length - 1]].kind === 'land';
+      const place = g.regions[it.to].name;
+      const ashore = g.regions[it.to].kind === 'land';
       if (it.status === 'arrived' && it.verb !== 'take' && ashore) this.toast(it.verb === 'give' ? `The gift reached ${place}.` : `Forces arrived at ${place}.`);
-      if (it.status === 'impossible' || it.status === 'stalled') {
+      if (it.status === 'impossible') {
         this.toast(`The order to ${it.verb} ${place} ended: ${it.reason}.`);
         if (this.speed > 1) this.setSpeed(1);
       }

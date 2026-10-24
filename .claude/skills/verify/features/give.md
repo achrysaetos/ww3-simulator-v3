@@ -1,13 +1,13 @@
 # Gifts of forces
 
-Any badge dragged onto a nation at peace (not an ally: onto an ally it simply moves) opens the verb ring, which pauses the clock and offers `Give these forces to <nation>` beside the act of war and `Cancel`. A gift travels like a move and changes hands on arrival: the forces join the recipient's own forces in that region. The giver stays at peace. At peace, the AI arms a partner at war. The only sourced partner pair is the USA and Taiwan (Taiwan Relations Act), so the USA flies a tenth of the planes at its base nearest Taiwan's main airfield (Naha in practice; bases need at least 20) every week of a war on Taiwan. Partnership works both ways.
+Any badge dragged onto a nation at peace (not an ally: onto an ally it simply moves) opens the verb ring, which pauses the clock and offers `Give these forces to <nation>` beside the act of war and `Cancel`. A gift travels like a move and changes hands on arrival: the forces join the recipient's own forces in that region. The giver stays at peace. At peace, the AI arms a partner at war. Ties come from the data build (`ties` in `data-build/out/world.json`). The only partner pair is the USA and Taiwan (Taiwan Relations Act), so the USA flies a tenth of the planes at its base nearest Taiwan's main airfield (Naha in practice; bases need at least 20) every week of a war on Taiwan. Partnership works both ways.
 
 ## Sub-features
 
 - `give-ring` offers the gift beside the war option when you drag onto a nation at peace.
-- `give-arrive` hands the carried forces to whoever holds the destination on arrival. If that nation is at war with the giver by then, the gift ends as `impossible`.
-- `give-ai` has a nation at peace give 10% of the planes at its nearest base each week to a partner at war.
-- `fast-hops` lets groups cover several regions in a day, up to their speed, until an enemy stands in the way. Fleets and armies also stop where land meets sea; air wings do not.
+- `give-arrive` hands the carried forces to whoever holds the destination on arrival. If the place has changed hands by then, the gift ends as `impossible` (`the place changed hands before the gift arrived`) and the forces stay with the giver.
+- `give-ai` has a nation at peace give 10% of the planes at its nearest base each week to a partner at war, one gift in the air at a time, and never once its air force is below 70% of its snapshot.
+- `fast-hops` lets groups cover several regions in a day, up to their speed, and carries unused distance to the next day. A group stops at enemy forces and at enemy-held land. Fleets and armies also stop where land meets sea; air wings do not. A fleet enters land only as its last stop, a port.
 
 ## How to get to it (user POV)
 

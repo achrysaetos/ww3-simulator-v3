@@ -17,8 +17,8 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const strikes = await game(() => window.game.sim.intents.filter((i) => i.status === 'striking').length);
   assert(strikes > 0, 'a strike is live');
   await game(() => window.game.advance(10));
-  const rep = await game(() => window.game.sim.report().strikes.map((x) => Math.round(x.damage)));
-  log('strike damage today', rep);
-  assert(rep.length > 0 && rep[0] > 0, 'the strike did damage');
+  const rep = await game(() => window.game.sim.report().strikes.filter((x) => x.hit).map((x) => Math.round(x.damage)));
+  log('strike damage today, strikes that hit', rep);
+  assert(rep.length > 0 && rep[0] > 0, 'the strike hit and did damage');
   await shot('striking');
 };

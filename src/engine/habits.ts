@@ -7,10 +7,13 @@
 // nation arms a partner that is at war.
 
 import { estimate, sight } from './knowledge';
+import { distanceKm } from './laws/shared';
 import type { Params } from './rules';
 import type { DayReport } from './report';
 import type { Intent, Order } from './orders';
 import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, forceCell, type Geography, type State, type World } from './world';
+
+// Every constant below is a guess: judgement about how governments behave, not data.
 
 /** Days between one nation's reviews; nations review on different days. */
 const REVIEW_DAYS = 7;
@@ -30,6 +33,8 @@ const WAR_BUDGET = 2;
 const AID_SHARE = 0.1;
 /** Fewest planes at a base worth sending as a gift. */
 const MIN_GIFT = 20;
+/** Share of its snapshot air force a nation keeps whatever its partners need. */
+const AID_KEEP = 0.7;
 /** Share of its home people under enemy rule at which a nation sues for peace. */
 const SUE_LOST = 0.25;
 /** National mood below which a nation sues for peace. */
@@ -41,7 +46,7 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
   for (let o = 0; o < O; o++) {
     if ((s.day + o) % REVIEW_DAYS !== 0) continue;
     if (!atWarWithAnyone(s, O, o)) {
-      if (o !== player) orders.push(...aid(w, o).slice(0, MAX_ORDERS));
+      if (o !== player) orders.push(...aid(w, o, intents).slice(0, MAX_ORDERS));
       continue;
     }
     const view = new View(w, o, intents, P);
@@ -91,7 +96,7 @@ class View {
         this.busy.add(it.path[0]);
         this.busy.add(it.path[it.path.length - 1]);
         this.busy.add(it.path[it.at]);
-      } else {
+      } else if (it.at < it.path.length - 1) {
         const to = it.path[it.path.length - 1];
         this.incoming.set(to, (this.incoming.get(to) ?? 0) + it.carry[0] + this.P.shipWeight * it.carry[1] + this.P.planeWeight * it.carry[2]);
       }
@@ -142,15 +147,6 @@ class View {
     }
   }
 
-  km(a: number, b: number): number {
-    return km(this.g, a, b);
-  }
-}
-
-function km(g: Geography, a: number, b: number): number {
-  const ra = g.regions[a], rb = g.regions[b];
-  const x = (ra.lon - rb.lon) * Math.cos(((ra.lat + rb.lat) / 2) * Math.PI / 180), y = ra.lat - rb.lat;
-  return Math.hypot(x, y) * 111;
 }
 
 function warBudget(w: World, o: number, out: Order[]) {
@@ -197,7 +193,7 @@ function defend(v: View, out: Order[]) {
   const used = new Set<number>();
   for (const { r, deficit } of threatened) {
     let left = deficit;
-    const near = quiet.filter((q) => !used.has(q)).sort((a, b) => v.km(a, r) - v.km(b, r));
+    const near = quiet.filter((q) => !used.has(q)).sort((a, b) => distanceKm(v.g, a, r) - distanceKm(v.g, b, r));
     for (const q of near) {
       if (left <= 0) break;
       const send = (v.own(q, FORCE.troops) + v.P.planeWeight * v.own(q, FORCE.planes)) * RESERVE_SHARE;
@@ -247,7 +243,7 @@ function airSupport(v: View, intents: readonly Intent[], out: Order[]) {
     // A wing does not fly into air defences stronger than itself.
     let best = -1;
     for (const t of targets) {
-      if (v.km(r, t) > v.P.airRangeKm || v.airDefence(t) >= planes) continue;
+      if (distanceKm(v.g, r, t) > v.P.airRangeKm || v.airDefence(t) >= planes) continue;
       if (best < 0 || v.enemies[t] > v.enemies[best]) best = t;
     }
     if (best >= 0) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'strike', from: r, to: best } });
@@ -288,14 +284,19 @@ function peace(w: World, o: number, out: Order[]) {
 
 /**
  * A partner at war gets a share of the planes at the giver's nearest base, flown to the partner's
- * home airfield with the most planes and no enemy on it.
+ * home airfield with the most planes and no enemy on it: one gift in the air at a time, and never
+ * below the share of its own air force the giver keeps.
  */
-function aid(w: World, o: number): Order[] {
+function aid(w: World, o: number, intents: readonly Intent[]): Order[] {
   const g = w.geo, s = w.state, O = g.owners.length, R = g.regions.length;
   const out: Order[] = [];
   const planes = (r: number, x: number) => s.amount[forceCell(g, r, x, FORCE.planes)];
+  let own = 0;
+  for (let r = 0; r < R; r++) own += planes(r, o);
+  if (own < AID_KEEP * g.planes0[o]) return out;
   for (let b = 0; b < O; b++) {
     if (!g.partners[o * O + b] || !atWarWithAnyone(s, O, b)) continue;
+    if (intents.some((it) => it.owner === o && it.verb === 'give' && it.recipient === b && it.status === 'moving')) continue;
     let field = -1;
     for (let r = 0; r < R; r++) {
       if (s.holder[r] !== b || g.homeOwner[r] !== b) continue;
@@ -306,7 +307,7 @@ function aid(w: World, o: number): Order[] {
     if (field < 0) continue;
     let base = -1;
     for (let r = 0; r < R; r++) {
-      if (planes(r, o) >= MIN_GIFT && (base < 0 || km(g, r, field) < km(g, base, field))) base = r;
+      if (planes(r, o) >= MIN_GIFT && (base < 0 || distanceKm(g, r, field) < distanceKm(g, base, field))) base = r;
     }
     if (base >= 0) out.push({ owner: o, origin: 'habit', act: { verb: 'give', from: base, to: field, share: AID_SHARE, arm: 'air' } });
   }

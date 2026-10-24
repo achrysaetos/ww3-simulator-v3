@@ -3,6 +3,7 @@
 
 import {
   FORCE,
+  type Label,
   KIND,
   SETTING,
   SETTINGS,
@@ -34,6 +35,16 @@ export interface RawWorld {
   regions: RawRegion[];
   links: RawLink[];
   forces: RawForce[];
+  ties: RawTie[];
+}
+
+/** A standing tie: allies fight for each other, partners arm each other short of that. */
+export interface RawTie {
+  a: string;
+  b: string;
+  kind: 'ally' | 'partner';
+  label: Label;
+  source: string;
 }
 
 /** Where imports from the rest of the world enter the box: the approach to the Strait of Malacca. */
@@ -119,16 +130,16 @@ export function parseWorld(raw: RawWorld): World {
   const homeOwner = new Int32Array(R).fill(-1);
   for (const r of raw.regions) if (r.kind !== 'sea') homeOwner[r.id] = ownerIndex.get(r.owner) ?? -1;
 
-  // sourced: arms-supply commitments short of alliance at the snapshot date.
+  const ties = raw.ties.flatMap((t) => {
+    const i = ownerIndex.get(t.a), j = ownerIndex.get(t.b);
+    return i === undefined || j === undefined ? [] : [{ i, j, kind: t.kind }];
+  });
   const partners = new Uint8Array(O * O);
-  const partner = (x: string, y: string) => {
-    const i = ownerIndex.get(x), j = ownerIndex.get(y);
-    if (i !== undefined && j !== undefined) partners[i * O + j] = partners[j * O + i] = 1;
-  };
-  partner('USA', 'TWN'); // Taiwan Relations Act, 1979
+  for (const t of ties) if (t.kind === 'partner') partners[t.i * O + t.j] = partners[t.j * O + t.i] = 1;
+  const planes0 = new Float64Array(O);
 
   const geo: Geography = {
-    date: raw.date, regions, links, lanes, owners, homeOwner, partners, adjStart: adjacency.start, adjLink: adjacency.link,
+    date: raw.date, regions, links, lanes, owners, homeOwner, partners, planes0, adjStart: adjacency.start, adjLink: adjacency.link,
     farm, mine, energyPerDollar, energyPerPerson, revenueShare, spend0, outputTrend, popTrend, exportShare, quality,
     foodTargetDays, energyTargetDays, homeFood, homeEnergy, needFood, needEnergy,
   };
@@ -165,18 +176,9 @@ export function parseWorld(raw: RawWorld): World {
     a[forceCell(geo, f.region, o, FORCE.troops)] += f.troops;
     a[forceCell(geo, f.region, o, FORCE.ships)] += f.ships;
     a[forceCell(geo, f.region, o, FORCE.planes)] += f.planes;
+    planes0[o] += f.planes;
   }
-  // sourced: standing alliances at the snapshot date.
-  const ally = (x: string, y: string) => {
-    const i = ownerIndex.get(x), j = ownerIndex.get(y);
-    if (i === undefined || j === undefined) return;
-    state.stance[i * O + j] = STANCE.ally;
-    state.stance[j * O + i] = STANCE.ally;
-  };
-  ally('USA', 'JPN');
-  ally('USA', 'KOR');
-  ally('CHN', 'PRK');
-  ally('RUS', 'PRK');
+  for (const t of ties) if (t.kind === 'ally') state.stance[t.i * O + t.j] = state.stance[t.j * O + t.i] = STANCE.ally;
   return { geo, state };
 }
 

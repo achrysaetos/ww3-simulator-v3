@@ -9,7 +9,7 @@ The player gives orders by dragging a badge onto a region. Armies (troops) are d
 - `drag-take-ring` asks through the ring before a take starts a war, with three buttons: the take, the gift and Cancel. The clock pauses while it shows.
 - `drag-group` sends one order per region in a badge that groups several regions at a low zoom. The toast says "from n of m places".
 - `drag-outcome` shows the forces landing and fighting. Battle rings, a capture toast and the region's new colour follow.
-- `drag-end` tells the player how each of their orders ends. A take stays live until the place is held (`arrived`, with the capture toast) or nothing of the force is left there (`impossible`, toast `The order to take <region> ended: its forces were beaten back or lost.`, and the clock drops to a day a second). A move or gift onto land toasts `Forces arrived at <region>.` or `The gift reached <region>.`; moves to sea, such as a blockade's, arrive silently.
+- `drag-end` tells the player how each of their orders ends. A take stays live until the place is held by its side or an ally (`arrived`, with the capture toast), nothing of the force is left (`impossible`, toast `The order to take <region> ended: its forces were beaten back or lost.`, and the clock drops to a day a second), or its holder is no longer an enemy (`impossible`). A move or gift onto land toasts `Forces arrived at <region>.` or `The gift reached <region>.`; moves to sea, such as a blockade's, arrive silently.
 
 ## How to get to it (user POV)
 
@@ -32,4 +32,4 @@ Preconditions:
 - At a low zoom, badges group a whole screen cell. Dragging such a badge sends every region's forces in it.
 - Ships stop in the last sea zone on a landing, so the landed group is troops and planes only.
 - An outmatched side falls back, or surrenders if it has nowhere to go. A landing that is beaten ends `impossible` (`its forces were beaten back or lost`) the next day it would advance.
-- A group stops to fight where it stands only while the enemy there has at least 20% of its strength, so a few partisans do not hold an advance.
+- A group stops to fight where it stands only while the enemy there has at least 20% of the group's own strength, so a few partisans do not hold an advance.

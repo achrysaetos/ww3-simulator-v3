@@ -94,6 +94,8 @@ export interface Geography {
   readonly homeOwner: Int32Array;
   /** Owner pairs (O x O, both ways) that arm each other without an alliance to fight for each other. */
   readonly partners: Uint8Array;
+  /** Planes per owner at the snapshot, the measure a nation's gifts are held against. */
+  readonly planes0: Float64Array;
   /** Land neighbours per region (CSR over link ids), for movement and flow. */
   readonly adjStart: Int32Array;
   readonly adjLink: Int32Array;

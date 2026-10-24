@@ -23,7 +23,10 @@ export const LIMIT = {
   training: 17, // index: owner that cannot raise forces any faster
 } as const;
 export type LimitKind = (typeof LIMIT)[keyof typeof LIMIT];
-export const packLimit = (kind: LimitKind, index: number) => kind * 0x1000000 + index;
+export const packLimit = (kind: LimitKind, index: number) => {
+  if (index < 0 || index >= 0x1000000) throw new RangeError(`limit index ${index} out of range`);
+  return kind * 0x1000000 + index;
+};
 export const unpackLimit = (l: number) => ({ kind: Math.floor(l / 0x1000000) as LimitKind, index: l % 0x1000000 });
 
 export const LAW = {

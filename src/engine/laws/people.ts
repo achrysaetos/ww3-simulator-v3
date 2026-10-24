@@ -2,7 +2,7 @@ import { type Params } from '../rules';
 import { FORCE, KIND, cell, forceCell, type Geography, type State } from '../world';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
-import { atWar, isOccupied, moodPer, people } from './shared';
+import { atWar, forceTotal, isOccupied, moodPer, people } from './shared';
 
 /**
  * People's simple responses, and the nation's own repair. Under an enemy they are at war with,
@@ -28,6 +28,8 @@ export function peopleLaws(g: Geography, s: State, P: Params, prev: DayReport, r
       if (s.amount[fighters] < P.uprisingCap * pp) {
         rx.begin(LAW.uprising, r, P.uprising * pp * (P.moodBase - m) / P.moodBase, packLimit(LIMIT.occupied, r));
         rx.term(fighters, 1);
+        rx.term(cell(r, KIND.people), -1);
+        rx.term(cell(r, KIND.mood), -m);
       }
     }
 
@@ -37,11 +39,12 @@ export function peopleLaws(g: Geography, s: State, P: Params, prev: DayReport, r
         const l = g.links[g.adjLink[k]];
         const v = l.a === r ? l.b : l.a;
         if ((s.holder[v] !== o && s.holder[v] !== home) || fought[v] || g.regions[v].kind !== 'land') continue;
-        const calm = prev.foodMet[v] + moodPer(s, v);
+        // People under an enemy go to their own side when they can.
+        const calm = prev.foodMet[v] + moodPer(s, v) + (o !== home && s.holder[v] === home ? 10 : 0);
         if (calm > best) { best = calm; to = v; }
       }
       if (to >= 0) {
-        rx.begin(LAW.flight, r, P.flight * pp, fought[r] ? packLimit(LIMIT.enemy, -1) : packLimit(LIMIT.hunger, r));
+        rx.begin(LAW.flight, r, P.flight * pp, fought[r] ? packLimit(LIMIT.enemy, enemyOf(g, s, r, o)) : packLimit(LIMIT.hunger, r));
         rx.term(cell(r, KIND.people), -1);
         rx.term(cell(r, KIND.mood), -m);
         rx.term(cell(to, KIND.people), 1);
@@ -59,4 +62,11 @@ export function peopleLaws(g: Geography, s: State, P: Params, prev: DayReport, r
       }
     }
   }
+}
+
+/** An enemy of the holder with forces in the region, the cause of the fighting there. */
+function enemyOf(g: Geography, s: State, r: number, holder: number): number {
+  const O = g.owners.length;
+  for (let b = 0; b < O; b++) if (atWar(s, O, holder, b) && forceTotal(g, s, r, b) > 0) return b;
+  return holder;
 }

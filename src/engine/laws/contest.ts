@@ -14,56 +14,60 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
   const O = g.owners.length;
   for (const it of intents) {
     if (it.status !== 'moving') continue;
-    // A take is done only when the place is held, or when nothing is left of the force there.
-    if (it.at >= it.path.length - 1) {
-      const end = it.path[it.at];
-      if (s.holder[end] === it.owner) it.status = 'arrived';
-      else if (forceTotal(g, s, end, it.owner) <= 0) {
-        it.status = 'impossible';
-        it.reason = 'its forces were beaten back or lost';
-      }
-      continue;
-    }
     const here = it.path[it.at];
-    let next = it.path[it.at + 1];
-    const atSea = g.regions[next].kind === 'sea' || g.regions[here].kind === 'sea';
-    let left = 0;
-    for (let f = 0; f < FORCE_KINDS; f++) left += Math.min(it.carry[f], s.amount[forceCell(g, here, it.owner, f as 0 | 1 | 2)]);
+    const present = (f: number) => Math.min(it.carry[f], s.amount[forceCell(g, here, it.owner, f as 0 | 1 | 2)]);
+    const left = present(FORCE.troops) + present(FORCE.ships) + present(FORCE.planes);
     if (left <= 0) {
       it.status = 'impossible';
       it.reason = 'its forces were beaten back or lost';
       continue;
     }
+    // A take at its goal is done once the place is held by its side, and over if nobody there is its enemy any more.
+    if (it.at >= it.path.length - 1) {
+      const h = s.holder[here];
+      if (h >= 0 && friendly(s, O, it.owner, h)) it.status = 'arrived';
+      else if (h < 0 || !atWar(s, O, it.owner, h)) {
+        it.status = 'impossible';
+        it.reason = 'its holder is no longer an enemy';
+      }
+      continue;
+    }
+    let next = it.path[it.at + 1];
+    const atSea = g.regions[next].kind === 'sea' || g.regions[here].kind === 'sea';
     const enemyThere = enemyStrength(g, s, P, next, it.owner) > 0;
-    const pinned = enemyStrength(g, s, P, here, it.owner) >= P.pinShare * strengthOf(g, s, P, here, it.owner);
-    if (pinned) continue;
+    const group = (present(FORCE.troops) + P.shipWeight * present(FORCE.ships) + P.planeWeight * present(FORCE.planes)) *
+      g.quality[it.owner] * s.readiness[here * O + it.owner];
+    const enemyHere = enemyStrength(g, s, P, here, it.owner);
+    if (enemyHere > 0 && enemyHere >= P.pinShare * group) continue; // pinned: it fights where it stands
     const flying = it.carry[FORCE.troops] <= 0 && it.carry[FORCE.ships] <= 0;
     const speed = flying ? P.flyKmPerDay : atSea ? P.sailKmPerDay : enemyThere ? P.contestedKmPerDay : P.marchKmPerDay;
     it.progressKm += speed;
     let reach = it.at + 1;
     let km = hopKm(g, here, next);
     if (it.progressKm < km) continue;
-    // A fast group covers several hops in a day, while the ground stays alike and nobody bars the way.
-    while (reach < it.path.length - 1) {
+    // A fast group covers several hops in a day, while the ground stays alike and nobody bars the
+    // way: it stops at enemy forces and at enemy-held land, which it must take first.
+    const barred = (r: number) => enemyStrength(g, s, P, r, it.owner) > 0 || (s.holder[r] >= 0 && atWar(s, O, it.owner, s.holder[r]));
+    while (reach < it.path.length - 1 && !barred(it.path[reach])) {
       const a = it.path[reach], b = it.path[reach + 1];
       const step = hopKm(g, a, b);
-      if (it.progressKm < km + step || enemyStrength(g, s, P, a, it.owner) > 0 || enemyStrength(g, s, P, b, it.owner) > 0) break;
+      if (it.progressKm < km + step || barred(b)) break;
       if (!flying && g.regions[a].kind !== g.regions[b].kind) break;
       km += step;
       reach++;
     }
     next = it.path[reach];
-    it.progressKm = 0;
+    it.progressKm -= km;
     // A gift changes hands on arrival: the group's last step lands in the recipient's own forces.
-    const taker = it.verb === 'give' && reach === it.path.length - 1 ? s.holder[next] : it.owner;
-    if (taker < 0 || (taker !== it.owner && atWar(s, O, it.owner, taker))) {
+    const last = reach === it.path.length - 1;
+    const taker = it.verb === 'give' && last ? it.recipient : it.owner;
+    if (it.verb === 'give' && last && s.holder[next] !== it.recipient) {
       it.status = 'impossible';
-      it.reason = 'nobody there to give it to any more';
+      it.reason = 'the place changed hands before the gift arrived';
       continue;
     }
     // The group moves what it carries, less any losses where it stands. Troops cross water only
     // as far as the ships moving with them can lift.
-    const present = (f: number) => Math.min(it.carry[f], s.amount[forceCell(g, here, it.owner, f as 0 | 1 | 2)]);
     let liftShare = 1;
     if (g.regions[next].kind === 'sea' && present(FORCE.troops) > 0) {
       liftShare = Math.min(1, (present(FORCE.ships) * P.liftPerShip) / present(FORCE.troops));
@@ -156,7 +160,7 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
  * Air wings strike a target from their base each day. Damage falls on enemy forces there, or on
  * the region's output capacity and energy stocks where none stand. Enemy planes in and next to
  * the target defend, and the attacker loses a share of the smaller air force. The day's report
- * lists a strike only when it hit something.
+ * says whether a strike hit anything.
  */
 export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[], report: DayReport, rx: Reactions) {
   const O = g.owners.length;
@@ -171,9 +175,14 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
     const enemies = enemyForcesAt(g, s, target, o);
     if (!enemyLand && enemies <= 0) { it.status = 'impossible'; it.reason = 'nothing hostile left there'; continue; }
     const sortie = planes * g.quality[o] * s.readiness[base * O + o];
-    let defence = 0;
+    let defence = 0, defender = -1, most = 0;
     const defendFrom = (r: number, w: number) => {
-      for (let b = 0; b < O; b++) if (atWar(s, O, o, b)) defence += w * s.amount[forceCell(g, r, b, FORCE.planes)] * g.quality[b];
+      for (let b = 0; b < O; b++) {
+        if (!atWar(s, O, o, b)) continue;
+        const d = w * s.amount[forceCell(g, r, b, FORCE.planes)] * g.quality[b];
+        defence += d;
+        if (d > most) { most = d; defender = b; }
+      }
     };
     defendFrom(target, 1);
     for (let k = g.adjStart[target]; k < g.adjStart[target + 1]; k++) {
@@ -204,10 +213,10 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
     }
     if (defence > 0) {
       const loss = P.airDefence * Math.min(sortie, defence);
-      rx.begin(LAW.strike, base, loss, packLimit(LIMIT.enemy, holder));
+      rx.begin(LAW.strike, base, loss, packLimit(LIMIT.enemy, defender));
       rx.term(forceCell(g, base, o, FORCE.planes), -1);
     }
-    if (hit) report.strikes.push({ from: base, to: target, owner: o, damage });
+    report.strikes.push({ from: base, to: target, owner: o, damage, hit });
   }
 }
 

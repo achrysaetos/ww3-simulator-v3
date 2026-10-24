@@ -68,11 +68,11 @@ function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number
     if (s.holder[r] !== o || g.homeOwner[r] !== o) continue;
     for (let f = 0; f < FORCE_KINDS; f++) total[f] += s.amount[forceCell(g, r, o, f as 0 | 1 | 2)];
   }
-  const people = total[0] + total[1] + total[2];
-  if (people <= 0) return;
+  const personnel = total[0] + total[1] + total[2];
+  if (personnel <= 0) return;
   // Dollars per new person, at the current mix of services.
-  const perPerson = (total[0] * cost[0] + total[1] * cost[1] + total[2] * cost[2]) / people;
-  const capped = P.mobilisePerDay * people * perPerson;
+  const perPerson = (total[0] * cost[0] + total[1] * cost[1] + total[2] * cost[2]) / personnel;
+  const capped = P.mobilisePerDay * personnel * perPerson;
   const rate = Math.min(extra, capped);
   rx.begin(LAW.build, seatHolder(g, o), rate, rate < extra ? packLimit(LIMIT.training, o) : packLimit(LIMIT.budget, o));
   rx.term(cell(seatHolder(g, o), KIND.money), -1);
@@ -80,7 +80,7 @@ function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number
     if (s.holder[r] !== o || g.homeOwner[r] !== o) continue;
     for (let f = 0; f < FORCE_KINDS; f++) {
       const here = s.amount[forceCell(g, r, o, f as 0 | 1 | 2)];
-      if (here > 0) rx.term(forceCell(g, r, o, f as 0 | 1 | 2), here / people / perPerson);
+      if (here > 0) rx.term(forceCell(g, r, o, f as 0 | 1 | 2), here / personnel / perPerson);
     }
   }
 }

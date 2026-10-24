@@ -68,7 +68,10 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   readCompletion(sc, report);
   captures(g, s, P, intents, report);
   readinessDrift(g, s, P);
-  for (const it of live) if (!isLive(it)) report.ended.push(it);
+  for (const it of live) {
+    if (isLive(it)) continue;
+    report.ended.push({ id: it.id, owner: it.owner, verb: it.verb, origin: it.origin, to: it.path[it.path.length - 1], status: it.status, reason: it.reason });
+  }
   s.day++;
   return report;
 }

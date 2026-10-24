@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
+import { findPath } from '../src/engine/orders';
 import type { RawWorld } from '../src/engine/snapshot';
 import { FORCE, KIND, SETTING, STANCE, cell, forceCell } from '../src/engine/world';
 
@@ -143,5 +144,42 @@ describe('a war budget', () => {
     const start = forces();
     sim.advance(30);
     expect(forces()).toBeCloseTo(start, 0);
+  }, 30_000);
+});
+
+describe('a gift in flight', () => {
+  it('stays with the giver when the place changes hands before it lands', () => {
+    const { sim, chn, id } = china();
+    const g = sim.world.geo, s = sim.world.state;
+    const jpn = g.owners.findIndex((o) => o.iso === 'JPN');
+    const base = g.regions.find((r) => g.homeOwner[r.id] === jpn && s.amount[forceCell(g, r.id, jpn, FORCE.planes)] > 0)!.id;
+    const field = id('Taichung');
+    const gift = sim.order({ owner: jpn, origin: 'will', act: { verb: 'give', from: base, to: field, share: 1, arm: 'air' } });
+    expect(gift.ok).toBe(true);
+    s.holder[field] = chn;
+    sim.advance(10);
+    const it = sim.intents.find((i) => i.verb === 'give')!;
+    expect(it.status).toBe('impossible');
+    expect(s.amount[forceCell(g, field, chn, FORCE.planes)]).toBe(0);
+  }, 30_000);
+});
+
+describe('a fleet', () => {
+  it('never sails across land on its way', () => {
+    const { sim } = china();
+    const g = sim.world.geo, s = sim.world.state;
+    const fleets = g.regions.filter((r) => r.kind === 'land' && g.owners.some((_, o) => s.amount[forceCell(g, r.id, o, FORCE.ships)] > 0));
+    const ports = g.regions.filter((r) => r.kind === 'land' && r.ports > 0);
+    let checked = 0;
+    for (const from of fleets) {
+      const o = g.owners.findIndex((_, x) => s.amount[forceCell(g, from.id, x, FORCE.ships)] > 0);
+      for (const to of ports.slice(0, 40)) {
+        const path = findPath(g, s, o, from.id, to.id, 'fleet');
+        if (!path) continue;
+        checked++;
+        expect(path.slice(1, -1).every((r) => g.regions[r].kind === 'sea')).toBe(true);
+      }
+    }
+    expect(checked).toBeGreaterThan(50);
   }, 30_000);
 });

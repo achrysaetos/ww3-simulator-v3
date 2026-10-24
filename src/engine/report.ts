@@ -1,5 +1,5 @@
 import type { Geography } from './world';
-import type { Intent } from './orders';
+import type { Intent, IntentStatus } from './orders';
 
 /** What the day produced, per region and per owner, for the map and the harness. */
 export interface DayReport {
@@ -12,9 +12,22 @@ export interface DayReport {
   readonly imports: Float64Array; // per owner x 2 (food, energy) today
   readonly captures: { region: number; from: number; to: number; order: number }[];
   readonly battles: { region: number; sides: number[]; losses: number }[];
-  readonly strikes: { from: number; to: number; owner: number; damage: number }[];
+  /** Each strike today; `hit` is false when nothing it could damage was left. */
+  readonly strikes: { from: number; to: number; owner: number; damage: number; hit: boolean }[];
   /** Intents that stopped being live today: arrived, or ended with a reason. */
-  readonly ended: Intent[];
+  readonly ended: EndedOrder[];
+}
+
+/** How an order ended, as it stood that day. */
+export interface EndedOrder {
+  readonly id: number;
+  readonly owner: number;
+  readonly verb: Intent['verb'];
+  readonly origin: Intent['origin'];
+  /** The region the order was for. */
+  readonly to: number;
+  readonly status: IntentStatus;
+  readonly reason: string;
 }
 
 /** The report for day zero: the snapshot is a normal day, so output is at its sourced level. */
