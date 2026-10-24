@@ -65,7 +65,7 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
 }
 
 /** One nation's picture of the war at one review: what it sees and how strong each side looks. */
-export class View {
+class View {
   readonly g: Geography;
   readonly s: State;
   readonly seen: Uint8Array;
