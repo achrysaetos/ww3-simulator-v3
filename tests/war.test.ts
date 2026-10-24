@@ -253,3 +253,15 @@ describe('the treasury', () => {
     expect(taipeiMood(taxed.sim)).toBeLessThan(taipeiMood(calm.sim) - 0.05);
   }, 30_000);
 });
+
+describe('a second order for the same forces', () => {
+  it('redirects them instead of splitting them between two orders', () => {
+    const { sim, chn, id } = china();
+    const first = sim.order({ owner: chn, origin: 'will', act: { verb: 'take', from: id('Quanzhou'), to: id('Taichung'), share: 1, arm: 'army' } });
+    const second = sim.order({ owner: chn, origin: 'will', act: { verb: 'take', from: id('Quanzhou'), to: id('Taipei'), share: 1, arm: 'army' } });
+    if (!first.ok || !second.ok) throw new Error('both orders should be accepted');
+    expect(first.intent?.status).toBe('cancelled');
+    expect(second.intent?.status).toBe('moving');
+    expect(second.note).toBe('redirected from Taichung');
+  });
+});

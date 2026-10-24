@@ -139,16 +139,21 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
         path = findPath(g, s, order.owner, act.from, act.to, arm);
       }
       const share = Math.max(0, Math.min(1, act.share));
+      if (!path && arm === 'army') return { ok: false, reason: 'no ships there to carry the troops across the water' };
       if (!path) return { ok: false, reason: 'no route the force can travel' };
-      // A player's order replaces any habit order already moving forces from the same place.
+      let redirected = -1;
+      // A player's order redirects forces already on the way from the same place: a habit order
+      // gives way to it, and so does an earlier order of the player's when this one sends all of
+      // the same kind of forces.
       for (const it of intents) {
-        if (it.owner === order.owner && it.status === 'moving' && it.path[it.at] === act.from &&
-          order.origin === 'will' && it.origin === 'habit') {
+        if (it.owner !== order.owner || it.status !== 'moving' || it.path[it.at] !== act.from || order.origin !== 'will') continue;
+        if (it.origin === 'habit' || (share >= 1 && ARM_KINDS[arm].some((f) => it.carry[f] > 0))) {
           it.status = 'cancelled';
           it.reason = 'replaced by a new order';
+          if (it.origin === 'will') redirected = it.path[it.path.length - 1];
         }
       }
-      let note = act.verb === 'give' ? `${g.owners[recipient].name} takes them on arrival` : '';
+      let note = act.verb === 'give' ? `${g.owners[recipient].name} takes them on arrival` : redirected >= 0 ? `redirected from ${g.regions[redirected].name}` : '';
       if (act.verb === 'take') {
         const target = s.holder[act.to];
         if (target >= 0 && target !== order.owner && s.stance[order.owner * O + target] !== STANCE.war) {

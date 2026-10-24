@@ -254,9 +254,9 @@ class Game {
       const res = this.sim.order({ owner: this.sim.player, origin: 'will', act: { verb, from: r, to, share: 1, arm } });
       if (res.ok) { sent++; note ||= res.note ?? ''; } else reason ||= res.reason;
     }
-    const groups = from.length > 1 ? ` from ${sent} of ${from.length} places` : '';
+    const left = sent < from.length ? ` ${from.length - sent} of ${from.length} places could not go: ${reason}.` : '';
     const doing = { move: 'Moving to', take: 'Taking', give: 'Sending a gift to' }[verb];
-    if (sent) this.toast(`${doing} ${g.regions[to].name}${groups}${note ? `: ${note}` : ''}.`);
+    if (sent) this.toast(`${doing} ${g.regions[to].name}${note ? `: ${note}` : ''}.${left}`);
     else this.toast(`Cannot ${verb} ${g.regions[to].name}: ${reason}.`);
     this.seen = sight(this.sim.world, this.sim.player);
     this.dirty = true;

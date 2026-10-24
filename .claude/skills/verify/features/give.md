@@ -19,7 +19,7 @@ Preconditions:
 
 - `doctor.sh` passes. The recipe switches the picker to Japan itself.
 
-- **Gift.** Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/give.cjs`. It plays Japan, drags the air wing nearest Naha onto Taipei and picks the gift. The toast reads `Sending a gift to Taipei: Taiwan takes them on arrival.`, with `from n of m places` when the badge covers several regions.
+- **Gift.** Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/give.cjs`. It plays Japan, drags the air wing nearest Naha onto Taipei and picks the gift. The toast reads `Sending a gift to Taipei: Taiwan takes them on arrival.`, followed by `n of m places could not go: <reason>.` when some regions of the badge could not send.
 - **Arrival.** After 3 days (fast-forwarded through `window.game.advance`), Taipei's panel in `Watch the world` shows more Taiwan air than before and no Japanese forces.
 - **AI aid.** Not in the browser. `npx vitest run tests/war.test.ts -t "flows from a partner"` checks that the USA's gift arrives during a blockade and that the USA stays out of the war.
 - **Proof.** The `ring` and `after-gift` screenshots, and the before and after panel text in `log.txt`.

@@ -72,28 +72,42 @@ export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport,
   }
 }
 
-/** Moving groups as arrows along their remaining path: solid for your orders, dashed for habits. */
+/**
+ * Moving groups as arrows along their remaining path: solid for your orders, dashed for habits.
+ * Strikes on one target merge into one arc from where their planes come from on average.
+ */
 export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8Array, centre: readonly [number, number][], px: number) {
   const p = sim.player;
+  const raids = new Map<string, { to: number; x: number; y: number; planes: number }>();
   for (const it of sim.intents) {
-    if (it.status === 'striking' && (it.owner === p || p < 0 || seen[it.path[1]])) {
-      const [ax, ay] = centre[it.path[0]], [bx, by] = centre[it.path[1]];
-      const mx = (ax + bx) / 2 - (by - ay) * 0.2, my = (ay + by) / 2 + (bx - ax) * 0.2;
-      ctx.strokeStyle = 'rgba(180,68,47,0.75)';
-      ctx.lineWidth = 1.4 * px;
-      ctx.setLineDash([2 * px, 3 * px]);
-      ctx.beginPath();
-      ctx.moveTo(ax, ay);
-      ctx.quadraticCurveTo(mx, my, bx, by);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.beginPath();
-      ctx.arc(bx, by, 5 * px, 0, Math.PI * 2);
-      ctx.moveTo(bx - 8 * px, by); ctx.lineTo(bx + 8 * px, by);
-      ctx.moveTo(bx, by - 8 * px); ctx.lineTo(bx, by + 8 * px);
-      ctx.stroke();
-      continue;
-    }
+    if (it.status !== 'striking' || !(it.owner === p || p < 0 || seen[it.path[1]])) continue;
+    const key = `${it.owner},${it.path[1]}`;
+    const raid = raids.get(key) ?? { to: it.path[1], x: 0, y: 0, planes: 0 };
+    const [x, y] = centre[it.path[0]], w = Math.max(1, it.carry[2]);
+    raid.x += x * w;
+    raid.y += y * w;
+    raid.planes += w;
+    raids.set(key, raid);
+  }
+  for (const raid of raids.values()) {
+    const ax = raid.x / raid.planes, ay = raid.y / raid.planes, [bx, by] = centre[raid.to];
+    const mx = (ax + bx) / 2 - (by - ay) * 0.2, my = (ay + by) / 2 + (bx - ax) * 0.2;
+    ctx.strokeStyle = 'rgba(180,68,47,0.75)';
+    ctx.lineWidth = (1 + 0.4 * Math.log10(raid.planes)) * px;
+    ctx.setLineDash([2 * px, 3 * px]);
+    ctx.beginPath();
+    ctx.moveTo(ax, ay);
+    ctx.quadraticCurveTo(mx, my, bx, by);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.lineWidth = 1.4 * px;
+    ctx.beginPath();
+    ctx.arc(bx, by, 5 * px, 0, Math.PI * 2);
+    ctx.moveTo(bx - 8 * px, by); ctx.lineTo(bx + 8 * px, by);
+    ctx.moveTo(bx, by - 8 * px); ctx.lineTo(bx, by + 8 * px);
+    ctx.stroke();
+  }
+  for (const it of sim.intents) {
     if (it.status !== 'moving') continue;
     const own = it.owner === p || p < 0;
     if (!own && !seen[it.path[it.at]]) continue;
@@ -116,7 +130,7 @@ export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8
     ctx.closePath();
     ctx.fill();
   }
-  }
+}
 
 export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: readonly [number, number][], k: number, px: number) {
   if (k < 40) return;
@@ -129,4 +143,4 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
     const [x, y] = centre[r.id];
     ctx.fillText(r.name, x, y - 12 * px);
   }
-  }
+}
