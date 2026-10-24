@@ -229,10 +229,12 @@ function breakBlockade(v: View, report: DayReport, out: Order[]) {
 function airSupport(v: View, intents: readonly Intent[], out: Order[]) {
   const { g, s } = v;
   const striking = new Set(intents.filter((i) => i.owner === v.owner && i.status === 'striking').map((i) => i.path[0]));
+  // Its own attacks, where its troops are fighting for the ground, get the same cover as its own land.
+  const attacking = new Set(intents.filter((i) => i.owner === v.owner && i.verb === 'take' && i.status === 'moving').map((i) => i.path[i.at]));
   const targets: number[] = [];
   for (let r = 0; r < g.regions.length; r++) {
     if (v.enemies[r] <= 0) continue;
-    let near = v.friendlyGround(r);
+    let near = v.friendlyGround(r) || attacking.has(r);
     if (!near && g.regions[r].kind === 'sea') v.eachNeighbour(r, (n) => { if (v.friendlyGround(n)) near = true; });
     if (near) targets.push(r);
   }

@@ -7,13 +7,14 @@ import { FORCE, STANCE, SETTINGS, forceCell, type Geography, type State, type Wo
 
 export type Verb = 'take' | 'hold' | 'strike' | 'give' | 'move' | 'change' | 'watch';
 
-/** Which of a place's forces a move sends: all of them, only the ships, or only troops and planes. */
-export type Arm = 'all' | 'fleet' | 'army' | 'air';
+/** Which of a place's forces a move sends: all of them, one arm, or troops with the ships that carry them. */
+export type Arm = 'all' | 'fleet' | 'army' | 'air' | 'landing';
 const ARM_KINDS: Record<Arm, readonly number[]> = {
   all: [FORCE.troops, FORCE.ships, FORCE.planes],
   fleet: [FORCE.ships],
   army: [FORCE.troops],
   air: [FORCE.planes],
+  landing: [FORCE.troops, FORCE.ships],
 };
 
 export type Act =
@@ -126,7 +127,7 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       let arm = act.arm ?? 'all';
       let path = findPath(g, s, order.owner, act.from, act.to, arm);
       if (!path && arm === 'army' && s.amount[forceCell(g, act.from, order.owner, FORCE.ships)] > 0) {
-        arm = 'all';
+        arm = 'landing';
         path = findPath(g, s, order.owner, act.from, act.to, arm);
       }
       const share = Math.max(0, Math.min(1, act.share));
