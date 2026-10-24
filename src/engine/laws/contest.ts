@@ -202,6 +202,7 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
     const enemies = enemyForcesAt(g, s, target, o);
     if (!enemyLand && enemies <= 0) { it.status = 'impossible'; it.reason = 'nothing hostile left there'; continue; }
     const sortie = planes * g.quality[o] * s.readiness[base * O + o];
+    if (sortie <= 0) continue;
     let defence = 0, defender = -1, most = 0;
     const defendFrom = (r: number, w: number) => {
       for (let b = 0; b < O; b++) {
