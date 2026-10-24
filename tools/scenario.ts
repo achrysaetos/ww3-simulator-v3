@@ -1,6 +1,6 @@
 // Shock tests: give a few orders to the untouched world and print how it answers.
 //
-//   npx tsx tools/scenario.ts <name> [days]
+//   npx tsx tools/scenario.ts <name> [days] [--events]
 //
 // Names: blockade-taiwan, invade-taiwan, invade-korea-north.
 
@@ -122,9 +122,20 @@ function main() {
   const cols = ['day', 'output', 'exports', 'energyD', 'foodD', 'energyMet', 'foodMet', 'mood', 'people', 'held', 'battles', 'captures'];
   console.log(`${name}: watching ${sc.watch} (output as share of normal; energy and food in days of national need)`);
   console.log(cols.map((c) => c.padStart(9)).join(' '));
+  const events = process.argv.includes('--events');
+  const g = sim.world.geo;
+  const place = (r: number) => g.regions[r].name;
+  let seenIntents = 0;
   for (let d = 1; d <= days; d++) {
     sc.daily?.(sim, d);
     const [rep] = sim.advance(1);
+    if (events) {
+      for (const it of sim.intents.filter((i) => i.id >= seenIntents)) {
+        console.log(`  day ${d}: ${g.owners[it.owner].iso} ${it.origin} ${it.verb} ${place(it.path[0])} -> ${place(it.path[it.path.length - 1])} carrying ${it.carry.map(Math.round).join('/')}`);
+      }
+      seenIntents = Math.max(seenIntents, ...sim.intents.map((i) => i.id + 1));
+      for (const c of rep.captures) console.log(`  day ${d}: ${place(c.region)} taken by ${g.owners[c.to].iso}`);
+    }
     if (d <= 3 || d % 10 === 0) console.log(summary(sim, sc.watch, rep, d).replace(/undefined$/, ''));
   }
 }

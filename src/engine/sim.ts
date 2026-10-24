@@ -2,7 +2,7 @@
 
 import { defaultParams, type Params } from './rules';
 import { parseWorld, type RawWorld } from './snapshot';
-import { createCauses, createScratch, rememberOriginalOwners, step, type Causes, type DayReport, type StepScratch } from './step';
+import { createCauses, createScratch, step, type Causes, type DayReport, type StepScratch } from './step';
 import { issue, type Intent, type Issued, type Order } from './orders';
 import { decide } from './habits';
 import { cellCount, cloneState, fingerprint, type World } from './world';
@@ -30,7 +30,6 @@ export interface SimOptions {
 
 export function createSim(raw: RawWorld, opts: SimOptions = {}): Sim {
   const world = parseWorld(raw);
-  rememberOriginalOwners(world.geo, world.state);
   const params = { ...defaultParams(), ...opts.params };
   const causes = createCauses(cellCount(world.geo));
   const scratch: StepScratch = createScratch(world.geo, cellCount(world.geo));
@@ -47,7 +46,7 @@ export function createSim(raw: RawWorld, opts: SimOptions = {}): Sim {
       const out: DayReport[] = [];
       for (let d = 0; d < days; d++) {
         if (habits) {
-          for (const order of decide(world, intents, scratch.report, sim.player)) issue(world, intents, order, nextId);
+          for (const order of decide(world, intents, scratch.report, params)) issue(world, intents, order, nextId);
         }
         out.push(step(world, intents, params, causes, scratch));
         // Keep the intent list short: finished intents older than a month are dropped.

@@ -112,8 +112,11 @@ export function parseWorld(raw: RawWorld): World {
   const adjacency = buildAdjacency(R, links);
   const lanes = buildLanes(raw, regions, links, ownerIndex);
 
+  const homeOwner = new Int32Array(R).fill(-1);
+  for (const r of raw.regions) if (r.kind !== 'sea') homeOwner[r.id] = ownerIndex.get(r.owner) ?? -1;
+
   const geo: Geography = {
-    date: raw.date, regions, links, lanes, owners, adjStart: adjacency.start, adjLink: adjacency.link,
+    date: raw.date, regions, links, lanes, owners, homeOwner, adjStart: adjacency.start, adjLink: adjacency.link,
     farm, mine, energyPerDollar, revenueShare, spend0, outputTrend, popTrend, exportShare, quality,
     foodTargetDays, energyTargetDays, homeFood, homeEnergy, needFood, needEnergy,
   };
@@ -128,7 +131,7 @@ export function parseWorld(raw: RawWorld): World {
   };
   const a = state.amount;
   for (const r of raw.regions) {
-    state.holder[r.id] = r.kind === 'sea' ? -1 : ownerIndex.get(r.owner) ?? -1;
+    state.holder[r.id] = homeOwner[r.id];
     const o = state.holder[r.id];
     if (r.kind !== 'land' || o < 0) continue;
     a[cell(r.id, KIND.people)] = r.people;

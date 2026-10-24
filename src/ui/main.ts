@@ -393,6 +393,7 @@ class Game {
       ctx.arc(x, y, 9 * px, 0, Math.PI * 2);
       ctx.stroke();
     }
+    this.drawIntents(px);
     this.drawForces(px);
     // Selection.
     if (this.selected >= 0) {
@@ -417,6 +418,34 @@ class Game {
       }
     }
     this.drawLabels(px);
+  }
+
+  /** Moving groups as arrows along their remaining path: solid for your orders, dashed for habits. */
+  private drawIntents(px: number) {
+    const ctx = this.ctx, p = this.sim.player;
+    for (const it of this.sim.intents) {
+      if (it.status !== 'moving') continue;
+      const own = it.owner === p || p < 0;
+      if (!own && !this.seen[it.path[it.at]]) continue;
+      const pts = it.path.slice(it.at).map((r) => this.centre[r]);
+      if (pts.length < 2) continue;
+      ctx.strokeStyle = own ? (it.origin === 'will' ? 'rgba(31,42,51,0.85)' : 'rgba(31,42,51,0.45)') : 'rgba(180,68,47,0.8)';
+      ctx.fillStyle = ctx.strokeStyle;
+      ctx.lineWidth = (it.origin === 'will' ? 2.2 : 1.4) * px;
+      ctx.setLineDash(it.origin === 'will' ? [] : [5 * px, 4 * px]);
+      ctx.beginPath();
+      pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+      ctx.stroke();
+      ctx.setLineDash([]);
+      const [ax, ay] = pts[pts.length - 2], [bx, by] = pts[pts.length - 1];
+      const ang = Math.atan2(by - ay, bx - ax), head = 7 * px;
+      ctx.beginPath();
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx - head * Math.cos(ang - 0.45), by - head * Math.sin(ang - 0.45));
+      ctx.lineTo(bx - head * Math.cos(ang + 0.45), by - head * Math.sin(ang + 0.45));
+      ctx.closePath();
+      ctx.fill();
+    }
   }
 
   private drawForces(px: number) {

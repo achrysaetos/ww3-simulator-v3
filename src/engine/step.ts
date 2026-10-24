@@ -395,14 +395,9 @@ function changeLaws(g: Geography, s: State, P: Params, prev: DayReport, rx: Reac
   }
 }
 
-/** Held by someone other than the nation whose people live there (by the snapshot). */
-const originalOwner: WeakMap<Geography, Int32Array> = new WeakMap();
-export function rememberOriginalOwners(g: Geography, s: State) {
-  originalOwner.set(g, s.holder.slice());
-}
+/** Held by someone other than the nation whose people live there. */
 function isOccupied(g: Geography, s: State, r: number): boolean {
-  const orig = originalOwner.get(g);
-  return !!orig && orig[r] >= 0 && s.holder[r] !== orig[r];
+  return g.homeOwner[r] >= 0 && s.holder[r] !== g.homeOwner[r];
 }
 
 // ---------------------------------------------------------------- flow

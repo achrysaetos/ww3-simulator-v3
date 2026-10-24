@@ -90,6 +90,8 @@ export interface Geography {
   readonly links: readonly Link[];
   readonly lanes: readonly Lane[];
   readonly owners: readonly Owner[];
+  /** Per region: the nation whose people live there, by the snapshot; -1 for sea. */
+  readonly homeOwner: Int32Array;
   /** Land neighbours per region (CSR over link ids), for movement and flow. */
   readonly adjStart: Int32Array;
   readonly adjLink: Int32Array;

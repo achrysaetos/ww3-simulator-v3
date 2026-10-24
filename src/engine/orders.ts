@@ -7,9 +7,17 @@ import { FORCE, STANCE, SETTINGS, forceCell, type Geography, type State, type Wo
 
 export type Verb = 'take' | 'hold' | 'strike' | 'give' | 'move' | 'change' | 'watch';
 
+/** Which of a place's forces a move sends: all of them, only the ships, or only troops and planes. */
+export type Arm = 'all' | 'fleet' | 'army';
+const ARM_KINDS: Record<Arm, readonly number[]> = {
+  all: [FORCE.troops, FORCE.ships, FORCE.planes],
+  fleet: [FORCE.ships],
+  army: [FORCE.troops, FORCE.planes],
+};
+
 export type Act =
-  | { readonly verb: 'move'; readonly from: number; readonly to: number; readonly share: number }
-  | { readonly verb: 'take'; readonly from: number; readonly to: number; readonly share: number }
+  | { readonly verb: 'move'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm }
+  | { readonly verb: 'take'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm }
   | { readonly verb: 'hold'; readonly at: number }
   | { readonly verb: 'change'; readonly setting: number; readonly value: number }
   | { readonly verb: 'peace'; readonly with: number };
@@ -43,9 +51,11 @@ export type Issued =
   | { readonly ok: false; readonly reason: string };
 
 /** Shortest path by km that a group can travel: troops need land (or ships to carry them), ships need water or a port. */
-export function findPath(g: Geography, s: State, owner: number, from: number, to: number): number[] | null {
-  const hasShips = s.amount[forceCell(g, from, owner, FORCE.ships)] > 0;
-  const hasTroops = s.amount[forceCell(g, from, owner, FORCE.troops)] > 0 || s.amount[forceCell(g, from, owner, FORCE.planes)] > 0;
+export function findPath(g: Geography, s: State, owner: number, from: number, to: number, arm: Arm = 'all'): number[] | null {
+  const kinds = ARM_KINDS[arm];
+  const has = (f: number) => kinds.includes(f) && s.amount[forceCell(g, from, owner, f as 0 | 1 | 2)] > 0;
+  const hasShips = has(FORCE.ships);
+  const hasTroops = has(FORCE.troops) || has(FORCE.planes);
   const canEnter = (r: number) => {
     const k = g.regions[r].kind;
     if (k === 'sea') return hasShips;
@@ -99,7 +109,8 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
     case 'move':
     case 'take': {
       if (act.from === act.to) return { ok: false, reason: 'already there' };
-      const path = findPath(g, s, order.owner, act.from, act.to);
+      const arm = act.arm ?? 'all';
+      const path = findPath(g, s, order.owner, act.from, act.to, arm);
       const share = Math.max(0, Math.min(1, act.share));
       if (!path) return { ok: false, reason: 'no route the force can travel' };
       // A player's order replaces any habit order already moving forces from the same place.
@@ -118,9 +129,11 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
           note = `war with ${g.owners[target].name}`;
         }
       }
+      const carry = [FORCE.troops, FORCE.ships, FORCE.planes].map((f) => (ARM_KINDS[arm].includes(f) ? share * s.amount[forceCell(g, act.from, order.owner, f)] : 0));
+      if (carry.every((x) => x <= 0)) return { ok: false, reason: 'no forces there to send' };
       const intent: Intent = {
         id: nextId(), owner: order.owner, verb: act.verb, origin: order.origin, path, at: 0, progressKm: 0,
-        carry: [FORCE.troops, FORCE.ships, FORCE.planes].map((f) => share * s.amount[forceCell(g, act.from, order.owner, f)]),
+        carry,
         status: 'moving', reason: '', issuedDay: s.day,
       };
       intents.push(intent);

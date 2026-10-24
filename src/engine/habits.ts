@@ -1,12 +1,199 @@
-// How nations carry on by themselves where no player steps in. Habits read the same world the
-// player does and return the same orders. The first version keeps the peace: it changes nothing
-// unless a nation is at war, and then it sends reserves toward threatened land it holds.
+// How nations carry on by themselves where no player steps in. Habits read only what the nation
+// can see, estimate what it cannot count, and return the same orders the player gives. They keep
+// the peace: nothing here starts a war. At war, a nation pulls reserves toward threatened ground,
+// retakes its own land when the odds are good, sends its fleet against a blockade it can beat, and
+// puts its budget on a war footing.
 
+import { estimate, sight } from './knowledge';
+import type { Params } from './rules';
 import type { DayReport } from './step';
 import type { Intent, Order } from './orders';
-import type { World } from './world';
+import { FORCE, SETTING, SETTINGS, STANCE, forceCell, type Geography, type State, type World } from './world';
 
-export function decide(w: World, intents: readonly Intent[], report: DayReport, player: number): Order[] {
-  void w; void intents; void report; void player;
-  return [];
+/** Days between one nation's reviews; nations review on different days. */
+const REVIEW_DAYS = 7;
+/** Most orders one review may give, so a nation shifts its forces over weeks, not at once. */
+const MAX_ORDERS = 8;
+/** Share of a reserve garrison sent to a threat; the rest stays home. */
+const RESERVE_SHARE = 0.5;
+/** Smallest group worth sending, in weighted strength; smaller garrisons stay put. */
+const MIN_SEND = 2000;
+/** Local odds a nation wants before it attacks to retake its land. */
+const RETAKE_ODDS = 2.5;
+/** Odds against it at which a navy still sails to break a blockade. */
+const SORTIE_ODDS = 0.7;
+/** War budget as a multiple of the peacetime budget. */
+const WAR_BUDGET = 2;
+
+export function decide(w: World, intents: readonly Intent[], report: DayReport, P: Params): Order[] {
+  const g = w.geo, s = w.state, O = g.owners.length;
+  const orders: Order[] = [];
+  for (let o = 0; o < O; o++) {
+    if ((s.day + o) % REVIEW_DAYS !== 0 || !atWarWithAnyone(s, O, o)) continue;
+    const view = new View(w, o, intents, P);
+    const mine: Order[] = [];
+    warBudget(w, o, mine);
+    retake(view, mine);
+    defend(view, mine);
+    breakBlockade(view, report, mine);
+    orders.push(...mine.slice(0, MAX_ORDERS));
+  }
+  return orders;
+}
+
+/** One nation's picture of the war at one review: what it sees and how strong each side looks. */
+class View {
+  readonly g: Geography;
+  readonly s: State;
+  readonly seen: Uint8Array;
+  /** Per region: own and allied strength (exact), and enemy strength (estimated, 0 where unseen). */
+  readonly friends: Float64Array;
+  readonly enemies: Float64Array;
+  /** Regions whose forces a player's order is using; habits leave them alone. */
+  readonly busy = new Set<number>();
+  /** Strength already on its way to each region under a habit order. */
+  readonly incoming = new Map<number, number>();
+
+  constructor(w: World, readonly owner: number, intents: readonly Intent[], readonly P: Params) {
+    this.g = w.geo;
+    this.s = w.state;
+    const R = this.g.regions.length, O = this.g.owners.length;
+    this.seen = sight(w, owner);
+    this.friends = new Float64Array(R);
+    this.enemies = new Float64Array(R);
+    for (let r = 0; r < R; r++) {
+      for (let b = 0; b < O; b++) {
+        const raw = this.raw(r, b);
+        if (raw <= 0) continue;
+        if (b === owner || this.s.stance[owner * O + b] === STANCE.ally) this.friends[r] += raw;
+        else if (this.s.stance[owner * O + b] === STANCE.war && this.seen[r]) this.enemies[r] += estimate(raw);
+      }
+    }
+    for (const it of intents) {
+      if (it.owner !== owner || it.status !== 'moving') continue;
+      if (it.origin === 'will') {
+        this.busy.add(it.path[0]);
+        this.busy.add(it.path[it.path.length - 1]);
+        this.busy.add(it.path[it.at]);
+      } else {
+        const to = it.path[it.path.length - 1];
+        this.incoming.set(to, (this.incoming.get(to) ?? 0) + it.carry[0] + this.P.shipWeight * it.carry[1] + this.P.planeWeight * it.carry[2]);
+      }
+    }
+  }
+
+  /** Weighted force count with no quality or readiness: what a watcher can count. */
+  raw(r: number, o: number): number {
+    const c = forceCell(this.g, r, o, FORCE.troops);
+    const a = this.s.amount;
+    return a[c] + this.P.shipWeight * a[c + 1] + this.P.planeWeight * a[c + 2];
+  }
+
+  own(r: number, f: number): number {
+    return this.s.amount[forceCell(this.g, r, this.owner, f as 0 | 1 | 2)];
+  }
+
+  friendlyGround(r: number): boolean {
+    const h = this.s.holder[r], O = this.g.owners.length;
+    return this.g.regions[r].kind === 'land' && h >= 0 && (h === this.owner || this.s.stance[this.owner * O + h] === STANCE.ally);
+  }
+
+  /** Enemy strength in a region and its neighbours: what could hit it next. */
+  threat(r: number): number {
+    let t = this.enemies[r];
+    this.eachNeighbour(r, (v) => { t += this.enemies[v]; });
+    return t;
+  }
+
+  eachNeighbour(r: number, fn: (v: number) => void) {
+    const g = this.g;
+    for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
+      const l = g.links[g.adjLink[k]];
+      fn(l.a === r ? l.b : l.a);
+    }
+  }
+
+  km(a: number, b: number): number {
+    const ra = this.g.regions[a], rb = this.g.regions[b];
+    const x = (ra.lon - rb.lon) * Math.cos(((ra.lat + rb.lat) / 2) * Math.PI / 180), y = ra.lat - rb.lat;
+    return Math.hypot(x, y) * 111;
+  }
+}
+
+function warBudget(w: World, o: number, out: Order[]) {
+  const base = (w.geo.owners[o].facts.militaryUsd?.value ?? 0) / 365;
+  const now = w.state.setting[o * SETTINGS + SETTING.militaryBudget];
+  if (base > 0 && now < base * WAR_BUDGET * 0.99) {
+    out.push({ owner: o, origin: 'habit', act: { verb: 'change', setting: SETTING.militaryBudget, value: base * WAR_BUDGET } });
+  }
+}
+
+/** Own land an enemy holds, next to own forces that clearly outnumber the enemy there. */
+function retake(v: View, out: Order[]) {
+  const { g, s } = v;
+  for (let r = 0; r < g.regions.length; r++) {
+    if (g.homeOwner[r] !== v.owner || s.holder[r] === v.owner || v.incoming.has(r)) continue;
+    let best = -1, bestStr = 0;
+    v.eachNeighbour(r, (n) => {
+      if (v.busy.has(n) || !v.friendlyGround(n)) return;
+      const str = v.raw(n, v.owner);
+      if (str > bestStr) { bestStr = str; best = n; }
+    });
+    if (best < 0 || bestStr * RESERVE_SHARE < RETAKE_ODDS * Math.max(v.enemies[r], 1)) continue;
+    out.push({ owner: v.owner, origin: 'habit', act: { verb: 'take', from: best, to: r, share: RESERVE_SHARE, arm: 'army' } });
+    v.incoming.set(r, bestStr * RESERVE_SHARE);
+  }
+}
+
+/** Friendly ground under threat gets reserves from the nearest quiet garrisons until it matches the threat. */
+function defend(v: View, out: Order[]) {
+  const { g } = v;
+  const threatened: { r: number; deficit: number }[] = [];
+  const quiet: number[] = [];
+  for (let r = 0; r < g.regions.length; r++) {
+    if (!v.friendlyGround(r)) continue;
+    const t = v.threat(r);
+    if (t > 0) {
+      const deficit = t - v.friends[r] - (v.incoming.get(r) ?? 0);
+      if (deficit > 0) threatened.push({ r, deficit });
+    } else if (v.own(r, FORCE.troops) > 0 && !v.busy.has(r)) {
+      quiet.push(r);
+    }
+  }
+  threatened.sort((a, b) => b.deficit - a.deficit);
+  const used = new Set<number>();
+  for (const { r, deficit } of threatened) {
+    let left = deficit;
+    const near = quiet.filter((q) => !used.has(q)).sort((a, b) => v.km(a, r) - v.km(b, r));
+    for (const q of near) {
+      if (left <= 0) break;
+      const send = (v.own(q, FORCE.troops) + v.P.planeWeight * v.own(q, FORCE.planes)) * RESERVE_SHARE;
+      if (send < MIN_SEND) continue;
+      out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', from: q, to: r, share: RESERVE_SHARE, arm: 'army' } });
+      used.add(q);
+      left -= send;
+    }
+  }
+}
+
+/** If a lane to its own ports is closed by an enemy navy it can match, the nation's fleets sail there. */
+function breakBlockade(v: View, report: DayReport, out: Order[]) {
+  const { g, s } = v;
+  let worst = -1, worstEnemy = 0;
+  for (const lane of g.lanes) {
+    if (s.holder[lane.to] !== v.owner || report.laneOpen[lane.id] > 0.8) continue;
+    for (const z of lane.via) {
+      if (v.enemies[z] > worstEnemy && !v.incoming.has(z)) { worstEnemy = v.enemies[z]; worst = z; }
+    }
+  }
+  if (worst < 0) return;
+  const fleets = g.regions.filter((r) => v.own(r.id, FORCE.ships) > 0 && !v.busy.has(r.id) && v.enemies[r.id] === 0).map((r) => r.id);
+  const total = fleets.reduce((a, r) => a + v.own(r, FORCE.ships), 0);
+  if (total * RESERVE_SHARE * v.P.shipWeight < SORTIE_ODDS * worstEnemy) return;
+  for (const r of fleets) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', from: r, to: worst, share: RESERVE_SHARE, arm: 'fleet' } });
+}
+
+function atWarWithAnyone(s: State, O: number, o: number): boolean {
+  for (let b = 0; b < O; b++) if (s.stance[o * O + b] === STANCE.war) return true;
+  return false;
 }
