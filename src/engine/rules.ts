@@ -78,6 +78,8 @@ export const PARAM_DEFS = {
   rebuildMinGap: p(0.01, 'guess', 'share of trend capacity lost before rebuilding starts'),
   fleeFoodMet: p(0.8, 'guess', 'share of food need met below which people start to flee'),
   rebuildCostYears: p(3, 'guess', 'years of output a rebuilt capacity costs, near the capital-output ratios of about 3 in national accounts; the treasury pays its revenue share of it'),
+  strikeOnForces: p(0.5, 'guess', 'share of a strike on enemy land that falls on the forces there rather than on the place itself'),
+  strikeKill: p(0.01, 'guess', 'share of a place\'s people killed for each whole of its normal capacity strikes wreck; below the firebombing of Tokyo in March 1945 (about 1.4% killed for 40% burnt), since modern strikes are aimed and cities warned'),
   strikeFloor: p(0.3, 'guess', 'share of a region\'s normal output capacity too dispersed for air strikes to reach'),
   airDefence: p(0.03, 'guess', 'share of the smaller air force lost per day where one strikes and the other defends'),
   contestedKmPerDay: p(4, 'guess', 'km a force advances per day while fighting'),

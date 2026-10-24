@@ -7,7 +7,7 @@ import type { DayReport } from './report';
 import { createScratch, step, type StepScratch } from './step';
 import { issue, type Intent, type Issued, type Order } from './orders';
 import { decide } from './habits';
-import { cellCount, cloneState, fingerprint, type World } from './world';
+import { SETTINGS, cellCount, cloneState, fingerprint, type World } from './world';
 
 export interface Sim {
   readonly world: World;
@@ -60,11 +60,30 @@ export function createSim(raw: RawWorld, opts: SimOptions = {}): Sim {
       return out;
     },
     order(order) {
-      return issue(world, intents, order, nextId);
+      const bad = malformed(world, order);
+      return bad ? { ok: false, reason: bad } : issue(world, intents, order, nextId);
     },
     fingerprint: () => fingerprint(world.state),
   };
   return sim;
+}
+
+/** Orders come from outside the engine; below this point their places, nations and amounts are trusted. */
+function malformed(w: World, order: Order): string | null {
+  const R = w.geo.regions.length, O = w.geo.owners.length, act = order.act;
+  const place = (r: number) => Number.isInteger(r) && r >= 0 && r < R;
+  const nation = (o: number) => Number.isInteger(o) && o >= 0 && o < O;
+  if (!nation(order.owner)) return 'no such nation';
+  switch (act.verb) {
+    case 'move': case 'take': case 'give':
+      return place(act.from) && place(act.to) ? (Number.isFinite(act.share) ? null : 'no share given') : 'no such place';
+    case 'strike': return place(act.from) && place(act.to) ? null : 'no such place';
+    case 'blockade': return place(act.from) && place(act.coast) ? null : 'no such place';
+    case 'hold': return place(act.at) ? null : 'no such place';
+    case 'peace': case 'trade': return nation(act.with) ? null : 'no such nation';
+    case 'change':
+      return Number.isInteger(act.setting) && act.setting >= 0 && act.setting < SETTINGS ? (Number.isFinite(act.value) && act.value >= 0 ? null : 'not a usable value') : 'no such setting';
+  }
 }
 
 export { cloneState };

@@ -118,7 +118,8 @@ function route(g: Geography, s: State, owner: number, from: number, to: number, 
     for (let k = g.adjStart[u]; k < g.adjStart[u + 1]; k++) {
       const l = g.links[g.adjLink[k]];
       const v = l.a === u ? l.b : l.a;
-      if (done[v] || !canEnter(v)) continue;
+      // Ships cross no land, so troops sailing with them embark where they start: once ashore they stay ashore.
+      if (done[v] || !canEnter(v) || (hasShips && u !== from && g.regions[u].kind === 'land' && g.regions[v].kind === 'sea')) continue;
       const d = dist[u] + l.km;
       if (d < dist[v]) {
         dist[v] = d;
@@ -142,6 +143,8 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
   const { geo: g, state: s } = w;
   const O = g.owners.length;
   const act = order.act;
+  // Habits keep the peace: only the player's will starts a war.
+  if (order.origin === 'habit' && wouldStartWar(s, O, order)) return { ok: false, reason: 'habits never start a war' };
   switch (act.verb) {
     case 'move':
     case 'take':
@@ -150,6 +153,8 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       const recipient = s.holder[act.to];
       if (act.verb === 'give' && (recipient < 0 || recipient === order.owner)) return { ok: false, reason: 'nobody there to give to' };
       if (act.verb === 'give' && s.stance[order.owner * O + recipient] === STANCE.war) return { ok: false, reason: 'at war with them' };
+      if (act.verb === 'take' && g.regions[act.to].kind === 'outside') return { ok: false, reason: 'beyond the map' };
+      if (act.verb === 'take' && recipient >= 0 && s.stance[order.owner * O + recipient] === STANCE.ally) return { ok: false, reason: `${g.owners[recipient].name} is an ally; move there instead` };
       const asked = act.arm ?? 'all';
       if (ARM_KINDS[asked].every((f) => s.amount[forceCell(g, act.from, order.owner, f as 0 | 1 | 2)] <= 0)) return { ok: false, reason: 'no forces there to send' };
       // An army that cannot march there embarks on the ships in its port, if there are any.
@@ -204,6 +209,7 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       // through any zone the fleet holds is denied once they are at war.
       const target = s.holder[act.coast];
       if (target < 0 || target === order.owner) return { ok: false, reason: 'not a foreign coast' };
+      if (s.stance[order.owner * O + target] === STANCE.ally) return { ok: false, reason: `${g.owners[target].name} is an ally` };
       const zones = blockadeZones(g, s, act.coast, target);
       const sent: Intent[] = [];
       let reason = 'no sea the fleet can reach along that coast';
@@ -220,12 +226,13 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       return { ok: true, intent: sent[0], note };
     }
     case 'strike': {
-      // Air wings stay at their base and strike the target every day until told otherwise.
+      // Air wings stay at their base and strike the target every day until told otherwise. On an
+      // ally's ground they strike only the enemies standing there.
       const planes = s.amount[forceCell(g, act.from, order.owner, FORCE.planes)];
       if (planes <= 0) return { ok: false, reason: 'no air wing there' };
       const target = s.holder[act.to];
       let note = '';
-      if (target >= 0 && target !== order.owner && s.stance[order.owner * O + target] !== STANCE.war) {
+      if (target >= 0 && target !== order.owner && s.stance[order.owner * O + target] === STANCE.peace) {
         declareWar(s, O, order.owner, target);
         note = `war with ${g.owners[target].name}`;
       }
@@ -277,6 +284,13 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       return { ok: true, note: `${g.owners[b].name} bought ${pct(a, b)}% of your exports, and you bought ${pct(b, a)}% of its` };
     }
   }
+}
+
+/** Whether an order is an attack on a nation its owner is at peace with. */
+function wouldStartWar(s: State, O: number, order: Order): boolean {
+  const act = order.act;
+  const target = act.verb === 'take' || act.verb === 'strike' ? s.holder[act.to] : act.verb === 'blockade' ? s.holder[act.coast] : -1;
+  return target >= 0 && target !== order.owner && s.stance[order.owner * O + target] === STANCE.peace;
 }
 
 /** guess: how far along a coast one blockade order reaches, so a whole small nation or a stretch of a large one. */

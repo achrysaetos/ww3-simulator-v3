@@ -65,7 +65,7 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
     defend(view, mine);
     breakBlockade(view, report, mine);
     airSupport(view, intents, mine);
-    if (o !== player) peace(w, o, mine);
+    if (o !== player) peace(w, o, intents, mine);
     orders.push(...attacks, ...mine.slice(0, MAX_ORDERS));
   }
   return orders;
@@ -283,10 +283,13 @@ function airSupport(v: View, intents: readonly Intent[], out: Order[]) {
   const striking = new Set(intents.filter((i) => i.owner === v.owner && i.status === 'striking').map((i) => i.path[0]));
   // Its own attacks, where its troops are fighting for the ground, get the same cover as its own land.
   const attacking = new Set(intents.filter((i) => i.owner === v.owner && i.verb === 'take' && i.status === 'moving').map((i) => i.path[i.at]));
+  // So do the enemy air bases striking its ground or its allies'.
+  const O = g.owners.length;
+  const bombing = new Set(intents.filter((i) => i.status === 'striking' && s.stance[v.owner * O + i.owner] === STANCE.war && v.friendlyGround(i.path[1])).map((i) => i.path[0]));
   const targets: number[] = [];
   for (let r = 0; r < g.regions.length; r++) {
     if (v.enemies[r] <= 0) continue;
-    let near = v.friendlyGround(r) || attacking.has(r);
+    let near = v.friendlyGround(r) || attacking.has(r) || bombing.has(r);
     if (!near && g.regions[r].kind === 'sea') v.eachNeighbour(r, (n) => { if (v.friendlyGround(n)) near = true; });
     if (near) targets.push(r);
   }
@@ -318,10 +321,11 @@ function newGovernment(w: World, o: number, player: number, out: Order[]) {
 
 /**
  * Peace on current lines, offered or accepted (the same act): when the nation holds none of the
- * enemy's land and has lost none of its own, the war can gain it nothing; when it has lost a
- * quarter of its people to enemy rule or its people have turned against the war, it sues.
+ * enemy's land and has lost none of its own, and neither side is on the way to or striking the
+ * other, the war can gain it nothing; when it has lost a quarter of its people to enemy rule or its
+ * people have turned against the war, it sues.
  */
-function peace(w: World, o: number, out: Order[]) {
+function peace(w: World, o: number, intents: readonly Intent[], out: Order[]) {
   const g = w.geo, s = w.state, O = g.owners.length;
   let home = 0, lost = 0, mood = 0;
   for (let r = 0; r < g.regions.length; r++) {
@@ -335,14 +339,14 @@ function peace(w: World, o: number, out: Order[]) {
   const suing = home > 0 && (lost / home > SUE_LOST || (held > 0 && mood / held < SUE_MOOD));
   for (let b = 0; b < O; b++) {
     if (s.stance[o * O + b] !== STANCE.war || s.offers[o * O + b]) continue;
-    // The war is over in all but name when neither side holds the other's land and no enemy stands
-    // on ground of this nation or its allies.
-    let quiet = lost === 0;
+    // The war is over in all but name when neither side holds the other's land, no enemy stands on
+    // ground of this nation or its allies or in the seas off it, and no attack between them is under way.
+    let quiet = lost === 0 && !intents.some((it) => attacking(w, it, o, b) || attacking(w, it, b, o));
     for (let r = 0; r < g.regions.length && quiet; r++) {
       const h = s.holder[r], home = g.homeOwner[r];
-      const ours = home >= 0 && (home === o || s.stance[o * O + home] === STANCE.ally);
       if (home === b && h === o) quiet = false;
-      else if (ours && (h !== home || forceTotal(g, s, r, b) > 0)) quiet = false;
+      else if (side(s, O, o, home) && (h !== home || forceTotal(g, s, r, b) > 0)) quiet = false;
+      else if (g.regions[r].kind === 'sea' && forceTotal(g, s, r, b) > 0 && offCoast(g, s, r, o)) quiet = false;
     }
     if (suing || quiet) out.push({ owner: o, origin: 'habit', act: { verb: 'peace', with: b } });
   }
@@ -398,6 +402,29 @@ function sanctions(w: World, o: number): Order[] {
     if (reason !== (s.embargo[o * O + e] === 1)) out.push({ owner: o, origin: 'habit', act: { verb: 'trade', with: e, open: !reason } });
   }
   return out;
+}
+
+/** Whether a nation is this one or its ally. */
+function side(s: State, O: number, o: number, x: number): boolean {
+  return x >= 0 && (x === o || s.stance[o * O + x] === STANCE.ally);
+}
+
+/** Whether a sea zone touches land held by this nation or its allies. */
+function offCoast(g: Geography, s: State, sea: number, o: number): boolean {
+  for (let k = g.adjStart[sea]; k < g.adjStart[sea + 1]; k++) {
+    const l = g.links[g.adjLink[k]], n = l.a === sea ? l.b : l.a;
+    if (g.regions[n].kind === 'land' && side(s, g.owners.length, o, s.holder[n])) return true;
+  }
+  return false;
+}
+
+/** Whether a live intent of one nation is an attack on another's side: a take, a strike, or a fleet bound for its seas. */
+function attacking(w: World, it: Intent, by: number, on: number): boolean {
+  const { geo: g, state: s } = w;
+  if (it.owner !== by || (it.status !== 'moving' && it.status !== 'striking') || it.verb === 'give') return false;
+  const to = it.path[it.path.length - 1];
+  if (it.verb === 'move') return g.regions[to].kind === 'sea' && offCoast(g, s, to, on);
+  return side(s, g.owners.length, on, s.holder[to]);
 }
 
 function forceTotal(g: Geography, s: State, r: number, o: number): number {

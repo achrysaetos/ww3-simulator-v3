@@ -157,10 +157,12 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
 }
 
 /**
- * Air wings strike a target from their base each day. Damage falls on enemy forces there, or on
- * the region's output capacity and energy stocks where none stand. Enemy planes in and next to
- * the target defend, and the attacker loses a share of the smaller air force. The day's report
- * says whether a strike hit anything.
+ * Air wings strike a target from their base each day. On enemy land part of the damage falls on
+ * the enemy forces there and the rest on the place itself: its output capacity, its energy stocks,
+ * and the people killed as it is wrecked. Where no enemy forces stand, all of it falls on the place;
+ * on friendly ground, all of it on the enemy forces. Enemy planes in and next to the target defend,
+ * and the attacker loses a share of the smaller air force. The day's report says whether a strike
+ * hit anything.
  */
 export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[], report: DayReport, rx: Reactions) {
   const O = g.owners.length;
@@ -191,9 +193,11 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
     }
     const why = packLimit(LIMIT.order, it.id);
     const damage = P.strikePower * sortie * (sortie / (sortie + defence));
-    let hit = enemies > 0;
-    if (enemies > 0) {
-      rx.begin(LAW.strike, target, damage, why);
+    const onForces = enemies <= 0 ? 0 : enemyLand ? P.strikeOnForces : 1;
+    let hit = false;
+    if (onForces > 0) {
+      hit = true;
+      rx.begin(LAW.strike, target, damage * onForces, why);
       for (let b = 0; b < O; b++) {
         if (!atWar(s, O, o, b)) continue;
         for (let f = 0; f < FORCE_KINDS; f++) {
@@ -201,14 +205,19 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
           if (s.amount[c] > 0) rx.term(c, -s.amount[c] / enemies);
         }
       }
-    } else {
+    }
+    if (enemyLand && onForces < 1) {
       const exposed = s.amount[cell(target, KIND.capacity)] - P.strikeFloor * g.regions[target].output0;
-      const lost = exposed > 0 ? Math.min(1, (damage * P.strikeCapacityUsd) / exposed) : 0;
-      hit = lost > 0;
+      const lost = exposed > 0 ? Math.min(1, (damage * (1 - onForces) * P.strikeCapacityUsd) / exposed) : 0;
       if (lost > 0) {
+        hit = true;
         rx.begin(LAW.strike, target, lost, why);
         rx.term(cell(target, KIND.capacity), -exposed);
         rx.term(cell(target, KIND.energy), -s.amount[cell(target, KIND.energy)]);
+        // The dead are counted against the share of the whole place wrecked, so rebuilt ground bombed again kills again.
+        const wrecked = exposed / Math.max(g.regions[target].output0, 1);
+        rx.term(cell(target, KIND.people), -P.strikeKill * wrecked * s.amount[cell(target, KIND.people)]);
+        rx.term(cell(target, KIND.mood), -P.strikeKill * wrecked * s.amount[cell(target, KIND.mood)]);
       }
     }
     if (defence > 0) {
@@ -263,14 +272,15 @@ export function captures(g: Geography, s: State, P: Params, intents: Intent[], r
       if (holder >= 0 && friendly(s, O, o, holder)) defend += st;
       else if (holder < 0 || atWar(s, O, o, holder)) if (st > bestStr) { bestStr = st; bestEnemy = o; }
     }
-    if (bestEnemy >= 0 && defend < P.captureRatio * bestStr) {
+    // Only troops take ground; ships and planes can beat its defenders but not hold it.
+    if (bestEnemy >= 0 && defend < P.captureRatio * bestStr && s.amount[forceCell(g, r, bestEnemy, FORCE.troops)] > 0) {
       const order = intents.find((it) => it.owner === bestEnemy && it.path.includes(r))?.id ?? -1;
       s.holder[r] = bestEnemy;
       report.captures.push({ region: r, from: holder, to: bestEnemy, order });
     }
   }
-  // A region its holder's side has left empty falls to the strongest enemy standing in it: an army
-  // walking in, or the occupied people's own fighters rising.
+  // A region its holder's side has left empty falls to the enemy with most troops standing in it:
+  // an army walking in, or the occupied people's own fighters rising.
   for (let r = 0; r < g.regions.length; r++) {
     const holder = s.holder[r];
     if (g.regions[r].kind !== 'land' || holder < 0) continue;
@@ -278,8 +288,9 @@ export function captures(g: Geography, s: State, P: Params, intents: Intent[], r
     for (let o = 0; o < O; o++) {
       const f = forceTotal(g, s, r, o);
       if (f <= 0) continue;
+      const troops = s.amount[forceCell(g, r, o, FORCE.troops)];
       if (friendly(s, O, o, holder)) defenders += f;
-      else if (atWar(s, O, o, holder) && f > best) { best = f; taker = o; }
+      else if (atWar(s, O, o, holder) && troops > best) { best = troops; taker = o; }
     }
     if (taker < 0 || defenders > 0) continue;
     const order = intents.find((it) => it.owner === taker && it.path[it.at] === r)?.id ?? -1;
