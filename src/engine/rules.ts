@@ -53,6 +53,7 @@ export const PARAM_DEFS = {
   uprising: p(0.0004, 'guess', 'share of unhappy people under enemy rule who take up arms each day, scaled by how unhappy they are'),
   uprisingCap: p(0.01, 'guess', 'most fighters an occupied region can field, as a share of its people'),
   flight: p(0.01, 'guess', 'share of people who flee a region each day while it is fought over or starving'),
+  stayShare: p(0.4, 'guess', 'share of a region\'s people who stay whatever happens; front-line towns in Ukraine kept roughly a quarter to a half'),
   rebuildPerDay: p(0.004, 'guess', 'share of lost output capacity rebuilt each day where the nation still rules'),
   strikeFloor: p(0.3, 'guess', 'share of a region\'s normal output capacity too dispersed for air strikes to reach'),
   airDefence: p(0.03, 'guess', 'share of the smaller air force lost per day where one strikes and the other defends'),

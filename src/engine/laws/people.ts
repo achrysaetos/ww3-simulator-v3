@@ -7,8 +7,9 @@ import { atWar, isOccupied, moodPer, people } from './shared';
 /**
  * People's simple responses, and the nation's own repair. Under an enemy they are at war with,
  * unhappy people take up arms for their home nation. Where a region is fought over or starving,
- * people flee to the calmest neighbouring region of the same holder. Where the nation still
- * rules, lost output capacity is rebuilt toward its trend.
+ * people flee to the calmest neighbouring region held by the same holder or by their own nation,
+ * until only those who would never leave remain. Where the nation still rules, lost output
+ * capacity is rebuilt toward its trend.
  */
 export function peopleLaws(g: Geography, s: State, P: Params, prev: DayReport, rx: Reactions) {
   const O = g.owners.length;
@@ -30,12 +31,12 @@ export function peopleLaws(g: Geography, s: State, P: Params, prev: DayReport, r
       }
     }
 
-    if (fought[r] || prev.foodMet[r] < 0.8) {
+    if ((fought[r] || prev.foodMet[r] < 0.8) && pp > P.stayShare * reg.people0) {
       let to = -1, best = -Infinity;
       for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
         const l = g.links[g.adjLink[k]];
         const v = l.a === r ? l.b : l.a;
-        if (s.holder[v] !== o || fought[v] || g.regions[v].kind !== 'land') continue;
+        if ((s.holder[v] !== o && s.holder[v] !== home) || fought[v] || g.regions[v].kind !== 'land') continue;
         const calm = prev.foodMet[v] + moodPer(s, v);
         if (calm > best) { best = calm; to = v; }
       }

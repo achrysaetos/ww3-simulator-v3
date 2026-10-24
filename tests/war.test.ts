@@ -109,3 +109,15 @@ describe('a gift', () => {
     expect(twnPlanes()).toBeGreaterThan(start);
   }, 30_000);
 });
+
+describe('people under fire', () => {
+  it('flee a fought-over region toward their own nation, but not all of them', () => {
+    const { sim, chn, id } = china();
+    const s = sim.world.state, gg = sim.world.geo, r = id('Zhongli');
+    sim.order({ owner: chn, origin: 'will', act: { verb: 'take', from: id('Quanzhou'), to: r, share: 1, arm: 'army' } });
+    sim.advance(120);
+    const left = s.amount[cell(r, KIND.people)] / gg.regions[r].people0;
+    expect(left).toBeLessThan(0.9);
+    expect(left).toBeGreaterThan(0.39);
+  }, 30_000);
+});
