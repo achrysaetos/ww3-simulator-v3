@@ -31,10 +31,10 @@ export const PARAM_DEFS = {
   marketShare: p(0.5, 'guess', 'share of the gap to an even spread of days of supply closed per day inside a supply network'),
   restockDays: p(60, 'guess', 'days a nation takes to rebuild its stocks to target by importing'),
   laneHeadroom: p(2.0, 'guess', 'how much more than its normal share one sea lane can carry when others are cut'),
-  navalFloor: p(4000, 'guess', 'naval personnel-equivalents of escort that a blockade must overcome even with no navy present'),
+  navalFloor: p(1500, 'guess', 'naval personnel-equivalents of escort that a blockade must overcome even with no navy present'),
 
   // Contest
-  attrition: p(0.004, 'guess', 'share of hostile strength inflicted as losses per day (Lanchester, linear)'),
+  attrition: p(0.015, 'guess', 'share of hostile strength inflicted as losses per day (Lanchester, linear); engaged units lose a few percent a day'),
   defenderBonus: p(1.5, 'guess', 'strength multiplier for forces defending their own land'),
   captureRatio: p(0.08, 'guess', 'a region falls when its defenders drop below this share of the attackers'),
   shipWeight: p(1.0, 'guess', 'strength per ship crew member, relative to a soldier'),

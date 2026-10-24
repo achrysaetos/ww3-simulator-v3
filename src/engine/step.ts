@@ -528,27 +528,33 @@ function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], rx: Reac
     const km = link >= 0 ? g.links[link].km : 100;
     if (it.progressKm < km) continue;
     it.progressKm = 0;
-    // Troops cross water only as far as the ships moving with them can lift.
+    // The group moves what it carries, less any losses where it stands. Troops cross water only
+    // as far as the ships moving with them can lift.
+    const present = (f: number) => Math.min(it.carry[f], s.amount[forceCell(g, here, it.owner, f as 0 | 1 | 2)]);
     let liftShare = 1;
-    if (g.regions[next].kind === 'sea') {
-      const troops = s.amount[forceCell(g, here, it.owner, FORCE.troops)] * it.share;
-      const ships = s.amount[forceCell(g, here, it.owner, FORCE.ships)] * it.share;
-      if (troops > 0) liftShare = Math.min(1, (ships * P.liftPerShip) / troops);
+    if (g.regions[next].kind === 'sea' && present(FORCE.troops) > 0) {
+      liftShare = Math.min(1, (present(FORCE.ships) * P.liftPerShip) / present(FORCE.troops));
     }
     rx.begin(LAW.move, next, 1, packLimit(LIMIT.order, it.id));
+    let moved = 0;
     for (let f = 0; f < FORCE_KINDS; f++) {
-      const from = forceCell(g, here, it.owner, f as 0 | 1 | 2);
-      const amount = s.amount[from] * it.share * (f === FORCE.troops ? liftShare : 1);
+      const amount = present(f) * (f === FORCE.troops ? liftShare : 1);
+      it.carry[f] = amount;
       if (amount <= 0) continue;
-      rx.term(from, -amount);
+      moved += amount;
+      rx.term(forceCell(g, here, it.owner, f as 0 | 1 | 2), -amount);
       rx.term(forceCell(g, next, it.owner, f as 0 | 1 | 2), amount);
     }
     // Readiness travels with the force: merge by weight at arrival.
     const rFrom = here * O + it.owner, rTo = next * O + it.owner;
-    const wFrom = forceTotal(g, s, here, it.owner) * it.share, wTo = forceTotal(g, s, next, it.owner);
-    if (wFrom + wTo > 0) s.readiness[rTo] = (s.readiness[rFrom] * wFrom + s.readiness[rTo] * wTo) / (wFrom + wTo);
+    const wTo = forceTotal(g, s, next, it.owner);
+    if (moved + wTo > 0) s.readiness[rTo] = (s.readiness[rFrom] * moved + s.readiness[rTo] * wTo) / (moved + wTo);
     it.at++;
-    it.share = 1; // after the first step the whole group at the new place is the moving group
+    if (moved <= 0) {
+      it.status = 'impossible';
+      it.reason = 'nothing left to move';
+      continue;
+    }
     if (it.at >= it.path.length - 1) it.status = 'arrived';
   }
 }

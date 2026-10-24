@@ -31,8 +31,8 @@ export interface Intent {
   readonly path: readonly number[];
   at: number;
   progressKm: number;
-  /** Share of the owner's forces at the current place that belong to this group (first step only). */
-  share: number;
+  /** Troops, ships and planes this group carries; set from the order's share when it is issued. */
+  readonly carry: number[];
   status: IntentStatus;
   reason: string;
   readonly issuedDay: number;
@@ -100,11 +100,12 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
     case 'take': {
       if (act.from === act.to) return { ok: false, reason: 'already there' };
       const path = findPath(g, s, order.owner, act.from, act.to);
+      const share = Math.max(0, Math.min(1, act.share));
       if (!path) return { ok: false, reason: 'no route the force can travel' };
-      // A player's order replaces any habit order already moving the same forces.
+      // A player's order replaces any habit order already moving forces from the same place.
       for (const it of intents) {
         if (it.owner === order.owner && it.status === 'moving' && it.path[it.at] === act.from &&
-          (order.origin === 'will' || it.origin === 'habit')) {
+          order.origin === 'will' && it.origin === 'habit') {
           it.status = 'cancelled';
           it.reason = 'replaced by a new order';
         }
@@ -119,7 +120,8 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       }
       const intent: Intent = {
         id: nextId(), owner: order.owner, verb: act.verb, origin: order.origin, path, at: 0, progressKm: 0,
-        share: Math.max(0, Math.min(1, act.share)), status: 'moving', reason: '', issuedDay: s.day,
+        carry: [FORCE.troops, FORCE.ships, FORCE.planes].map((f) => share * s.amount[forceCell(g, act.from, order.owner, f)]),
+        status: 'moving', reason: '', issuedDay: s.day,
       };
       intents.push(intent);
       return { ok: true, intent, note };

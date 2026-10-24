@@ -70,6 +70,11 @@ def districts() -> gpd.GeoDataFrame:
         adm2["owner"] = iso
         frames.append(adm2)
     g = pd.concat(frames, ignore_index=True)
+    # China's county layer also draws Taiwan as a Chinese province. The game follows who governs
+    # the land today, so those counties are dropped in favour of Taiwan's own districts.
+    taiwan = unary_union(list(g[g["owner"] == "TWN"].geometry)).buffer(0)
+    claimed = (g["owner"] == "CHN") & g.geometry.representative_point().within(taiwan.buffer(0.05))
+    g = g[~claimed].reset_index(drop=True)
     g = gpd.GeoDataFrame(g, geometry="geometry", crs="EPSG:4326").to_crs(EQUAL_AREA)
     g["geometry"] = g.geometry.buffer(0)
     return g
