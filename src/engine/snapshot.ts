@@ -53,7 +53,7 @@ const WORLD_GATEWAY = { lon: 104.75, lat: 4.75 };
 const DEFAULT_EXPORT_SHARE = 0.2;
 const DEFAULT_REVENUE_SHARE = 0.2;
 const START_READINESS = 0.8;
-const START_TREASURY_DAYS = 30;
+export const START_TREASURY_DAYS = 30;
 /** guess: coastal shipping links each port to this many nearest ports of the same nation. */
 const COASTAL_NEIGHBOURS = 2;
 

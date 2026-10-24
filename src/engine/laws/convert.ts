@@ -47,7 +47,10 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
   void prev;
   for (let o = 0; o < g.owners.length; o++) {
     const extra = setting(s, o, SETTING.militaryBudget) - (g.owners[o].facts.militaryUsd?.value ?? 0) / 365;
-    const spend = g.spend0[o] + Math.min(0, extra);
+    // Government spending keeps its share of the nation's trend output, so a growing economy does
+    // not pile up a surplus; a war or a blockade that cuts output still leaves it to be paid.
+    const trend = Math.exp((g.outputTrend[o] + g.popTrend[o]) * s.day);
+    const spend = g.spend0[o] * trend + Math.min(0, extra);
     if (spend > 0) {
       rx.begin(LAW.spend, seatHolder(g, o), spend, packLimit(LIMIT.trend, o));
       rx.term(cell(seatHolder(g, o), KIND.money), -1);

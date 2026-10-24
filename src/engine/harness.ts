@@ -2,7 +2,8 @@
 
 import type { Sim } from './sim';
 import type { DayReport } from './report';
-import { KIND, cell, moodOf } from './world';
+import { KIND, cell, gdp0, moodOf, seatHolder } from './world';
+import { START_TREASURY_DAYS } from './snapshot';
 
 export interface YearRun {
   readonly sim: Sim;
@@ -21,7 +22,7 @@ export interface Check {
 /**
  * An untouched year is believable when every deep nation grows at its real rate, its population
  * changes at its real rate, nobody goes hungry or short of energy, moods hold, imports match real
- * import needs, and nothing fights.
+ * import needs, treasuries hold, and nothing fights.
  */
 export function checkYear(run: YearRun): { checks: Check[] } {
   const { sim, days, reports } = run;
@@ -61,6 +62,11 @@ export function checkYear(run: YearRun): { checks: Check[] } {
     const wantImports = fact('energyUseTWh') - fact('energyDomesticTWh');
     const ratio = wantImports > 0 ? energyImports / wantImports : 1;
     checks.push({ owner: o.iso, name: 'energy imports / real net imports', got: ratio, want: '1 +-0.25', pass: Math.abs(ratio - 1) <= 0.25 });
+
+    // The snapshot balances each nation's books, so an untouched treasury should barely move.
+    const money = w.state.amount[cell(seatHolder(g, o.id), KIND.money)];
+    const drift = ((money - g.spend0[o.id] * START_TREASURY_DAYS) / gdp0(g, o.id) / years) * 100;
+    checks.push({ owner: o.iso, name: 'treasury change, % of output a year', got: drift, want: '0 +-0.2', pass: Math.abs(drift) <= 0.2 });
   }
   const battles = reports.reduce((s, rep) => s + rep.battles.length, 0);
   const captures = reports.reduce((s, rep) => s + rep.captures.length, 0);
