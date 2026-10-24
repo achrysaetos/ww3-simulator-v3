@@ -3,26 +3,31 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>World</title>
+<title>World 2025: East Asia</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;600&family=IBM+Plex+Serif:ital,wght@0,500;1,400&display=swap">
 <style>
+  /* One printed-atlas look on purpose, light only: the map's colours are drawn on the canvas. */
   :root {
+    color-scheme: light;
     --sea: #dde6ec; --ink: #1f2a33; --muted: #6b7782; --panel: rgba(250, 249, 246, 0.96);
     --line: rgba(31, 42, 51, 0.14); --accent: #b4442f; --ok: #3d7a5a; --warn: #c08a1e; --bad: #b4442f;
   }
   * { box-sizing: border-box; }
   html, body { margin: 0; height: 100%; overflow: hidden; background: var(--sea); color: var(--ink);
-    font: 13px/1.45 "Inter", system-ui, -apple-system, "Segoe UI", sans-serif; }
+    font: 13px/1.45 "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", sans-serif; }
   canvas { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
   canvas.dragging { cursor: grabbing; }
   canvas.ordering { cursor: crosshair; }
   #bar { position: fixed; top: 12px; left: 12px; display: flex; gap: 8px; align-items: center;
     background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; box-shadow: 0 1px 6px rgba(0,0,0,0.06); }
   #date { font-weight: 600; min-width: 112px; font-variant-numeric: tabular-nums; }
+  #bar button:focus-visible, #bar select:focus-visible, #panel .row:focus-visible, #ring button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   #bar button, #bar select { font: inherit; border: 1px solid var(--line); background: #fff; border-radius: 6px; padding: 3px 8px; cursor: pointer; color: var(--ink); }
   #bar button.on { background: var(--ink); color: #fff; border-color: var(--ink); }
   #panel { position: fixed; top: 12px; right: 12px; width: 320px; max-height: calc(100vh - 24px); overflow: auto;
     background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; display: none; box-shadow: 0 1px 8px rgba(0,0,0,0.08); }
-  #panel h2 { margin: 0 0 2px; font-size: 16px; }
+  #panel h2 { margin: 0 0 2px; font: 500 18px/1.2 "IBM Plex Serif", Georgia, serif; text-wrap: balance; }
   #panel .sub { color: var(--muted); margin-bottom: 8px; }
   #panel .row { display: flex; justify-content: space-between; gap: 8px; padding: 3px 0; border-top: 1px solid var(--line); cursor: pointer; }
   #panel .row:hover { background: rgba(0,0,0,0.03); }

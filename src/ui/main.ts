@@ -471,7 +471,7 @@ class Game {
       }
     }
     this.groups = [...byKey.values()];
-    ctx.font = `${11 * px}px Inter, system-ui, sans-serif`;
+    ctx.font = `${11 * px}px "IBM Plex Sans", system-ui, sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const slots = new Map<string, number>();
@@ -504,7 +504,7 @@ class Game {
   private drawLabels(px: number) {
     if (this.k < 40) return;
     const ctx = this.ctx, g = this.sim.world.geo;
-    ctx.font = `${11 * px}px Inter, system-ui, sans-serif`;
+    ctx.font = `italic ${11.5 * px}px "IBM Plex Serif", Georgia, serif`;
     ctx.fillStyle = 'rgba(31,42,51,0.75)';
     ctx.textAlign = 'center';
     const minPeople = this.k > 120 ? 0 : this.k > 70 ? 2e6 : 6e6;
