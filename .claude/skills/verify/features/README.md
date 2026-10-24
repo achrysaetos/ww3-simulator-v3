@@ -1,0 +1,28 @@
+# World map verification map
+
+This directory is the maintained source for verifying what a player can do on the map. Read this index, then use the matching feature file as the recipe.
+
+## Baseline preconditions
+
+- Start the server with `.claude/skills/verify/scripts/serve.sh`. Only drive an instance that `doctor.sh` reports as ours, with a build that matches the checkout.
+- Every recipe loads a fresh page, so it starts on 1 Jan 2025 from the sourced snapshot. Nothing persists between runs.
+- The default player is China (`?play=CHN`).
+
+## Driving conventions
+
+- Find regions by name through `window.game.screenPoint(name)`, and find forces through `window.game.badges()`. Never hard-code pixel coordinates.
+- Press DOM controls by their stable handles: `#bar button[data-speed=…]`, `select#who`, `#panel .row` filtered by text, `#ring button.danger`.
+- After the user path is proven, `window.game.advance(days)` may fast-forward time. Say that you used it.
+
+## Proof and skip reporting
+
+- Capture the action and the resulting state, using the run's screenshots and `log.txt`.
+- Log the engine value behind a visible claim, such as an intent's status, a battle count or a day count.
+- Report an entry point you did not drive as skipped. Do not report it as verified through a different path.
+
+## Features
+
+- [Region panel and why-chains](./region-panel.md) covers clicking a region, the details shown under fog, and following a row's why-chain.
+- [Drag orders](./drag-order.md) covers dragging forces to move or take, the verb ring for momentous takes, toasts, and the order playing out.
+- [Clock](./clock.md) covers the speed buttons, the space key and pausing.
+- [Nation picker](./nation-picker.md) covers switching which nation you play, or watching with no fog.

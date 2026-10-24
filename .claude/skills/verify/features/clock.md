@@ -1,0 +1,28 @@
+# Clock
+
+Time runs on one clock. The bar's buttons set it to paused, a day a second, a week a second or a month a second, and space toggles between paused and a week a second. A capture the player can see slows the clock to a day a second.
+
+## Sub-features
+
+- `clock-speed` makes each speed button advance the date at its rate.
+- `clock-pause` makes pause stop the date.
+- `clock-space` toggles the clock with the space key.
+- `clock-slow-on-capture` drops the clock to a day a second when a visible capture happens.
+
+## How to get to it (user POV)
+
+- Click the bar's buttons. Press space with focus on the page.
+
+## Driving it with drive.cjs
+
+Preconditions:
+
+- `doctor.sh` passes.
+
+- **Run fast.** Click `button[data-speed="30"]` and wait 2 s. Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/clock.cjs`. `#date` moves from `1 Jan 2025` to about 2 March, and the day count is 40 or more.
+- **Pause.** Click `button[data-speed="0"]`. The day count does not change over 0.7 s.
+- **Proof.** The date change and day counts in `log.txt`, and the `paused` screenshot.
+
+## Gotchas
+
+- Each frame steps at most 5 days, so a slow machine runs a month a second slower than 30 days a second.
