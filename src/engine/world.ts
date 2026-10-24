@@ -100,6 +100,8 @@ export interface Geography {
   readonly mine: Float64Array;
   /** Per owner: energy used per US$ of output, the tax share and baseline daily spending. */
   readonly energyPerDollar: Float64Array;
+  /** Per owner: energy a person uses at home and on the road per day, whatever the economy does. */
+  readonly energyPerPerson: Float64Array;
   readonly revenueShare: Float64Array;
   readonly spend0: Float64Array;
   /** Per owner: growth of output per person per day, and births minus deaths per person per day. */

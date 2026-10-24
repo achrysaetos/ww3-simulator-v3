@@ -554,7 +554,7 @@ class Game {
         rows.push({ label: 'Public mood', value: `${Math.round(mood * 100)}%`, cell: cell(r, KIND.mood), cls: grade(mood / 0.6) });
         const foodDays = people > 0 ? s.amount[cell(r, KIND.food)] / people : 0;
         rows.push({ label: 'Food in store', value: `${Math.round(foodDays)} days`, cell: cell(r, KIND.food), cls: grade(foodDays / g.foodTargetDays[holder]) });
-        const eNeed = s.amount[cell(r, KIND.capacity)] * g.energyPerDollar[holder];
+        const eNeed = s.amount[cell(r, KIND.capacity)] * g.energyPerDollar[holder] + people * g.energyPerPerson[holder];
         const eDays = eNeed > 0 ? s.amount[cell(r, KIND.energy)] / eNeed : 0;
         rows.push({ label: 'Energy in store', value: `${Math.round(eDays)} days`, cell: cell(r, KIND.energy), cls: grade(eDays / g.energyTargetDays[holder]) });
         const cap = s.amount[cell(r, KIND.capacity)];

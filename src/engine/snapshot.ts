@@ -46,6 +46,9 @@ const START_TREASURY_DAYS = 30;
 /** guess: coastal shipping links each port to this many nearest ports of the same nation. */
 const COASTAL_NEIGHBOURS = 2;
 
+/** guess: share of a nation's energy used by households and private transport (IEA balances put it near 25-35%). */
+const HOUSEHOLD_ENERGY_SHARE = 0.3;
+
 export function parseWorld(raw: RawWorld): World {
   const problems: string[] = [];
   if (!Array.isArray(raw.regions) || !Array.isArray(raw.links) || !Array.isArray(raw.owners)) {
@@ -69,7 +72,7 @@ export function parseWorld(raw: RawWorld): World {
 
   const fact = (o: number, key: string, fallback: number) => owners[o].facts[key]?.value ?? fallback;
   const perOwner = () => new Float64Array(O);
-  const energyPerDollar = perOwner(), revenueShare = perOwner(), spend0 = perOwner(), outputTrend = perOwner();
+  const energyPerDollar = perOwner(), energyPerPerson = perOwner(), revenueShare = perOwner(), spend0 = perOwner(), outputTrend = perOwner();
   const popTrend = perOwner(), exportShare = perOwner(), quality = perOwner(), foodTargetDays = perOwner();
   const energyTargetDays = perOwner(), homeFood = perOwner(), homeEnergy = perOwner(), needFood = perOwner(), needEnergy = perOwner();
   for (const o of owners) {
@@ -77,7 +80,8 @@ export function parseWorld(raw: RawWorld): World {
     const gdp = fact(i, 'gdpUsd', 0);
     const pop = fact(i, 'population', 0);
     const energyUse = fact(i, 'energyUseTWh', 0);
-    energyPerDollar[i] = gdp > 0 ? energyUse / gdp : 0;
+    energyPerDollar[i] = gdp > 0 ? ((1 - HOUSEHOLD_ENERGY_SHARE) * energyUse) / gdp : 0;
+    energyPerPerson[i] = pop > 0 ? (HOUSEHOLD_ENERGY_SHARE * energyUse) / pop / 365 : 0;
     revenueShare[i] = fact(i, 'revenuePctGdp', DEFAULT_REVENUE_SHARE * 100) / 100;
     spend0[i] = (revenueShare[i] * gdp) / 365;
     const popGrowth = (fact(i, 'birthsPer1000', 0) - fact(i, 'deathsPer1000', 0)) / 1000;
@@ -117,7 +121,7 @@ export function parseWorld(raw: RawWorld): World {
 
   const geo: Geography = {
     date: raw.date, regions, links, lanes, owners, homeOwner, adjStart: adjacency.start, adjLink: adjacency.link,
-    farm, mine, energyPerDollar, revenueShare, spend0, outputTrend, popTrend, exportShare, quality,
+    farm, mine, energyPerDollar, energyPerPerson, revenueShare, spend0, outputTrend, popTrend, exportShare, quality,
     foodTargetDays, energyTargetDays, homeFood, homeEnergy, needFood, needEnergy,
   };
 
@@ -139,8 +143,7 @@ export function parseWorld(raw: RawWorld): World {
     a[cell(r.id, KIND.mood)] = r.people * 0.6; // guess: a settled, middling public mood everywhere
     a[cell(r.id, KIND.capacity)] = r.gdpUsd / 365;
     a[cell(r.id, KIND.food)] = r.people * foodTargetDays[o];
-    const energyShareOfNation = fact(o, 'gdpUsd', 0) > 0 ? r.gdpUsd / fact(o, 'gdpUsd', 1) : 0;
-    a[cell(r.id, KIND.energy)] = needEnergy[o] * energyShareOfNation * energyTargetDays[o];
+    a[cell(r.id, KIND.energy)] = ((r.gdpUsd / 365) * energyPerDollar[o] + r.people * energyPerPerson[o]) * energyTargetDays[o];
   }
   for (const o of owners) {
     a[cell(seatHolder(geo, o.id), KIND.money)] = spend0[o.id] * START_TREASURY_DAYS;

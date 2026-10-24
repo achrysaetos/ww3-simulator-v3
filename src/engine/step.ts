@@ -54,13 +54,13 @@ export const unpackLimit = (l: number) => ({ kind: Math.floor(l / 0x1000000) as 
 
 export const LAW = {
   produce: 0, farm: 1, mine: 2, eat: 3, spend: 4,
-  market: 5, import: 7,
+  market: 5, homes: 6, import: 7,
   people: 8, trend: 9, mood: 10,
   move: 11, battle: 12,
 } as const;
 export type Law = (typeof LAW)[keyof typeof LAW];
 export const LAW_NAMES = ['production', 'farming', 'energy production', 'eating', 'government spending',
-  'supply network', 'unused', 'imports', 'births and deaths', 'growth trend', 'public mood',
+  'supply network', 'household use', 'imports', 'births and deaths', 'growth trend', 'public mood',
   'movement', 'battle'] as const;
 
 /** Cells that may go negative: a treasury below zero is debt. */
@@ -340,6 +340,8 @@ function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, report:
     if (pp > 0) {
       rx.begin(LAW.eat, r, pp, packLimit(LIMIT.capacity, r));
       rx.term(cell(r, KIND.food), -1);
+      rx.begin(LAW.homes, r, pp, packLimit(LIMIT.capacity, r));
+      rx.term(cell(r, KIND.energy), -g.energyPerPerson[o]);
     }
   }
   void prev;
@@ -406,7 +408,7 @@ function foodScale(g: Geography, s: State, r: number, o: number) {
   return Math.max(1, people(s, r)) * g.foodTargetDays[o];
 }
 function energyScale(g: Geography, s: State, r: number, o: number) {
-  return Math.max(1e-6, s.amount[cell(r, KIND.capacity)] * g.energyPerDollar[o]) * g.energyTargetDays[o];
+  return Math.max(1e-6, s.amount[cell(r, KIND.capacity)] * g.energyPerDollar[o] + people(s, r) * g.energyPerPerson[o]) * g.energyTargetDays[o];
 }
 
 function flowLaws(g: Geography, s: State, P: Params, report: DayReport, rx: Reactions) {
@@ -805,7 +807,9 @@ function readCompletion(sc: StepScratch, report: DayReport) {
     const met = rx.want[i] > 0 ? rx.rate[i] / rx.want[i] : 1;
     if (law === LAW.produce) {
       report.output[r] = rx.rate[i];
-      report.energyMet[r] = met;
+      report.energyMet[r] = Math.min(report.energyMet[r], met);
+    } else if (law === LAW.homes) {
+      report.energyMet[r] = Math.min(report.energyMet[r], met);
     } else if (law === LAW.eat) {
       report.foodMet[r] = met;
     }
