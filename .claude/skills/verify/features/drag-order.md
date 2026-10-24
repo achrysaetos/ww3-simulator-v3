@@ -30,6 +30,6 @@ Preconditions:
 ## Gotchas
 
 - At a low zoom, badges group a whole screen cell. Dragging such a badge sends every region's forces in it.
-- Ships stop in the last sea zone on a landing, so the landed group is troops and planes only.
+- An army that must cross water embarks on its port's ships and leaves its planes behind. Ships stop in the last sea zone, so the landed group is troops only. Idle air wings in range strike enemies where the nation's own attacks are fighting.
 - An outmatched side falls back, or surrenders if it has nowhere to go. A landing that is beaten ends `impossible` (`its forces were beaten back or lost`) the next day it would advance.
 - A group stops to fight where it stands only while the enemy there has at least 20% of the group's own strength, so a few partisans do not hold an advance.
