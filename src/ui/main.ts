@@ -525,7 +525,7 @@ class Game {
       setSpeed: (d: number) => this.setSpeed(d),
       advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.seen = sight(this.sim.world, this.sim.player); this.dirty = true; this.renderPanel(); },
       order: (verb: 'move' | 'take' | 'give', from: string, to: string, arm?: Arm) => this.send(verb, [byName(from)], byName(to), arm),
-      badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, regions: gr.regions.length, x: gr.sx, y: gr.sy })),
+      badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy })),
       screenPoint: (name: string) => {
         const [x, y] = this.shapes.centre[byName(name)];
         return [x * this.k + this.tx, y * this.k + this.ty];

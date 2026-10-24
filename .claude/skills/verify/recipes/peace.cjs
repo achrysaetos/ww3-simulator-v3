@@ -4,8 +4,8 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await game(() => window.game.zoomTo('Quanzhou', 45));
   await page.waitForTimeout(100);
   const target = await game(() => window.game.screenPoint('Taipei'));
-  const own = (await game(() => window.game.badges())).filter((b) => b.owner === 'CHN' && b.arm === 'army')
-    .sort((a, b) => Math.hypot(a.x - target[0], a.y - target[1]) - Math.hypot(b.x - target[0], b.y - target[1]))[0];
+  const own = (await game(() => window.game.badges()))
+    .find((b) => b.owner === 'CHN' && b.arm === 'army' && b.regions.includes('Quanzhou'));
   await mouse.drag([own.x, own.y], target);
   await page.locator('#ring button.danger').click();
   const stance = () => game(() => { const s = window.game.sim.world.state, g = window.game.sim.world.geo, O = g.owners.length;

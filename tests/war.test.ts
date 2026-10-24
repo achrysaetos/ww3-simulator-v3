@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
 import { declareWar, findPath, findSafePath } from '../src/engine/orders';
 import type { RawWorld } from '../src/engine/snapshot';
+import { reservistsLeft } from '../src/engine/laws/convert';
 import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, forceCell, gdp0, moodOf, seatHolder } from '../src/engine/world';
 
 const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
@@ -407,7 +408,9 @@ describe('reservists and sanctions, by who started it', () => {
     declareWar(s, O, chn, twn);
     s.setting[twn * SETTINGS + SETTING.militaryBudget] *= 4;
     const paper = s.amount[cell(seatHolder(g, twn), KIND.reservists)];
+    expect(reservistsLeft(g, s, sim.params, twn)).toBeCloseTo(sim.params.reserveKit * paper, -1);
     sim.advance(sim.params.callUpDays + 5);
+    expect(reservistsLeft(g, s, sim.params, twn)).toBeLessThan(1);
     expect(s.amount[cell(seatHolder(g, twn), KIND.reservists)]).toBeCloseTo((1 - sim.params.reserveKit) * paper, -1);
   }, 30_000);
 

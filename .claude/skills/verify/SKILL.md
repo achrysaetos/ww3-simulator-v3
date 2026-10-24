@@ -62,7 +62,7 @@ Shipped recipes, one per feature in `features/`:
 
 - `screenPoint(name)` returns `[x, y]`, the region's screen point at the current view.
 - `zoomTo(name, k)` centres the view on the region at scale `k`, which is required. The opening view fits the window, about 28 at 1400x900. Place names show at 40 and above, except where they would cover a badge or a bigger place's name.
-- `badges()` returns the force badges as last drawn: `{ owner, arm, total, regions, x, y }`. `arm` is `army` (a disc, troops), `fleet` (a diamond, ships) or `air` (a triangle, planes). `total` is exact even where the drawn label is a fogged estimate, so it cannot prove what the player sees. Forces of one owner and arm within 46 px on screen share a badge, so one badge can cover several regions, and overlapping badges are pushed apart, so a badge can sit a little off its regions.
+- `badges()` returns the force badges as last drawn: `{ owner, arm, total, regions, x, y }`, with `regions` the names of the regions it covers. `arm` is `army` (a disc, troops), `fleet` (a diamond, ships) or `air` (a triangle, planes). `total` is exact even where the drawn label is a fogged estimate, so it cannot prove what the player sees. Forces of one owner and arm within 46 px on screen share a badge, so one badge can cover several regions, and overlapping badges are pushed apart, so a badge can sit a little off its regions.
 - `panelText()` returns the panel's text.
 - `select(name)` opens the panel without clicking. It is a shortcut and not a user path.
 - `advance(days)` steps the world without the clock. Use it to fast-forward after the user path is proven, and say so in the proof.

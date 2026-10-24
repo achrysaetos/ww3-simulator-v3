@@ -65,6 +65,12 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
   }
 }
 
+/** Reservists a nation can still call up: those it can arm, less those already serving. The rest of the paper reserve has no kit. */
+export function reservistsLeft(g: Geography, s: State, P: Params, o: number): number {
+  const paper = g.owners[o].facts.reservists?.value ?? 0;
+  return Math.max(0, s.amount[cell(seatHolder(g, o), KIND.reservists)] - (1 - P.reserveKit) * paper);
+}
+
 /** Per owner: the share of its workers in uniform beyond its peacetime strength, wherever they serve. */
 function draftShare(g: Geography, s: State, P: Params): Float64Array {
   const O = g.owners.length, forces = new Float64Array(O), home = new Float64Array(O);
@@ -93,10 +99,9 @@ function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number
   if (personnel <= 0) return;
 
   const pool = cell(seatHolder(g, o), KIND.reservists);
-  // The reservists a nation can arm report over callUpDays, at an even pace, as far as the budget
-  // allows; the rest of the paper reserve has no kit to field.
+  // The reservists a nation can arm report over callUpDays, at an even pace, as far as the budget allows.
   const paper = g.owners[o].facts.reservists?.value ?? 0;
-  const callUp = Math.min(s.amount[pool] - (1 - P.reserveKit) * paper, (P.reserveKit * paper) / P.callUpDays, extra / P.reservistCostUsd);
+  const callUp = Math.min(reservistsLeft(g, s, P, o), (P.reserveKit * paper) / P.callUpDays, extra / P.reservistCostUsd);
   if (callUp > 0 && total[0] > 0) {
     rx.begin(LAW.callUp, seatHolder(g, o), callUp, callUp * P.reservistCostUsd < extra ? packLimit(LIMIT.reserves, o) : packLimit(LIMIT.budget, o));
     rx.term(cell(seatHolder(g, o), KIND.money), -P.reservistCostUsd);

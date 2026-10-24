@@ -5,6 +5,7 @@ import type { Sim } from '../engine/sim';
 import { KIND, SETTING, SETTINGS, STANCE, cell, debtYears, forceCell, moodOf, seatHolder } from '../engine/world';
 import { estimate } from '../engine/knowledge';
 import { why } from '../engine/why';
+import { reservistsLeft } from '../engine/laws/convert';
 
 /** A game day as a calendar date. */
 export function dateOf(day: number): string {
@@ -48,8 +49,8 @@ export function panelHtml(sim: Sim, seen: Uint8Array, r: number, whyFor: number)
       const due = s.nextElection[holder];
       if (due >= 0) rows.push({ label: 'Next election', value: dateOf(due) });
       if (s.unrest[holder] > 0) rows.push({ label: 'Government', value: 'the public has turned against it', cls: 'bad' });
-      const pool = cell(seatHolder(g, holder), KIND.reservists);
-      if (s.amount[pool] >= 1) rows.push({ label: 'Reservists not called up', value: fmt(s.amount[pool]), cell: pool });
+      const left = reservistsLeft(g, s, sim.params, holder);
+      if (left >= 1) rows.push({ label: 'Reservists not called up', value: fmt(left), cell: cell(seatHolder(g, holder), KIND.reservists) });
     }
   }
   for (let o = 0; o < g.owners.length; o++) {
@@ -62,6 +63,8 @@ export function panelHtml(sim: Sim, seen: Uint8Array, r: number, whyFor: number)
     const arms = ([[t, 'troops'], [sh, 'navy'], [pl, 'air']] as const).filter(([x]) => seenAs(x) >= 1).map(([x, name]) => `${fmt(seenAs(x))} ${name}`);
     if (!arms.length) continue;
     rows.push({ label: `${g.owners[o].name} forces`, value: `${mine ? '' : 'about '}${arms.join(', ')}`, cell: base });
+    const supplied = rep.supplied[r * g.owners.length + o];
+    if (mine && supplied < 0.95) rows.push({ label: 'Supplied', value: `${Math.round(supplied * 100)}% of food and fuel`, cls: supplied < 0.5 ? 'bad' : 'warn' });
   }
   const holderName = holder >= 0 ? g.owners[holder].name : reg.kind === 'sea' ? 'Open sea' : '';
   const sub = reg.kind === 'sea' ? 'Sea zone' : `${reg.province} · ${holderName}`;
