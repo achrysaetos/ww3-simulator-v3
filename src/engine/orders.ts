@@ -162,7 +162,7 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       const share = Math.max(0, Math.min(1, act.share));
       if (!path && arm === 'army') return { ok: false, reason: 'no ships there to carry the troops across the water' };
       if (!path) return { ok: false, reason: 'no route the force can travel' };
-      let redirected = -1;
+      let redirected = -1, redirectedVerb = '';
       // A player's order redirects forces already on the way from the same place. A habit order
       // gives way to it whole. An earlier order of the player's, when this one sends all of a kind,
       // loses those forces, and ends if nothing is left or its troops would be left without ships.
@@ -174,11 +174,14 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
           const stranded = it.carry[FORCE.troops] > 0 && it.carry[FORCE.ships] <= 0 && it.path.slice(it.at).some((r) => g.regions[r].kind === 'sea');
           if (it.carry.some((x) => x > 0) && !stranded) continue;
           redirected = it.path[it.path.length - 1];
+          redirectedVerb = it.verb;
         }
         it.status = 'cancelled';
         it.reason = 'replaced by a new order';
       }
-      let note = act.verb === 'give' ? `${g.owners[recipient].name} takes them on arrival` : redirected >= 0 ? `redirected from ${g.regions[redirected].name}` : '';
+      let note = act.verb === 'give' ? `${g.owners[recipient].name} takes them on arrival` : redirected >= 0
+        ? redirectedVerb === act.verb ? `redirected from ${g.regions[redirected].name}` : `took the forces on their way to ${g.regions[redirected].name}`
+        : '';
       if (act.verb === 'take') {
         const target = s.holder[act.to];
         if (target >= 0 && target !== order.owner && s.stance[order.owner * O + target] !== STANCE.war) {

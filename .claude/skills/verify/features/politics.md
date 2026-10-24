@@ -6,7 +6,7 @@ A deep nation's government can change hands. Japan, South Korea and Taiwan hold 
 
 - **Next election row.** Your own region's panel shows `Next election <date>` for a nation that holds elections.
 - **Turned public row.** While the public is turned against the government, the panel shows `Government  the public has turned against it` in red.
-- **Toasts.** Every election, loss, postponement and fall raises a toast. Those about your nation, and any government falling, slow the clock to a day a second.
+- **Toasts.** Every election, loss, postponement and fall raises a toast. Those about your nation, and an enemy's government losing or falling, slow the clock to a day a second.
 - **New government's offer.** A fallen government's successor offers peace to every enemy the next day.
 
 ## How to get to it (user POV)
@@ -26,5 +26,5 @@ Preconditions:
 
 - A fall needs months of a miserable public, which takes a long war or a long blockade. The engine tests drive it with a lowered `collapseMood`; the browser recipe does not.
 - The toasts list keeps only the latest few. Read them straight after `advance`.
-- Other toasts: `<nation> held its election; the government stays.`, `<nation>'s government lost the election.`, `<nation>'s election is put off while enemies hold its land.`, `<nation>'s government fell: its people turned against it.` At war, a loss or fall adds `The new government offers peace to its enemies.` (`every enemy` for yours). Any loss, not only a fall, slows the clock.
+- Other toasts: `<nation> held its election; the government stays.`, `<nation>'s government lost the election.`, `<nation>'s election is put off while enemies hold its land.`, `<nation>'s government fell: its people turned against it.` At war, a loss or fall adds `The new government offers peace to its enemies.` (`every enemy` for yours).
 - The panel rows show only on the player's own regions.

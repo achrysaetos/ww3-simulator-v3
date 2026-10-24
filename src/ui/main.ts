@@ -366,7 +366,6 @@ class Game {
         }
         if (b !== p && cut !== this.cutSeen[b]) {
           this.toast(cut ? `${name} stopped trading with you.` : `${name} trades with you again.`);
-          if (this.speed > 1) this.setSpeed(1);
         }
       }
       this.syncRelations();
@@ -392,12 +391,13 @@ class Game {
         toppled: `${mine ? 'Your' : `${name}'s`} government fell: ${mine ? 'your' : 'its'} people turned against it.${after}`,
       }[ev.kind];
       this.toast(text);
-      if ((mine || ev.kind === 'lost' || ev.kind === 'toppled') && this.speed > 1) this.setSpeed(1);
+      const enemy = p >= 0 && s.stance[p * O + ev.owner] === STANCE.war;
+      if ((mine || (enemy && (ev.kind === 'lost' || ev.kind === 'toppled'))) && this.speed > 1) this.setSpeed(1);
     }
     for (const c of rep.captures) {
       if (p < 0 || c.from === p || c.to === p || this.seen[c.region]) {
         this.toast(`${g.regions[c.region].name} taken by ${g.owners[c.to].name}${c.from >= 0 ? ` from ${g.owners[c.from].name}` : ''}.`);
-        if (this.speed > 1) this.setSpeed(1);
+        if ((p < 0 || c.from === p || c.to === p) && this.speed > 1) this.setSpeed(1);
       }
     }
   }
