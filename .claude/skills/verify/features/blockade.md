@@ -1,6 +1,6 @@
 # Blockade
 
-Dragging a fleet diamond onto a foreign coast spreads the fleet over every sea zone touching that nation's coast within 500 km. Shipping to that nation through zones the fleet holds is denied. Against a nation at peace, the ring asks first, because a blockade starts a war. The nation's export access and imports fall within days, its output follows, and its stocks start to drain.
+Dragging a fleet diamond onto a foreign coast spreads the fleet over every sea zone touching that nation's coast within 500 km. In each zone, the share of shipping denied is the hostile navy's strength over itself plus escorts plus a floor (1,500), so a small fleet denies little. Against a nation at peace, the ring asks first, because a blockade starts a war and the target's allies join. The nation's sea lanes close (red lines, darker the more closed), its access to imports falls within days, its output follows, and its stocks start to drain. The defender's AI may sail its fleets against the blockade and strike the blockading ships.
 
 ## Sub-features
 
@@ -18,11 +18,12 @@ Preconditions:
 
 - `doctor.sh` passes. The page is at `?play=CHN`.
 
-- **Blockade.** Drag the fleets nearest Quanzhou, Shanghai and Guangzhou onto Kaohsiung, and confirm the first ring. Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/blockade.cjs`. The toasts read `Fleet sailing to blockade Taiwan: blockading from 11 sea zones`.
+- **Blockade.** Drag the fleets nearest Quanzhou, Shanghai and Guangzhou onto Kaohsiung, and confirm the first ring. Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/blockade.cjs`. The toasts read `Fleet sailing to blockade Taiwan: blockading from 11 sea zones`, and the first adds `, war with Taiwan`.
 - **Effect.** Run at a week a second for 3 s. Taiwan's export access falls below 0.6. It reached about 0.08 by day 9 on 2026-10-24.
 - **Proof.** The `ring` and `blockaded` screenshots, and the access values in `log.txt`.
 
 ## Gotchas
 
 - Dragging an army disc onto the same coast offers `Take` instead. Check the badge shape before you drag.
-- Taiwan usually offers peace at once, because China holds none of its land.
+- Taiwan usually offers peace at its first weekly review, because China holds none of its land. The offer slows the clock to a day a second, so a timed run at a week a second may cover fewer days.
+- `exportAccess` in the report is the openness of the nation's import lanes, despite its name.

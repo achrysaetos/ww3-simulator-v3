@@ -11,7 +11,7 @@ This directory is the maintained source for verifying what a player can do on th
 ## Driving conventions
 
 - Find regions by name through `window.game.screenPoint(name)`, and find forces through `window.game.badges()`. Never hard-code pixel coordinates.
-- Press DOM controls by their stable handles: `#bar button[data-speed=…]`, `select#who`, `#panel .row` filtered by text, `#ring button.danger`.
+- Press DOM controls by their stable handles: `#bar button[data-speed=…]`, `select#who`, `#panel .row` filtered by text, `#ring button.danger`, `#ring button` filtered by text, `#help .close`.
 - After the user path is proven, `window.game.advance(days)` may fast-forward time. Say that you used it.
 
 ## Proof and skip reporting
@@ -30,3 +30,4 @@ This directory is the maintained source for verifying what a player can do on th
 - [Gifts of forces](./give.md) covers giving forces to a nation at peace through the ring, and AI aid to partners at war.
 - [Peace](./peace.md) covers offering and accepting peace on current lines from the panel, and AI offers.
 - [Nation picker](./nation-picker.md) covers switching which nation you play, or watching with no fog.
+- [Help card](./help.md) covers the card that opens every page and the ways to close it.

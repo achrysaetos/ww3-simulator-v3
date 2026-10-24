@@ -12,11 +12,11 @@ Engine-only checks do not need this skill. Run `npm run year` (the believable-ye
 ## Launch
 
 ```bash
-.claude/skills/verify/scripts/serve.sh          # builds dist/, serves it, prints http://localhost:4173/
+.claude/skills/verify/scripts/serve.sh          # builds into .verify/run-4173/dist, serves it, prints http://localhost:4173/
 PORT=4180 .claude/skills/verify/scripts/serve.sh # a second, isolated instance
 ```
 
-It is ready when it prints the URL. It refuses a port that is already answering but that it did not start, so it never drives someone else's instance. Each run's pid, build revision and server log live in `.verify/run-<port>/`. The build is a snapshot: after editing `src/`, `index.html` or `data-build/out/`, run `stop.sh` and then `serve.sh` again.
+It is ready when it prints the URL. It refuses a port that is already answering but that it did not start, so it never drives someone else's instance. Each port builds into its own `.verify/run-<port>/dist`, so two instances never share files. That folder also holds the pid, the server log and `source`, a hash of the commit plus uncommitted source changes the build was made from (`scripts/source-hash.sh`). The build is a snapshot: after editing `src/`, `index.html` or `data-build/out/`, run `stop.sh` and then `serve.sh` again.
 
 ## Doctor
 
@@ -24,7 +24,7 @@ It is ready when it prints the URL. It refuses a port that is already answering 
 .claude/skills/verify/scripts/doctor.sh
 ```
 
-Read-only. It reports whether the server is ours and answering, and whether the build revision matches the checkout or uncommitted changes make it stale. It then boots the page once and fails on any page error. Run it first, and again whenever something looks off.
+Read-only. It checks that the server is ours and answering and that the build's source hash matches the sources now. A stale build fails. It then boots the page once and fails on any page error or console error. Run it first, after any failed drive, and whenever something looks off.
 
 ## Drive
 
@@ -32,9 +32,9 @@ Read-only. It reports whether the server is ours and answering, and whether the 
 node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/<recipe>.cjs [query]
 ```
 
-`query` defaults to `play=CHN`. Use `play=TWN`, `play=JPN`, `play=KOR` or `play=PRK` to play another nation, or `play=-1` to watch with no fog.
+`query` defaults to `play=CHN`. Use `play=TWN`, `play=JPN`, `play=KOR` or `play=PRK` to play another nation. Any code that is not a nation, such as `play=-1`, watches with no fog. A thin nation's code, such as `play=USA`, makes it the player although the picker has no option for it; avoid that.
 
-Every page opens with a help card (`#help`). The driver takes a screenshot of nothing before it, presses its `Start` button (`#help-go`) after boot and logs that, so recipes start on a clear map.
+Every page opens with a help card (`#help`). After boot the driver presses its `Start` button (`#help-go`) and logs that, so recipes start on a clear map. `recipes/help.cjs` reloads the page to check the card itself.
 
 A recipe is `module.exports = async ({ page, game, shot, log, mouse }) => {}`:
 
@@ -42,7 +42,7 @@ A recipe is `module.exports = async ({ page, game, shot, log, mouse }) => {}`:
 - `shot(label)` saves a numbered screenshot.
 - `log(...)` writes to the run log.
 - `mouse.drag(from, to)` and `mouse.click(point)` take `[x, y]` screen points.
-- Assertions come from Node's `assert`. A throw fails the run, takes a failure screenshot and exits 1. Any page error also exits 1.
+- Assertions come from Node's `assert`. A throw fails the run, takes a failure screenshot and exits 1. Any page error or `console.error` also exits 1.
 
 Shipped recipes, one per feature in `features/`:
 
@@ -52,18 +52,22 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/peace.cjs`
 - `recipes/blockade.cjs`
 - `recipes/strike.cjs`
+- `recipes/give.cjs`
+- `recipes/nation-picker.cjs`
+- `recipes/help.cjs`
 
 `window.game` reference:
 
 - `screenPoint(name)` returns `[x, y]`, the region's screen point at the current view.
-- `zoomTo(name, k)` centres the view on the region. The default `k` is about 28 for the national view. Labels show at 40 and above.
-- `badges()` returns the force badges as last drawn: `{ owner, arm, total, regions, x, y }`. `arm` is `army` (a disc, troops), `fleet` (a diamond, ships) or `air` (a triangle, planes).
+- `zoomTo(name, k)` centres the view on the region at scale `k`, which is required. The opening view fits the window, about 28 at 1400x900. Labels show at 40 and above.
+- `badges()` returns the force badges as last drawn: `{ owner, arm, total, regions, x, y }`. `arm` is `army` (a disc, troops), `fleet` (a diamond, ships) or `air` (a triangle, planes). `total` is exact even where the drawn label is a fogged estimate, so it cannot prove what the player sees. Badges group per 46 px screen cell, so one badge can cover several regions.
 - `panelText()` returns the panel's text.
 - `select(name)` opens the panel without clicking. It is a shortcut and not a user path.
 - `advance(days)` steps the world without the clock. Use it to fast-forward after the user path is proven, and say so in the proof.
 - `day()` returns the day count.
 - `sim` is the engine. Read it for state and do not write to it.
-- `order(verb, from, to)` issues an order without dragging. It is a shortcut.
+- `order(verb, from, to, arm?)` issues a `move`, `take` or `give` without dragging. It is a shortcut.
+- `regionId(name)`, `setSpeed(daysPerSecond)`, `world()` and `raw` are read helpers and shortcuts like the above.
 
 ## Evidence
 
@@ -87,7 +91,10 @@ It kills only the process group this skill started on that port and removes `.ve
 ## Gotchas
 
 - The UI runs the simulation in the page. At 30 days a second, a slow day costs frame rate. Use `advance` for long fast-forwards.
-- Foreign force badges are rounded estimates, and foreign regions hide their mood, food and output. A missing row is fog, not a bug.
+- Foreign force badge labels are rounded estimates, foreign forces show only where the player can see, and foreign regions hide their mood, food and output. A missing row is fog, not a bug. Read results about other nations in `Watch the world`.
 - A drag starts only on the player's own badge or on a region holding the player's forces. Anywhere else, a drag pans the map.
-- A drag onto a nation at peace opens the ring. A drag onto a nation already at war orders at once.
-- Armies and fleets are separate badges. Filter `badges()` by `arm` before dragging.
+- A drag onto a nation at peace opens the ring, which pauses the clock and offers the act of war, a gift, or Cancel. A drag onto a nation already at war, or an air wing onto enemy forces at sea, orders at once. A drag onto an ally's ground is always a move.
+- The player's nation runs its own war habits (reserves, retakes, air support, sorties) wherever the player has not ordered. Only peace and aid wait for the player. Expect habit arrows and strikes beside yours.
+- Toasts keep the last 4 for 7 seconds. Read `#toasts` right after the action.
+- The page loads IBM Plex from Google Fonts. With no network that is a console error, and the run fails.
+- Armies, fleets and air wings are separate badges. Filter `badges()` by `arm` before dragging.

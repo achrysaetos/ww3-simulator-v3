@@ -1,13 +1,14 @@
 # Region panel and why-chains
 
-Clicking a region opens a panel with what the player's nation knows about it. For its own regions that covers people, mood, food and energy in days, and output. Every nation sees forces, as estimates for foreign ones. Clicking a row opens the why-chain, a few plain sentences that trace why the number moved.
+Clicking a region opens a panel with what the player's nation knows about it. The heading is the region and the line below is `<province> · <holder>`, or `Sea zone`. For its own regions, and for every region in `Watch the world`, it covers people, public mood, food and energy in store in days, output as a share of capacity, and output per year. Forces show one row per nation: exact for your own, `about N` for foreign forces, and foreign forces only where your nation can see. Where nothing shows, it reads `Your nation cannot see here.` or `Nothing here.`. Clicking a row opens the why-chain, a few plain sentences that trace why the number moved, and clicking it again closes it. Changes from uprisings under occupation and people fleeing fighting or hunger show up here, in the people and forces rows' why-chains. The panel refreshes every tick of the clock.
 
 ## Sub-features
 
-- `panel-own` shows the full detail of an own region and the nation's tax and military sliders.
-- `panel-foreign` shows only people and the forces in sight for a foreign region.
+- `panel-own` shows the full detail of an own region and the nation's tax and military sliders. Moving a slider toasts `Changed the tax rate.` or the like.
+- `panel-foreign` shows only people and the forces in sight for a foreign region, then the diplomacy line (`X is your ally.`, `You are at peace with X.`, or at war a peace button; see [Peace](./peace.md)).
 - `panel-why` opens and closes a why-chain under the clicked row.
-- `panel-close` closes the panel with × or Escape.
+- `panel-close` closes the panel with × or Escape. Escape also hides the ring and the help card.
+- `panel-people` traces uprisings and flight. Not in the browser recipe: `npx vitest run tests/war.test.ts -t occupation` proves fighters rise in an unhappy occupied region.
 
 ## How to get to it (user POV)
 
@@ -22,10 +23,10 @@ Preconditions:
 
 - **Open own region.** Zoom to Shanghai and click it. Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/region-panel.cjs`. The panel shows `Shanghai`, `Public mood` and `Food in store`.
 - **Why-chain.** Click the `Food in store` row. A `.why` box appears under the row with at least one sentence.
-- **Foreign region.** Click Taipei. The panel shows `Taipei · Taiwan` and `People`, but no `Public mood`.
+- **Foreign region.** Click Taipei. The panel shows `Taipei · Taiwan` (Taipei's province is also Taipei) and `People`, but no `Public mood`, and `You are at peace with Taiwan.`.
 - **Proof.** The run's screenshots `zoomed`, `why-open` and `foreign`, and the panel text in `log.txt`.
 
 ## Gotchas
 
 - On day 0 every why-chain reads "has not changed since the start". Advance a few days first to see a real chain.
-- A click that moves more than 5 px counts as a drag and pans the map instead.
+- A press that moves more than 5 px counts as a drag. It pans the map, or gives an order when it starts on your own forces.

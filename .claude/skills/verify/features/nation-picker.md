@@ -5,7 +5,7 @@ The bar's `select#who` sets which nation the player inhabits. Fog, the panel's d
 ## Sub-features
 
 - `picker-switch` makes another nation the player. Its regions show full detail and its forces become draggable.
-- `picker-watch` with `Watch the world` shows every force exactly and every region in full.
+- `picker-watch` with `Watch the world` shows every force exactly and every region in full, with no tint, nation controls or diplomacy, a toast for every capture and none for peace offers.
 - `picker-url` starts as a nation from the URL, as in `?play=TWN`.
 
 ## How to get to it (user POV)
@@ -18,10 +18,13 @@ Preconditions:
 
 - `doctor.sh` passes.
 
-- **Switch.** Run a recipe that calls `page.selectOption('#who', { label: 'Play Taiwan' })` and then clicks Taipei. The panel shows `Public mood` for Taipei.
-- **Watch.** Select `Watch the world` and read `game.badges()`. Every owner's badges appear, with exact totals.
-- **Proof.** The panel text and badges in `log.txt`, with a screenshot after each switch.
+- **Run.** `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/nation-picker.cjs`.
+- **Switch.** It selects `Play Taiwan` and clicks Taipei. The panel shows `Public mood` and the tax slider.
+- **Watch.** It selects `Watch the world`, clicks Taipei, and the panel shows `Public mood` with no nation controls or diplomacy line. A drag from a Chinese badge gives no order.
+- **Proof.** Panel text and the intent count in `log.txt`, and a screenshot after each switch.
 
 ## Gotchas
 
-- There is no shipped recipe for this yet. Write one in `recipes/` when you first verify it.
+- `game.badges()` totals are exact in every mode; only the drawn labels are fogged. Prove fog through the panel, not through `badges()`.
+- The nation you leave goes on by habit, and the one you pick stops offering peace and aid by itself.
+- An unknown `?play=` code watches the world; a thin nation's code makes it the player with no matching picker option.

@@ -1,13 +1,13 @@
 # Gifts of forces
 
-Any badge dragged onto a nation at peace opens the verb ring, which offers `Give these forces to <nation>` beside the act of war. A gift travels like a move and changes hands on arrival: the forces join the recipient's own forces in that region. The giver stays at peace. At peace, the AI arms a partner at war. The only sourced partner pair is the USA and Taiwan (Taiwan Relations Act), so the USA flies a share of its Okinawa planes to Taiwan every week of a war on Taiwan.
+Any badge dragged onto a nation at peace (not an ally: onto an ally it simply moves) opens the verb ring, which pauses the clock and offers `Give these forces to <nation>` beside the act of war and `Cancel`. A gift travels like a move and changes hands on arrival: the forces join the recipient's own forces in that region. The giver stays at peace. At peace, the AI arms a partner at war. The only sourced partner pair is the USA and Taiwan (Taiwan Relations Act), so the USA flies a tenth of the planes at its base nearest Taiwan's main airfield (Naha in practice; bases need at least 20) every week of a war on Taiwan. Partnership works both ways.
 
 ## Sub-features
 
 - `give-ring` offers the gift beside the war option when you drag onto a nation at peace.
 - `give-arrive` hands the carried forces to whoever holds the destination on arrival. If that nation is at war with the giver by then, the gift ends as `impossible`.
 - `give-ai` has a nation at peace give 10% of the planes at its nearest base each week to a partner at war.
-- `fast-hops` lets air wings and fleets cover several regions in a day, up to their speed, until the ground changes kind or an enemy stands in the way.
+- `fast-hops` lets groups cover several regions in a day, up to their speed, until an enemy stands in the way. Fleets and armies also stop where land meets sea; air wings do not.
 
 ## How to get to it (user POV)
 
@@ -19,7 +19,7 @@ Preconditions:
 
 - `doctor.sh` passes. The recipe switches the picker to Japan itself.
 
-- **Gift.** Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/give.cjs`. It plays Japan, drags the air wing nearest Naha onto Taipei and picks the gift. The toast reads `Sending a gift to Taipei: Taiwan takes them on arrival.`.
+- **Gift.** Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/give.cjs`. It plays Japan, drags the air wing nearest Naha onto Taipei and picks the gift. The toast reads `Sending a gift to Taipei: Taiwan takes them on arrival.`, with `from n of m places` when the badge covers several regions.
 - **Arrival.** After 3 days (fast-forwarded through `window.game.advance`), Taipei's panel in `Watch the world` shows more Taiwan air than before and no Japanese forces.
 - **AI aid.** Not in the browser. `npx vitest run tests/war.test.ts -t "flows from a partner"` checks that the USA's gift arrives during a blockade and that the USA stays out of the war.
 - **Proof.** The `ring` and `after-gift` screenshots, and the before and after panel text in `log.txt`.

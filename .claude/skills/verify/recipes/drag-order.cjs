@@ -12,6 +12,9 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const ring = await page.locator('#ring').innerText();
   log('ring:', ring.replace(/\n/g, ' | '));
   assert(/Take Taipei/.test(ring), 'taking a nation at peace asks through the ring');
+  assert.equal(await page.locator('#ring button').count(), 3, 'the ring offers the take, a gift and Cancel');
+  assert(/Give these forces to Taiwan/.test(ring), 'the ring offers a gift');
+  assert(await page.locator('button[data-speed="0"].on').count() === 1, 'the ring pauses the clock');
   await shot('ring');
   await page.locator('#ring button.danger').click();
   const toast = await page.locator('#toasts').innerText();

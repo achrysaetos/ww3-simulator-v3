@@ -1,13 +1,13 @@
 # Peace
 
-At war, the panel of any region the enemy holds says where you stand and offers one button. If neither side has offered, the button is `Offer peace on current lines`. If the enemy has offered, it is `Accept peace`. Peace needs both sides, and it ends the war where the lines stand, with each side keeping what it holds. AI nations offer or accept peace when the war can gain them nothing, or when they have lost a quarter of their people to enemy rule or their mood has collapsed. When an AI nation offers peace to you, a toast says so and the clock slows.
+At war, the panel of any region the enemy holds says where you stand. If neither side has offered, it offers `Offer peace on current lines`. If the enemy has offered, it offers `Accept peace`. Once you have offered, it reads `You have offered X peace on current lines.` with no button. Peace needs both sides, and it ends the war where the lines stand, with each side keeping what it holds. AI nations offer or accept peace when the war can gain them nothing, or when they have lost a quarter of their people to enemy rule or their mood has collapsed. When an AI nation offers peace to you, a toast says so and the clock slows.
 
 ## Sub-features
 
 - `peace-offer` records your offer, and the panel then says you have offered.
-- `peace-accept` ends the war when you accept their offer. Takes between the two sides are cancelled.
+- `peace-accept` ends the war when you accept their offer. Takes and strikes between the two sides are cancelled; moves and gifts go on.
 - `peace-ai` makes AI nations offer or accept by habit, never on your behalf.
-- `peace-toast` announces an AI's offer to you once.
+- `peace-toast` announces each new AI offer to you and slows the clock if it runs faster than a day a second.
 
 ## How to get to it (user POV)
 
@@ -26,5 +26,6 @@ Preconditions:
 
 ## Gotchas
 
-- A nation that holds your land, or has lost land to you, does not accept peace until it is losing badly. An unanswered offer is often the correct result.
+- A nation that holds your land, has lost land to you, or has your forces standing on its home ground does not accept peace until it is losing badly. AI nations answer only at their weekly review. An unanswered offer is often the correct result.
+- If China has taken Kaohsiung by day 60, its panel shows China's own controls. Click a region Taiwan still holds.
 - Allies who joined the war each need their own peace.

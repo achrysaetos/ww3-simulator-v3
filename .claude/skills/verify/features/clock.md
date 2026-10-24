@@ -1,13 +1,15 @@
 # Clock
 
-Time runs on one clock. The bar's buttons set it to paused, a day a second, a week a second or a month a second, and space toggles between paused and a week a second. A capture the player can see slows the clock to a day a second.
+Time runs on one clock. The bar's buttons set it to paused, a day a second, a week a second or a month a second, and space toggles between paused and a week a second. The clock slows itself to a day a second, only if it runs faster, on a capture involving the player (every capture in `Watch the world`) and on a new peace offer to the player. The verb ring pauses it.
 
 ## Sub-features
 
 - `clock-speed` makes each speed button advance the date at its rate.
 - `clock-pause` makes pause stop the date.
 - `clock-space` toggles the clock with the space key.
-- `clock-slow-on-capture` drops the clock to a day a second when a visible capture happens.
+- `clock-slow-on-capture` drops the clock to a day a second on a capture involving the player, with a `<Region> taken by X from Y.` toast. A paused clock stays paused.
+- `clock-slow-on-offer` does the same when a nation offers the player peace.
+- `clock-ring-pause` pauses the clock while the verb ring shows (driven by `recipes/drag-order.cjs`).
 
 ## How to get to it (user POV)
 
@@ -25,4 +27,4 @@ Preconditions:
 
 ## Gotchas
 
-- Each frame steps at most 5 days, so a slow machine runs a month a second slower than 30 days a second.
+- Each frame counts at most 0.25 s and steps at most 5 days, and the excess is dropped, so a slow machine runs a month a second slower than 30 days a second.
