@@ -25,7 +25,8 @@ export type Act =
   | { readonly verb: 'strike'; readonly from: number; readonly to: number }
   | { readonly verb: 'hold'; readonly at: number }
   | { readonly verb: 'change'; readonly setting: number; readonly value: number }
-  | { readonly verb: 'peace'; readonly with: number };
+  | { readonly verb: 'peace'; readonly with: number }
+  | { readonly verb: 'trade'; readonly with: number; readonly open: boolean };
 
 export interface Order {
   readonly owner: number;
@@ -262,6 +263,15 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       }
       makePeace(s, O, intents, a, b);
       return { ok: true, note: `peace with ${g.owners[b].name}` };
+    }
+    case 'trade': {
+      // Stopping trade cuts both ways: neither buys from the other until it is resumed.
+      const a = order.owner, b = act.with;
+      if (a === b) return { ok: false, reason: 'a nation always trades with itself' };
+      if (s.embargo[a * O + b] === (act.open ? 0 : 1)) return { ok: false, reason: act.open ? 'already trading' : 'already stopped' };
+      s.embargo[a * O + b] = act.open ? 0 : 1;
+      const pct = (x: number, y: number) => Math.round(g.tradeShare[x * O + y] * 100);
+      return { ok: true, note: `${g.owners[b].name} bought ${pct(a, b)}% of your exports and sold you goods worth ${pct(b, a)}% of its own` };
     }
   }
 }

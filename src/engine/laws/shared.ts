@@ -8,6 +8,9 @@ export const moodPer = (s: State, r: number) => {
 };
 export const setting = (s: State, o: number, k: number) => s.setting[o * SETTINGS + k];
 export const atWar = (s: State, O: number, a: number, b: number) => s.stance[a * O + b] === STANCE.war;
+/** Trade stops between nations at war, and where either has stopped trading with the other. */
+export const tradeCut = (s: State, O: number, a: number, b: number) =>
+  s.stance[a * O + b] === STANCE.war || s.embargo[a * O + b] === 1 || s.embargo[b * O + a] === 1;
 export const friendly = (s: State, O: number, a: number, b: number) => a === b || s.stance[a * O + b] === STANCE.ally;
 
 export function inNationAtWar(s: State, O: number, o: number): boolean {

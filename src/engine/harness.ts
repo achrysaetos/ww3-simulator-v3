@@ -72,5 +72,7 @@ export function checkYear(run: YearRun): { checks: Check[] } {
   const captures = reports.reduce((s, rep) => s + rep.captures.length, 0);
   checks.push({ owner: 'all', name: 'battle-days in a peaceful year', got: battles, want: '0', pass: battles === 0 });
   checks.push({ owner: 'all', name: 'regions changing hands', got: captures, want: '0', pass: captures === 0 });
+  const embargoes = w.state.embargo.reduce((n, x) => n + x, 0);
+  checks.push({ owner: 'all', name: 'trade stopped in a peaceful year', got: embargoes, want: '0', pass: embargoes === 0 });
   return { checks };
 }

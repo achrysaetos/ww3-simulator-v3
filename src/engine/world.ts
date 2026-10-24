@@ -95,6 +95,8 @@ export interface Geography {
   readonly homeOwner: Int32Array;
   /** Owner pairs (O x O, both ways) that arm each other without an alliance to fight for each other. */
   readonly partners: Uint8Array;
+  /** owners x owners: the share of the row nation's goods exports bought by the column nation (sourced). */
+  readonly tradeShare: Float64Array;
   /** Planes per owner at the snapshot, the measure a nation's gifts are held against. */
   readonly planes0: Float64Array;
   /** Land neighbours per region (CSR over link ids), for movement and flow. */
@@ -136,6 +138,8 @@ export interface State {
   readonly stance: Int8Array;
   /** owners x owners: 1 where the row owner has offered the column owner peace on current lines. */
   readonly offers: Uint8Array;
+  /** owners x owners: 1 where the row owner has stopped trading with the column owner. */
+  readonly embargo: Uint8Array;
   /** owners x SETTINGS. */
   readonly setting: Float64Array;
 }
@@ -191,6 +195,7 @@ export function cloneState(s: State): State {
     holder: s.holder.slice(),
     stance: s.stance.slice(),
     offers: s.offers.slice(),
+    embargo: s.embargo.slice(),
     setting: s.setting.slice(),
   };
 }
@@ -209,6 +214,7 @@ export function fingerprint(s: State): string {
   mix(s.amount);
   mix(s.stance);
   mix(s.offers);
+  mix(s.embargo);
   mix(s.readiness);
   mix(s.holder);
   mix(s.setting);

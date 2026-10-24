@@ -6,7 +6,7 @@ Clicking a region opens a panel with what the player's nation knows about it. Th
 
 - `panel-own` shows the full detail of an own region and the nation's tax and military sliders. Moving a slider toasts `Changed the tax rate.` or the like.
 - `panel-treasury` shows `Treasury $N` for the player's own regions, or `National debt $N, P% of a year's output` once the treasury is below zero (amber while in debt, red past the 25% lenders take). Its why-chain names interest on debt, war spending or lost revenue. Below it, `Reservists not called up N` shows the trained reservists a war budget would call up first (IISS figures for the five nations modelled whole). Taxes above the snapshot rate and debt past 25% lower public mood; `npx vitest run tests/war.test.ts -t treasury` proves both.
-- `panel-foreign` shows only people and the forces in sight for a foreign region (only the arms estimated at one or more), then the diplomacy line (`X is your ally.`, `You are at peace with X.`, or at war a peace button; see [Peace](./peace.md)).
+- `panel-foreign` shows only people and the forces in sight for a foreign region (only the arms estimated at one or more), then the diplomacy line (`X is your ally.`, `You are at peace with X.`, or at war a peace button; see [Peace](./peace.md)), and at peace or allied a trade button (see [Trade](./trade.md)).
 - `panel-why` opens and closes a why-chain under the clicked row.
 - `panel-close` closes the panel with × or Escape. Escape also hides the ring and the help card.
 - `panel-people` traces uprisings and flight. Not in the browser recipe: `npx vitest run tests/war.test.ts -t occupation` proves fighters rise in an unhappy occupied region.

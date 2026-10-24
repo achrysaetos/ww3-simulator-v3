@@ -49,6 +49,7 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
   const orders: Order[] = [];
   for (let o = 0; o < O; o++) {
     if ((s.day + o) % REVIEW_DAYS !== 0) continue;
+    if (o !== player) orders.push(...sanctions(w, o));
     if (!atWarWithAnyone(s, O, o)) {
       if (o !== player) orders.push(...aid(w, o, intents).slice(0, MAX_ORDERS));
       continue;
@@ -361,6 +362,26 @@ function aid(w: World, o: number, intents: readonly Intent[]): Order[] {
       if (planes(r, o) >= MIN_GIFT && (base < 0 || distanceKm(g, r, field) < distanceKm(g, base, field))) base = r;
     }
     if (base >= 0) out.push({ owner: o, origin: 'habit', act: { verb: 'give', from: base, to: field, share: AID_SHARE, arm: 'air' } });
+  }
+  return out;
+}
+
+/**
+ * A nation stops trading with whoever is at war with one of its partners, and so do its allies.
+ * It trades again once no partner of its own or of an ally is at war with them.
+ */
+function sanctions(w: World, o: number): Order[] {
+  const s = w.state, g = w.geo, O = g.owners.length;
+  const partnerAtWar = (x: number, e: number) => {
+    for (let p = 0; p < O; p++) if (p !== e && g.partners[x * O + p] === 1 && s.stance[p * O + e] === STANCE.war) return true;
+    return false;
+  };
+  const out: Order[] = [];
+  for (let e = 0; e < O; e++) {
+    if (e === o || s.stance[o * O + e] === STANCE.war) continue;
+    let reason = partnerAtWar(o, e);
+    for (let a = 0; a < O && !reason; a++) reason = a !== o && a !== e && s.stance[o * O + a] === STANCE.ally && partnerAtWar(a, e);
+    if (reason !== (s.embargo[o * O + e] === 1)) out.push({ owner: o, origin: 'habit', act: { verb: 'trade', with: e, open: !reason } });
   }
   return out;
 }

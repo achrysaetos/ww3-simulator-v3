@@ -9,6 +9,7 @@ export interface DayReport {
   readonly laneOpen: Float64Array; // per lane, share of capacity not denied
   readonly network: Int32Array; // per region, its supply network (lowest region id), -1 if none
   readonly exportAccess: Float64Array; // per owner
+  readonly marketsLost: Float64Array; // per owner, share of its exports bought by nations it no longer trades with
   readonly imports: Float64Array; // per owner x 2 (food, energy) today
   readonly captures: { region: number; from: number; to: number; order: number }[];
   readonly battles: { region: number; sides: number[]; losses: number }[];
@@ -46,6 +47,7 @@ export function emptyReport(g: Geography): DayReport {
     laneOpen: new Float64Array(g.lanes.length).fill(1),
     network: new Int32Array(R).fill(-1),
     exportAccess: new Float64Array(O).fill(1),
+    marketsLost: new Float64Array(O),
     imports: new Float64Array(O * 2),
     captures: [],
     battles: [],

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
-import { findPath, findSafePath } from '../src/engine/orders';
+import { declareWar, findPath, findSafePath } from '../src/engine/orders';
 import type { RawWorld } from '../src/engine/snapshot';
 import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, forceCell, gdp0, moodOf, seatHolder } from '../src/engine/world';
 
@@ -313,4 +313,44 @@ describe('a second order for the same forces', () => {
     expect(second.intent?.status).toBe('moving');
     expect(second.note).toBe('redirected from Taichung');
   });
+});
+
+describe('trade', () => {
+  const lost = (sim: Sim, o: number) => sim.report().marketsLost[o];
+  const share = (sim: Sim, a: number, b: number) => sim.world.geo.tradeShare[a * sim.world.geo.owners.length + b];
+
+  it('stops between nations at war', () => {
+    const { sim, chn, twn } = china();
+    declareWar(sim.world.state, sim.world.geo.owners.length, chn, twn);
+    sim.advance(1);
+    expect(share(sim, twn, chn)).toBeGreaterThan(0.3);
+    expect(lost(sim, twn)).toBeCloseTo(share(sim, twn, chn));
+  });
+
+  it('stops both ways when one nation stops trading with another', () => {
+    const { sim, chn } = china();
+    const jpn = sim.world.geo.owners.findIndex((o) => o.iso === 'JPN');
+    const res = sim.order({ owner: jpn, origin: 'will', act: { verb: 'trade', with: chn, open: false } });
+    expect(res.ok).toBe(true);
+    sim.advance(1);
+    expect(lost(sim, jpn)).toBeCloseTo(share(sim, jpn, chn));
+    expect(lost(sim, chn)).toBeCloseTo(share(sim, chn, jpn));
+    sim.order({ owner: jpn, origin: 'will', act: { verb: 'trade', with: chn, open: true } });
+    sim.advance(1);
+    expect(lost(sim, jpn)).toBe(0);
+  });
+
+  it('is cut with an attacker by the victim\'s partners and their allies, and only while the war lasts', () => {
+    const { sim, chn, twn } = china();
+    const g = sim.world.geo, O = g.owners.length, s = sim.world.state;
+    const usa = g.owners.findIndex((o) => o.iso === 'USA'), jpn = g.owners.findIndex((o) => o.iso === 'JPN');
+    declareWar(s, O, chn, twn);
+    sim.advance(14);
+    expect(s.embargo[usa * O + chn]).toBe(1);
+    expect(s.embargo[jpn * O + chn]).toBe(1);
+    s.stance[chn * O + twn] = s.stance[twn * O + chn] = STANCE.peace;
+    sim.advance(14);
+    expect(s.embargo[usa * O + chn]).toBe(0);
+    expect(s.embargo[jpn * O + chn]).toBe(0);
+  }, 30_000);
 });

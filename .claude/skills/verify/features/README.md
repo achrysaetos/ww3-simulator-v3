@@ -29,5 +29,6 @@ This directory is the maintained source for verifying what a player can do on th
 - [Air strikes](./strike.md) covers air wings striking forces or industry every day, and AI air support.
 - [Gifts of forces](./give.md) covers giving forces to a nation at peace through the ring, and AI aid to partners at war.
 - [Peace](./peace.md) covers offering and accepting peace on current lines from the panel, and AI offers.
+- [Trade](./trade.md) covers trade stopping in war or by choice from the panel, what it costs each side, and AI sanctions.
 - [Nation picker](./nation-picker.md) covers switching which nation you play, or watching with no fog.
 - [Help card](./help.md) covers the card that opens every page and the ways to close it.

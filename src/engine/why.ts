@@ -48,7 +48,9 @@ export function why(w: World, P: Params, causes: Causes, report: DayReport, inte
         next = lim.index * KINDS;
         break;
       case LIMIT.exports: {
-        steps.push({ text: `${g.owners[lim.index].name}'s export lanes are ${Math.round((1 - report.exportAccess[lim.index]) * 100)}% cut.` });
+        const o = lim.index, lost = report.marketsLost[o];
+        steps.push({ text: `${g.owners[o].name}'s exports are ${Math.round((1 - report.exportAccess[o]) * 100)}% cut.` });
+        if (lost > 0.005) steps.push({ text: `Nations at war with it or no longer trading with it used to buy ${Math.round(lost * 100)}% of them (sourced, UN Comtrade 2023).` });
         const lane = g.lanes.find((l) => l.purpose === 'import' && s.holder[l.to] === lim.index && report.laneOpen[l.id] < 0.99);
         if (lane) next = laneStep(lane.id);
         break;

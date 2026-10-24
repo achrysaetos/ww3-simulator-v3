@@ -31,6 +31,10 @@ HTTP.mount("https://", HTTPAdapter(max_retries=Retry(total=6, backoff_factor=2, 
 WORLD_BANK_ECONOMIES = COUNTRIES + ["USA", "RUS", "EUU", "WLD", "IND", "AUS", "VNM", "PHL", "IDN", "MNG"]
 
 
+# UN M49 codes: China, Japan, South Korea, the United States and the European Union.
+COMTRADE_REPORTERS = [156, 392, 410, 842, 97]
+
+
 def download(url: str, dest: Path) -> None:
     if dest.exists() and dest.stat().st_size > 0:
         return
@@ -79,6 +83,12 @@ def main() -> None:
             CACHE / "worldbank" / f"{ind}.json",
         )
     download("https://nyc3.digitaloceanspaces.com/owid-public/data/energy/owid-energy-data.csv", CACHE / "owid" / "energy.csv")
+    # Goods trade by partner for every economy that reports it among the nations in play (UN Comtrade, 2023).
+    for reporter in COMTRADE_REPORTERS:
+        download(
+            f"https://comtradeapi.un.org/public/v1/preview/C/A/HS?reporterCode={reporter}&period=2023&flowCode=X,M&cmdCode=TOTAL",
+            CACHE / "comtrade" / f"{reporter}.json",
+        )
 
 
 if __name__ == "__main__":

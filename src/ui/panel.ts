@@ -71,13 +71,21 @@ export function panelHtml(sim: Sim, seen: Uint8Array, r: number, whyFor: number)
   return html;
 }
 
-/** Where you stand with the nation holding this region, and peace on current lines while at war. */
+/**
+ * Where you stand with the nation holding this region: peace on current lines while at war, and
+ * otherwise whether the two of you trade.
+ */
 function diplomacy(sim: Sim, b: number): string {
   const s = sim.world.state, g = sim.world.geo, p = sim.player, O = g.owners.length;
   const stance = s.stance[p * O + b];
   const name = g.owners[b].name;
-  if (stance === STANCE.ally) return `<div class="sub" style="margin-top:10px">${name} is your ally.</div>`;
-  if (stance !== STANCE.war) return `<div class="sub" style="margin-top:10px">You are at peace with ${name}.</div>`;
+  if (stance !== STANCE.war) {
+    const standing = stance === STANCE.ally ? `${name} is your ally.` : `You are at peace with ${name}.`;
+    const theyStopped = s.embargo[b * O + p] === 1 ? ` ${name} no longer trades with you.` : '';
+    const weStopped = s.embargo[p * O + b] === 1;
+    const button = `<button class="act" data-trade="${b}" data-open="${weStopped ? 1 : 0}">${weStopped ? 'Resume trade' : 'Stop trading'} with ${name}</button>`;
+    return `<div class="sub" style="margin-top:10px">${standing}${theyStopped}</div>${button}`;
+  }
   const theyOffer = s.offers[b * O + p] === 1, weOffer = s.offers[p * O + b] === 1;
   const line = theyOffer ? `${name} offers peace on current lines.` : weOffer ? `You have offered ${name} peace on current lines.` : `You are at war with ${name}.`;
   const button = weOffer ? '' : `<button class="act" data-peace="${b}">${theyOffer ? 'Accept peace' : 'Offer peace on current lines'}</button>`;

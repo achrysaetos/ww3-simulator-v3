@@ -50,6 +50,7 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/drag-order.cjs`
 - `recipes/clock.cjs`
 - `recipes/peace.cjs`
+- `recipes/trade.cjs`
 - `recipes/blockade.cjs`
 - `recipes/strike.cjs`
 - `recipes/give.cjs`

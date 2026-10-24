@@ -446,6 +446,14 @@ class Game {
       this.renderPanel();
       this.dirty = true;
     });
+    panel.querySelector<HTMLButtonElement>('button[data-trade]')?.addEventListener('click', (e) => {
+      const el = e.currentTarget as HTMLButtonElement, b = Number(el.dataset.trade), open = el.dataset.open === '1';
+      const res = this.sim.order({ owner: this.sim.player, origin: 'will', act: { verb: 'trade', with: b, open } });
+      const name = this.sim.world.geo.owners[b].name;
+      this.toast(res.ok ? `${open ? 'Trading again with' : 'Stopped trading with'} ${name}: ${res.note}.` : `Cannot change trade with ${name}: ${res.reason}.`);
+      this.renderPanel();
+      this.dirty = true;
+    });
     for (const el of panel.querySelectorAll<HTMLInputElement>('input[data-setting]')) {
       el.addEventListener('change', () => {
         const k = Number(el.dataset.setting);

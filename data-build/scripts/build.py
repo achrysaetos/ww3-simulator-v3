@@ -309,6 +309,51 @@ def owners() -> list[dict]:
 RESERVISTS = {"CHN": 510_000, "TWN": 1_657_000, "JPN": 55_900, "KOR": 3_100_000, "PRK": 600_000}
 
 
+# UN M49 codes for the nations in play; the European Union is the sum of its members.
+M49 = {"CHN": [156], "TWN": [490], "JPN": [392], "KOR": [410], "PRK": [408], "USA": [842], "RUS": [643],
+       "MNG": [496], "KAZ": [398], "KGZ": [417], "TJK": [762], "AFG": [4], "PAK": [586], "IND": [699],
+       "NPL": [524], "BTN": [64], "MMR": [104], "LAO": [418], "VNM": [704], "PHL": [608],
+       "EUU": [40, 56, 100, 191, 196, 203, 208, 233, 246, 251, 276, 300, 348, 372, 381, 428, 440, 442, 470, 528,
+               616, 620, 642, 703, 705, 724, 752]}
+COMTRADE_REPORTER = {"CHN": 156, "JPN": 392, "KOR": 410, "USA": 842, "EUU": 97}
+# Taiwan and North Korea do not report to UN Comtrade; their exports are read from what others say they bought.
+TWN_EXPORTS_2023 = 4.32e11  # Taiwan Ministry of Finance, 2023 merchandise exports, about US$432 billion
+
+
+def comtrade(reporter: int) -> dict[tuple[str, int], float]:
+    """Total goods trade in 2023 by (flow, partner code), from one reporter."""
+    rows = json.loads((CACHE / "comtrade" / f"{reporter}.json").read_text())["data"]
+    out: dict[tuple[str, int], float] = {}
+    for r in rows:
+        if r["partner2Code"] == 0 and r["customsCode"] == "C00" and r["motCode"] == 0:
+            out[(r["flowCode"], r["partnerCode"])] = out.get((r["flowCode"], r["partnerCode"]), 0.0) + float(r["primaryValue"])
+    return out
+
+
+def trade_rows() -> list[dict]:
+    """Each deep nation's goods exports by partner, as a share of all its goods exports."""
+    data = {iso: comtrade(code) for iso, code in COMTRADE_REPORTER.items()}
+    rows = []
+    for a in DEEP:
+        shares: dict[str, tuple[float, str]] = {}
+        if a in data:
+            world = data[a][("X", 0)]
+            for b, codes in M49.items():
+                if b != a:
+                    shares[b] = (sum(data[a].get(("X", c), 0.0) for c in codes) / world, f"UN Comtrade 2023, {a}'s reported exports")
+        else:
+            # Mirror: what each reporter says it bought from this nation.
+            bought = {b: sum(data[b].get(("M", c), 0.0) for c in M49[a]) for b in data}
+            world = TWN_EXPORTS_2023 if a == "TWN" else sum(bought.values())
+            for b, usd in bought.items():
+                if b != a:
+                    shares[b] = (usd / world, f"UN Comtrade 2023, {b}'s reported imports from {a}" + (", over Taiwan's own export total" if a == "TWN" else ", over the sum of those imports"))
+        for b, (share, source) in shares.items():
+            if share >= 0.001:
+                rows.append({"a": a, "b": b, "share": round(share, 4), "label": "sourced", "source": source})
+    return rows
+
+
 # Standing ties between nations at the snapshot date. Allies fight for each other; partners arm each other short of that.
 TIES = [
     {"a": "USA", "b": "JPN", "kind": "ally", "label": "sourced", "source": "US-Japan Treaty of Mutual Cooperation and Security, 1960"},
@@ -495,7 +540,7 @@ def main() -> None:
         "ports": "measured: Natural Earth 10m ports within 5 km",
         "forces": "guess: each nation's active personnel (sourced) in one garrison per province, weighted by the square root of its people; ships at the four biggest ports; US bases sourced from DoD reports",
     }
-    world = {"date": "2025-01-01", "labels": labels, "owners": owner_rows, "regions": region_rows, "links": link_rows, "forces": forces, "ties": TIES}
+    world = {"date": "2025-01-01", "labels": labels, "owners": owner_rows, "regions": region_rows, "links": link_rows, "forces": forces, "ties": TIES, "trade": trade_rows()}
     (OUT / "world.json").write_text(json.dumps(world, separators=(",", ":")))
 
     simple = wgs.copy()

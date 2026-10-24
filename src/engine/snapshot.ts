@@ -36,6 +36,16 @@ export interface RawWorld {
   links: RawLink[];
   forces: RawForce[];
   ties: RawTie[];
+  trade: RawTrade[];
+}
+
+/** The share of nation a's goods exports that nation b buys. */
+export interface RawTrade {
+  a: string;
+  b: string;
+  share: number;
+  label: Label;
+  source: string;
 }
 
 /** A standing tie: allies fight for each other, partners arm each other short of that. */
@@ -137,9 +147,14 @@ export function parseWorld(raw: RawWorld): World {
   const partners = new Uint8Array(O * O);
   for (const t of ties) if (t.kind === 'partner') partners[t.i * O + t.j] = partners[t.j * O + t.i] = 1;
   const planes0 = new Float64Array(O);
+  const tradeShare = new Float64Array(O * O);
+  for (const t of raw.trade) {
+    const i = ownerIndex.get(t.a), j = ownerIndex.get(t.b);
+    if (i !== undefined && j !== undefined) tradeShare[i * O + j] = t.share;
+  }
 
   const geo: Geography = {
-    date: raw.date, regions, links, lanes, owners, homeOwner, partners, planes0, adjStart: adjacency.start, adjLink: adjacency.link,
+    date: raw.date, regions, links, lanes, owners, homeOwner, partners, tradeShare, planes0, adjStart: adjacency.start, adjLink: adjacency.link,
     farm, mine, energyPerDollar, energyPerPerson, revenueShare, spend0, outputTrend, popTrend, exportShare, quality,
     foodTargetDays, energyTargetDays, homeFood, homeEnergy, needFood, needEnergy,
   };
@@ -151,6 +166,7 @@ export function parseWorld(raw: RawWorld): World {
     holder: new Int32Array(R).fill(-1),
     stance: new Int8Array(O * O),
     offers: new Uint8Array(O * O),
+    embargo: new Uint8Array(O * O),
     setting: new Float64Array(O * SETTINGS),
   };
   const a = state.amount;
