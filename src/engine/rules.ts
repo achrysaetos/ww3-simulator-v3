@@ -36,6 +36,7 @@ export const PARAM_DEFS = {
   // Contest
   attrition: p(0.015, 'guess', 'share of hostile strength inflicted as losses per day (Lanchester, linear); engaged units lose a few percent a day'),
   defenderBonus: p(1.5, 'guess', 'strength multiplier for forces defending their own land'),
+  pinShare: p(0.2, 'guess', 'a moving group stops to fight where it stands only while enemies there have at least this share of its own strength'),
   breakRatio: p(0.4, 'guess', 'a side whose strength falls below this share of the enemy\'s in a battle falls back, or surrenders if it cannot'),
   captureRatio: p(0.08, 'guess', 'a region falls when its defenders drop below this share of the attackers'),
   shipWeight: p(1.0, 'guess', 'strength per ship crew member, relative to a soldier'),
@@ -49,6 +50,10 @@ export const PARAM_DEFS = {
   airRangeKm: p(1200, 'guess', 'farthest a target can be from the air base for daily strikes'),
   strikePower: p(0.05, 'guess', 'strength destroyed per day per unit of striking air strength'),
   strikeCapacityUsd: p(5000, 'guess', 'US$ of daily output capacity destroyed per unit of strike damage where no forces stand'),
+  uprising: p(0.0004, 'guess', 'share of unhappy people under enemy rule who take up arms each day, scaled by how unhappy they are'),
+  uprisingCap: p(0.01, 'guess', 'most fighters an occupied region can field, as a share of its people'),
+  flight: p(0.01, 'guess', 'share of people who flee a region each day while it is fought over or starving'),
+  rebuildPerDay: p(0.004, 'guess', 'share of lost output capacity rebuilt each day where the nation still rules'),
   strikeFloor: p(0.3, 'guess', 'share of a region\'s normal output capacity too dispersed for air strikes to reach'),
   airDefence: p(0.03, 'guess', 'share of the smaller air force lost per day where one strikes and the other defends'),
   contestedKmPerDay: p(4, 'guess', 'km a force advances per day while fighting'),

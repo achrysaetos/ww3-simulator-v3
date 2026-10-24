@@ -24,8 +24,8 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
       continue;
     }
     const enemyThere = enemyStrength(g, s, P, next, it.owner) > 0;
-    const enemyHere = enemyStrength(g, s, P, here, it.owner) > 0;
-    if (enemyHere) continue; // pinned: fight where it stands first
+    const pinned = enemyStrength(g, s, P, here, it.owner) >= P.pinShare * strengthOf(g, s, P, here, it.owner);
+    if (pinned) continue;
     const flying = it.carry[FORCE.troops] <= 0 && it.carry[FORCE.ships] <= 0;
     const speed = flying ? P.flyKmPerDay : atSea ? P.sailKmPerDay : enemyThere ? P.contestedKmPerDay : P.marchKmPerDay;
     it.progressKm += speed;

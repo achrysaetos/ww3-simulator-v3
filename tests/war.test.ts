@@ -65,3 +65,17 @@ describe('a landing', () => {
 });
 
 const g = (sim: Sim) => sim.world.geo;
+
+describe('occupation', () => {
+  it('raises fighters for the home nation among unhappy people while the war lasts', () => {
+    const { sim, chn, twn, id } = china();
+    const s = sim.world.state, gg = sim.world.geo, r = id('Taichung');
+    sim.order({ owner: chn, origin: 'will', act: { verb: 'peace', with: twn } });
+    s.stance[chn * gg.owners.length + twn] = s.stance[twn * gg.owners.length + chn] = STANCE.war;
+    for (let o = 0; o < gg.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(gg, r, o, f)] = 0;
+    s.holder[r] = chn;
+    s.amount[cell(r, KIND.mood)] = 0.2 * s.amount[cell(r, KIND.people)];
+    sim.advance(1);
+    expect(s.amount[forceCell(gg, r, twn, FORCE.troops)]).toBeGreaterThan(0);
+  });
+});

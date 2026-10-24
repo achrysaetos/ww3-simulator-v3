@@ -19,6 +19,7 @@ import { emptyReport, snapshotReport, type DayReport } from './report';
 import { lanesOpen, navalDenial } from './laws/sea';
 import { convertLaws } from './laws/convert';
 import { changeLaws } from './laws/change';
+import { peopleLaws } from './laws/people';
 import { flowLaws } from './laws/flow';
 import { battleLaws, captures, moveLaws, readinessDrift, strikeLaws } from './laws/contest';
 
@@ -55,6 +56,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   lanesOpen(g, s, seaControl, report);
   convertLaws(g, s, P, prev, report, rx);
   changeLaws(g, s, P, prev, rx);
+  peopleLaws(g, s, P, prev, rx);
   flowLaws(g, s, P, report, rx);
   moveLaws(g, s, P, intents, rx);
   battleLaws(g, s, P, report, rx);
