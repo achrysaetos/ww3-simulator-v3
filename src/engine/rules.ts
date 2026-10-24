@@ -57,6 +57,7 @@ export const PARAM_DEFS = {
   troopCostUsd: p(60_000, 'guess', 'US$ to raise, train and equip one more soldier'),
   shipCostUsd: p(300_000, 'guess', 'US$ per extra sailor, counting the ship that sailor serves on'),
   planeCostUsd: p(400_000, 'guess', 'US$ per extra airman, counting the aircraft that airman serves'),
+  recruitReadiness: p(0.3, 'guess', 'readiness of newly raised forces, which then trains up like any other'),
   mobilisePerDay: p(0.001, 'guess', 'most a nation can grow its forces per day however much it spends; about 44% a year compounded'),
   rebuildPerDay: p(0.004, 'guess', 'share of lost output capacity rebuilt each day where the nation still rules'),
   strikeFloor: p(0.3, 'guess', 'share of a region\'s normal output capacity too dispersed for air strikes to reach'),

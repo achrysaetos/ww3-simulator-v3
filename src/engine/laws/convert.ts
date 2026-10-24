@@ -82,5 +82,10 @@ function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number
       const here = s.amount[forceCell(g, r, o, f as 0 | 1 | 2)];
       if (here > 0) rx.term(forceCell(g, r, o, f as 0 | 1 | 2), here / personnel / perPerson);
     }
+    // Recruits arrive green: they pull the region's readiness down by their share.
+    const here = s.amount[forceCell(g, r, o, 0)] + s.amount[forceCell(g, r, o, 1)] + s.amount[forceCell(g, r, o, 2)];
+    const added = (rate * here) / personnel / perPerson;
+    const i = r * g.owners.length + o;
+    if (here + added > 0) s.readiness[i] = (s.readiness[i] * here + P.recruitReadiness * added) / (here + added);
   }
 }

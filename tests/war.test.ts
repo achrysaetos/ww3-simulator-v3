@@ -79,6 +79,17 @@ describe('occupation', () => {
     sim.advance(1);
     expect(s.amount[forceCell(gg, r, twn, FORCE.troops)]).toBeGreaterThan(0);
   });
+
+  it('frees a region its occupier has left without a garrison', () => {
+    const { sim, chn, twn, id } = china();
+    const s = sim.world.state, gg = sim.world.geo, r = id('Taichung');
+    s.stance[chn * gg.owners.length + twn] = s.stance[twn * gg.owners.length + chn] = STANCE.war;
+    for (let o = 0; o < gg.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(gg, r, o, f)] = 0;
+    s.holder[r] = chn;
+    s.amount[cell(r, KIND.mood)] = 0.2 * s.amount[cell(r, KIND.people)];
+    sim.advance(2);
+    expect(s.holder[r]).toBe(twn);
+  });
 });
 
 describe('a gift', () => {

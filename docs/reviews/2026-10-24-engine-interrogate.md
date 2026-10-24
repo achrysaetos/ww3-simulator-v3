@@ -19,10 +19,14 @@ Three independent reviewers (two Opus, one Sonnet) read the work after commit ce
 ## Considered, not done yet
 
 - Capacity rebuilding costs nothing and runs under air attack.
-- New recruits arrive at full readiness, and debt from mobilisation has no limit or consequence.
-- An occupied region whose garrison is gone does not flip back to risen fighters, because captures need a battle or an order.
+- Debt from mobilisation has no limit or consequence. (New recruits now arrive at 30% readiness and train up.)
 - The UI cannot give to an ally: dropping on an ally's ground is always a move.
 - Several numbers in people laws (the 0.8 food threshold, the 1% rebuild gap) are inline literals rather than labelled parameters.
+
+## Done after the first round
+
+- A region its holder's side has left empty now falls to the strongest enemy standing in it, so risen fighters free an occupied region with no garrison.
+- New recruits arrive at 30% readiness (guess).
 
 ## Agreement
 

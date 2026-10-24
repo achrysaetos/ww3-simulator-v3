@@ -269,19 +269,22 @@ export function captures(g: Geography, s: State, P: Params, intents: Intent[], r
       report.captures.push({ region: r, from: holder, to: bestEnemy, order });
     }
   }
-  // An empty enemy region is taken by walking in.
-  for (const it of intents) {
-    if (it.at < 0 || it.at >= it.path.length) continue;
-    const r = it.path[it.at];
+  // A region its holder's side has left empty falls to the strongest enemy standing in it: an army
+  // walking in, or the occupied people's own fighters rising.
+  for (let r = 0; r < g.regions.length; r++) {
     const holder = s.holder[r];
-    if (g.regions[r].kind !== 'land' || holder < 0 || holder === it.owner || !atWar(s, O, it.owner, holder)) continue;
-    if (forceTotal(g, s, r, it.owner) <= 0) continue;
-    let defenders = 0;
-    for (let o = 0; o < O; o++) if (friendly(s, O, o, holder)) defenders += forceTotal(g, s, r, o);
-    if (defenders <= 0) {
-      s.holder[r] = it.owner;
-      report.captures.push({ region: r, from: holder, to: it.owner, order: it.id });
+    if (g.regions[r].kind !== 'land' || holder < 0) continue;
+    let defenders = 0, taker = -1, best = 0;
+    for (let o = 0; o < O; o++) {
+      const f = forceTotal(g, s, r, o);
+      if (f <= 0) continue;
+      if (friendly(s, O, o, holder)) defenders += f;
+      else if (atWar(s, O, o, holder) && f > best) { best = f; taker = o; }
     }
+    if (taker < 0 || defenders > 0) continue;
+    const order = intents.find((it) => it.owner === taker && it.path[it.at] === r)?.id ?? -1;
+    s.holder[r] = taker;
+    report.captures.push({ region: r, from: holder, to: taker, order });
   }
 }
 
