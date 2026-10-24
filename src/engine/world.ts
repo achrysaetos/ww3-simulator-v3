@@ -127,6 +127,8 @@ export interface State {
   readonly holder: Int32Array;
   /** owners x owners. */
   readonly stance: Int8Array;
+  /** owners x owners: 1 where the row owner has offered the column owner peace on current lines. */
+  readonly offers: Uint8Array;
   /** owners x SETTINGS. */
   readonly setting: Float64Array;
 }
@@ -169,6 +171,7 @@ export function cloneState(s: State): State {
     readiness: s.readiness.slice(),
     holder: s.holder.slice(),
     stance: s.stance.slice(),
+    offers: s.offers.slice(),
     setting: s.setting.slice(),
   };
 }
@@ -185,6 +188,8 @@ export function fingerprint(s: State): string {
     }
   };
   mix(s.amount);
+  mix(s.stance);
+  mix(s.offers);
   mix(s.readiness);
   mix(s.holder);
   mix(s.setting);

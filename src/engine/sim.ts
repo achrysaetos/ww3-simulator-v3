@@ -46,7 +46,7 @@ export function createSim(raw: RawWorld, opts: SimOptions = {}): Sim {
       const out: DayReport[] = [];
       for (let d = 0; d < days; d++) {
         if (habits) {
-          for (const order of decide(world, intents, scratch.report, params)) issue(world, intents, order, nextId);
+          for (const order of decide(world, intents, scratch.report, params, sim.player)) issue(world, intents, order, nextId);
         }
         out.push(step(world, intents, params, causes, scratch));
         // Keep the intent list short: finished intents older than a month are dropped.

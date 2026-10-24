@@ -155,9 +155,28 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       return { ok: true, note: 'setting changed' };
     }
     case 'peace': {
-      s.stance[order.owner * O + act.with] = STANCE.peace;
-      s.stance[act.with * O + order.owner] = STANCE.peace;
-      return { ok: true, note: `peace with ${g.owners[act.with].name}` };
+      const a = order.owner, b = act.with;
+      if (s.stance[a * O + b] !== STANCE.war) return { ok: false, reason: `not at war with ${g.owners[b].name}` };
+      if (!s.offers[b * O + a]) {
+        s.offers[a * O + b] = 1;
+        return { ok: true, note: `offered ${g.owners[b].name} peace on current lines` };
+      }
+      makePeace(s, O, intents, a, b);
+      return { ok: true, note: `peace with ${g.owners[b].name}` };
+    }
+  }
+}
+
+/** Both sides accepted: the war ends on current lines and attacks between them stop. */
+function makePeace(s: State, O: number, intents: Intent[], a: number, b: number) {
+  s.stance[a * O + b] = s.stance[b * O + a] = STANCE.peace;
+  s.offers[a * O + b] = s.offers[b * O + a] = 0;
+  for (const it of intents) {
+    if (it.status !== 'moving' || it.verb !== 'take' || (it.owner !== a && it.owner !== b)) continue;
+    const target = s.holder[it.path[it.path.length - 1]];
+    if (target === a || target === b) {
+      it.status = 'cancelled';
+      it.reason = 'peace was made';
     }
   }
 }
@@ -168,6 +187,7 @@ export function declareWar(s: State, O: number, attacker: number, defender: numb
     if (a === b) return;
     s.stance[a * O + b] = STANCE.war;
     s.stance[b * O + a] = STANCE.war;
+    s.offers[a * O + b] = s.offers[b * O + a] = 0;
   };
   set(attacker, defender);
   for (let o = 0; o < O; o++) if (s.stance[defender * O + o] === STANCE.ally && o !== attacker) set(attacker, o);

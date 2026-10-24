@@ -127,6 +127,7 @@ export function parseWorld(raw: RawWorld): World {
     readiness: new Float64Array(R * O).fill(START_READINESS),
     holder: new Int32Array(R).fill(-1),
     stance: new Int8Array(O * O),
+    offers: new Uint8Array(O * O),
     setting: new Float64Array(O * SETTINGS),
   };
   const a = state.amount;

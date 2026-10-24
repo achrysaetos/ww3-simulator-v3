@@ -55,6 +55,7 @@ class Game {
   private hover = -1;
   private seen: Uint8Array;
   private dirty = true;
+  private readonly offersSeen = new Set<number>();
 
   constructor(private readonly sim: Sim, geometry: Geometry, private readonly raw: RawWorld) {
     const g = sim.world.geo;
@@ -299,7 +300,17 @@ class Game {
 
   /** Notable events slow the clock to a day a second and are said once. Never a question. */
   private notice(rep: DayReport) {
-    const g = this.sim.world.geo, p = this.sim.player;
+    const g = this.sim.world.geo, p = this.sim.player, s = this.sim.world.state, O = g.owners.length;
+    if (p >= 0) {
+      for (let b = 0; b < O; b++) {
+        const offer = s.offers[b * O + p] === 1;
+        if (offer && !this.offersSeen.has(b)) {
+          this.toast(`${g.owners[b].name} offers peace on current lines. Click any of its regions to answer.`);
+          if (this.speed > 1) this.setSpeed(1);
+        }
+        if (offer) this.offersSeen.add(b); else this.offersSeen.delete(b);
+      }
+    }
     for (const c of rep.captures) {
       if (p < 0 || c.from === p || c.to === p || this.seen[c.region]) {
         this.toast(`${g.regions[c.region].name} taken by ${g.owners[c.to].name}${c.from >= 0 ? ` from ${g.owners[c.from].name}` : ''}.`);
@@ -573,6 +584,7 @@ class Game {
     }
     if (!rows.length) html += `<div class="sub">${seen ? 'Nothing here.' : 'Your nation cannot see here.'}</div>`;
     if (this.sim.player >= 0 && holder === this.sim.player) html += this.nationControls();
+    else if (this.sim.player >= 0 && holder >= 0) html += this.diplomacy(holder);
     panel.innerHTML = html;
     panel.style.display = 'block';
     panel.querySelector('.close')!.addEventListener('click', () => this.select(-1));
@@ -584,6 +596,13 @@ class Game {
         this.renderPanel();
       });
     }
+    panel.querySelector<HTMLButtonElement>('button[data-peace]')?.addEventListener('click', (e) => {
+      const b = Number((e.currentTarget as HTMLButtonElement).dataset.peace);
+      const res = this.sim.order({ owner: this.sim.player, origin: 'will', act: { verb: 'peace', with: b } });
+      this.toast(res.ok ? `${capitalise(res.note)}.` : `Cannot make peace: ${res.reason}.`);
+      this.renderPanel();
+      this.dirty = true;
+    });
     for (const el of panel.querySelectorAll<HTMLInputElement>('input[data-setting]')) {
       el.addEventListener('change', () => {
         const k = Number(el.dataset.setting);
@@ -592,6 +611,19 @@ class Game {
         this.toast(`Changed ${el.dataset.name}.`);
       });
     }
+  }
+
+  /** Where you stand with the nation holding this region, and peace on current lines while at war. */
+  private diplomacy(b: number): string {
+    const s = this.sim.world.state, g = this.sim.world.geo, p = this.sim.player, O = g.owners.length;
+    const stance = s.stance[p * O + b];
+    const name = g.owners[b].name;
+    if (stance === STANCE.ally) return `<div class="sub" style="margin-top:10px">${name} is your ally.</div>`;
+    if (stance !== STANCE.war) return `<div class="sub" style="margin-top:10px">You are at peace with ${name}.</div>`;
+    const theyOffer = s.offers[b * O + p] === 1, weOffer = s.offers[p * O + b] === 1;
+    const line = theyOffer ? `${name} offers peace on current lines.` : weOffer ? `You have offered ${name} peace on current lines.` : `You are at war with ${name}.`;
+    const button = weOffer ? '' : `<button class="act" data-peace="${b}">${theyOffer ? 'Accept peace' : 'Offer peace on current lines'}</button>`;
+    return `<div class="sub bad" style="margin-top:10px">${line}</div>${button}`;
   }
 
   private baseMilitary() {
@@ -651,6 +683,8 @@ interface Group {
   sy: number;
   radius: number;
 }
+
+const capitalise = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 function lineStrings(geom: { type: string; coordinates: unknown }): number[][][] {
   if (geom.type === 'LineString') return [geom.coordinates as number[][]];

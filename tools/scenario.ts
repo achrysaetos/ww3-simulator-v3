@@ -15,6 +15,8 @@ const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', impo
 
 export interface Scenario {
   readonly watch: string;
+  /** The nation whose will the scenario plays; its habits never make peace for it. */
+  readonly player: string;
   setup(sim: Sim): void;
   /** Called every day before the step, for orders that depend on how things went. */
   daily?(sim: Sim, day: number): void;
@@ -42,12 +44,14 @@ function portsWithShips(sim: Sim, iso: string): number[] {
 export const SCENARIOS: Record<string, Scenario> = {
   'blockade-taiwan': {
     watch: 'TWN',
+    player: 'CHN',
     setup(sim) {
       blockade(sim, () => true);
     },
   },
   'invade-taiwan': {
     watch: 'TWN',
+    player: 'CHN',
     setup(sim) {
       const g = sim.world.geo, s = sim.world.state, chn = owner(sim, 'CHN');
       const isFujian = (r: number) => g.regions[r].lon > 117 && g.regions[r].lon < 120.5 && g.regions[r].lat > 23.5 && g.regions[r].lat < 27;
@@ -63,6 +67,7 @@ export const SCENARIOS: Record<string, Scenario> = {
   },
   'invade-korea-north': {
     watch: 'KOR',
+    player: 'PRK',
     setup(sim) {
       const g = sim.world.geo, s = sim.world.state, prk = owner(sim, 'PRK');
       const seoul = g.regions.find((r) => r.name === 'Seoul')!;
@@ -118,6 +123,7 @@ function main() {
   const sc = SCENARIOS[name];
   if (!sc) throw new Error(`unknown scenario ${name}; try ${Object.keys(SCENARIOS).join(', ')}`);
   const sim = createSim(raw);
+  sim.player = owner(sim, sc.player);
   sc.setup(sim);
   const cols = ['day', 'output', 'exports', 'energyD', 'foodD', 'energyMet', 'foodMet', 'mood', 'people', 'held', 'battles', 'captures'];
   console.log(`${name}: watching ${sc.watch} (output as share of normal; energy and food in days of national need)`);
@@ -126,6 +132,8 @@ function main() {
   const g = sim.world.geo;
   const place = (r: number) => g.regions[r].name;
   let seenIntents = 0;
+  const offered = new Set<number>();
+  const warAt = sim.world.state.stance.slice();
   for (let d = 1; d <= days; d++) {
     sc.daily?.(sim, d);
     const [rep] = sim.advance(1);
@@ -135,6 +143,13 @@ function main() {
       }
       seenIntents = Math.max(seenIntents, ...sim.intents.map((i) => i.id + 1));
       for (const c of rep.captures) console.log(`  day ${d}: ${place(c.region)} taken by ${g.owners[c.to].iso}`);
+      const O = g.owners.length, st = sim.world.state;
+      for (let a = 0; a < O; a++) for (let b = 0; b < O; b++) {
+        if (st.offers[a * O + b] && !offered.has(a * O + b)) console.log(`  day ${d}: ${g.owners[a].iso} offers ${g.owners[b].iso} peace`);
+        if (st.offers[a * O + b]) offered.add(a * O + b);
+        if (a < b && st.stance[a * O + b] !== warAt[a * O + b]) console.log(`  day ${d}: ${g.owners[a].iso}-${g.owners[b].iso} now ${['peace', 'war', 'allies'][st.stance[a * O + b]]}`);
+      }
+      warAt.set(st.stance);
     }
     if (d <= 3 || d % 10 === 0) console.log(summary(sim, sc.watch, rep, d).replace(/undefined$/, ''));
   }

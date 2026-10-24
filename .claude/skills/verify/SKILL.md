@@ -47,6 +47,7 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/region-panel.cjs`
 - `recipes/drag-order.cjs`
 - `recipes/clock.cjs`
+- `recipes/peace.cjs`
 
 `window.game` reference:
 

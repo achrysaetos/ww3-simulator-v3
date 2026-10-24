@@ -2,13 +2,14 @@
 // can see, estimate what it cannot count, and return the same orders the player gives. They keep
 // the peace: nothing here starts a war. At war, a nation pulls reserves toward threatened ground,
 // retakes its own land when the odds are good, sends its fleet against a blockade it can beat, and
-// puts its budget on a war footing.
+// puts its budget on a war footing. It offers or accepts peace on current lines when the war can
+// gain it nothing or is going badly. Peace is never made on the player's behalf.
 
 import { estimate, sight } from './knowledge';
 import type { Params } from './rules';
 import type { DayReport } from './step';
 import type { Intent, Order } from './orders';
-import { FORCE, SETTING, SETTINGS, STANCE, forceCell, type Geography, type State, type World } from './world';
+import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, forceCell, type Geography, type State, type World } from './world';
 
 /** Days between one nation's reviews; nations review on different days. */
 const REVIEW_DAYS = 7;
@@ -24,8 +25,12 @@ const RETAKE_ODDS = 2.5;
 const SORTIE_ODDS = 0.7;
 /** War budget as a multiple of the peacetime budget. */
 const WAR_BUDGET = 2;
+/** Share of its home people under enemy rule at which a nation sues for peace. */
+const SUE_LOST = 0.25;
+/** National mood below which a nation sues for peace. */
+const SUE_MOOD = 0.35;
 
-export function decide(w: World, intents: readonly Intent[], report: DayReport, P: Params): Order[] {
+export function decide(w: World, intents: readonly Intent[], report: DayReport, P: Params, player: number): Order[] {
   const g = w.geo, s = w.state, O = g.owners.length;
   const orders: Order[] = [];
   for (let o = 0; o < O; o++) {
@@ -36,6 +41,7 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
     retake(view, mine);
     defend(view, mine);
     breakBlockade(view, report, mine);
+    if (o !== player) peace(w, o, mine);
     orders.push(...mine.slice(0, MAX_ORDERS));
   }
   return orders;
@@ -191,6 +197,43 @@ function breakBlockade(v: View, report: DayReport, out: Order[]) {
   const total = fleets.reduce((a, r) => a + v.own(r, FORCE.ships), 0);
   if (total * RESERVE_SHARE * v.P.shipWeight < SORTIE_ODDS * worstEnemy) return;
   for (const r of fleets) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', from: r, to: worst, share: RESERVE_SHARE, arm: 'fleet' } });
+}
+
+/**
+ * Peace on current lines, offered or accepted (the same act): when the nation holds none of the
+ * enemy's land and has lost none of its own, the war can gain it nothing; when it has lost a
+ * quarter of its people to enemy rule or its people have turned against the war, it sues.
+ */
+function peace(w: World, o: number, out: Order[]) {
+  const g = w.geo, s = w.state, O = g.owners.length;
+  let home = 0, lost = 0, mood = 0;
+  for (let r = 0; r < g.regions.length; r++) {
+    if (g.homeOwner[r] !== o) continue;
+    const people = s.amount[cell(r, KIND.people)];
+    home += people;
+    if (s.holder[r] !== o) lost += people;
+    else mood += s.amount[cell(r, KIND.mood)];
+  }
+  const held = home - lost;
+  const suing = home > 0 && (lost / home > SUE_LOST || (held > 0 && mood / held < SUE_MOOD));
+  for (let b = 0; b < O; b++) {
+    if (s.stance[o * O + b] !== STANCE.war || s.offers[o * O + b]) continue;
+    // The war is over in all but name when neither side holds the other's land and no enemy stands
+    // on ground of this nation or its allies.
+    let quiet = lost === 0;
+    for (let r = 0; r < g.regions.length && quiet; r++) {
+      const h = s.holder[r], home = g.homeOwner[r];
+      const ours = home >= 0 && (home === o || s.stance[o * O + home] === STANCE.ally);
+      if (home === b && h === o) quiet = false;
+      else if (ours && (h !== home || forceTotal(g, s, r, b) > 0)) quiet = false;
+    }
+    if (suing || quiet) out.push({ owner: o, origin: 'habit', act: { verb: 'peace', with: b } });
+  }
+}
+
+function forceTotal(g: Geography, s: State, r: number, o: number): number {
+  const c = forceCell(g, r, o, FORCE.troops);
+  return s.amount[c] + s.amount[c + 1] + s.amount[c + 2];
 }
 
 function atWarWithAnyone(s: State, O: number, o: number): boolean {
