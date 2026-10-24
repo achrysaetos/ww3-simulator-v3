@@ -169,16 +169,20 @@ class Game {
   private ownGroupAt(px: number, py: number): Group | null {
     const p = this.sim.player;
     if (p < 0) return null;
+    // The nearest badge whose shape the pointer is on: a tucked air wing overlaps its army's disc.
+    let hit: Group | null = null, best = Infinity;
     for (const gr of this.groups) {
-      if (gr.owner === p && Math.hypot(px - gr.sx, py - gr.sy) <= gr.radius + 4) return gr;
+      const d = Math.hypot(px - gr.sx, py - gr.sy);
+      if (gr.owner === p && d <= gr.radius + 4 && d / gr.radius < best) { best = d / gr.radius; hit = gr; }
     }
+    if (hit) return hit;
     const r = this.regionAt(px, py);
     if (r < 0) return null;
     const g = this.sim.world.geo, a = this.sim.world.state.amount;
     const arm = ARMS.find((k) => a[forceCell(g, r, p, ARM_FORCE[k])] > 0);
     if (!arm) return null;
     const [x, y] = this.shapes.centre[r];
-    return { owner: p, arm, regions: [r], total: a[forceCell(g, r, p, ARM_FORCE[arm])], x, y, sx: px, sy: py, radius: 0 };
+    return { owner: p, arm, regions: [r], total: a[forceCell(g, r, p, ARM_FORCE[arm])], x, y, sx: px, sy: py, radius: 0, tucked: false };
   }
 
   /**

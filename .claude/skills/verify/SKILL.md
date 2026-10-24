@@ -97,4 +97,4 @@ It kills only the process group this skill started on that port and removes `.ve
 - The player's nation runs its own war habits (reserves, retakes, air support, sorties) wherever the player has not ordered. Only peace and aid wait for the player. Expect habit arrows and strikes beside yours.
 - Toasts keep the last 4 for 7 seconds. Read `#toasts` right after the action.
 - The page loads IBM Plex from Google Fonts. With no network that is a console error, and the run fails.
-- Armies, fleets and air wings are separate badges. Filter `badges()` by `arm` before dragging.
+- Armies, fleets and air wings are separate badges. Filter `badges()` by `arm` before dragging. Below scale 40, an air wing tucks small and unlabelled against its own army's disc; press it on the triangle, and a press picks the badge whose centre is nearest relative to its size.

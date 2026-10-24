@@ -24,9 +24,13 @@ export interface Group {
   sx: number;
   sy: number;
   radius: number;
+  /** An air wing drawn small against its own army's disc, unlabelled until the map is zoomed in. */
+  tucked: boolean;
 }
 
 const CELL_PX = 46;
+/** Scale from which tucked air wings get their own label again. */
+const LABEL_ALL_K = 40;
 
 export function groupForces(w: World, player: number, seen: Uint8Array, centre: readonly [number, number][], v: View): Group[] {
   const g = w.geo, s = w.state, O = g.owners.length;
@@ -42,7 +46,7 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
         const total = s.amount[base + ARM_FORCE[arm]];
         if (total < 1) continue;
         const key = `${Math.floor(sx / CELL_PX)},${Math.floor(sy / CELL_PX)},${o},${arm}`;
-        const gr = byKey.get(key) ?? { owner: o, arm, regions: [], total: 0, x: 0, y: 0, sx: 0, sy: 0, radius: 0 };
+        const gr = byKey.get(key) ?? { owner: o, arm, regions: [], total: 0, x: 0, y: 0, sx: 0, sy: 0, radius: 0, tucked: false };
         gr.regions.push(r.id);
         gr.x += x * total;
         gr.y += y * total;
@@ -51,21 +55,36 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
       }
     }
   }
-  const groups = [...byKey.values()];
-  // Badges of different owners and arms in one cell sit side by side.
+  const groups = [...byKey.entries()];
+  // Badges of different owners and arms in one cell sit side by side, except that an air wing
+  // tucks against its own army's disc.
   const slots = new Map<string, number>();
-  for (const gr of groups) {
+  const tuck = v.k < LABEL_ALL_K;
+  const armyOf = (key: string, gr: Group) => (tuck && gr.arm === 'air' ? byKey.get(key.replace(/air$/, 'army')) : undefined);
+  for (const [, gr] of groups) {
     gr.x /= gr.total;
     gr.y /= gr.total;
     gr.radius = 5 + Math.log10(Math.max(10, shown(gr, player))) * 1.8;
-    const cellKey = `${Math.floor((gr.x * v.k + v.tx) / CELL_PX)},${Math.floor((gr.y * v.k + v.ty) / CELL_PX)}`;
+  }
+  for (const [key, gr] of groups) {
+    if (armyOf(key, gr)) continue;
+    const cellKey = key.slice(0, key.lastIndexOf(',', key.lastIndexOf(',') - 1));
     const slot = slots.get(cellKey) ?? 0;
     slots.set(cellKey, slot + 1);
     gr.x += (slot * gr.radius * 2.2) / v.k;
+  }
+  for (const [key, gr] of groups) {
+    const army = armyOf(key, gr);
+    if (army) {
+      gr.tucked = true;
+      gr.radius = Math.max(4, army.radius * 0.6);
+      gr.x = army.x + (army.radius * 0.95) / v.k;
+      gr.y = army.y - (army.radius * 0.95) / v.k;
+    }
     gr.sx = gr.x * v.k + v.tx;
     gr.sy = gr.y * v.k + v.ty;
   }
-  return groups;
+  return groups.map(([, gr]) => gr);
 }
 
 /** Own forces exactly; foreign ones as a watcher would estimate them. */
@@ -91,6 +110,7 @@ export function drawBadges(ctx: CanvasRenderingContext2D, w: World, player: numb
     }
     ctx.fill();
     ctx.stroke();
+    if (gr.tucked) continue;
     ctx.fillStyle = '#1f2a33';
     ctx.fillText(n >= 1e6 ? `${(n / 1e6).toFixed(1)}m` : `${Math.max(1, Math.round(n / 1000))}k`, gr.x, gr.y + (r + 7) * px);
   }
