@@ -1,5 +1,5 @@
 import { type Params } from '../rules';
-import { FORCE, KIND, cell, forceCell, type Geography, type State } from '../world';
+import { FORCE, KIND, cell, forceCell, seatHolder, type Geography, type State } from '../world';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { atWar, forceTotal, isOccupied, moodPer, people } from './shared';
@@ -9,7 +9,7 @@ import { atWar, forceTotal, isOccupied, moodPer, people } from './shared';
  * unhappy people take up arms for their home nation. Where a region is fought over or starving,
  * people flee to the calmest neighbouring region held by the same holder or by their own nation,
  * until only those who would never leave remain. Where the nation still rules, lost output
- * capacity is rebuilt toward its trend.
+ * capacity is rebuilt toward its trend, paid for from the treasury.
  */
 export function peopleLaws(g: Geography, s: State, P: Params, prev: DayReport, rx: Reactions) {
   const O = g.owners.length;
@@ -33,7 +33,7 @@ export function peopleLaws(g: Geography, s: State, P: Params, prev: DayReport, r
       }
     }
 
-    if ((fought[r] || prev.foodMet[r] < 0.8) && pp > P.stayShare * reg.people0) {
+    if ((fought[r] || prev.foodMet[r] < P.fleeFoodMet) && pp > P.stayShare * reg.people0) {
       let to = -1, best = -Infinity;
       for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
         const l = g.links[g.adjLink[k]];
@@ -56,9 +56,10 @@ export function peopleLaws(g: Geography, s: State, P: Params, prev: DayReport, r
     if (nation >= 0 && !isOccupied(g, s, r)) {
       const trend = reg.output0 * grown[nation];
       const gap = trend - s.amount[cell(r, KIND.capacity)];
-      if (gap > 0.01 * trend) {
+      if (gap > P.rebuildMinGap * trend) {
         rx.begin(LAW.rebuild, r, P.rebuildPerDay * gap, packLimit(LIMIT.trend, nation));
         rx.term(cell(r, KIND.capacity), 1);
+        rx.term(cell(seatHolder(g, nation), KIND.money), -365 * P.rebuildCostYears);
       }
     }
   }

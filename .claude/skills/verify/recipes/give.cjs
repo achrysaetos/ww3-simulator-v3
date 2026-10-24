@@ -1,4 +1,5 @@
 // Play Japan, drag its air wing nearest Okinawa onto Taipei, choose Give in the ring, and watch the planes change hands.
+// Then play China and drop an army on its ally North Korea, where the ring asks: move there, or give them away.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   // Japan cannot see Taiwan's forces, so the proof reads Taipei's panel in the fog-free view.
@@ -37,4 +38,17 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(!/Japan forces/.test(after), 'no Japanese forces remain in Taipei');
   assert(/at peace with Taiwan/.test(await game(() => window.game.panelText())), 'Japan stays at peace with Taiwan');
   await shot('after-gift');
+
+  await page.selectOption('#who', { label: 'Play China' });
+  await game(() => window.game.zoomTo('Sinuiju', 30));
+  await page.waitForTimeout(100);
+  const sinuiju = await game(() => window.game.screenPoint('Sinuiju'));
+  const army = (await game(() => window.game.badges())).filter((b) => b.owner === 'CHN' && b.arm === 'army')
+    .sort((a, b) => Math.hypot(a.x - sinuiju[0], a.y - sinuiju[1]) - Math.hypot(b.x - sinuiju[0], b.y - sinuiju[1]))[0];
+  await mouse.drag([army.x, army.y], sinuiju);
+  const allyRing = await page.locator('#ring').innerText();
+  log('ally ring:', allyRing.replace(/\n/g, ' | '));
+  assert(/Move to Sinuiju/.test(allyRing) && /Give these forces to North Korea/.test(allyRing), 'an ally\'s ground asks: move there or give');
+  await shot('ally-ring');
+  await page.locator('#ring button', { hasText: 'Cancel' }).click();
 };

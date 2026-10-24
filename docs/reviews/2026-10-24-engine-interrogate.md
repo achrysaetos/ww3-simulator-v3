@@ -18,15 +18,16 @@ Three independent reviewers (two Opus, one Sonnet) read the work after commit ce
 
 ## Considered, not done yet
 
-- Capacity rebuilding costs nothing and runs under air attack.
-- Debt from mobilisation has no limit or consequence. (New recruits now arrive at 30% readiness and train up.)
-- The UI cannot give to an ally: dropping on an ally's ground is always a move.
-- Several numbers in people laws (the 0.8 food threshold, the 1% rebuild gap) are inline literals rather than labelled parameters.
+- Capacity rebuilding runs under air attack.
 
 ## Done after the first round
 
 - A region its holder's side has left empty now falls to the strongest enemy standing in it, so risen fighters free an occupied region with no garrison.
 - New recruits arrive at 30% readiness (guess).
+- Rebuilding is paid from the treasury at about three years of output per unit of capacity (guess).
+- Debt costs interest that rises with what is owed. Past a quarter of a year's output, printed money sours the public, and nations at war stop paying for extra forces. Taxes above the snapshot rate sour the public too.
+- The people laws' food threshold and rebuild gap are labelled parameters.
+- Dropping forces on an ally's ground asks whether to move there or give them away.
 
 ## Agreement
 

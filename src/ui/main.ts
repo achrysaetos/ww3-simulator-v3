@@ -189,7 +189,8 @@ class Game {
    * The obvious verb for a drag of your forces: move onto your own or allied ground or the sea.
    * An army onto enemy ground takes it, a fleet onto an enemy coast blockades it, and an air wing
    * onto anything hostile strikes it. Doing any of these to a nation at peace starts a war, so it
-   * asks through the verb ring, which also offers to give the forces to that nation instead.
+   * asks through the verb ring, which also offers to give the forces to that nation instead. Onto
+   * an ally's ground the ring asks whether to station the forces there or give them away.
    */
   private dragOrder(group: Group, to: number, px: number, py: number) {
     const w = this.sim.world, g = w.geo, p = this.sim.player, O = g.owners.length;
@@ -198,6 +199,13 @@ class Game {
     const stance = holder >= 0 ? w.state.stance[p * O + holder] : STANCE.peace;
     const foreign = holder >= 0 && holder !== p && stance !== STANCE.ally;
     const hostileAtSea = holder < 0 && group.arm === 'air' && this.enemiesAt(to);
+    if (holder >= 0 && holder !== p && stance === STANCE.ally) {
+      return this.showRing(px, py, [
+        { label: `Move to ${g.regions[to].name}`, run: () => this.send('move', from, to, group.arm) },
+        { label: `Give these forces to ${g.owners[holder].name}`, run: () => this.send('give', from, to, group.arm) },
+        { label: 'Cancel', run: () => undefined },
+      ]);
+    }
     if (!foreign && !hostileAtSea) return this.send('move', from, to, group.arm);
     const act = group.arm === 'fleet' ? () => this.blockade(from, to)
       : group.arm === 'air' ? () => this.strike(from, to)

@@ -243,6 +243,16 @@ describe('the treasury', () => {
     expect(taipeiMood(owing.sim)).toBeLessThan(taipeiMood(calm.sim) - 0.05);
   }, 30_000);
 
+  it('pays to rebuild what was destroyed', () => {
+    const calm = china(), struck = china();
+    const g = struck.sim.world.geo, taipei = struck.id('Taipei');
+    struck.sim.world.state.amount[cell(taipei, KIND.capacity)] *= 0.5;
+    calm.sim.advance(10);
+    struck.sim.advance(10);
+    const lostRevenue = 10 * 0.5 * g.regions[taipei].output0 * g.revenueShare[struck.twn];
+    expect(money(calm.sim, calm.twn) - money(struck.sim, struck.twn)).toBeGreaterThan(2 * lostRevenue);
+  });
+
   it('collects more from higher taxes, at a cost in mood', () => {
     const calm = china(), taxed = china();
     const s = taxed.sim.world.state;
