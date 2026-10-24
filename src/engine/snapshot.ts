@@ -95,7 +95,7 @@ export function parseWorld(raw: RawWorld): World {
   const perOwner = () => new Float64Array(O);
   const energyPerDollar = perOwner(), energyPerPerson = perOwner(), revenueShare = perOwner(), spend0 = perOwner(), outputTrend = perOwner();
   const popTrend = perOwner(), exportShare = perOwner(), quality = perOwner(), foodTargetDays = perOwner();
-  const satellites = new Uint8Array(raw.owners.length), electionTerm = perOwner();
+  const satellites = new Uint8Array(raw.owners.length), electionTerm = perOwner(), capital = new Int32Array(O).fill(-1);
   const energyTargetDays = perOwner(), homeFood = perOwner(), homeEnergy = perOwner(), needFood = perOwner(), needEnergy = perOwner();
   for (const o of owners) {
     const i = o.id;
@@ -115,6 +115,7 @@ export function parseWorld(raw: RawWorld): World {
     quality[i] = fact(i, 'quality', 0.8);
     satellites[i] = fact(i, 'imagingSatellites', 0) > 0 ? 1 : 0;
     electionTerm[i] = fact(i, 'electionTermYears', 0) * 365.25;
+    if (o.facts.capitalRegion) capital[i] = o.facts.capitalRegion.value;
     foodTargetDays[i] = fact(i, 'foodStockDays', 30);
     energyTargetDays[i] = fact(i, 'energyStockDays', 30);
     needFood[i] = pop;
@@ -158,7 +159,7 @@ export function parseWorld(raw: RawWorld): World {
 
   const geo: Geography = {
     date: raw.date, regions, links, lanes, owners, homeOwner, partners, tradeShare, planes0, adjStart: adjacency.start, adjLink: adjacency.link,
-    farm, mine, energyPerDollar, energyPerPerson, revenueShare, spend0, outputTrend, popTrend, exportShare, quality, satellites, electionTerm,
+    farm, mine, energyPerDollar, energyPerPerson, revenueShare, spend0, outputTrend, popTrend, exportShare, quality, satellites, electionTerm, capital,
     foodTargetDays, energyTargetDays, homeFood, homeEnergy, needFood, needEnergy,
   };
 

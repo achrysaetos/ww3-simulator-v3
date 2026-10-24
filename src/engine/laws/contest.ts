@@ -12,6 +12,13 @@ import { atWar, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, forceT
  */
 export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], rx: Reactions) {
   const O = g.owners.length;
+  // Troops waiting on each link today: columns that share a road or a port share what it carries.
+  const waiting = new Map<number, number>();
+  const linkOf = (it: Intent) => (it.at < it.path.length - 1 ? linkBetween(g, it.path[it.at], it.path[it.at + 1]) : -1);
+  for (const it of intents) {
+    const l = it.status === 'moving' ? linkOf(it) : -1;
+    if (l >= 0 && Number.isFinite(throughput(g, P, l))) waiting.set(l, (waiting.get(l) ?? 0) + it.carry[FORCE.troops]);
+  }
   for (const it of intents) {
     if (it.status !== 'moving') continue;
     const here = it.path[it.at];
@@ -42,6 +49,14 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
     const flying = it.carry[FORCE.troops] <= 0 && it.carry[FORCE.ships] <= 0;
     const speed = flying ? P.flyKmPerDay : atSea ? P.sailKmPerDay : P.marchKmPerDay;
     it.progressKm += speed;
+    // The column streams through the link at its share of what the link carries; the tail must be
+    // through before the group counts as across.
+    const link = linkBetween(g, here, next), cap = link >= 0 ? throughput(g, P, link) : Infinity;
+    const troops = present(FORCE.troops);
+    if (Number.isFinite(cap) && troops > 0) {
+      it.queued += (cap * troops) / Math.max(troops, waiting.get(link) ?? troops);
+      if (it.queued < troops) { it.progressKm = Math.min(it.progressKm, hopKm(g, here, next)); continue; }
+    }
     let reach = it.at + 1;
     // Links run centre to centre. Against enemies on land the fighting starts at the border, half
     // way, and the battle there decides the rest.
@@ -55,11 +70,13 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
       const step = hopKm(g, a, b);
       if (it.progressKm < km + step || barred(b)) break;
       if (!flying && g.regions[a].kind !== g.regions[b].kind) break;
+      if (troops > throughput(g, P, linkBetween(g, a, b))) break; // a column bigger than a day's passage queues again
       km += step;
       reach++;
     }
     next = it.path[reach];
     it.progressKm -= km;
+    it.queued = 0;
     // A gift changes hands on arrival: the group's last step lands in the recipient's own forces.
     const last = reach === it.path.length - 1;
     const taker = it.verb === 'give' && last ? it.recipient : it.owner;
@@ -119,7 +136,10 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
     for (let a = 0; a < O && !fighting; a++) for (let b = a + 1; b < O; b++) if (str[a] > 0 && str[b] > 0 && atWar(s, O, a, b)) { fighting = true; break; }
     if (!fighting) continue;
     const holder = s.holder[r];
-    if (holder >= 0) for (let o = 0; o < O; o++) if (str[o] > 0 && friendly(s, O, o, holder)) str[o] *= P.defenderBonus;
+    // Defenders of their own ground fight at an advantage, and more so in a dense city, street by street.
+    const density = g.regions[r].people0 / Math.max(g.regions[r].areaKm2, 1);
+    const urban = 1 + P.urbanBonus * Math.max(0, Math.log10(density / P.urbanDensity));
+    if (holder >= 0) for (let o = 0; o < O; o++) if (str[o] > 0 && friendly(s, O, o, holder)) str[o] *= P.defenderBonus * urban;
     const sides: number[] = [];
     let losses = 0;
     for (let o = 0; o < O; o++) {
@@ -313,6 +333,21 @@ export function readinessDrift(g: Geography, s: State, P: Params) {
       s.readiness[i] += (Math.min(0.9, 0.9 * supplied) - s.readiness[i]) / P.readinessTauDays;
     }
   }
+}
+
+/**
+ * Troops a link can pass in a day. Over land: its roads and railways, and a trickle across country
+ * along the border. Between land and sea: the ports on the land side, and the beaches along the
+ * coast for a landing. Between sea zones, ships are not held up.
+ */
+export function throughput(g: Geography, P: Params, l: number): number {
+  const link = g.links[l];
+  if (link.kind === 'land') return P.roadPerDay * link.roads + P.railPerDay * link.rails + P.offRoadPerKm * link.borderKm;
+  if (link.kind === 'coast') {
+    const land = g.regions[link.a].kind === 'sea' ? link.b : link.a;
+    return P.portPerDay * g.regions[land].ports + P.beachPerKm * link.borderKm;
+  }
+  return Infinity;
 }
 
 function hopKm(g: Geography, a: number, b: number): number {

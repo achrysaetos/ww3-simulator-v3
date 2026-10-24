@@ -156,7 +156,7 @@ function main() {
       }
       seenIntents = Math.max(seenIntents, ...sim.intents.map((i) => i.id + 1));
       for (const c of rep.captures) console.log(`  day ${d}: ${place(c.region)} taken by ${g.owners[c.to].iso}`);
-      for (const e of rep.politics) console.log(`  day ${d}: ${g.owners[e.owner].iso} government ${e.kind === 'toppled' ? 'toppled' : `election ${e.kind}`}`);
+      for (const e of rep.politics) console.log(`  day ${d}: ${g.owners[e.owner].iso} ${e.kind === 'toppled' ? 'government toppled' : e.kind === 'capital' ? 'capital fell' : `election ${e.kind}`}`);
       const O = g.owners.length, st = sim.world.state;
       for (let a = 0; a < O; a++) for (let b = 0; b < O; b++) {
         if (st.offers[a * O + b] && !offered.has(a * O + b)) console.log(`  day ${d}: ${g.owners[a].iso} offers ${g.owners[b].iso} peace`);

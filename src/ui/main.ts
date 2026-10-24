@@ -389,10 +389,11 @@ class Game {
         lost: `${mine ? 'Your' : `${name}'s`} government lost the election.${after}`,
         postponed: `${mine ? 'Your' : `${name}'s`} election is put off while enemies hold ${mine ? 'your' : 'its'} land.`,
         toppled: `${mine ? 'Your' : `${name}'s`} government fell: ${mine ? 'your' : 'its'} people turned against it.${after}`,
+        capital: `${mine ? 'Your' : `${name}'s`} capital has fallen. The nation is shaken.`,
       }[ev.kind];
       this.toast(text);
       const enemy = p >= 0 && s.stance[p * O + ev.owner] === STANCE.war;
-      if ((mine || (enemy && (ev.kind === 'lost' || ev.kind === 'toppled'))) && this.speed > 1) this.setSpeed(1);
+      if ((mine || (enemy && ev.kind !== 'held' && ev.kind !== 'postponed')) && this.speed > 1) this.setSpeed(1);
     }
     for (const c of rep.captures) {
       if (p < 0 || c.from === p || c.to === p || this.seen[c.region]) {

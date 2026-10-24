@@ -119,6 +119,8 @@ export interface Geography {
   readonly quality: Float64Array;
   /** Per owner: 1 where its own imaging satellites watch the whole map. */
   readonly satellites: Uint8Array;
+  /** Per owner: the region that is its seat of government, or -1. */
+  readonly capital: Int32Array;
   /** Per owner: days between the elections that decide who governs; 0 where none are held. */
   readonly electionTerm: Float64Array;
   readonly foodTargetDays: Float64Array;

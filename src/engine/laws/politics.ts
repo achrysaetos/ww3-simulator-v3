@@ -12,6 +12,17 @@ import { atWar } from './shared';
  */
 export function politics(g: Geography, s: State, P: Params, report: DayReport) {
   const O = g.owners.length;
+  // A capital falling to the enemy shakes the whole nation.
+  for (const c of report.captures) {
+    const o = c.from;
+    if (o < 0 || g.capital[o] !== c.region || !atWar(s, O, o, c.to)) continue;
+    for (let r = 0; r < g.regions.length; r++) {
+      if (g.homeOwner[r] !== o || s.holder[r] !== o) continue;
+      const m = cell(r, KIND.mood);
+      s.amount[m] = Math.max(0, s.amount[m] - P.moodCapital * s.amount[cell(r, KIND.people)]);
+    }
+    report.politics.push({ owner: o, kind: 'capital' });
+  }
   for (let o = 0; o < O; o++) {
     if (g.owners[o].depth !== 'deep') continue;
     let people = 0, mood = 0, occupied = false;

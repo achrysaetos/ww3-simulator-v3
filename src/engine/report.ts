@@ -22,11 +22,12 @@ export interface DayReport {
 
 /**
  * A turn in a nation's politics: an election held, lost or put off while enemies hold its land,
+ * its capital taken by an enemy,
  * or a government brought down by a public that has turned against it.
  */
 export interface PoliticalEvent {
   readonly owner: number;
-  readonly kind: 'held' | 'lost' | 'postponed' | 'toppled';
+  readonly kind: 'held' | 'lost' | 'postponed' | 'toppled' | 'capital';
 }
 
 /** How an order ended, as it stood that day. */

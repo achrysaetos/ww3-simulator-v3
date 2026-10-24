@@ -46,6 +46,8 @@ export interface Intent {
   readonly path: readonly number[];
   at: number;
   progressKm: number;
+  /** Troops of this group that have passed through the next link so far: a big column takes days to cross. */
+  queued: number;
   /** For a gift, the nation it is for; -1 otherwise. */
   readonly recipient: number;
   /** Troops, ships and planes this group carries; set from the order's share when it is issued. */
@@ -199,7 +201,7 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       const carry = [FORCE.troops, FORCE.ships, FORCE.planes].map((f) => (ARM_KINDS[arm].includes(f) ? share * s.amount[forceCell(g, act.from, order.owner, f)] : 0));
       if (carry.every((x) => x <= 0)) return { ok: false, reason: 'no forces there to send' };
       const intent: Intent = {
-        id: nextId(), owner: order.owner, verb: act.verb, origin: order.origin, path, at: 0, progressKm: 0, recipient: act.verb === 'give' ? recipient : -1,
+        id: nextId(), owner: order.owner, verb: act.verb, origin: order.origin, path, at: 0, progressKm: 0, queued: 0, recipient: act.verb === 'give' ? recipient : -1,
         carry,
         status: 'moving', reason: '', issuedDay: s.day,
       };
@@ -245,7 +247,7 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
         }
       }
       const intent: Intent = {
-        id: nextId(), owner: order.owner, verb: 'strike', origin: order.origin, path: [act.from, act.to], at: 0, progressKm: 0, recipient: -1,
+        id: nextId(), owner: order.owner, verb: 'strike', origin: order.origin, path: [act.from, act.to], at: 0, progressKm: 0, queued: 0, recipient: -1,
         carry: [0, 0, planes], status: 'striking', reason: '', issuedDay: s.day,
       };
       intents.push(intent);

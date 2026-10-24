@@ -26,6 +26,7 @@ export const PARAM_DEFS = {
   collapseDays: p(90, 'guess', 'days a public stays turned against its government before the government falls, to protest, resignation or coup'),
   graceDays: p(180, 'guess', 'days a new government is given before an unhappy public can bring it down too; Russia\'s provisional government lasted eight months in 1917'),
   honeymoon: p(0.1, 'guess', 'lift in mood a new government gets from a public glad of the change'),
+  moodCapital: p(0.15, 'guess', 'mood a nation loses when its capital falls to an enemy'),
   postponeDays: p(365, 'guess', 'how long an election is put off while enemies hold part of the nation, as Ukraine did from 2024'),
   moodFood: p(0.6, 'guess', 'mood lost per unit of unmet food need'),
   moodEnergy: p(0.25, 'guess', 'mood lost per unit of unmet energy need'),
@@ -49,6 +50,8 @@ export const PARAM_DEFS = {
   frontDensity: p(1500, 'guess', 'personnel that can fight per km of front at once; Ukraine 2023 averaged about 500 a km on each side, WWII breakthrough sectors packed 5,000 to 10,000'),
   attrition: p(0.015, 'guess', 'share of hostile strength inflicted as losses per day (Lanchester, linear); engaged units lose a few percent a day'),
   defenderBonus: p(1.5, 'guess', 'strength multiplier for forces defending their own land'),
+  urbanBonus: p(0.5, 'guess', 'extra defender strength per tenfold of population density above urbanDensity: a city of 8,000 a km2 doubles its defenders\' edge; Mariupol held 12 weeks, Bakhmut ten months, Mosul nine'),
+  urbanDensity: p(300, 'guess', 'people per km2 above which ground counts as built up'),
   pinShare: p(0.2, 'guess', 'a moving group stops to fight where it stands only while enemies there have at least this share of its own strength'),
   retreatLoss: p(0.1, 'guess', 'share of a beaten force lost as it falls back: the wounded, stragglers and abandoned kit (the first day of the Somme cost the British 57k of about 120k who attacked)'),
   breakReadiness: p(0.4, 'guess', 'readiness below which an outmatched side falls back, or surrenders if it cannot; with shock, a unit breaks after losing roughly a fifth of its strength'),
@@ -60,6 +63,11 @@ export const PARAM_DEFS = {
 
   // Movement
   marchKmPerDay: p(25, 'guess', 'km a force advances per day through friendly or empty land'),
+  roadPerDay: p(15000, 'guess', 'troops with their vehicles that one major road carries across a border in a day; a division takes about a day to pass a point'),
+  railPerDay: p(20000, 'guess', 'troops one railway line carries in a day, at 20 to 30 military trains'),
+  offRoadPerKm: p(50, 'guess', 'troops per km of border that cross country in a day where there are no roads'),
+  portPerDay: p(20000, 'guess', 'troops a port embarks or lands in a day'),
+  beachPerKm: p(500, 'guess', 'troops landed per km of coast per day over open beaches; D-Day put about 156k ashore on some 80 km, near 2k a km, against a defended coast with years of preparation'),
   sailKmPerDay: p(400, 'guess', 'km a naval group covers per day'),
   flyKmPerDay: p(1500, 'guess', 'km an air wing covers per day when it rebases'),
   airRangeKm: p(1200, 'guess', 'farthest a target can be from the air base for daily strikes'),
