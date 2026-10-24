@@ -4,6 +4,7 @@ Writes out/world.json (facts per region, link and owner, each labelled) and out/
 (simplified outlines for the map). Rerun after scripts/fetch.py.
 """
 
+import datetime
 import json
 import math
 import zipfile
@@ -303,12 +304,24 @@ def owners() -> list[dict]:
         if o["id"] in RESERVISTS:
             o["facts"]["reservists"] = {"value": RESERVISTS[o["id"]], "unit": "people", "label": "sourced",
                                         "source": "IISS Military Balance as reported on Wikipedia's list of countries by military personnel, reserve personnel (read 2026-10-24)"}
+        if o["id"] in ELECTIONS:
+            when, term, source = ELECTIONS[o["id"]]
+            day = (datetime.date.fromisoformat(when) - datetime.date(2025, 1, 1)).days
+            o["facts"]["nextElectionDay"] = {"value": day, "unit": "days after 1 January 2025", "label": "sourced", "source": f"{when}: {source}"}
+            o["facts"]["electionTermYears"] = {"value": term, "unit": "years", "label": "sourced", "source": source}
         if o["id"] in IMAGING_SATELLITES:
             o["facts"]["imagingSatellites"] = {"value": 1, "unit": "yes", "label": "sourced", "source": IMAGING_SATELLITES[o["id"]]}
     return out
 
 
 RESERVISTS = {"CHN": 510_000, "TWN": 1_657_000, "JPN": 55_900, "KOR": 3_100_000, "PRK": 600_000}
+
+# The next national election that decides who governs, as scheduled on 1 January 2025, and the term.
+ELECTIONS = {
+    "JPN": ("2025-07-20", 3, "House of Councillors election, half the chamber every three years (Ministry of Internal Affairs)"),
+    "KOR": ("2027-03-03", 5, "presidential election, single five-year term (Public Official Election Act); President Yoon had been impeached on 14 December 2024 and his removal was pending"),
+    "TWN": ("2028-01-15", 4, "presidential and legislative elections, four-year terms; the Central Election Commission had not yet fixed the January 2028 day (guess for the day)"),
+}
 
 # Nations that ran their own military or government imaging satellites on 1 January 2025. North
 # Korea's Malligyong-1 (November 2023) is left out: South Korea's military judged it was not working.

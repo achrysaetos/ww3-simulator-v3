@@ -54,6 +54,7 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/blockade.cjs`
 - `recipes/strike.cjs`
 - `recipes/give.cjs`
+- `recipes/politics.cjs`
 - `recipes/nation-picker.cjs`
 - `recipes/help.cjs`
 

@@ -364,3 +364,32 @@ describe('trade', () => {
     expect(s.embargo[jpn * O + chn]).toBe(0);
   }, 30_000);
 });
+
+describe('politics', () => {
+  const iso = (sim: Sim, code: string) => sim.world.geo.owners.findIndex((o) => o.iso === code);
+
+  it('holds an election on its real date, and a government the public has turned on loses it', () => {
+    for (const [swing, kind] of [[0.1, 'held'], [-1, 'lost']] as const) {
+      const sim = createSim(raw, { params: { electionSwing: swing } });
+      const jpn = iso(sim, 'JPN');
+      const events = sim.advance(201).flatMap((rep, day) => rep.politics.map((e) => ({ ...e, day })));
+      expect(events).toEqual([{ owner: jpn, kind, day: 200 }]);
+      expect(sim.world.state.nextElection[jpn]).toBe(200 + 3 * 365);
+    }
+  }, 30_000);
+
+  it('brings down a government its people stay turned against, and the new one offers peace, even for the player', () => {
+    const run = (collapseMood: number) => {
+      const sim = createSim(raw, { params: { collapseMood, collapseDays: 10 } });
+      const g = sim.world.geo, O = g.owners.length, s = sim.world.state;
+      const chn = iso(sim, 'CHN'), twn = iso(sim, 'TWN');
+      sim.player = twn;
+      const id = (name: string) => g.regions.find((r) => r.name === name)!.id;
+      for (const port of ['Quanzhou', 'Shanghai', 'Guangzhou']) sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id(port), coast: id('Kaohsiung') } });
+      const toppled = sim.advance(40).some((rep) => rep.politics.some((e) => e.owner === twn && e.kind === 'toppled'));
+      return { toppled, sued: s.offers[twn * O + chn] === 1 || s.stance[twn * O + chn] === STANCE.peace };
+    };
+    expect(run(0)).toEqual({ toppled: false, sued: false });
+    expect(run(0.55)).toEqual({ toppled: true, sued: true });
+  }, 60_000);
+});

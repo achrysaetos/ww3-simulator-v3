@@ -17,6 +17,16 @@ export interface DayReport {
   readonly strikes: { from: number; to: number; owner: number; damage: number; hit: boolean }[];
   /** Intents that stopped being live today: arrived, or ended with a reason. */
   readonly ended: EndedOrder[];
+  readonly politics: PoliticalEvent[];
+}
+
+/**
+ * A turn in a nation's politics: an election held, lost or put off while enemies hold its land,
+ * or a government brought down by a public that has turned against it.
+ */
+export interface PoliticalEvent {
+  readonly owner: number;
+  readonly kind: 'held' | 'lost' | 'postponed' | 'toppled';
 }
 
 /** How an order ended, as it stood that day. */
@@ -53,5 +63,6 @@ export function emptyReport(g: Geography): DayReport {
     battles: [],
     strikes: [],
     ended: [],
+    politics: [],
   };
 }

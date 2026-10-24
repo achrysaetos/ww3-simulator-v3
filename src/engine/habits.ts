@@ -3,8 +3,9 @@
 // the peace: nothing here starts a war. At war, a nation pulls reserves toward threatened ground,
 // retakes its own land when the odds are good, sends its fleet against a blockade it can beat, and
 // puts its budget on a war footing. It offers or accepts peace on current lines when the war can
-// gain it nothing or is going badly. Peace is never made on the player's behalf. At peace, a
-// nation arms a partner that is at war.
+// gain it nothing or is going badly. Peace is never made on the player's behalf, but a government
+// that has just fallen offers every enemy peace, the player's included: the will outlives its
+// governments, not their first acts. At peace, a nation arms a partner that is at war.
 
 import { estimate, sight } from './knowledge';
 import { distanceKm } from './laws/shared';
@@ -47,6 +48,12 @@ const SUE_MOOD = 0.35;
 export function decide(w: World, intents: readonly Intent[], report: DayReport, P: Params, player: number): Order[] {
   const g = w.geo, s = w.state, O = g.owners.length;
   const orders: Order[] = [];
+  for (const ev of report.politics) {
+    if (ev.kind !== 'lost' && ev.kind !== 'toppled') continue;
+    for (let b = 0; b < O; b++) {
+      if (s.stance[ev.owner * O + b] === STANCE.war && !s.offers[ev.owner * O + b]) orders.push({ owner: ev.owner, origin: 'habit', act: { verb: 'peace', with: b } });
+    }
+  }
   for (let o = 0; o < O; o++) {
     if ((s.day + o) % REVIEW_DAYS !== 0) continue;
     if (o !== player) orders.push(...sanctions(w, o));

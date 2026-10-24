@@ -95,7 +95,7 @@ export function parseWorld(raw: RawWorld): World {
   const perOwner = () => new Float64Array(O);
   const energyPerDollar = perOwner(), energyPerPerson = perOwner(), revenueShare = perOwner(), spend0 = perOwner(), outputTrend = perOwner();
   const popTrend = perOwner(), exportShare = perOwner(), quality = perOwner(), foodTargetDays = perOwner();
-  const satellites = new Uint8Array(raw.owners.length);
+  const satellites = new Uint8Array(raw.owners.length), electionTerm = perOwner();
   const energyTargetDays = perOwner(), homeFood = perOwner(), homeEnergy = perOwner(), needFood = perOwner(), needEnergy = perOwner();
   for (const o of owners) {
     const i = o.id;
@@ -114,6 +114,7 @@ export function parseWorld(raw: RawWorld): World {
     exportShare[i] = gdp > 0 && owners[i].facts.exportsUsd ? Math.min(0.8, fact(i, 'exportsUsd', 0) / gdp) : DEFAULT_EXPORT_SHARE;
     quality[i] = fact(i, 'quality', 0.8);
     satellites[i] = fact(i, 'imagingSatellites', 0) > 0 ? 1 : 0;
+    electionTerm[i] = fact(i, 'electionTermYears', 0) * 365;
     foodTargetDays[i] = fact(i, 'foodStockDays', 30);
     energyTargetDays[i] = fact(i, 'energyStockDays', 30);
     needFood[i] = pop;
@@ -157,7 +158,7 @@ export function parseWorld(raw: RawWorld): World {
 
   const geo: Geography = {
     date: raw.date, regions, links, lanes, owners, homeOwner, partners, tradeShare, planes0, adjStart: adjacency.start, adjLink: adjacency.link,
-    farm, mine, energyPerDollar, energyPerPerson, revenueShare, spend0, outputTrend, popTrend, exportShare, quality, satellites,
+    farm, mine, energyPerDollar, energyPerPerson, revenueShare, spend0, outputTrend, popTrend, exportShare, quality, satellites, electionTerm,
     foodTargetDays, energyTargetDays, homeFood, homeEnergy, needFood, needEnergy,
   };
 
@@ -170,6 +171,8 @@ export function parseWorld(raw: RawWorld): World {
     offers: new Uint8Array(O * O),
     embargo: new Uint8Array(O * O),
     setting: new Float64Array(O * SETTINGS),
+    nextElection: Int32Array.from(owners, (o) => (o.facts.nextElectionDay ? Math.round(o.facts.nextElectionDay.value) : -1)),
+    unrest: new Int32Array(O),
   };
   const a = state.amount;
   for (const r of raw.regions) {

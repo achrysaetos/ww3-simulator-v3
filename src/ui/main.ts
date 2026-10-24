@@ -12,7 +12,7 @@ import type { Act, Arm, Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { ARMS, ARM_FORCE, drawBadges, groupForces, type Group } from './badges';
 import { SEA, drawIntents, drawLabels, drawWar, regionFill } from './paint';
-import { baseMilitary, panelHtml } from './panel';
+import { baseMilitary, dateOf, panelHtml } from './panel';
 
 async function boot() {
   const [raw, geo] = await Promise.all([
@@ -381,6 +381,19 @@ class Game {
         if (this.speed > 1) this.setSpeed(1);
       }
     }
+    for (const ev of rep.politics) {
+      const mine = ev.owner === p, name = g.owners[ev.owner].name;
+      const atWar = s.stance.subarray(ev.owner * O, ev.owner * O + O).includes(STANCE.war);
+      const after = atWar ? ` The new government offers peace to ${mine ? 'every enemy' : 'its enemies'}.` : '';
+      const text = {
+        held: mine ? 'Your government won the election.' : `${name} held its election; the government stays.`,
+        lost: `${mine ? 'Your' : `${name}'s`} government lost the election.${after}`,
+        postponed: `${mine ? 'Your' : `${name}'s`} election is put off while enemies hold ${mine ? 'your' : 'its'} land.`,
+        toppled: `${mine ? 'Your' : `${name}'s`} government fell: ${mine ? 'your' : 'its'} people turned against it.${after}`,
+      }[ev.kind];
+      this.toast(text);
+      if ((mine || ev.kind === 'lost' || ev.kind === 'toppled') && this.speed > 1) this.setSpeed(1);
+    }
     for (const c of rep.captures) {
       if (p < 0 || c.from === p || c.to === p || this.seen[c.region]) {
         this.toast(`${g.regions[c.region].name} taken by ${g.owners[c.to].name}${c.from >= 0 ? ` from ${g.owners[c.from].name}` : ''}.`);
@@ -389,10 +402,6 @@ class Game {
     }
   }
 
-  private date(): string {
-    const d = new Date(Date.UTC(2025, 0, 1 + this.sim.world.state.day));
-    return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
-  }
 
   // ------------------------------------------------------------ drawing
 
@@ -400,7 +409,7 @@ class Game {
     this.dirty = false;
     const ctx = this.ctx, w = this.sim.world, g = w.geo, s = w.state;
     const dpr = devicePixelRatio;
-    document.getElementById('date')!.textContent = this.date();
+    document.getElementById('date')!.textContent = dateOf(this.sim.world.state.day);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = SEA;
     ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);

@@ -119,6 +119,8 @@ export interface Geography {
   readonly quality: Float64Array;
   /** Per owner: 1 where its own imaging satellites watch the whole map. */
   readonly satellites: Uint8Array;
+  /** Per owner: days between the elections that decide who governs; 0 where none are held. */
+  readonly electionTerm: Float64Array;
   readonly foodTargetDays: Float64Array;
   readonly energyTargetDays: Float64Array;
   /** Per owner: food and energy produced at home, per day, nationally. */
@@ -144,6 +146,10 @@ export interface State {
   readonly embargo: Uint8Array;
   /** owners x SETTINGS. */
   readonly setting: Float64Array;
+  /** Per owner: the day of its next election, or -1 where none are held. */
+  readonly nextElection: Int32Array;
+  /** Per owner: days in a row its people have been turned against the government. */
+  readonly unrest: Int32Array;
 }
 
 export interface World {
@@ -199,6 +205,8 @@ export function cloneState(s: State): State {
     offers: s.offers.slice(),
     embargo: s.embargo.slice(),
     setting: s.setting.slice(),
+    nextElection: s.nextElection.slice(),
+    unrest: s.unrest.slice(),
   };
 }
 
@@ -220,5 +228,7 @@ export function fingerprint(s: State): string {
   mix(s.readiness);
   mix(s.holder);
   mix(s.setting);
+  mix(s.nextElection);
+  mix(s.unrest);
   return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
 }

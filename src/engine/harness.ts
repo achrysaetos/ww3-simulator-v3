@@ -74,5 +74,15 @@ export function checkYear(run: YearRun): { checks: Check[] } {
   checks.push({ owner: 'all', name: 'regions changing hands', got: captures, want: '0', pass: captures === 0 });
   const embargoes = w.state.embargo.reduce((n, x) => n + x, 0);
   checks.push({ owner: 'all', name: 'trade stopped in a peaceful year', got: embargoes, want: '0', pass: embargoes === 0 });
+  // Elections come on their real dates, and in a settled year no government falls.
+  const events = reports.flatMap((rep) => rep.politics);
+  const falls = events.filter((e) => e.kind === 'lost' || e.kind === 'toppled' || e.kind === 'postponed').length;
+  checks.push({ owner: 'all', name: 'governments falling or elections put off', got: falls, want: '0', pass: falls === 0 });
+  for (const o of g.owners) {
+    const due = o.facts.nextElectionDay?.value ?? -1;
+    if (due < 0 || due >= days) continue;
+    const held = events.filter((e) => e.owner === o.id && e.kind === 'held').length;
+    checks.push({ owner: o.iso, name: 'elections held on schedule', got: held, want: '1', pass: held === 1 });
+  }
   return { checks };
 }

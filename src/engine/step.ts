@@ -8,6 +8,7 @@
 //   laws/contest   battles on land and at sea, captures   (Lanchester, linear)
 //   laws/change    people, capacity trend, mood           (growth and relaxation)
 //   laws/sea       sea control and which lanes are open
+//   laws/politics  elections and governments falling
 //
 // Determinism: loops run in index order, no randomness, and the same inputs give the same bits.
 
@@ -22,6 +23,7 @@ import { changeLaws } from './laws/change';
 import { peopleLaws } from './laws/people';
 import { flowLaws } from './laws/flow';
 import { battleLaws, captures, moveLaws, readinessDrift, strikeLaws } from './laws/contest';
+import { politics } from './laws/politics';
 
 export interface StepScratch {
   readonly rx: Reactions;
@@ -68,6 +70,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   readCompletion(sc, report);
   captures(g, s, P, intents, report);
   readinessDrift(g, s, P);
+  politics(g, s, P, report);
   for (const it of live) {
     if (isLive(it)) continue;
     report.ended.push({ id: it.id, owner: it.owner, verb: it.verb, origin: it.origin, to: it.path[it.path.length - 1], status: it.status, reason: it.reason });

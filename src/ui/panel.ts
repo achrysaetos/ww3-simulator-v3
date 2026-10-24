@@ -6,6 +6,11 @@ import { KIND, SETTING, SETTINGS, STANCE, cell, debtYears, forceCell, moodOf, se
 import { estimate } from '../engine/knowledge';
 import { why } from '../engine/why';
 
+/** A game day as a calendar date. */
+export function dateOf(day: number): string {
+  return new Date(Date.UTC(2025, 0, 1 + day)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
 /** The panel's markup for region r, with the why-chain open under the row for cell whyFor. */
 export function panelHtml(sim: Sim, seen: Uint8Array, r: number, whyFor: number): string {
   const w = sim.world, g = w.geo, s = w.state, reg = g.regions[r], rep = sim.report();
@@ -40,6 +45,9 @@ export function panelHtml(sim: Sim, seen: Uint8Array, r: number, whyFor: number)
         cell: cell(seatHolder(g, holder), KIND.money),
         cls: owed > sim.params.debtTolerance ? 'bad' : owed > 0 ? 'warn' : '',
       });
+      const due = s.nextElection[holder];
+      if (due >= 0) rows.push({ label: 'Next election', value: dateOf(due) });
+      if (s.unrest[holder] > 0) rows.push({ label: 'Government', value: 'the public has turned against it', cls: 'bad' });
       const pool = cell(seatHolder(g, holder), KIND.reservists);
       if (s.amount[pool] >= 1) rows.push({ label: 'Reservists not called up', value: fmt(s.amount[pool]), cell: pool });
     }
