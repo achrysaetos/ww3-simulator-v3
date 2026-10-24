@@ -271,7 +271,7 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       if (s.embargo[a * O + b] === (act.open ? 0 : 1)) return { ok: false, reason: act.open ? 'already trading' : 'already stopped' };
       s.embargo[a * O + b] = act.open ? 0 : 1;
       const pct = (x: number, y: number) => Math.round(g.tradeShare[x * O + y] * 100);
-      return { ok: true, note: `${g.owners[b].name} bought ${pct(a, b)}% of your exports and sold you goods worth ${pct(b, a)}% of its own` };
+      return { ok: true, note: `${g.owners[b].name} bought ${pct(a, b)}% of your exports, and you bought ${pct(b, a)}% of its` };
     }
   }
 }
@@ -296,6 +296,7 @@ function blockadeZones(g: Geography, s: State, coast: number, target: number): n
 function makePeace(s: State, O: number, intents: Intent[], a: number, b: number) {
   s.stance[a * O + b] = s.stance[b * O + a] = STANCE.peace;
   s.offers[a * O + b] = s.offers[b * O + a] = 0;
+  s.started[a * O + b] = s.started[b * O + a] = 0;
   for (const it of intents) {
     if ((it.status !== 'moving' && it.status !== 'striking') || it.verb === 'move' || it.verb === 'give' || (it.owner !== a && it.owner !== b)) continue;
     const target = s.holder[it.path[it.path.length - 1]];
@@ -310,6 +311,7 @@ function makePeace(s: State, O: number, intents: Intent[], a: number, b: number)
 export function declareWar(s: State, O: number, attacker: number, defender: number) {
   const set = (a: number, b: number) => {
     if (a === b) return;
+    if (s.stance[a * O + b] !== STANCE.war) s.started[a * O + b] = 1;
     s.stance[a * O + b] = STANCE.war;
     s.stance[b * O + a] = STANCE.war;
     s.offers[a * O + b] = s.offers[b * O + a] = 0;

@@ -15,6 +15,6 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(/Your government won the election\./.test(toasts), 'the election is held on its date and the settled public keeps the government');
   const after = await game(() => window.game.panelText());
   log('after:', after.replace(/\n/g, ' | '));
-  assert(/Next election\s+19 Jul 2028/.test(after), 'the next election comes a term later');
+  assert(/Next election\s+20 Jul 2028/.test(after), 'the next election comes a term later');
   await shot('after');
 };

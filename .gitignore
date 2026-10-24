@@ -4,3 +4,4 @@ data-build/cache/
 .audit/
 *.log
 .verify/
+__pycache__/

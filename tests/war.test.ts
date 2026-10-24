@@ -374,11 +374,11 @@ describe('politics', () => {
       const jpn = iso(sim, 'JPN');
       const events = sim.advance(201).flatMap((rep, day) => rep.politics.map((e) => ({ ...e, day })));
       expect(events).toEqual([{ owner: jpn, kind, day: 200 }]);
-      expect(sim.world.state.nextElection[jpn]).toBe(200 + 3 * 365);
+      expect(sim.world.state.nextElection[jpn]).toBe(200 + 1096);
     }
   }, 30_000);
 
-  it('brings down a government its people stay turned against, and the new one offers peace, even for the player', () => {
+  it('brings down a government its people stay turned against; the new one offers peace, even for the player, but never accepts for them', () => {
     const run = (collapseMood: number) => {
       const sim = createSim(raw, { params: { collapseMood, collapseDays: 10 } });
       const g = sim.world.geo, O = g.owners.length, s = sim.world.state;
@@ -387,9 +387,34 @@ describe('politics', () => {
       const id = (name: string) => g.regions.find((r) => r.name === name)!.id;
       for (const port of ['Quanzhou', 'Shanghai', 'Guangzhou']) sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id(port), coast: id('Kaohsiung') } });
       const toppled = sim.advance(40).some((rep) => rep.politics.some((e) => e.owner === twn && e.kind === 'toppled'));
-      return { toppled, sued: s.offers[twn * O + chn] === 1 || s.stance[twn * O + chn] === STANCE.peace };
+      return { toppled, offered: s.offers[twn * O + chn] === 1, peaceOnTable: s.offers[twn * O + chn] + s.offers[chn * O + twn] > 0, war: s.stance[twn * O + chn] === STANCE.war };
     };
-    expect(run(0)).toEqual({ toppled: false, sued: false });
-    expect(run(0.55)).toEqual({ toppled: true, sued: true });
+    expect(run(0)).toMatchObject({ toppled: false, offered: false, war: true });
+    expect(run(0.55)).toMatchObject({ toppled: true, peaceOnTable: true, war: true });
   }, 60_000);
+});
+
+describe('reservists and sanctions, by who started it', () => {
+  const iso = (sim: Sim, code: string) => sim.world.geo.owners.findIndex((o) => o.iso === code);
+
+  it('call up the whole pool within callUpDays when money is no object', () => {
+    const sim = createSim(raw, { params: { reservistCostUsd: 1 } });
+    const g = sim.world.geo, s = sim.world.state, O = g.owners.length;
+    const twn = iso(sim, 'TWN'), chn = iso(sim, 'CHN');
+    sim.player = twn;
+    declareWar(s, O, chn, twn);
+    s.setting[twn * SETTINGS + SETTING.militaryBudget] *= 4;
+    sim.advance(sim.params.callUpDays + 5);
+    expect(s.amount[cell(seatHolder(g, twn), KIND.reservists)]).toBeLessThan(1);
+  }, 30_000);
+
+  it('do not sanction the victim when the partner is the one who attacked', () => {
+    const sim = createSim(raw);
+    const g = sim.world.geo, s = sim.world.state, O = g.owners.length;
+    const twn = iso(sim, 'TWN'), chn = iso(sim, 'CHN'), usa = iso(sim, 'USA');
+    sim.player = twn;
+    declareWar(s, O, twn, chn);
+    sim.advance(14);
+    expect(s.embargo[usa * O + chn]).toBe(0);
+  }, 30_000);
 });

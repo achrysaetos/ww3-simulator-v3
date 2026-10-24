@@ -1,5 +1,5 @@
-// What a nation can see. Its own regions and forces exactly; foreign forces where its land or
-// forces reach, as close estimates; and, for a nation whose own or an ally's imaging satellites
+// What a nation can see. Its own regions and forces exactly, and foreign forces on its own ground;
+// foreign forces where its land or forces reach, as close estimates; and, for a nation whose own or an ally's imaging satellites
 // look down, everywhere else as rough ones. The map and the AI read through this.
 
 import { FORCE_KINDS, STANCE, forceBase, type World } from './world';
@@ -41,8 +41,11 @@ export function sight(w: World, owner: number): Uint8Array {
   return out;
 }
 
-/** A foreign force total as a watcher would estimate it: two significant figures up close, one from orbit. */
-export function estimate(x: number, seen: number = SIGHT.watched): number {
+/**
+ * A foreign force total as a watcher would estimate it: two significant figures up close, one from
+ * orbit, and exact on the nation's own ground, where it counts every foreign soldier.
+ */
+export function estimate(x: number, seen: number): number {
   if (x <= 0 || seen === SIGHT.unseen) return 0;
   if (seen === SIGHT.own) return x;
   const mag = Math.pow(10, Math.floor(Math.log10(x)) - (seen === SIGHT.orbit ? 0 : 1));

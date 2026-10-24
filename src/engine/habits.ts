@@ -48,12 +48,7 @@ const SUE_MOOD = 0.35;
 export function decide(w: World, intents: readonly Intent[], report: DayReport, P: Params, player: number): Order[] {
   const g = w.geo, s = w.state, O = g.owners.length;
   const orders: Order[] = [];
-  for (const ev of report.politics) {
-    if (ev.kind !== 'lost' && ev.kind !== 'toppled') continue;
-    for (let b = 0; b < O; b++) {
-      if (s.stance[ev.owner * O + b] === STANCE.war && !s.offers[ev.owner * O + b]) orders.push({ owner: ev.owner, origin: 'habit', act: { verb: 'peace', with: b } });
-    }
-  }
+  for (const ev of report.politics) if (ev.kind === 'lost' || ev.kind === 'toppled') newGovernment(w, ev.owner, player, orders);
   for (let o = 0; o < O; o++) {
     if ((s.day + o) % REVIEW_DAYS !== 0) continue;
     if (o !== player) orders.push(...sanctions(w, o));
@@ -310,6 +305,18 @@ function airSupport(v: View, intents: readonly Intent[], out: Order[]) {
 }
 
 /**
+ * A new government offers every enemy peace on current lines. An AI nation's offer also accepts one
+ * already standing; the player's nation only offers, so the player still decides whether to accept.
+ */
+function newGovernment(w: World, o: number, player: number, out: Order[]) {
+  const s = w.state, O = w.geo.owners.length;
+  for (let b = 0; b < O; b++) {
+    if (s.stance[o * O + b] !== STANCE.war || s.offers[o * O + b] || (o === player && s.offers[b * O + o])) continue;
+    out.push({ owner: o, origin: 'habit', act: { verb: 'peace', with: b } });
+  }
+}
+
+/**
  * Peace on current lines, offered or accepted (the same act): when the nation holds none of the
  * enemy's land and has lost none of its own, the war can gain it nothing; when it has lost a
  * quarter of its people to enemy rule or its people have turned against the war, it sues.
@@ -374,20 +381,20 @@ function aid(w: World, o: number, intents: readonly Intent[]): Order[] {
 }
 
 /**
- * A nation stops trading with whoever is at war with one of its partners, and so do its allies.
- * It trades again once no partner of its own or of an ally is at war with them.
+ * A nation stops trading with whoever started a war on one of its partners, and so do its allies.
+ * It trades again once that war is over.
  */
 function sanctions(w: World, o: number): Order[] {
   const s = w.state, g = w.geo, O = g.owners.length;
-  const partnerAtWar = (x: number, e: number) => {
-    for (let p = 0; p < O; p++) if (p !== e && g.partners[x * O + p] === 1 && s.stance[p * O + e] === STANCE.war) return true;
+  const partnerAttacked = (x: number, e: number) => {
+    for (let p = 0; p < O; p++) if (p !== e && g.partners[x * O + p] === 1 && s.stance[p * O + e] === STANCE.war && s.started[e * O + p]) return true;
     return false;
   };
   const out: Order[] = [];
   for (let e = 0; e < O; e++) {
     if (e === o || s.stance[o * O + e] === STANCE.war) continue;
-    let reason = partnerAtWar(o, e);
-    for (let a = 0; a < O && !reason; a++) reason = a !== o && a !== e && s.stance[o * O + a] === STANCE.ally && partnerAtWar(a, e);
+    let reason = partnerAttacked(o, e);
+    for (let a = 0; a < O && !reason; a++) reason = a !== o && a !== e && s.stance[o * O + a] === STANCE.ally && partnerAttacked(a, e);
     if (reason !== (s.embargo[o * O + e] === 1)) out.push({ owner: o, origin: 'habit', act: { verb: 'trade', with: e, open: !reason } });
   }
   return out;

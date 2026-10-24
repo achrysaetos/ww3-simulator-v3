@@ -1,8 +1,8 @@
 import { type Params } from '../rules';
-import { KIND, SETTING, cell, type Geography, type Kind, type State } from '../world';
+import { KIND, cell, type Geography, type Kind, type State } from '../world';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
-import { people, setting } from './shared';
+import { people } from './shared';
 
 function foodScale(g: Geography, s: State, r: number, o: number) {
   return Math.max(1, people(s, r)) * g.foodTargetDays[o];
@@ -61,7 +61,6 @@ export function flowLaws(g: Geography, s: State, P: Params, report: DayReport, r
     if (lane.purpose !== 'import') continue;
     const o = s.holder[lane.to];
     if (o < 0 || g.owners[o].depth !== 'deep' || laneCount[o] === 0) continue;
-    if (setting(s, o, SETTING.tradeOpen) <= 0) continue;
     const open = report.laneOpen[lane.id];
     const wanted = (k: Kind) => {
       const need = k === KIND.food ? g.needFood[o] : g.needEnergy[o];

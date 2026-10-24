@@ -81,7 +81,9 @@ function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number
   if (personnel <= 0) return;
 
   const pool = cell(seatHolder(g, o), KIND.reservists);
-  const callUp = Math.min(s.amount[pool] / P.callUpDays, extra / P.reservistCostUsd);
+  // The whole snapshot pool reports over callUpDays, at an even pace, as far as the budget allows.
+  const pace = (g.owners[o].facts.reservists?.value ?? 0) / P.callUpDays;
+  const callUp = Math.min(s.amount[pool], pace, extra / P.reservistCostUsd);
   if (callUp > 0 && total[0] > 0) {
     rx.begin(LAW.callUp, seatHolder(g, o), callUp, callUp * P.reservistCostUsd < extra ? packLimit(LIMIT.reserves, o) : packLimit(LIMIT.budget, o));
     rx.term(cell(seatHolder(g, o), KIND.money), -P.reservistCostUsd);

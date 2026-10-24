@@ -4,6 +4,7 @@
 import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';
 import type { Group } from './badges';
+import { SIGHT } from '../engine/knowledge';
 import { KIND, cell, moodOf, type Geography, type World } from '../engine/world';
 
 export const OWNER_COLOURS: Record<string, string> = {
@@ -45,14 +46,17 @@ export function regionFill(w: World, rep: DayReport, player: number, r: number):
   return base;
 }
 
-/** Denied sea lanes as red lines along their sea zones, and rings where battles are fought. */
+/**
+ * Denied sea lanes as red lines along their sea zones, where the nation watches them, and rings
+ * where battles are fought anywhere it sees at all: fighting is news, an enemy's orders are not.
+ */
 export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport, seen: Uint8Array, centre: readonly [number, number][], px: number) {
   const g = sim.world.geo, s = sim.world.state;
   ctx.lineWidth = 2 * px;
   for (const lane of g.lanes) {
     const open = rep.laneOpen[lane.id];
     if (open > 0.95 || lane.via.length === 0) continue;
-    if (sim.player >= 0 && s.holder[lane.to] !== sim.player && !seen[lane.to]) continue;
+    if (sim.player >= 0 && s.holder[lane.to] !== sim.player && seen[lane.to] < SIGHT.watched) continue;
     ctx.strokeStyle = `rgba(180,68,47,${0.15 + 0.5 * (1 - open)})`;
     ctx.beginPath();
     lane.via.forEach((z, i) => {
@@ -75,13 +79,14 @@ export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport,
 
 /**
  * Moving groups as arrows along their remaining path: solid for your orders, dashed for habits.
- * Strikes on one target merge into one arc from where their planes come from on average.
+ * Strikes on one target merge into one arc from where their planes come from on average. Foreign
+ * orders show only where the nation watches the ground; satellites count forces, not intentions.
  */
 export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8Array, centre: readonly [number, number][], px: number) {
   const p = sim.player;
   const raids = new Map<string, { to: number; x: number; y: number; planes: number }>();
   for (const it of sim.intents) {
-    if (it.status !== 'striking' || !(it.owner === p || p < 0 || seen[it.path[1]])) continue;
+    if (it.status !== 'striking' || !(it.owner === p || p < 0 || Math.max(seen[it.path[0]], seen[it.path[1]]) >= SIGHT.watched)) continue;
     const key = `${it.owner},${it.path[1]}`;
     const raid = raids.get(key) ?? { to: it.path[1], x: 0, y: 0, planes: 0 };
     const [x, y] = centre[it.path[0]], w = Math.max(1, it.carry[2]);
@@ -111,7 +116,7 @@ export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8
   for (const it of sim.intents) {
     if (it.status !== 'moving') continue;
     const own = it.owner === p || p < 0;
-    if (!own && !seen[it.path[it.at]]) continue;
+    if (!own && seen[it.path[it.at]] < SIGHT.watched) continue;
     const pts = it.path.slice(it.at).map((r) => centre[r]);
     if (pts.length < 2) continue;
     ctx.strokeStyle = own ? (it.origin === 'will' ? 'rgba(31,42,51,0.85)' : 'rgba(31,42,51,0.45)') : 'rgba(180,68,47,0.8)';

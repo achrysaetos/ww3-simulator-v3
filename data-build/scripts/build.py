@@ -307,7 +307,7 @@ def owners() -> list[dict]:
         if o["id"] in ELECTIONS:
             when, term, source = ELECTIONS[o["id"]]
             day = (datetime.date.fromisoformat(when) - datetime.date(2025, 1, 1)).days
-            o["facts"]["nextElectionDay"] = {"value": day, "unit": "days after 1 January 2025", "label": "sourced", "source": f"{when}: {source}"}
+            o["facts"]["nextElectionDay"] = {"value": day, "unit": "days after 1 January 2025", "label": "guess" if o["id"] == "TWN" else "sourced", "source": f"{when}: {source}"}
             o["facts"]["electionTermYears"] = {"value": term, "unit": "years", "label": "sourced", "source": source}
         if o["id"] in IMAGING_SATELLITES:
             o["facts"]["imagingSatellites"] = {"value": 1, "unit": "yes", "label": "sourced", "source": IMAGING_SATELLITES[o["id"]]}
@@ -318,7 +318,7 @@ RESERVISTS = {"CHN": 510_000, "TWN": 1_657_000, "JPN": 55_900, "KOR": 3_100_000,
 
 # The next national election that decides who governs, as scheduled on 1 January 2025, and the term.
 ELECTIONS = {
-    "JPN": ("2025-07-20", 3, "House of Councillors election, half the chamber every three years (Ministry of Internal Affairs)"),
+    "JPN": ("2025-07-20", 3, "House of Councillors election, half the chamber every three years (Ministry of Internal Affairs); the lower house names the prime minister, but a ruling party routed in the upper house replaces its leader, so it stands in for the vote that decides who governs"),
     "KOR": ("2027-03-03", 5, "presidential election, single five-year term (Public Official Election Act); President Yoon had been impeached on 14 December 2024 and his removal was pending"),
     "TWN": ("2028-01-15", 4, "presidential and legislative elections, four-year terms; the Central Election Commission had not yet fixed the January 2028 day (guess for the day)"),
 }
@@ -344,8 +344,10 @@ M49 = {"CHN": [156], "TWN": [490], "JPN": [392], "KOR": [410], "PRK": [408], "US
        "EUU": [40, 56, 100, 191, 196, 203, 208, 233, 246, 251, 276, 300, 348, 372, 381, 428, 440, 442, 470, 528,
                616, 620, 642, 703, 705, 724, 752]}
 COMTRADE_REPORTER = {"CHN": 156, "JPN": 392, "KOR": 410, "USA": 842, "EUU": 97}
-# Taiwan and North Korea do not report to UN Comtrade; their exports are read from what others say they bought.
-TWN_EXPORTS_2023 = 4.32e11  # Taiwan Ministry of Finance, 2023 merchandise exports, about US$432 billion
+# Taiwan does not report to UN Comtrade. Partners' reported imports from it are valued with freight and
+# re-exports and overstate its exposure, so its own customs shares are used, as recalled (not fetched),
+# with Hong Kong counted as China since a war or embargo with China cuts both.
+TWN_EXPORT_SHARES_2023 = {"CHN": 0.352, "USA": 0.176, "JPN": 0.072, "KOR": 0.046, "EUU": 0.085}
 
 
 def comtrade(reporter: int) -> dict[tuple[str, int], float]:
@@ -369,16 +371,20 @@ def trade_rows() -> list[dict]:
             for b, codes in M49.items():
                 if b != a:
                     shares[b] = (sum(data[a].get(("X", c), 0.0) for c in codes) / world, f"UN Comtrade 2023, {a}'s reported exports")
+        elif a == "TWN":
+            for b, share in TWN_EXPORT_SHARES_2023.items():
+                shares[b] = (share, "Taiwan Ministry of Finance 2023 export shares, recalled; China includes Hong Kong")
         else:
-            # Mirror: what each reporter says it bought from this nation.
+            # Mirror: what the reporters say they bought from North Korea, over the sum of those imports.
+            # Russia does not report, so its share is missing and China's is overstated.
             bought = {b: sum(data[b].get(("M", c), 0.0) for c in M49[a]) for b in data}
-            world = TWN_EXPORTS_2023 if a == "TWN" else sum(bought.values())
+            world = sum(bought.values())
             for b, usd in bought.items():
-                if b != a:
-                    shares[b] = (usd / world, f"UN Comtrade 2023, {b}'s reported imports from {a}" + (", over Taiwan's own export total" if a == "TWN" else ", over the sum of those imports"))
+                shares[b] = (usd / world, f"UN Comtrade 2023, {b}'s reported imports from {a}, over the sum of those imports")
+        label = "sourced" if a in data else "guess"
         for b, (share, source) in shares.items():
             if share >= 0.001:
-                rows.append({"a": a, "b": b, "share": round(share, 4), "label": "sourced", "source": source})
+                rows.append({"a": a, "b": b, "share": round(share, 4), "label": label, "source": source})
     return rows
 
 

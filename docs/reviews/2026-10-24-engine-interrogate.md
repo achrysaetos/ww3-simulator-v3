@@ -48,3 +48,19 @@ Three reviewers (two Opus, one Sonnet) read the commits from 05f0e15 to dfb7fc6.
 - **Smaller items.** "No forces there to send" is checked before routing; the debt explanation no longer says every debt prints money.
 
 Noted, not done: defence calls the path search per candidate, so a large war runs slower (about 1.5 times, measured by one reviewer); the year gate is unaffected.
+
+## Third round (a23d3fa..e1c2383): reservists, trade, satellites, politics
+
+Three reviewers (two Opus, one Sonnet) read the range and ran probes.
+
+Acted on:
+- All three: the sanctions habit could not tell a victim from an attacker, so Taiwan starting a war got China embargoed. State now records who started each war (`started`), and the habit sanctions only the starter.
+- All three: satellite sight showed foreign orders, strike arcs and denied lanes worldwide. Those now need a watch on the ground; satellites show force counts and battle rings only.
+- All three: a fallen player government could accept a standing peace offer. For the player's nation the new government only offers.
+- All three: reservist call-up drained the pool exponentially, not "all in 60 days". It now calls up the snapshot pool at an even pace.
+- All three: Taiwan's mirrored export shares (China 0.46) overstated exposure. Taiwan now uses its own customs shares as recalled (China with Hong Kong 0.35), labelled guess; North Korea's mirror is labelled guess.
+- Two: governments fell every 91 days forever, and a fall on election day was followed by a second one. A new government now gets 180 days' grace, and a fall on election day moves the election on.
+- Two: Japan's upper-house election is labelled for what it is; Taiwan's election day is labelled guess. Terms use 365.25 days.
+- All three: the dead `tradeOpen` setting is deleted, the trade note no longer implies imports are cut, and the committed `__pycache__` is removed.
+
+Noted, not acted on: embargoes cut export markets only (food and energy come from the world market); badge layout costs about 9 ms a frame for a satellite nation zoomed out; tucked air wings can overlap other badges; the year gate reads embargoes at year end only; `join` blends readiness before rationing.

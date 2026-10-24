@@ -7,7 +7,8 @@ import { atWar } from './shared';
  * Who governs. A democracy holds its elections on schedule, or puts them off while enemies hold part
  * of it, and its government loses one when the public has turned well below its settled mood. Any
  * government falls once its people have stayed turned against it for long enough. A new government
- * starts with a public glad of the change; what it does first is the nation's habits' to decide.
+ * starts with a public glad of the change and some months' grace; what it does first is the
+ * nation's habits' to decide.
  */
 export function politics(g: Geography, s: State, P: Params, report: DayReport) {
   const O = g.owners.length;
@@ -25,10 +26,15 @@ export function politics(g: Geography, s: State, P: Params, report: DayReport) {
     const m = mood / people;
     const event = (kind: PoliticalEvent['kind']) => report.politics.push({ owner: o, kind });
 
-    s.unrest[o] = m < P.collapseMood ? s.unrest[o] + 1 : 0;
+    // A new government's grace shows as negative unrest: bad days count it up, good days leave it.
+    s.unrest[o] = m < P.collapseMood ? s.unrest[o] + 1 : Math.min(0, s.unrest[o]);
+    const due = s.nextElection[o] >= 0 && s.day >= s.nextElection[o];
     let fell = s.unrest[o] >= P.collapseDays;
-    if (fell) event('toppled');
-    else if (s.nextElection[o] >= 0 && s.day >= s.nextElection[o]) {
+    if (fell) {
+      event('toppled');
+      // The fallen government's election is not held as well; the cycle carries on from here.
+      if (due) s.nextElection[o] += Math.round(g.electionTerm[o]);
+    } else if (due) {
       if (occupied) {
         s.nextElection[o] += P.postponeDays;
         event('postponed');
@@ -39,7 +45,7 @@ export function politics(g: Geography, s: State, P: Params, report: DayReport) {
       }
     }
     if (!fell) continue;
-    s.unrest[o] = 0;
+    s.unrest[o] = -P.graceDays;
     for (let r = 0; r < g.regions.length; r++) {
       if (g.homeOwner[r] !== o || s.holder[r] !== o) continue;
       const pp = s.amount[cell(r, KIND.people)], c = cell(r, KIND.mood);

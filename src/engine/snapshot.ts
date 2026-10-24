@@ -114,7 +114,7 @@ export function parseWorld(raw: RawWorld): World {
     exportShare[i] = gdp > 0 && owners[i].facts.exportsUsd ? Math.min(0.8, fact(i, 'exportsUsd', 0) / gdp) : DEFAULT_EXPORT_SHARE;
     quality[i] = fact(i, 'quality', 0.8);
     satellites[i] = fact(i, 'imagingSatellites', 0) > 0 ? 1 : 0;
-    electionTerm[i] = fact(i, 'electionTermYears', 0) * 365;
+    electionTerm[i] = fact(i, 'electionTermYears', 0) * 365.25;
     foodTargetDays[i] = fact(i, 'foodStockDays', 30);
     energyTargetDays[i] = fact(i, 'energyStockDays', 30);
     needFood[i] = pop;
@@ -169,9 +169,10 @@ export function parseWorld(raw: RawWorld): World {
     holder: new Int32Array(R).fill(-1),
     stance: new Int8Array(O * O),
     offers: new Uint8Array(O * O),
+    started: new Uint8Array(O * O),
     embargo: new Uint8Array(O * O),
     setting: new Float64Array(O * SETTINGS),
-    nextElection: Int32Array.from(owners, (o) => (o.facts.nextElectionDay ? Math.round(o.facts.nextElectionDay.value) : -1)),
+    nextElection: Int32Array.from(owners, (o) => (o.facts.nextElectionDay && electionTerm[o.id] > 0 ? Math.round(o.facts.nextElectionDay.value) : -1)),
     unrest: new Int32Array(O),
   };
   const a = state.amount;
@@ -190,7 +191,6 @@ export function parseWorld(raw: RawWorld): World {
     a[cell(seatHolder(geo, o.id), KIND.reservists)] = fact(o.id, 'reservists', 0);
     state.setting[o.id * SETTINGS + SETTING.taxRate] = revenueShare[o.id];
     state.setting[o.id * SETTINGS + SETTING.militaryBudget] = fact(o.id, 'militaryUsd', 0) / 365;
-    state.setting[o.id * SETTINGS + SETTING.tradeOpen] = 1;
   }
   for (const f of raw.forces) {
     const o = ownerIndex.get(f.owner);

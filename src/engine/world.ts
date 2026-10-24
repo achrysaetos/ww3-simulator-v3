@@ -80,9 +80,9 @@ export const STANCE = { peace: 0, war: 1, ally: 2 } as const;
 export type Stance = (typeof STANCE)[keyof typeof STANCE];
 
 /** Owner-level settings: laws and policies. Changed with the `change` verb. */
-export const SETTING = { taxRate: 0, militaryBudget: 1, tradeOpen: 2 } as const;
-export const SETTINGS = 3;
-export const SETTING_NAMES = ['tax rate', 'military budget', 'trade open'] as const;
+export const SETTING = { taxRate: 0, militaryBudget: 1 } as const;
+export const SETTINGS = 2;
+export const SETTING_NAMES = ['tax rate', 'military budget'] as const;
 
 /** Things that never change after load. */
 export interface Geography {
@@ -142,6 +142,8 @@ export interface State {
   readonly stance: Int8Array;
   /** owners x owners: 1 where the row owner has offered the column owner peace on current lines. */
   readonly offers: Uint8Array;
+  /** owners x owners: 1 where the row owner started the war it is fighting with the column owner. */
+  readonly started: Uint8Array;
   /** owners x owners: 1 where the row owner has stopped trading with the column owner. */
   readonly embargo: Uint8Array;
   /** owners x SETTINGS. */
@@ -203,6 +205,7 @@ export function cloneState(s: State): State {
     holder: s.holder.slice(),
     stance: s.stance.slice(),
     offers: s.offers.slice(),
+    started: s.started.slice(),
     embargo: s.embargo.slice(),
     setting: s.setting.slice(),
     nextElection: s.nextElection.slice(),
@@ -224,6 +227,7 @@ export function fingerprint(s: State): string {
   mix(s.amount);
   mix(s.stance);
   mix(s.offers);
+  mix(s.started);
   mix(s.embargo);
   mix(s.readiness);
   mix(s.holder);

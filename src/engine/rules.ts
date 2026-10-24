@@ -24,6 +24,7 @@ export const PARAM_DEFS = {
   electionSwing: p(0.1, 'guess', 'how far national mood must fall below its settled level for a government to lose an election; ordinary swings between parties are not modelled'),
   collapseMood: p(0.25, 'guess', 'national mood below which a public is turned against its government'),
   collapseDays: p(90, 'guess', 'days a public stays turned against its government before the government falls, to protest, resignation or coup'),
+  graceDays: p(180, 'guess', 'days a new government is given before an unhappy public can bring it down too; Russia\'s provisional government lasted eight months in 1917'),
   honeymoon: p(0.1, 'guess', 'lift in mood a new government gets from a public glad of the change'),
   postponeDays: p(365, 'guess', 'how long an election is put off while enemies hold part of the nation, as Ukraine did from 2024'),
   moodFood: p(0.6, 'guess', 'mood lost per unit of unmet food need'),

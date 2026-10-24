@@ -1,6 +1,6 @@
 # Politics
 
-A deep nation's government can change hands. Japan, South Korea and Taiwan hold elections on their real schedules (Japan 20 July 2025, South Korea 3 March 2027, Taiwan mid-January 2028). A government loses one when national mood is well below its settled level, and an election is put off for a year while enemies hold part of the nation. Any government, China's and North Korea's included, falls once its people have stayed turned against it (national mood under a quarter) for about three months. A new government gets a lift in mood and offers peace to every enemy, even when it is the player's. Ordinary swings between parties are not modelled, so at peace every election keeps the government.
+A deep nation's government can change hands. Japan, South Korea and Taiwan hold elections on their real schedules (Japan 20 July 2025, South Korea 3 March 2027, Taiwan mid-January 2028). A government loses one when national mood is well below its settled level, and an election is put off for a year while enemies hold part of the nation. Any government, China's and North Korea's included, falls once its people have stayed turned against it (national mood under a quarter) for about three months. A new government gets a lift in mood and about six months' grace, and offers peace to every enemy. For the player's nation it only offers: where an enemy's offer already stands, it leaves the choice to accept with the player. Ordinary swings between parties are not modelled, so at peace every election keeps the government.
 
 ## Sub-features
 
@@ -19,7 +19,7 @@ Preconditions:
 
 - `doctor.sh` passes.
 
-- **Election held.** Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/politics.cjs`. It plays Japan, clicks Tokyo and checks `Next election 20 Jul 2025`, fast-forwards 201 days with `advance`, checks the toast `Your government won the election.`, and checks the panel now reads `Next election 19 Jul 2028`.
+- **Election held.** Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/politics.cjs`. It plays Japan, clicks Tokyo and checks `Next election 20 Jul 2025`, fast-forwards 201 days with `advance`, checks the toast `Your government won the election.`, and checks the panel now reads `Next election 20 Jul 2028`.
 - **Proof.** The run's screenshots `before` and `after`, and the panel text and toasts in `log.txt`.
 
 ## Gotchas

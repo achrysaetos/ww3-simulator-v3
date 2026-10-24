@@ -5,7 +5,7 @@ Each nation modelled whole sells its goods abroad in the shares UN Comtrade repo
 ## Sub-features
 
 - `trade-war` cuts trade between nations at war, with no order.
-- `trade-stop` adds `Stop trading with <nation>` under the panel of any region of a foreign nation at peace or allied. The toast reads `Stopped trading with <nation>: <nation> bought N% of your exports and sold you goods worth M% of its own.` The button then reads `Resume trade with <nation>`. A nation that stopped trading with you shows `<nation> no longer trades with you.`
+- `trade-stop` adds `Stop trading with <nation>` under the panel of any region of a foreign nation at peace or allied. The toast reads `Stopped trading with <nation>: <nation> bought N% of your exports, and you bought M% of its.` The button then reads `Resume trade with <nation>`. A nation that stopped trading with you shows `<nation> no longer trades with you.`
 - `trade-ai` has a nation stop trading with anyone at war with one of its partners, and its allies do the same. In practice the USA, Japan and South Korea stop trading with China within a week or two of a Chinese war on Taiwan, and trade again once that war ends.
 - `trade-told` toasts `<nation> stopped trading with you.` and `<nation> trades with you again.` to the player, and `<nation> is at war with you.`, `Peace with <nation>.` and, for allies drawn into a war the player starts, `<nation> is at war with you too.`
 - `trade-why` adds, under the export limit in a why-chain, the share of exports bought by nations that no longer trade with this one.
@@ -28,3 +28,5 @@ Preconditions:
 
 - Only the five nations modelled whole lose output from lost trade. A thin nation, such as the USA, loses nothing it can feel.
 - The year gate checks that no trade stops in an untouched year.
+- Stopping trade cuts export markets on both sides. Food and energy imports come from the world market and do not change.
+- The AI sanctions only a nation that started a war on one of its partners (or an ally's partner), never the victim.
