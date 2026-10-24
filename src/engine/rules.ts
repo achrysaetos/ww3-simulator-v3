@@ -36,6 +36,7 @@ export const PARAM_DEFS = {
   // Contest
   attrition: p(0.015, 'guess', 'share of hostile strength inflicted as losses per day (Lanchester, linear); engaged units lose a few percent a day'),
   defenderBonus: p(1.5, 'guess', 'strength multiplier for forces defending their own land'),
+  breakRatio: p(0.4, 'guess', 'a side whose strength falls below this share of the enemy\'s in a battle falls back, or surrenders if it cannot'),
   captureRatio: p(0.08, 'guess', 'a region falls when its defenders drop below this share of the attackers'),
   shipWeight: p(1.0, 'guess', 'strength per ship crew member, relative to a soldier'),
   planeWeight: p(2.0, 'guess', 'strength per air force member, relative to a soldier'),

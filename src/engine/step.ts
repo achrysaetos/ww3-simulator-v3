@@ -179,8 +179,15 @@ export function createScratch(g: Geography, cells: number): StepScratch {
     ratio: new Float64Array(cells).fill(1),
     causeMag: new Float64Array(cells),
     touched: new Int32Array(cells),
-    report: emptyReport(g),
+    report: snapshotReport(g),
   };
+}
+
+/** The report for day zero: the snapshot is a normal day, so output is at its sourced level. */
+function snapshotReport(g: Geography): DayReport {
+  const report = emptyReport(g);
+  for (const r of g.regions) report.output[r.id] = r.output0;
+  return report;
 }
 
 function emptyReport(g: Geography): DayReport {
@@ -246,7 +253,7 @@ function inNationAtWar(s: State, O: number, o: number): boolean {
  * Per (sea zone, owner): the share of shipping to that owner a hostile navy denies there.
  * denial = hostile / (hostile + escorts + floor). Only sea zones are computed.
  */
-function navalDenial(g: Geography, s: State, P: Params): Float64Array {
+export function navalDenial(g: Geography, s: State, P: Params): Float64Array {
   const R = g.regions.length, O = g.owners.length;
   const out = new Float64Array(R * O);
   const strength = new Float64Array(O);
@@ -519,6 +526,13 @@ function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], rx: Reac
     if (it.status !== 'moving' || it.at >= it.path.length - 1) continue;
     const here = it.path[it.at], next = it.path[it.at + 1];
     const atSea = g.regions[next].kind === 'sea' || g.regions[here].kind === 'sea';
+    let left = 0;
+    for (let f = 0; f < FORCE_KINDS; f++) left += Math.min(it.carry[f], s.amount[forceCell(g, here, it.owner, f as 0 | 1 | 2)]);
+    if (left <= 0) {
+      it.status = 'impossible';
+      it.reason = 'its forces were beaten back or lost';
+      continue;
+    }
     const enemyThere = enemyStrength(g, s, P, next, it.owner) > 0;
     const enemyHere = enemyStrength(g, s, P, here, it.owner) > 0;
     if (enemyHere) continue; // pinned: fight where it stands first
@@ -535,10 +549,12 @@ function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], rx: Reac
     if (g.regions[next].kind === 'sea' && present(FORCE.troops) > 0) {
       liftShare = Math.min(1, (present(FORCE.ships) * P.liftPerShip) / present(FORCE.troops));
     }
+    // Ships stay at sea: on a landing they stop in the last sea zone and the group goes on without them.
+    const ashore = g.regions[next].kind !== 'sea';
     rx.begin(LAW.move, next, 1, packLimit(LIMIT.order, it.id));
     let moved = 0;
     for (let f = 0; f < FORCE_KINDS; f++) {
-      const amount = present(f) * (f === FORCE.troops ? liftShare : 1);
+      const amount = f === FORCE.ships && ashore ? 0 : present(f) * (f === FORCE.troops ? liftShare : 1);
       it.carry[f] = amount;
       if (amount <= 0) continue;
       moved += amount;
@@ -620,6 +636,20 @@ function battleLaws(g: Geography, s: State, P: Params, report: DayReport, rx: Re
       if (hostile <= 0) continue;
       sides.push(o);
       const total = forceTotal(g, s, r, o);
+      // A side that is badly outmatched does not fight to the last man: it falls back, and with
+      // nowhere to go it surrenders.
+      if (str[o] < P.breakRatio * hostile) {
+        const to = fallBack(g, s, r, o);
+        rx.begin(LAW.battle, r, 1, packLimit(LIMIT.enemy, worstEnemy));
+        for (let f = 0; f < FORCE_KINDS; f++) {
+          const c = forceCell(g, r, o, f as 0 | 1 | 2);
+          if (s.amount[c] <= 0) continue;
+          rx.term(c, -s.amount[c]);
+          if (to >= 0) rx.term(forceCell(g, to, o, f as 0 | 1 | 2), s.amount[c]);
+        }
+        if (to < 0) losses += total;
+        continue;
+      }
       const loss = Math.min(total, P.attrition * hostile);
       losses += loss;
       rx.begin(LAW.battle, r, loss, packLimit(LIMIT.enemy, worstEnemy));
@@ -630,6 +660,32 @@ function battleLaws(g: Geography, s: State, P: Params, report: DayReport, rx: Re
     }
     report.battles.push({ region: r, sides, losses });
   }
+}
+
+/** Where a beaten side retreats: the neighbouring region held by it or an ally with most of its own forces. */
+function fallBack(g: Geography, s: State, r: number, o: number): number {
+  const O = g.owners.length;
+  let best = -1, bestForces = -1;
+  for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
+    const l = g.links[g.adjLink[k]];
+    const v = l.a === r ? l.b : l.a;
+    const h = s.holder[v];
+    const safe = g.regions[v].kind === 'sea'
+      ? s.amount[forceCell(g, v, o, FORCE.ships)] > 0 && enemyHeld(g, s, v, o) === 0
+      : h >= 0 && friendly(s, O, o, h) && enemyHeld(g, s, v, o) === 0;
+    if (!safe) continue;
+    const mine = forceTotal(g, s, v, o);
+    if (mine > bestForces) { bestForces = mine; best = v; }
+  }
+  return best;
+}
+
+/** Raw enemy forces standing in a region, without weights: any at all makes it unsafe to retreat into. */
+function enemyHeld(g: Geography, s: State, r: number, o: number): number {
+  const O = g.owners.length;
+  let e = 0;
+  for (let b = 0; b < O; b++) if (b !== o && atWar(s, O, o, b)) e += forceTotal(g, s, r, b);
+  return e;
 }
 
 /**

@@ -222,6 +222,22 @@ def links(regions: gpd.GeoDataFrame) -> list[dict]:
     return out
 
 
+def border_lines(regions: gpd.GeoDataFrame, link_rows: list[dict]) -> list[dict]:
+    """The drawn line between two land neighbours, so the map can mark frontiers exactly."""
+    geoms = list(regions.geometry)
+    rows, lines = [], []
+    for k, l in enumerate(link_rows):
+        if l["kind"] != "land":
+            continue
+        line = geoms[l["a"]].boundary.intersection(geoms[l["b"]].buffer(3000))
+        if line.is_empty:
+            continue
+        rows.append(k)
+        lines.append(line)
+    wgs = gpd.GeoSeries(lines, crs=EQUAL_AREA).to_crs("EPSG:4326").simplify(0.02)
+    return [{"link": k, "geometry": mapping(g)} for k, g in zip(rows, wgs) if not g.is_empty]
+
+
 def ports(regions: gpd.GeoDataFrame) -> list[int]:
     p = read_zip("ne_10m_ports").to_crs(EQUAL_AREA)
     counts = [0] * len(regions)
@@ -442,7 +458,7 @@ def main() -> None:
     simple = wgs.copy()
     simple["geometry"] = simple.geometry.simplify(0.02, preserve_topology=True)
     features = [{"type": "Feature", "id": i, "geometry": mapping(g)} for i, g in enumerate(simple.geometry)]
-    geo = {"type": "FeatureCollection", "features": features}
+    geo = {"type": "FeatureCollection", "features": features, "borders": border_lines(regions, link_rows)}
     text = json.dumps(geo, separators=(",", ":"))
     import re
     text = re.sub(r"(\d+\.\d{3})\d+", r"\1", text)
