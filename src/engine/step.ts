@@ -51,6 +51,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   sc.report = report;
   const rx = sc.rx;
   rx.reset();
+  const live = intents.filter(isLive);
 
   const seaControl = navalDenial(g, s, P);
   lanesOpen(g, s, seaControl, report);
@@ -67,9 +68,12 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   readCompletion(sc, report);
   captures(g, s, P, intents, report);
   readinessDrift(g, s, P);
+  for (const it of live) if (!isLive(it)) report.ended.push(it);
   s.day++;
   return report;
 }
+
+const isLive = (it: Intent) => it.status === 'moving' || it.status === 'striking';
 
 /** Read back what each region achieved today, for tomorrow's mood, deaths and the report. */
 function readCompletion(sc: StepScratch, report: DayReport) {

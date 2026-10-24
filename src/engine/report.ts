@@ -1,4 +1,5 @@
 import type { Geography } from './world';
+import type { Intent } from './orders';
 
 /** What the day produced, per region and per owner, for the map and the harness. */
 export interface DayReport {
@@ -12,6 +13,8 @@ export interface DayReport {
   readonly captures: { region: number; from: number; to: number; order: number }[];
   readonly battles: { region: number; sides: number[]; losses: number }[];
   readonly strikes: { from: number; to: number; owner: number; damage: number }[];
+  /** Intents that stopped being live today: arrived, or ended with a reason. */
+  readonly ended: Intent[];
 }
 
 /** The report for day zero: the snapshot is a normal day, so output is at its sourced level. */
@@ -34,5 +37,6 @@ export function emptyReport(g: Geography): DayReport {
     captures: [],
     battles: [],
     strikes: [],
+    ended: [],
   };
 }

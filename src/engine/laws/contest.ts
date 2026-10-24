@@ -13,7 +13,17 @@ import { atWar, distanceKm, enemyForcesAt, enemyStrength, forceTotal, friendly, 
 export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], rx: Reactions) {
   const O = g.owners.length;
   for (const it of intents) {
-    if (it.status !== 'moving' || it.at >= it.path.length - 1) continue;
+    if (it.status !== 'moving') continue;
+    // A take is done only when the place is held, or when nothing is left of the force there.
+    if (it.at >= it.path.length - 1) {
+      const end = it.path[it.at];
+      if (s.holder[end] === it.owner) it.status = 'arrived';
+      else if (forceTotal(g, s, end, it.owner) <= 0) {
+        it.status = 'impossible';
+        it.reason = 'its forces were beaten back or lost';
+      }
+      continue;
+    }
     const here = it.path[it.at];
     let next = it.path[it.at + 1];
     const atSea = g.regions[next].kind === 'sea' || g.regions[here].kind === 'sea';
@@ -80,7 +90,7 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
       it.reason = 'nothing left to move';
       continue;
     }
-    if (it.at >= it.path.length - 1) it.status = 'arrived';
+    if (it.at >= it.path.length - 1 && (it.verb !== 'take' || s.holder[next] === it.owner)) it.status = 'arrived';
   }
 }
 

@@ -322,6 +322,16 @@ class Game {
         if (offer) this.offersSeen.add(b); else this.offersSeen.delete(b);
       }
     }
+    for (const it of rep.ended) {
+      if (it.owner !== p || it.origin !== 'will') continue;
+      const place = g.regions[it.path[it.path.length - 1]].name;
+      const ashore = g.regions[it.path[it.path.length - 1]].kind === 'land';
+      if (it.status === 'arrived' && it.verb !== 'take' && ashore) this.toast(it.verb === 'give' ? `The gift reached ${place}.` : `Forces arrived at ${place}.`);
+      if (it.status === 'impossible' || it.status === 'stalled') {
+        this.toast(`The order to ${it.verb} ${place} ended: ${it.reason}.`);
+        if (this.speed > 1) this.setSpeed(1);
+      }
+    }
     for (const c of rep.captures) {
       if (p < 0 || c.from === p || c.to === p || this.seen[c.region]) {
         this.toast(`${g.regions[c.region].name} taken by ${g.owners[c.to].name}${c.from >= 0 ? ` from ${g.owners[c.from].name}` : ''}.`);
