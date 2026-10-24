@@ -194,3 +194,36 @@ describe('a fleet', () => {
     expect(checked).toBeGreaterThan(50);
   }, 30_000);
 });
+
+describe('an occupied city', () => {
+  function occupy() {
+    const { sim, chn, twn, id } = china();
+    const g = sim.world.geo, s = sim.world.state, r = id('Taichung');
+    sim.player = -1;
+    s.stance[chn * g.owners.length + twn] = s.stance[twn * g.owners.length + chn] = STANCE.war;
+    s.amount[forceCell(g, r, chn, FORCE.troops)] = 40_000;
+    s.holder[r] = chn;
+    return { sim, chn, twn, id, g, s, r };
+  }
+
+  it('is marched around, not through, when there is a way around', () => {
+    const { twn, id, g, s, r } = occupy();
+    const path = findPath(g, s, twn, id('Chiayi'), id('Zhubei'), 'army');
+    expect(path).not.toBeNull();
+    expect(path).not.toContain(r);
+  });
+
+  it('draws reserves to its edges even with an enemy fleet offshore', () => {
+    const { sim, chn, twn, id, g, s, r } = occupy();
+    sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id('Quanzhou'), coast: r } });
+    const edges: number[] = [];
+    for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
+      const l = g.links[g.adjLink[k]], n = l.a === r ? l.b : l.a;
+      if (g.regions[n].kind === 'land' && s.holder[n] === twn) edges.push(n);
+    }
+    const troops = () => edges.reduce((a, n) => a + s.amount[forceCell(g, n, twn, FORCE.troops)], 0);
+    const before = troops();
+    sim.advance(30);
+    expect(troops()).toBeGreaterThan(1.5 * before);
+  }, 30_000);
+});

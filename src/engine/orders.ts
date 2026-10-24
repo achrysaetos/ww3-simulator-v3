@@ -60,6 +60,12 @@ export type Issued =
 
 /** Shortest path by km that a group can travel: troops need land (or ships to carry them), ships need water or a port. */
 export function findPath(g: Geography, s: State, owner: number, from: number, to: number, arm: Arm = 'all'): number[] | null {
+  return route(g, s, owner, from, to, arm, true) ?? route(g, s, owner, from, to, arm, false);
+}
+
+/** Shortest route; a safe one keeps off land held by an enemy at war, except the destination. */
+function route(g: Geography, s: State, owner: number, from: number, to: number, arm: Arm, safe: boolean): number[] | null {
+  const O = g.owners.length;
   const kinds = ARM_KINDS[arm];
   const has = (f: number) => kinds.includes(f) && s.amount[forceCell(g, from, owner, f as 0 | 1 | 2)] > 0;
   const hasShips = has(FORCE.ships);
@@ -68,6 +74,8 @@ export function findPath(g: Geography, s: State, owner: number, from: number, to
   const canEnter = (r: number) => {
     const k = g.regions[r].kind;
     if (flying) return true;
+    const h = s.holder[r];
+    if (safe && k === 'land' && r !== to && h >= 0 && s.stance[owner * O + h] === STANCE.war) return false;
     if (k === 'sea') return hasShips;
     if (!hasTroops && hasShips) return r === to; // a fleet sails into port only at the end
     return true;

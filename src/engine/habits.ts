@@ -10,7 +10,7 @@ import { estimate, sight } from './knowledge';
 import { distanceKm } from './laws/shared';
 import type { Params } from './rules';
 import type { DayReport } from './report';
-import type { Intent, Order } from './orders';
+import { findPath, type Intent, type Order } from './orders';
 import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, forceCell, type Geography, type State, type World } from './world';
 
 // Every constant below is a guess: judgement about how governments behave, not data.
@@ -25,6 +25,8 @@ const RESERVE_SHARE = 0.5;
 const MIN_SEND = 2000;
 /** Local odds a nation wants before it attacks to retake its land. */
 const RETAKE_ODDS = 2.5;
+/** Share of each neighbouring garrison that joins a counter-attack. */
+const ATTACK_SHARE = 0.8;
 /** Odds against it at which a navy still sails to break a blockade. */
 const SORTIE_ODDS = 0.7;
 /** War budget as a multiple of the peacetime budget. */
@@ -63,13 +65,15 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
 }
 
 /** One nation's picture of the war at one review: what it sees and how strong each side looks. */
-class View {
+export class View {
   readonly g: Geography;
   readonly s: State;
   readonly seen: Uint8Array;
   /** Per region: own and allied strength (exact), and enemy strength (estimated, 0 where unseen). */
   readonly friends: Float64Array;
   readonly enemies: Float64Array;
+  /** Enemy troops (estimated): what can take ground, unlike ships offshore or planes overhead. */
+  readonly enemyTroops: Float64Array;
   /** Regions whose forces a player's order is using; habits leave them alone. */
   readonly busy = new Set<number>();
   /** Strength already on its way to each region under a habit order. */
@@ -82,12 +86,16 @@ class View {
     this.seen = sight(w, owner);
     this.friends = new Float64Array(R);
     this.enemies = new Float64Array(R);
+    this.enemyTroops = new Float64Array(R);
     for (let r = 0; r < R; r++) {
       for (let b = 0; b < O; b++) {
         const raw = this.raw(r, b);
         if (raw <= 0) continue;
         if (b === owner || this.s.stance[owner * O + b] === STANCE.ally) this.friends[r] += raw;
-        else if (this.s.stance[owner * O + b] === STANCE.war && this.seen[r]) this.enemies[r] += estimate(raw);
+        else if (this.s.stance[owner * O + b] === STANCE.war && this.seen[r]) {
+          this.enemies[r] += estimate(raw);
+          this.enemyTroops[r] += estimate(this.s.amount[forceCell(this.g, r, b, FORCE.troops)]);
+        }
       }
     }
     for (const it of intents) {
@@ -132,10 +140,10 @@ class View {
     return d;
   }
 
-  /** Enemy strength in a region and its neighbours: what could hit it next. */
+  /** Enemy troops in a region and its neighbours: what could take it next. */
   threat(r: number): number {
-    let t = this.enemies[r];
-    this.eachNeighbour(r, (v) => { t += this.enemies[v]; });
+    let t = this.enemyTroops[r];
+    this.eachNeighbour(r, (v) => { t += this.enemyTroops[v]; });
     return t;
   }
 
@@ -157,49 +165,69 @@ function warBudget(w: World, o: number, out: Order[]) {
   }
 }
 
-/** Own land an enemy holds, next to own forces that clearly outnumber the enemy there. */
+/**
+ * Own land an enemy holds is retaken from every friendly neighbour at once, when together they
+ * clearly outnumber the enemy there.
+ */
 function retake(v: View, out: Order[]) {
-  const { g, s } = v;
-  for (let r = 0; r < g.regions.length; r++) {
-    if (g.homeOwner[r] !== v.owner || s.holder[r] === v.owner || v.incoming.has(r)) continue;
-    let best = -1, bestStr = 0;
+  for (const r of occupiedHome(v)) {
+    if (v.incoming.has(r)) continue;
+    const from: number[] = [];
+    let str = 0;
     v.eachNeighbour(r, (n) => {
-      if (v.busy.has(n) || !v.friendlyGround(n)) return;
-      const str = v.raw(n, v.owner);
-      if (str > bestStr) { bestStr = str; best = n; }
+      if (v.busy.has(n) || !v.friendlyGround(n) || v.own(n, FORCE.troops) <= 0) return;
+      from.push(n);
+      str += v.own(n, FORCE.troops) * ATTACK_SHARE;
     });
-    if (best < 0 || bestStr * RESERVE_SHARE < RETAKE_ODDS * Math.max(v.enemies[r], 1)) continue;
-    out.push({ owner: v.owner, origin: 'habit', act: { verb: 'take', from: best, to: r, share: RESERVE_SHARE, arm: 'army' } });
-    v.incoming.set(r, bestStr * RESERVE_SHARE);
+    if (!from.length || str < RETAKE_ODDS * Math.max(v.enemies[r], 1)) continue;
+    for (const n of from) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'take', from: n, to: r, share: ATTACK_SHARE, arm: 'army' } });
+    v.incoming.set(r, str);
   }
 }
 
-/** Friendly ground under threat gets reserves from the nearest quiet garrisons until it matches the threat. */
+/** Own home land held by an enemy. */
+function occupiedHome(v: View): number[] {
+  const out: number[] = [];
+  for (let r = 0; r < v.g.regions.length; r++) if (v.g.homeOwner[r] === v.owner && v.s.holder[r] !== v.owner && v.g.regions[r].kind === 'land') out.push(r);
+  return out;
+}
+
+/**
+ * Friendly ground under threat gets reserves from the nearest garrisons with troops to spare that can
+ * march there: up to half of each, and never so many that the garrison falls below its own threat.
+ * Sending troops overseas is left to the player's will.
+ */
 function defend(v: View, out: Order[]) {
   const { g } = v;
   const threatened: { r: number; deficit: number }[] = [];
-  const quiet: number[] = [];
+  const spare = new Map<number, number>();
+  // Ground next to occupied home land stages enough for a counter-attack, shared among its neighbours.
+  const staging = new Map<number, number>();
+  for (const occ of occupiedHome(v)) {
+    const sides: number[] = [];
+    v.eachNeighbour(occ, (n) => { if (v.friendlyGround(n)) sides.push(n); });
+    for (const n of sides) staging.set(n, (staging.get(n) ?? 0) + (RETAKE_ODDS * v.enemies[occ]) / ATTACK_SHARE / sides.length);
+  }
   for (let r = 0; r < g.regions.length; r++) {
     if (!v.friendlyGround(r)) continue;
-    const t = v.threat(r);
-    if (t > 0) {
-      const deficit = t - v.friends[r] - (v.incoming.get(r) ?? 0);
-      if (deficit > 0) threatened.push({ r, deficit });
-    } else if (v.own(r, FORCE.troops) > 0 && !v.busy.has(r)) {
-      quiet.push(r);
+    const need = Math.max(v.threat(r), staging.get(r) ?? 0);
+    const deficit = need - v.friends[r] - (v.incoming.get(r) ?? 0);
+    if (deficit > 0) threatened.push({ r, deficit });
+    else if (!v.busy.has(r)) {
+      const free = Math.min(v.own(r, FORCE.troops) * RESERVE_SHARE, v.friends[r] - need);
+      if (free >= MIN_SEND) spare.set(r, free);
     }
   }
   threatened.sort((a, b) => b.deficit - a.deficit);
-  const used = new Set<number>();
   for (const { r, deficit } of threatened) {
     let left = deficit;
-    const near = quiet.filter((q) => !used.has(q)).sort((a, b) => distanceKm(v.g, a, r) - distanceKm(v.g, b, r));
+    const near = [...spare.keys()].sort((a, b) => distanceKm(g, a, r) - distanceKm(g, b, r));
     for (const q of near) {
       if (left <= 0) break;
-      const send = (v.own(q, FORCE.troops) + v.P.planeWeight * v.own(q, FORCE.planes)) * RESERVE_SHARE;
-      if (send < MIN_SEND) continue;
-      out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', from: q, to: r, share: RESERVE_SHARE, arm: 'army' } });
-      used.add(q);
+      if (!findPath(g, v.s, v.owner, q, r, 'army')) continue;
+      const send = spare.get(q)!;
+      out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', from: q, to: r, share: send / v.own(q, FORCE.troops), arm: 'army' } });
+      spare.delete(q);
       left -= send;
     }
   }
