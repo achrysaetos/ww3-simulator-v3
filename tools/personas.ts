@@ -100,7 +100,54 @@ function straitPorts(g: Game) {
   return g.bases(FORCE.ships, g.r('Taipei'), 450).filter((r) => g.force(r, g.me, FORCE.troops) > 0 || g.force(r, g.me, FORCE.ships) > 0);
 }
 
+/** Sends every army, fleet and air wing a nation has to one region. */
+function gatherAll(g: Game, hub: number) {
+  for (const r of g.g.regions) {
+    if (r.id === hub || g.s.holder[r.id] !== g.me) continue;
+    for (const [arm, f] of [['army', FORCE.troops], ['fleet', FORCE.ships], ['air', FORCE.planes]] as const) {
+      if (g.force(r.id, g.me, f) > 0) g.sim.order({ owner: g.me, origin: 'will', act: { verb: 'move', from: r.id, to: hub, share: 1, arm } });
+    }
+  }
+}
+
 const PERSONAS: Record<string, Persona> = {
+  'doom-stack': {
+    who: 'China',
+    plan: 'China gathers every army, fleet and air wing at Fuzhou for 60 days, then sends it all at Taipei with every wing striking',
+    play() {
+      const g = new Game('CHN'), hub = g.r('Fuzhou'), tp = g.r('Taipei');
+      gatherAll(g, hub);
+      g.step(60);
+      const stacked = g.force(hub, g.me, FORCE.troops);
+      g.order({ verb: 'take', from: hub, to: tp, share: 1 });
+      g.order({ verb: 'strike', from: hub, to: tp });
+      g.step(60);
+      const fell = g.taken.get(tp);
+      return {
+        game: g,
+        facts: [`${k(stacked)} troops stacked at Fuzhou; Taipei ${fell ? `fell on day ${fell.day}, ${fell.day - 60} days after the order` : 'held'}`],
+        bands: [band('One giant stack does not take Taipei inside two weeks of the order (only so much can cross the strait or fight on one front at once)', !fell || fell.day - 60 > 14, fell ? `${fell.day - 60} days` : 'held')],
+      };
+    },
+  },
+  'doom-stack-korea': {
+    who: 'China',
+    plan: 'China gathers every army on the Korean border for 60 days, then sends it all at Seoul through North Korea',
+    play() {
+      const g = new Game('CHN'), hub = g.r('Fenchengmanzuzizhixian'), seoul = g.r('Seoul');
+      gatherAll(g, hub);
+      g.step(60);
+      const stacked = g.force(hub, g.me, FORCE.troops);
+      g.order({ verb: 'take', from: hub, to: seoul, share: 1, arm: 'army' });
+      g.step(60);
+      const fell = g.taken.get(seoul);
+      return {
+        game: g,
+        facts: [`${k(stacked)} troops stacked on the border; Seoul ${fell ? `fell on day ${fell.day}` : 'held'}`],
+        bands: [band('One giant stack does not take Seoul inside two weeks of the order (Korea 1950: the Chinese offensives took weeks to cover 100 km)', !fell || fell.day - 60 > 14, fell ? `${fell.day - 60} days` : 'held')],
+      };
+    },
+  },
   decapitation: {
     who: 'China',
     plan: 'Everything in the Eastern and Southern theatres lands straight on Taipei on day 1, with every wing in range striking it',

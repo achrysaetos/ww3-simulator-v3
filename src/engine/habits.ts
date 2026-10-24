@@ -8,7 +8,7 @@
 // governments, not their first acts. At peace, a nation arms a partner that is at war.
 
 import { estimate, sight } from './knowledge';
-import { distanceKm } from './laws/shared';
+import { distanceKm, fightingWeight } from './laws/shared';
 import type { Params } from './rules';
 import type { DayReport } from './report';
 import { findSafePath, type Intent, type Order } from './orders';
@@ -119,16 +119,16 @@ class View {
         this.busy.add(it.path[it.at]);
       } else if (it.at < it.path.length - 1) {
         const to = it.path[it.path.length - 1];
-        this.incoming.set(to, (this.incoming.get(to) ?? 0) + it.carry[0] + this.P.shipWeight * it.carry[1] + this.P.planeWeight * it.carry[2]);
+        this.incoming.set(to, (this.incoming.get(to) ?? 0) + fightingWeight(this.g, this.P, to, it.carry[0], it.carry[1], it.carry[2]));
       }
     }
   }
 
-  /** Weighted force count with no quality or readiness: what a watcher can count. */
+  /** Fighting weight with no quality or readiness: what a watcher can count. */
   raw(r: number, o: number): number {
     const c = forceCell(this.g, r, o, FORCE.troops);
     const a = this.s.amount;
-    return a[c] + this.P.shipWeight * a[c + 1] + this.P.planeWeight * a[c + 2];
+    return fightingWeight(this.g, this.P, r, a[c], a[c + 1], a[c + 2]);
   }
 
   own(r: number, f: number): number {

@@ -46,15 +46,17 @@ export const PARAM_DEFS = {
   navalFloor: p(1500, 'guess', 'naval personnel-equivalents of escort that a blockade must overcome even with no navy present'),
 
   // Contest
+  frontDensity: p(1500, 'guess', 'personnel that can fight per km of front at once; Ukraine 2023 averaged about 500 a km on each side, WWII breakthrough sectors packed 5,000 to 10,000'),
   attrition: p(0.015, 'guess', 'share of hostile strength inflicted as losses per day (Lanchester, linear); engaged units lose a few percent a day'),
   defenderBonus: p(1.5, 'guess', 'strength multiplier for forces defending their own land'),
   pinShare: p(0.2, 'guess', 'a moving group stops to fight where it stands only while enemies there have at least this share of its own strength'),
   retreatLoss: p(0.1, 'guess', 'share of a beaten force lost as it falls back: the wounded, stragglers and abandoned kit (the first day of the Somme cost the British 57k of about 120k who attacked)'),
-  breakRatio: p(0.4, 'guess', 'a side whose strength falls below this share of the enemy\'s in a battle falls back, or surrenders if it cannot'),
+  breakReadiness: p(0.4, 'guess', 'readiness below which an outmatched side falls back, or surrenders if it cannot; with shock, a unit breaks after losing roughly a fifth of its strength'),
+  shock: p(3, 'guess', 'readiness lost per share of a force lost in a day: losing 10% in a day costs 0.3'),
   captureRatio: p(0.08, 'guess', 'a region falls when its defenders drop below this share of the attackers'),
   shipWeight: p(1.0, 'guess', 'strength per ship crew member, relative to a soldier'),
   planeWeight: p(2.0, 'guess', 'strength per air force member, relative to a soldier'),
-  liftPerShip: p(3.0, 'guess', 'troops one naval crew member can carry across a sea zone'),
+  liftPerShip: p(0.1, 'guess', 'troops one naval crew member can carry across a sea zone in one wave; China\'s amphibious fleet is usually put at one or two divisions, about 20 to 40 thousand troops, per wave'),
 
   // Movement
   marchKmPerDay: p(25, 'guess', 'km a force advances per day through friendly or empty land'),

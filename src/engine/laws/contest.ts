@@ -3,7 +3,7 @@ import { FORCE, FORCE_KINDS, KIND, cell, forceCell, type Geography, type State }
 import type { Intent } from '../orders';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
-import { atWar, distanceKm, enemyForcesAt, enemyStrength, forceTotal, friendly, linkBetween, strengthOf } from './shared';
+import { atWar, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, forceTotal, friendly, linkBetween, strengthOf } from './shared';
 
 /**
  * A move intent carries committed forces along its path one region at a time. It advances at
@@ -35,7 +35,7 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
     let next = it.path[it.at + 1];
     const atSea = g.regions[next].kind === 'sea' || g.regions[here].kind === 'sea';
     const enemyThere = enemyStrength(g, s, P, next, it.owner) > 0;
-    const group = (present(FORCE.troops) + P.shipWeight * present(FORCE.ships) + P.planeWeight * present(FORCE.planes)) *
+    const group = fightingWeight(g, P, here, present(FORCE.troops), present(FORCE.ships), present(FORCE.planes)) *
       g.quality[it.owner] * s.readiness[here * O + it.owner];
     const enemyHere = enemyStrength(g, s, P, here, it.owner);
     if (enemyHere > 0 && enemyHere >= P.pinShare * group) continue; // pinned: it fights where it stands
@@ -132,9 +132,10 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
       if (hostile <= 0) continue;
       sides.push(o);
       const total = forceTotal(g, s, r, o);
-      // A side that is badly outmatched does not fight to the last man: it falls back, losing
-      // some of its forces on the way, and with nowhere to go it surrenders.
-      if (str[o] < P.breakRatio * hostile) {
+      // A side worn down by its losses and still outmatched does not fight to the last man: it
+      // falls back, losing some of its forces on the way, and with nowhere to go it surrenders.
+      const ready = r * O + o;
+      if (s.readiness[ready] < P.breakReadiness && str[o] < hostile) {
         const to = fallBack(g, s, r, o);
         rx.begin(LAW.battle, r, 1, packLimit(LIMIT.enemy, worstEnemy));
         for (let f = 0; f < FORCE_KINDS; f++) {
@@ -148,6 +149,8 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
       }
       const loss = Math.min(total, P.attrition * hostile);
       losses += loss;
+      // Losses shake a force: readiness falls with the share of it lost today, and recovers in quiet.
+      s.readiness[ready] = Math.max(0, s.readiness[ready] - P.shock * (loss / Math.max(total, 1)));
       rx.begin(LAW.battle, r, loss, packLimit(LIMIT.enemy, worstEnemy));
       for (let f = 0; f < FORCE_KINDS; f++) {
         const c = forceCell(g, r, o, f as 0 | 1 | 2);

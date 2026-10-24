@@ -155,7 +155,9 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       if (act.verb === 'give' && s.stance[order.owner * O + recipient] === STANCE.war) return { ok: false, reason: 'at war with them' };
       if (act.verb === 'take' && g.regions[act.to].kind === 'outside') return { ok: false, reason: 'beyond the map' };
       if (act.verb === 'take' && recipient >= 0 && s.stance[order.owner * O + recipient] === STANCE.ally) return { ok: false, reason: `${g.owners[recipient].name} is an ally; move there instead` };
-      const asked = act.arm ?? 'all';
+      // Planes take no ground: a take sends troops and the ships to carry them, and planes strike.
+      if (act.verb === 'take' && act.arm === 'air') return { ok: false, reason: 'planes cannot take ground; strike instead' };
+      const asked = act.verb === 'take' && (act.arm ?? 'all') === 'all' ? 'landing' : act.arm ?? 'all';
       if (ARM_KINDS[asked].every((f) => s.amount[forceCell(g, act.from, order.owner, f as 0 | 1 | 2)] <= 0)) return { ok: false, reason: 'no forces there to send' };
       // An army that cannot march there embarks on the ships in its port, if there are any.
       let arm = asked;

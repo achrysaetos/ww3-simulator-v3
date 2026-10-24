@@ -23,11 +23,28 @@ export function forceTotal(g: Geography, s: State, r: number, o: number) {
   return s.amount[c] + s.amount[c + 1] + s.amount[c + 2];
 }
 
+/**
+ * Fighting strength one owner can bring to bear in a region. Only so many can fight at once: the
+ * front across a region is about as wide as the region, and forces beyond what it holds wait their
+ * turn, so a bigger stack fights longer, not harder.
+ */
 export function strengthOf(g: Geography, s: State, P: Params, r: number, o: number): number {
   const c = forceCell(g, r, o, 0);
-  const raw = s.amount[c] + P.shipWeight * s.amount[c + 1] + P.planeWeight * s.amount[c + 2];
-  return raw * g.quality[o] * s.readiness[r * g.owners.length + o];
+  const raw = fightingWeight(g, P, r, s.amount[c], s.amount[c + 1], s.amount[c + 2]);
+  return Math.min(raw, P.frontDensity * frontKm(g, r)) * g.quality[o] * s.readiness[r * g.owners.length + o];
 }
+
+/**
+ * What a group of forces counts for in a fight in a region. Ground is held by troops; ships in port
+ * and planes on the ground do not fight for it, and planes join a land battle only by striking. At
+ * sea, ships and the planes over them fight.
+ */
+export function fightingWeight(g: Geography, P: Params, r: number, troops: number, ships: number, planes: number): number {
+  return g.regions[r].kind === 'sea' ? P.shipWeight * ships + P.planeWeight * planes : troops;
+}
+
+/** Width of the front across a region, in km. */
+export const frontKm = (g: Geography, r: number) => Math.sqrt(g.regions[r].areaKm2);
 
 export function enemyStrength(g: Geography, s: State, P: Params, r: number, o: number): number {
   const O = g.owners.length;
