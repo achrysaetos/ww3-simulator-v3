@@ -185,7 +185,7 @@ class Game {
    * The obvious verb for a drag of your forces: move onto your own or allied ground or the sea.
    * An army onto enemy ground takes it, a fleet onto an enemy coast blockades it, and an air wing
    * onto anything hostile strikes it. Doing any of these to a nation at peace starts a war, so it
-   * asks through the verb ring.
+   * asks through the verb ring, which also offers to give the forces to that nation instead.
    */
   private dragOrder(group: Group, to: number, px: number, py: number) {
     const w = this.sim.world, g = w.geo, p = this.sim.player, O = g.owners.length;
@@ -194,15 +194,16 @@ class Game {
     const stance = holder >= 0 ? w.state.stance[p * O + holder] : STANCE.peace;
     const foreign = holder >= 0 && holder !== p && stance !== STANCE.ally;
     const hostileAtSea = holder < 0 && group.arm === 'air' && this.enemiesAt(to);
-    if (!foreign && !hostileAtSea) return this.give('move', from, to, group.arm);
+    if (!foreign && !hostileAtSea) return this.send('move', from, to, group.arm);
     const act = group.arm === 'fleet' ? () => this.blockade(from, to)
       : group.arm === 'air' ? () => this.strike(from, to)
-        : () => this.give('take', from, to, 'army');
+        : () => this.send('take', from, to, 'army');
     if (hostileAtSea || stance === STANCE.war) return act();
     const label = group.arm === 'fleet' ? `Blockade ${g.owners[holder].name}'s coast`
       : group.arm === 'air' ? `Strike ${g.regions[to].name}` : `Take ${g.regions[to].name}`;
     this.showRing(px, py, [
       { label: `${label} (war with ${g.owners[holder].name})`, danger: true, run: act },
+      { label: `Give these forces to ${g.owners[holder].name}`, run: () => this.send('give', from, to, group.arm) },
       { label: 'Cancel', run: () => undefined },
     ]);
   }
@@ -242,7 +243,7 @@ class Game {
   }
 
   /** One order per region of the dragged group; the toast says how many set off. */
-  private give(verb: 'move' | 'take', from: number[], to: number, arm: Arm = 'all') {
+  private send(verb: 'move' | 'take' | 'give', from: number[], to: number, arm: Arm = 'all') {
     const g = this.sim.world.geo;
     let sent = 0, reason = '', note = '';
     for (const r of from) {
@@ -250,7 +251,8 @@ class Game {
       if (res.ok) { sent++; note ||= res.note ?? ''; } else reason ||= res.reason;
     }
     const groups = from.length > 1 ? ` from ${sent} of ${from.length} places` : '';
-    if (sent) this.toast(`${verb === 'take' ? 'Taking' : 'Moving to'} ${g.regions[to].name}${groups}${note ? `: ${note}` : ''}.`);
+    const doing = { move: 'Moving to', take: 'Taking', give: 'Sending a gift to' }[verb];
+    if (sent) this.toast(`${doing} ${g.regions[to].name}${groups}${note ? `: ${note}` : ''}.`);
     else this.toast(`Cannot ${verb} ${g.regions[to].name}: ${reason}.`);
     this.seen = sight(this.sim.world, this.sim.player);
     this.dirty = true;
@@ -445,7 +447,7 @@ class Game {
       panelText: () => document.getElementById('panel')!.innerText,
       setSpeed: (d: number) => this.setSpeed(d),
       advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.seen = sight(this.sim.world, this.sim.player); this.dirty = true; this.renderPanel(); },
-      order: (verb: 'move' | 'take', from: string, to: string, arm?: Arm) => this.give(verb, [byName(from)], byName(to), arm),
+      order: (verb: 'move' | 'take' | 'give', from: string, to: string, arm?: Arm) => this.send(verb, [byName(from)], byName(to), arm),
       badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, regions: gr.regions.length, x: gr.sx, y: gr.sy })),
       screenPoint: (name: string) => {
         const [x, y] = this.shapes.centre[byName(name)];

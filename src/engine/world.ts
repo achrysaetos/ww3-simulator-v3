@@ -92,6 +92,8 @@ export interface Geography {
   readonly owners: readonly Owner[];
   /** Per region: the nation whose people live there, by the snapshot; -1 for sea. */
   readonly homeOwner: Int32Array;
+  /** Owner pairs (O x O, both ways) that arm each other without an alliance to fight for each other. */
+  readonly partners: Uint8Array;
   /** Land neighbours per region (CSR over link ids), for movement and flow. */
   readonly adjStart: Int32Array;
   readonly adjLink: Int32Array;

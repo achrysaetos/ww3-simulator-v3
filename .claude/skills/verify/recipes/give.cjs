@@ -1,0 +1,40 @@
+// Play Japan, drag its air wing nearest Okinawa onto Taipei, choose Give in the ring, and watch the planes change hands.
+const assert = require('assert');
+module.exports = async ({ page, game, shot, log, mouse }) => {
+  // Japan cannot see Taiwan's forces, so the proof reads Taipei's panel in the fog-free view.
+  const taipei = async () => {
+    await page.selectOption('#who', { label: 'Watch the world' });
+    await game(() => window.game.select('Taipei'));
+    const text = await game(() => window.game.panelText());
+    await page.selectOption('#who', { label: 'Play Japan' });
+    return text;
+  };
+  const air = (text) => Number((/Taiwan forces[\s\S]*?([\d.,]+k?) air/.exec(text) ?? [])[1]?.replace(/,/g, '').replace(/k$/, 'e3') ?? NaN);
+
+  const before = await taipei();
+  await game(() => window.game.zoomTo('Naha', 12));
+  await page.waitForTimeout(100);
+  const target = await game(() => window.game.screenPoint('Taipei'));
+  const from = await game(() => window.game.screenPoint('Naha'));
+  const wing = (await game(() => window.game.badges())).filter((b) => b.owner === 'JPN' && b.arm === 'air')
+    .sort((a, b) => Math.hypot(a.x - from[0], a.y - from[1]) - Math.hypot(b.x - from[0], b.y - from[1]))[0];
+  assert(wing, 'Japan has an air wing badge in view');
+  log('wing', wing);
+  await mouse.drag([wing.x, wing.y], target);
+  const ring = await page.locator('#ring').innerText();
+  log('ring:', ring.replace(/\n/g, ' | '));
+  assert(/Give these forces to Taiwan/.test(ring), 'dragging onto a nation at peace offers a gift');
+  await shot('ring');
+  await page.locator('#ring button', { hasText: 'Give these forces' }).click();
+  const toast = (await page.locator('#toasts').innerText()).split('\n').pop();
+  log('toast:', toast);
+  assert(/Sending a gift to Taipei/.test(toast), 'the gift is confirmed in a toast');
+  await game(() => window.game.advance(3));
+  const after = await taipei();
+  log('Taipei panel before:', before.replace(/\n/g, ' | '));
+  log('Taipei panel after:', after.replace(/\n/g, ' | '));
+  assert(air(after) > air(before), 'Taiwan holds more planes in Taipei once the gift lands');
+  assert(!/Japan forces/.test(after), 'no Japanese forces remain in Taipei');
+  assert(/at peace with Taiwan/.test(await game(() => window.game.panelText())), 'Japan stays at peace with Taiwan');
+  await shot('after-gift');
+};

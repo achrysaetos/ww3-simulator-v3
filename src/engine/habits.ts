@@ -3,7 +3,8 @@
 // the peace: nothing here starts a war. At war, a nation pulls reserves toward threatened ground,
 // retakes its own land when the odds are good, sends its fleet against a blockade it can beat, and
 // puts its budget on a war footing. It offers or accepts peace on current lines when the war can
-// gain it nothing or is going badly. Peace is never made on the player's behalf.
+// gain it nothing or is going badly. Peace is never made on the player's behalf. At peace, a
+// nation arms a partner that is at war.
 
 import { estimate, sight } from './knowledge';
 import type { Params } from './rules';
@@ -25,6 +26,10 @@ const RETAKE_ODDS = 2.5;
 const SORTIE_ODDS = 0.7;
 /** War budget as a multiple of the peacetime budget. */
 const WAR_BUDGET = 2;
+/** Share of a base's planes given to a partner at war at each review. */
+const AID_SHARE = 0.1;
+/** Fewest planes at a base worth sending as a gift. */
+const MIN_GIFT = 20;
 /** Share of its home people under enemy rule at which a nation sues for peace. */
 const SUE_LOST = 0.25;
 /** National mood below which a nation sues for peace. */
@@ -34,7 +39,11 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
   const g = w.geo, s = w.state, O = g.owners.length;
   const orders: Order[] = [];
   for (let o = 0; o < O; o++) {
-    if ((s.day + o) % REVIEW_DAYS !== 0 || !atWarWithAnyone(s, O, o)) continue;
+    if ((s.day + o) % REVIEW_DAYS !== 0) continue;
+    if (!atWarWithAnyone(s, O, o)) {
+      if (o !== player) orders.push(...aid(w, o).slice(0, MAX_ORDERS));
+      continue;
+    }
     const view = new View(w, o, intents, P);
     const mine: Order[] = [];
     warBudget(w, o, mine);
@@ -134,10 +143,14 @@ class View {
   }
 
   km(a: number, b: number): number {
-    const ra = this.g.regions[a], rb = this.g.regions[b];
-    const x = (ra.lon - rb.lon) * Math.cos(((ra.lat + rb.lat) / 2) * Math.PI / 180), y = ra.lat - rb.lat;
-    return Math.hypot(x, y) * 111;
+    return km(this.g, a, b);
   }
+}
+
+function km(g: Geography, a: number, b: number): number {
+  const ra = g.regions[a], rb = g.regions[b];
+  const x = (ra.lon - rb.lon) * Math.cos(((ra.lat + rb.lat) / 2) * Math.PI / 180), y = ra.lat - rb.lat;
+  return Math.hypot(x, y) * 111;
 }
 
 function warBudget(w: World, o: number, out: Order[]) {
@@ -271,6 +284,33 @@ function peace(w: World, o: number, out: Order[]) {
     }
     if (suing || quiet) out.push({ owner: o, origin: 'habit', act: { verb: 'peace', with: b } });
   }
+}
+
+/**
+ * A partner at war gets a share of the planes at the giver's nearest base, flown to the partner's
+ * home airfield with the most planes and no enemy on it.
+ */
+function aid(w: World, o: number): Order[] {
+  const g = w.geo, s = w.state, O = g.owners.length, R = g.regions.length;
+  const out: Order[] = [];
+  const planes = (r: number, x: number) => s.amount[forceCell(g, r, x, FORCE.planes)];
+  for (let b = 0; b < O; b++) {
+    if (!g.partners[o * O + b] || !atWarWithAnyone(s, O, b)) continue;
+    let field = -1;
+    for (let r = 0; r < R; r++) {
+      if (s.holder[r] !== b || g.homeOwner[r] !== b) continue;
+      let hostile = false;
+      for (let e = 0; e < O && !hostile; e++) hostile = s.stance[b * O + e] === STANCE.war && forceTotal(g, s, r, e) > 0;
+      if (!hostile && (field < 0 || planes(r, b) > planes(field, b))) field = r;
+    }
+    if (field < 0) continue;
+    let base = -1;
+    for (let r = 0; r < R; r++) {
+      if (planes(r, o) >= MIN_GIFT && (base < 0 || km(g, r, field) < km(g, base, field))) base = r;
+    }
+    if (base >= 0) out.push({ owner: o, origin: 'habit', act: { verb: 'give', from: base, to: field, share: AID_SHARE, arm: 'air' } });
+  }
+  return out;
 }
 
 function forceTotal(g: Geography, s: State, r: number, o: number): number {

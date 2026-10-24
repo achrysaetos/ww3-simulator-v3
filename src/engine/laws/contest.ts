@@ -14,7 +14,8 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
   const O = g.owners.length;
   for (const it of intents) {
     if (it.status !== 'moving' || it.at >= it.path.length - 1) continue;
-    const here = it.path[it.at], next = it.path[it.at + 1];
+    const here = it.path[it.at];
+    let next = it.path[it.at + 1];
     const atSea = g.regions[next].kind === 'sea' || g.regions[here].kind === 'sea';
     let left = 0;
     for (let f = 0; f < FORCE_KINDS; f++) left += Math.min(it.carry[f], s.amount[forceCell(g, here, it.owner, f as 0 | 1 | 2)]);
@@ -29,10 +30,27 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
     const flying = it.carry[FORCE.troops] <= 0 && it.carry[FORCE.ships] <= 0;
     const speed = flying ? P.flyKmPerDay : atSea ? P.sailKmPerDay : enemyThere ? P.contestedKmPerDay : P.marchKmPerDay;
     it.progressKm += speed;
-    const link = linkBetween(g, here, next);
-    const km = link >= 0 ? g.links[link].km : 100;
+    let reach = it.at + 1;
+    let km = hopKm(g, here, next);
     if (it.progressKm < km) continue;
+    // A fast group covers several hops in a day, while the ground stays alike and nobody bars the way.
+    while (reach < it.path.length - 1) {
+      const a = it.path[reach], b = it.path[reach + 1];
+      const step = hopKm(g, a, b);
+      if (it.progressKm < km + step || enemyStrength(g, s, P, a, it.owner) > 0 || enemyStrength(g, s, P, b, it.owner) > 0) break;
+      if (!flying && g.regions[a].kind !== g.regions[b].kind) break;
+      km += step;
+      reach++;
+    }
+    next = it.path[reach];
     it.progressKm = 0;
+    // A gift changes hands on arrival: the group's last step lands in the recipient's own forces.
+    const taker = it.verb === 'give' && reach === it.path.length - 1 ? s.holder[next] : it.owner;
+    if (taker < 0 || (taker !== it.owner && atWar(s, O, it.owner, taker))) {
+      it.status = 'impossible';
+      it.reason = 'nobody there to give it to any more';
+      continue;
+    }
     // The group moves what it carries, less any losses where it stands. Troops cross water only
     // as far as the ships moving with them can lift.
     const present = (f: number) => Math.min(it.carry[f], s.amount[forceCell(g, here, it.owner, f as 0 | 1 | 2)]);
@@ -40,8 +58,8 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
     if (g.regions[next].kind === 'sea' && present(FORCE.troops) > 0) {
       liftShare = Math.min(1, (present(FORCE.ships) * P.liftPerShip) / present(FORCE.troops));
     }
-    // Ships stay at sea: on a landing they stop in the last sea zone and the group goes on without them.
-    const ashore = g.regions[next].kind !== 'sea';
+    // Ships stay at sea on a landing: they stop in the last sea zone and the troops go on without them.
+    const ashore = g.regions[next].kind !== 'sea' && present(FORCE.troops) > 0;
     rx.begin(LAW.move, next, 1, packLimit(LIMIT.order, it.id));
     let moved = 0;
     for (let f = 0; f < FORCE_KINDS; f++) {
@@ -50,13 +68,13 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
       if (amount <= 0) continue;
       moved += amount;
       rx.term(forceCell(g, here, it.owner, f as 0 | 1 | 2), -amount);
-      rx.term(forceCell(g, next, it.owner, f as 0 | 1 | 2), amount);
+      rx.term(forceCell(g, next, taker, f as 0 | 1 | 2), amount);
     }
     // Readiness travels with the force: merge by weight at arrival.
-    const rFrom = here * O + it.owner, rTo = next * O + it.owner;
-    const wTo = forceTotal(g, s, next, it.owner);
+    const rFrom = here * O + it.owner, rTo = next * O + taker;
+    const wTo = forceTotal(g, s, next, taker);
     if (moved + wTo > 0) s.readiness[rTo] = (s.readiness[rFrom] * moved + s.readiness[rTo] * wTo) / (moved + wTo);
-    it.at++;
+    it.at = reach;
     if (moved <= 0) {
       it.status = 'impossible';
       it.reason = 'nothing left to move';
@@ -254,4 +272,9 @@ export function readinessDrift(g: Geography, s: State, P: Params) {
       s.readiness[i] += (Math.min(0.9, 0.9 * supplied) - s.readiness[i]) / P.readinessTauDays;
     }
   }
+}
+
+function hopKm(g: Geography, a: number, b: number): number {
+  const link = linkBetween(g, a, b);
+  return link >= 0 ? g.links[link].km : 100;
 }

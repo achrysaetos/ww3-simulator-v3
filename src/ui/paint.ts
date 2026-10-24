@@ -42,7 +42,7 @@ export function regionFill(w: World, rep: DayReport, player: number, r: number):
     if (c < 0.85) return '#e3b25f';
   }
   return base;
-  }
+}
 
 /** Denied sea lanes as red lines along their sea zones, and rings where battles are fought. */
 export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport, seen: Uint8Array, centre: readonly [number, number][], px: number) {
@@ -72,7 +72,7 @@ export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport,
   }
 }
 
-  /** Moving groups as arrows along their remaining path: solid for your orders, dashed for habits. */
+/** Moving groups as arrows along their remaining path: solid for your orders, dashed for habits. */
 export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8Array, centre: readonly [number, number][], px: number) {
   const p = sim.player;
   for (const it of sim.intents) {

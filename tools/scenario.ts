@@ -132,7 +132,7 @@ function summary(sim: Sim, iso: string, rep: DayReport, day: number) {
 
 function main() {
   const name = process.argv[2] ?? 'blockade-taiwan';
-  const days = Number(process.argv[3] ?? 120);
+  const days = Number(process.argv.slice(3).find((x) => /^\d+$/.test(x)) ?? 120);
   const sc = SCENARIOS[name];
   if (!sc) throw new Error(`unknown scenario ${name}; try ${Object.keys(SCENARIOS).join(', ')}`);
   const sim = createSim(raw);

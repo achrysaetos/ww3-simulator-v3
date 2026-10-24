@@ -75,7 +75,7 @@ export function why(w: World, P: Params, causes: Causes, report: DayReport, inte
         break;
       case LIMIT.order: {
         const it = intents.find((i) => i.id === lim.index);
-        steps.push({ text: it ? `${g.owners[it.owner].name} ordered forces to ${it.verb} ${g.regions[it.path[it.path.length - 1]].name} on day ${it.issuedDay}.` : `An order moved forces here.` });
+        steps.push({ text: it ? `${g.owners[it.owner].name} ordered forces to ${it.verb === 'give' ? 'be given away at' : it.verb} ${g.regions[it.path[it.path.length - 1]].name} on day ${it.issuedDay}.` : `An order moved forces here.` });
         break;
       }
       case LIMIT.network: {

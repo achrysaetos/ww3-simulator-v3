@@ -119,8 +119,16 @@ export function parseWorld(raw: RawWorld): World {
   const homeOwner = new Int32Array(R).fill(-1);
   for (const r of raw.regions) if (r.kind !== 'sea') homeOwner[r.id] = ownerIndex.get(r.owner) ?? -1;
 
+  // sourced: arms-supply commitments short of alliance at the snapshot date.
+  const partners = new Uint8Array(O * O);
+  const partner = (x: string, y: string) => {
+    const i = ownerIndex.get(x), j = ownerIndex.get(y);
+    if (i !== undefined && j !== undefined) partners[i * O + j] = partners[j * O + i] = 1;
+  };
+  partner('USA', 'TWN'); // Taiwan Relations Act, 1979
+
   const geo: Geography = {
-    date: raw.date, regions, links, lanes, owners, homeOwner, adjStart: adjacency.start, adjLink: adjacency.link,
+    date: raw.date, regions, links, lanes, owners, homeOwner, partners, adjStart: adjacency.start, adjLink: adjacency.link,
     farm, mine, energyPerDollar, energyPerPerson, revenueShare, spend0, outputTrend, popTrend, exportShare, quality,
     foodTargetDays, energyTargetDays, homeFood, homeEnergy, needFood, needEnergy,
   };
@@ -196,11 +204,12 @@ function buildAdjacency(R: number, links: readonly Link[]) {
   return { start, link };
 }
 
-/** Shortest sea paths (Dijkstra over sea zones) from one zone to every zone. */
-function seaPaths(regions: readonly Region[], links: readonly Link[], from: number) {
+/**
+ * Shortest sea paths (Dijkstra over sea zones) from one zone to every zone, remembered per start
+ * zone because many coastal regions share their first zone.
+ */
+function seaRouter(regions: readonly Region[], links: readonly Link[]) {
   const n = regions.length;
-  const dist = new Float64Array(n).fill(Infinity);
-  const prev = new Int32Array(n).fill(-1);
   const nbr: number[][] = Array.from({ length: n }, () => []);
   const len: number[][] = Array.from({ length: n }, () => []);
   for (const l of links) {
@@ -208,26 +217,36 @@ function seaPaths(regions: readonly Region[], links: readonly Link[], from: numb
     nbr[l.a].push(l.b); len[l.a].push(l.km);
     nbr[l.b].push(l.a); len[l.b].push(l.km);
   }
-  dist[from] = 0;
-  const done = new Uint8Array(n);
-  // n is about 1,700; a linear scan is simpler than a heap and fast enough at load.
-  for (;;) {
-    let u = -1;
-    for (let i = 0; i < n; i++) if (!done[i] && dist[i] < Infinity && (u < 0 || dist[i] < dist[u])) u = i;
-    if (u < 0) break;
-    done[u] = 1;
-    for (let k = 0; k < nbr[u].length; k++) {
-      const v = nbr[u][k], d = dist[u] + len[u][k];
-      if (d < dist[v]) { dist[v] = d; prev[v] = u; }
+  const zones = regions.filter((r) => r.kind === 'sea').map((r) => r.id);
+  const memo = new Map<number, { dist: Float64Array; pathTo: (to: number) => number[] | null }>();
+  return (from: number) => {
+    const known = memo.get(from);
+    if (known) return known;
+    const dist = new Float64Array(n).fill(Infinity);
+    const prev = new Int32Array(n).fill(-1);
+    const done = new Uint8Array(n);
+    dist[from] = 0;
+    // A few hundred zones: a linear scan is simpler than a heap and fast enough at load.
+    for (;;) {
+      let u = -1;
+      for (const i of zones) if (!done[i] && dist[i] < Infinity && (u < 0 || dist[i] < dist[u])) u = i;
+      if (u < 0) break;
+      done[u] = 1;
+      for (let k = 0; k < nbr[u].length; k++) {
+        const v = nbr[u][k], d = dist[u] + len[u][k];
+        if (d < dist[v]) { dist[v] = d; prev[v] = u; }
+      }
     }
-  }
-  const pathTo = (to: number): number[] | null => {
-    if (dist[to] === Infinity) return null;
-    const p: number[] = [];
-    for (let v = to; v >= 0; v = prev[v]) p.push(v);
-    return p.reverse();
+    const pathTo = (to: number): number[] | null => {
+      if (dist[to] === Infinity) return null;
+      const p: number[] = [];
+      for (let v = to; v >= 0; v = prev[v]) p.push(v);
+      return p.reverse();
+    };
+    const paths = { dist, pathTo };
+    memo.set(from, paths);
+    return paths;
   };
-  return { dist, pathTo };
 }
 
 function buildLanes(raw: RawWorld, regions: readonly Region[], links: readonly Link[], ownerIndex: Map<string, number>): Lane[] {
@@ -255,6 +274,7 @@ function buildLanes(raw: RawWorld, regions: readonly Region[], links: readonly L
     const withPort = own.filter((r) => r.ports > 0);
     return (withPort.length ? withPort : own).map((r) => r.id);
   };
+  const seaPaths = seaRouter(regions, links);
   const viaFrom = (paths: ReturnType<typeof seaPaths>, port: number): number[] | null => {
     let best: number[] | null = null;
     for (const z of coastZones[port]) {
@@ -265,7 +285,7 @@ function buildLanes(raw: RawWorld, regions: readonly Region[], links: readonly L
   };
 
   const gateway = nearestSea(WORLD_GATEWAY);
-  const fromGateway = seaPaths(regions, links, gateway);
+  const fromGateway = seaPaths(gateway);
   const world = ownerIndex.get('WLD');
   for (const o of raw.owners) {
     if (o.depth !== 'deep') continue;
@@ -282,7 +302,7 @@ function buildLanes(raw: RawWorld, regions: readonly Region[], links: readonly L
     // every island reaches the ports where imports land.
     const seen = new Set<string>();
     for (const here of coast) {
-      const paths = seaPaths(regions, links, coastZones[here][0]);
+      const paths = seaPaths(coastZones[here][0]);
       const reach = (list: number[]) => list.filter((q) => q !== here)
         .map((q) => ({ q, via: viaFrom(paths, q) }))
         .filter((x): x is { q: number; via: number[] } => x.via !== null)

@@ -19,6 +19,7 @@ const ARM_KINDS: Record<Arm, readonly number[]> = {
 export type Act =
   | { readonly verb: 'move'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm }
   | { readonly verb: 'take'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm }
+  | { readonly verb: 'give'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm }
   | { readonly verb: 'blockade'; readonly from: number; readonly coast: number }
   | { readonly verb: 'strike'; readonly from: number; readonly to: number }
   | { readonly verb: 'hold'; readonly at: number }
@@ -38,7 +39,7 @@ export type IntentStatus = 'moving' | 'striking' | 'arrived' | 'stalled' | 'impo
 export interface Intent {
   readonly id: number;
   readonly owner: number;
-  readonly verb: 'move' | 'take' | 'strike';
+  readonly verb: 'move' | 'take' | 'give' | 'strike';
   readonly origin: 'will' | 'habit';
   readonly path: readonly number[];
   at: number;
@@ -113,8 +114,12 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
   const act = order.act;
   switch (act.verb) {
     case 'move':
-    case 'take': {
+    case 'take':
+    case 'give': {
       if (act.from === act.to) return { ok: false, reason: 'already there' };
+      const recipient = s.holder[act.to];
+      if (act.verb === 'give' && (recipient < 0 || recipient === order.owner)) return { ok: false, reason: 'nobody there to give to' };
+      if (act.verb === 'give' && s.stance[order.owner * O + recipient] === STANCE.war) return { ok: false, reason: 'at war with them' };
       // An army that cannot march there embarks on the ships in its port, if there are any.
       let arm = act.arm ?? 'all';
       let path = findPath(g, s, order.owner, act.from, act.to, arm);
@@ -132,7 +137,7 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
           it.reason = 'replaced by a new order';
         }
       }
-      let note = '';
+      let note = act.verb === 'give' ? `${g.owners[recipient].name} takes them on arrival` : '';
       if (act.verb === 'take') {
         const target = s.holder[act.to];
         if (target >= 0 && target !== order.owner && s.stance[order.owner * O + target] !== STANCE.war) {
@@ -242,7 +247,7 @@ function makePeace(s: State, O: number, intents: Intent[], a: number, b: number)
   s.stance[a * O + b] = s.stance[b * O + a] = STANCE.peace;
   s.offers[a * O + b] = s.offers[b * O + a] = 0;
   for (const it of intents) {
-    if ((it.status !== 'moving' && it.status !== 'striking') || it.verb === 'move' || (it.owner !== a && it.owner !== b)) continue;
+    if ((it.status !== 'moving' && it.status !== 'striking') || it.verb === 'move' || it.verb === 'give' || (it.owner !== a && it.owner !== b)) continue;
     const target = s.holder[it.path[it.path.length - 1]];
     if (target === a || target === b) {
       it.status = 'cancelled';

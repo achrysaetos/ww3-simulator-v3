@@ -79,3 +79,33 @@ describe('occupation', () => {
     expect(s.amount[forceCell(gg, r, twn, FORCE.troops)]).toBeGreaterThan(0);
   });
 });
+
+describe('a gift', () => {
+  it('hands the forces over on arrival and leaves the giver at peace', () => {
+    const { sim, twn, id } = china();
+    const g = sim.world.geo, s = sim.world.state;
+    const usa = g.owners.findIndex((o) => o.iso === 'USA');
+    const base = g.regions.find((r) => s.amount[forceCell(g, r.id, usa, FORCE.planes)] > 0)!.id;
+    const sent = s.amount[forceCell(g, base, usa, FORCE.planes)];
+    const field = id('Taichung');
+    const before = s.amount[forceCell(g, field, twn, FORCE.planes)];
+    expect(sim.order({ owner: usa, origin: 'will', act: { verb: 'give', from: base, to: field, share: 1, arm: 'air' } }).ok).toBe(true);
+    sim.advance(10);
+    expect(s.amount[forceCell(g, field, twn, FORCE.planes)]).toBeCloseTo(before + sent, 0);
+    expect(s.amount[forceCell(g, field, usa, FORCE.planes)]).toBe(0);
+    expect(stance(sim, usa, twn)).toBe(STANCE.peace);
+  }, 30_000);
+
+  it('flows from a partner at peace to a nation at war', () => {
+    const { sim, chn, twn, id } = china();
+    const g = sim.world.geo, s = sim.world.state;
+    const usa = g.owners.findIndex((o) => o.iso === 'USA');
+    const twnPlanes = () => g.regions.reduce((a, r) => a + s.amount[forceCell(g, r.id, twn, FORCE.planes)], 0);
+    sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id('Quanzhou'), coast: id('Kaohsiung') } });
+    const start = twnPlanes();
+    sim.advance(30);
+    expect(sim.intents.some((i) => i.owner === usa && i.verb === 'give' && i.status === 'arrived')).toBe(true);
+    expect(stance(sim, usa, chn)).not.toBe(STANCE.war);
+    expect(twnPlanes()).toBeGreaterThan(start);
+  }, 30_000);
+});
