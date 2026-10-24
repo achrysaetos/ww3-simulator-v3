@@ -9,7 +9,7 @@ import { createSim, type Sim } from '../src/engine/sim';
 import type { RawWorld } from '../src/engine/snapshot';
 import { FORCE, KIND, cell, forceCell, moodOf } from '../src/engine/world';
 import { declareWar } from '../src/engine/orders';
-import type { DayReport } from '../src/engine/step';
+import type { DayReport } from '../src/engine/report';
 
 const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 

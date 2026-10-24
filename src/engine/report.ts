@@ -1,0 +1,38 @@
+import type { Geography } from './world';
+
+/** What the day produced, per region and per owner, for the map and the harness. */
+export interface DayReport {
+  readonly output: Float64Array; // per region, US$ today
+  readonly foodMet: Float64Array; // per region, share of food need met today
+  readonly energyMet: Float64Array; // per region, share of production's energy met today
+  readonly laneOpen: Float64Array; // per lane, share of capacity not denied
+  readonly network: Int32Array; // per region, its supply network (lowest region id), -1 if none
+  readonly exportAccess: Float64Array; // per owner
+  readonly imports: Float64Array; // per owner x 2 (food, energy) today
+  readonly captures: { region: number; from: number; to: number; order: number }[];
+  readonly battles: { region: number; sides: number[]; losses: number }[];
+  readonly strikes: { from: number; to: number; owner: number; damage: number }[];
+}
+
+/** The report for day zero: the snapshot is a normal day, so output is at its sourced level. */
+export function snapshotReport(g: Geography): DayReport {
+  const report = emptyReport(g);
+  for (const r of g.regions) report.output[r.id] = r.output0;
+  return report;
+}
+
+export function emptyReport(g: Geography): DayReport {
+  const R = g.regions.length, O = g.owners.length;
+  return {
+    output: new Float64Array(R),
+    foodMet: new Float64Array(R).fill(1),
+    energyMet: new Float64Array(R).fill(1),
+    laneOpen: new Float64Array(g.lanes.length).fill(1),
+    network: new Int32Array(R).fill(-1),
+    exportAccess: new Float64Array(O).fill(1),
+    imports: new Float64Array(O * 2),
+    captures: [],
+    battles: [],
+    strikes: [],
+  };
+}

@@ -1,0 +1,111 @@
+import { type Params } from '../rules';
+import { KIND, SETTING, cell, type Geography, type Kind, type State } from '../world';
+import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
+import type { DayReport } from '../report';
+import { people, setting } from './shared';
+
+function foodScale(g: Geography, s: State, r: number, o: number) {
+  return Math.max(1, people(s, r)) * g.foodTargetDays[o];
+}
+function energyScale(g: Geography, s: State, r: number, o: number) {
+  return Math.max(1e-6, s.amount[cell(r, KIND.capacity)] * g.energyPerDollar[o] + people(s, r) * g.energyPerPerson[o]) * g.energyTargetDays[o];
+}
+
+export function flowLaws(g: Geography, s: State, P: Params, report: DayReport, rx: Reactions) {
+  const O = g.owners.length;
+  // Within each connected supply network of a nation, food and energy flow toward the regions with
+  // the fewest days of supply. A region cut off from the rest lives on what it holds.
+  const net = report.network;
+  supplyNetworks(g, s, report, net);
+  const R = g.regions.length;
+  const totStock = new Float64Array(R * 2), totScale = new Float64Array(R * 2);
+  for (let r = 0; r < R; r++) {
+    const c = net[r];
+    if (c < 0) continue;
+    const o = s.holder[r];
+    totStock[c * 2] += s.amount[cell(r, KIND.food)];
+    totScale[c * 2] += foodScale(g, s, r, o);
+    totStock[c * 2 + 1] += s.amount[cell(r, KIND.energy)];
+    totScale[c * 2 + 1] += energyScale(g, s, r, o);
+  }
+  for (let r = 0; r < R; r++) {
+    const c = net[r];
+    if (c < 0) continue;
+    const o = s.holder[r];
+    const limit = packLimit(LIMIT.network, c);
+    for (const [k, scale, j] of [[KIND.food, foodScale(g, s, r, o), 0], [KIND.energy, energyScale(g, s, r, o), 1]] as const) {
+      const fair = (totStock[c * 2 + j] / totScale[c * 2 + j]) * scale;
+      const rate = P.marketShare * (fair - s.amount[cell(r, k)]);
+      if (Math.abs(rate) < 1e-9) continue;
+      rx.begin(LAW.market, r, rate, limit);
+      rx.term(cell(r, k), 1);
+    }
+  }
+  // Imports: each nation buys what it does not make, plus enough to rebuild its stocks, and the
+  // cargo lands at its ports along whichever sea lanes are open.
+  const stockFood = new Float64Array(O), stockEnergy = new Float64Array(O), laneOpenSum = new Float64Array(O), laneCount = new Float64Array(O);
+  for (let r = 0; r < g.regions.length; r++) {
+    const o = s.holder[r];
+    if (o < 0 || g.regions[r].kind !== 'land') continue;
+    stockFood[o] += s.amount[cell(r, KIND.food)];
+    stockEnergy[o] += s.amount[cell(r, KIND.energy)];
+  }
+  for (const lane of g.lanes) {
+    if (lane.purpose !== 'import') continue;
+    const o = s.holder[lane.to];
+    if (o < 0) continue;
+    laneOpenSum[o] += report.laneOpen[lane.id];
+    laneCount[o]++;
+  }
+  for (const lane of g.lanes) {
+    if (lane.purpose !== 'import') continue;
+    const o = s.holder[lane.to];
+    if (o < 0 || g.owners[o].depth !== 'deep' || laneCount[o] === 0) continue;
+    if (setting(s, o, SETTING.tradeOpen) <= 0) continue;
+    const open = report.laneOpen[lane.id];
+    const wanted = (k: Kind) => {
+      const need = k === KIND.food ? g.needFood[o] : g.needEnergy[o];
+      const home = k === KIND.food ? g.homeFood[o] : g.homeEnergy[o];
+      const stock = k === KIND.food ? stockFood[o] : stockEnergy[o];
+      const target = need * (k === KIND.food ? g.foodTargetDays[o] : g.energyTargetDays[o]);
+      return Math.max(0, need - home + (target - stock) / P.restockDays);
+    };
+    const normal = (k: Kind) => Math.max(0, (k === KIND.food ? g.needFood[o] - g.homeFood[o] : g.needEnergy[o] - g.homeEnergy[o])) / laneCount[o];
+    for (const k of [KIND.food, KIND.energy] as const) {
+      const perLane = laneOpenSum[o] > 0 ? wanted(k) / laneOpenSum[o] : 0;
+      const rate = open * Math.min(perLane, normal(k) * P.laneHeadroom);
+      if (rate <= 0) continue;
+      const limit = open < 0.999 ? packLimit(LIMIT.lane, lane.id) : packLimit(LIMIT.stock, o);
+      rx.begin(LAW.import, lane.to, rate, limit);
+      rx.term(cell(lane.to, k), 1);
+      report.imports[o * 2 + (k === KIND.food ? 0 : 1)] += rate;
+    }
+  }
+}
+
+/**
+ * Label each land region with its supply network: the regions of the same nation it can reach over
+ * its own land and over coastal lanes that are mostly open. The label is the network's lowest region id.
+ */
+function supplyNetworks(g: Geography, s: State, report: DayReport, net: Int32Array) {
+  const R = g.regions.length;
+  const parent = new Int32Array(R);
+  for (let r = 0; r < R; r++) parent[r] = r;
+  const find = (x: number): number => {
+    while (parent[x] !== x) { parent[x] = parent[parent[x]]; x = parent[x]; }
+    return x;
+  };
+  const join = (a: number, b: number) => {
+    const ra = find(a), rb = find(b);
+    if (ra < rb) parent[rb] = ra; else if (rb < ra) parent[ra] = rb;
+  };
+  const supplied = (r: number) => g.regions[r].kind === 'land' && s.holder[r] >= 0 && s.amount[cell(r, KIND.people)] > 0;
+  for (const l of g.links) {
+    if (l.kind === 'land' && supplied(l.a) && supplied(l.b) && s.holder[l.a] === s.holder[l.b]) join(l.a, l.b);
+  }
+  for (const lane of g.lanes) {
+    if (lane.purpose === 'coastal' && report.laneOpen[lane.id] >= 0.5 && supplied(lane.from) && supplied(lane.to) &&
+      s.holder[lane.from] === s.holder[lane.to]) join(lane.from, lane.to);
+  }
+  for (let r = 0; r < R; r++) net[r] = supplied(r) ? find(r) : -1;
+}

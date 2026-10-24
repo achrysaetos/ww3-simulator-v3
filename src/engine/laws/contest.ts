@@ -1,0 +1,257 @@
+import { type Params } from '../rules';
+import { FORCE, FORCE_KINDS, KIND, cell, forceCell, type Geography, type State } from '../world';
+import type { Intent } from '../orders';
+import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
+import type { DayReport } from '../report';
+import { atWar, distanceKm, enemyForcesAt, enemyStrength, forceTotal, friendly, linkBetween, strengthOf } from './shared';
+
+/**
+ * A move intent carries committed forces along its path one region at a time. It advances at
+ * march speed through friendly land, sail speed at sea, and slowly while the next region is held
+ * by an enemy whose forces are still there.
+ */
+export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], rx: Reactions) {
+  const O = g.owners.length;
+  for (const it of intents) {
+    if (it.status !== 'moving' || it.at >= it.path.length - 1) continue;
+    const here = it.path[it.at], next = it.path[it.at + 1];
+    const atSea = g.regions[next].kind === 'sea' || g.regions[here].kind === 'sea';
+    let left = 0;
+    for (let f = 0; f < FORCE_KINDS; f++) left += Math.min(it.carry[f], s.amount[forceCell(g, here, it.owner, f as 0 | 1 | 2)]);
+    if (left <= 0) {
+      it.status = 'impossible';
+      it.reason = 'its forces were beaten back or lost';
+      continue;
+    }
+    const enemyThere = enemyStrength(g, s, P, next, it.owner) > 0;
+    const enemyHere = enemyStrength(g, s, P, here, it.owner) > 0;
+    if (enemyHere) continue; // pinned: fight where it stands first
+    const flying = it.carry[FORCE.troops] <= 0 && it.carry[FORCE.ships] <= 0;
+    const speed = flying ? P.flyKmPerDay : atSea ? P.sailKmPerDay : enemyThere ? P.contestedKmPerDay : P.marchKmPerDay;
+    it.progressKm += speed;
+    const link = linkBetween(g, here, next);
+    const km = link >= 0 ? g.links[link].km : 100;
+    if (it.progressKm < km) continue;
+    it.progressKm = 0;
+    // The group moves what it carries, less any losses where it stands. Troops cross water only
+    // as far as the ships moving with them can lift.
+    const present = (f: number) => Math.min(it.carry[f], s.amount[forceCell(g, here, it.owner, f as 0 | 1 | 2)]);
+    let liftShare = 1;
+    if (g.regions[next].kind === 'sea' && present(FORCE.troops) > 0) {
+      liftShare = Math.min(1, (present(FORCE.ships) * P.liftPerShip) / present(FORCE.troops));
+    }
+    // Ships stay at sea: on a landing they stop in the last sea zone and the group goes on without them.
+    const ashore = g.regions[next].kind !== 'sea';
+    rx.begin(LAW.move, next, 1, packLimit(LIMIT.order, it.id));
+    let moved = 0;
+    for (let f = 0; f < FORCE_KINDS; f++) {
+      const amount = f === FORCE.ships && ashore ? 0 : present(f) * (f === FORCE.troops ? liftShare : 1);
+      it.carry[f] = amount;
+      if (amount <= 0) continue;
+      moved += amount;
+      rx.term(forceCell(g, here, it.owner, f as 0 | 1 | 2), -amount);
+      rx.term(forceCell(g, next, it.owner, f as 0 | 1 | 2), amount);
+    }
+    // Readiness travels with the force: merge by weight at arrival.
+    const rFrom = here * O + it.owner, rTo = next * O + it.owner;
+    const wTo = forceTotal(g, s, next, it.owner);
+    if (moved + wTo > 0) s.readiness[rTo] = (s.readiness[rFrom] * moved + s.readiness[rTo] * wTo) / (moved + wTo);
+    it.at++;
+    if (moved <= 0) {
+      it.status = 'impossible';
+      it.reason = 'nothing left to move';
+      continue;
+    }
+    if (it.at >= it.path.length - 1) it.status = 'arrived';
+  }
+}
+
+/**
+ * Where forces of owners at war stand in the same region, each side loses a share of the other
+ * side's strength per day, spread over its forces in proportion. Defenders of their own land fight
+ * at a bonus. Sides are grouped by alliance with the region's holder.
+ */
+export function battleLaws(g: Geography, s: State, P: Params, report: DayReport, rx: Reactions) {
+  const O = g.owners.length;
+  const str = new Float64Array(O);
+  for (let r = 0; r < g.regions.length; r++) {
+    let present = 0;
+    for (let o = 0; o < O; o++) {
+      str[o] = strengthOf(g, s, P, r, o);
+      if (str[o] > 0) present++;
+    }
+    if (present < 2) continue;
+    let fighting = false;
+    for (let a = 0; a < O && !fighting; a++) for (let b = a + 1; b < O; b++) if (str[a] > 0 && str[b] > 0 && atWar(s, O, a, b)) { fighting = true; break; }
+    if (!fighting) continue;
+    const holder = s.holder[r];
+    if (holder >= 0) for (let o = 0; o < O; o++) if (str[o] > 0 && friendly(s, O, o, holder)) str[o] *= P.defenderBonus;
+    const sides: number[] = [];
+    let losses = 0;
+    for (let o = 0; o < O; o++) {
+      if (str[o] <= 0) continue;
+      let hostile = 0, worstEnemy = -1, worstStr = 0;
+      for (let b = 0; b < O; b++) if (b !== o && str[b] > 0 && atWar(s, O, o, b)) {
+        hostile += str[b];
+        if (str[b] > worstStr) { worstStr = str[b]; worstEnemy = b; }
+      }
+      if (hostile <= 0) continue;
+      sides.push(o);
+      const total = forceTotal(g, s, r, o);
+      // A side that is badly outmatched does not fight to the last man: it falls back, and with
+      // nowhere to go it surrenders.
+      if (str[o] < P.breakRatio * hostile) {
+        const to = fallBack(g, s, r, o);
+        rx.begin(LAW.battle, r, 1, packLimit(LIMIT.enemy, worstEnemy));
+        for (let f = 0; f < FORCE_KINDS; f++) {
+          const c = forceCell(g, r, o, f as 0 | 1 | 2);
+          if (s.amount[c] <= 0) continue;
+          rx.term(c, -s.amount[c]);
+          if (to >= 0) rx.term(forceCell(g, to, o, f as 0 | 1 | 2), s.amount[c]);
+        }
+        if (to < 0) losses += total;
+        continue;
+      }
+      const loss = Math.min(total, P.attrition * hostile);
+      losses += loss;
+      rx.begin(LAW.battle, r, loss, packLimit(LIMIT.enemy, worstEnemy));
+      for (let f = 0; f < FORCE_KINDS; f++) {
+        const c = forceCell(g, r, o, f as 0 | 1 | 2);
+        if (s.amount[c] > 0) rx.term(c, -s.amount[c] / total);
+      }
+    }
+    report.battles.push({ region: r, sides, losses });
+  }
+}
+
+/**
+ * Air wings strike a target from their base each day. Damage falls on enemy forces there, or on
+ * the region's output capacity and energy stocks where none stand. Enemy planes in and next to
+ * the target defend, and each side loses a share of the smaller air force.
+ */
+export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[], report: DayReport, rx: Reactions) {
+  const O = g.owners.length;
+  for (const it of intents) {
+    if (it.verb !== 'strike' || it.status !== 'striking') continue;
+    const base = it.path[0], target = it.path[1], o = it.owner;
+    const planes = Math.min(it.carry[FORCE.planes], s.amount[forceCell(g, base, o, FORCE.planes)]);
+    if (planes <= 0) { it.status = 'impossible'; it.reason = 'no planes left at the base'; continue; }
+    if (distanceKm(g, base, target) > P.airRangeKm) { it.status = 'impossible'; it.reason = 'the target is out of range'; continue; }
+    const holder = s.holder[target];
+    const enemyLand = holder >= 0 && atWar(s, O, o, holder);
+    const enemies = enemyForcesAt(g, s, target, o);
+    if (!enemyLand && enemies <= 0) { it.status = 'impossible'; it.reason = 'nothing hostile left there'; continue; }
+    const sortie = planes * g.quality[o] * s.readiness[base * O + o];
+    let defence = 0;
+    const defendFrom = (r: number, w: number) => {
+      for (let b = 0; b < O; b++) if (atWar(s, O, o, b)) defence += w * s.amount[forceCell(g, r, b, FORCE.planes)] * g.quality[b];
+    };
+    defendFrom(target, 1);
+    for (let k = g.adjStart[target]; k < g.adjStart[target + 1]; k++) {
+      const l = g.links[g.adjLink[k]];
+      defendFrom(l.a === target ? l.b : l.a, 0.5);
+    }
+    const why = packLimit(LIMIT.order, it.id);
+    const damage = P.strikePower * sortie * (sortie / (sortie + defence));
+    if (enemies > 0) {
+      rx.begin(LAW.strike, target, damage, why);
+      for (let b = 0; b < O; b++) {
+        if (!atWar(s, O, o, b)) continue;
+        for (let f = 0; f < FORCE_KINDS; f++) {
+          const c = forceCell(g, target, b, f as 0 | 1 | 2);
+          if (s.amount[c] > 0) rx.term(c, -s.amount[c] / enemies);
+        }
+      }
+    } else {
+      const exposed = s.amount[cell(target, KIND.capacity)] - P.strikeFloor * g.regions[target].output0;
+      const lost = exposed > 0 ? Math.min(1, (damage * P.strikeCapacityUsd) / exposed) : 0;
+      if (lost > 0) {
+        rx.begin(LAW.strike, target, lost, why);
+        rx.term(cell(target, KIND.capacity), -exposed);
+        rx.term(cell(target, KIND.energy), -s.amount[cell(target, KIND.energy)]);
+      }
+    }
+    if (defence > 0) {
+      const loss = P.airDefence * Math.min(sortie, defence);
+      rx.begin(LAW.strike, base, loss, packLimit(LIMIT.enemy, holder));
+      rx.term(forceCell(g, base, o, FORCE.planes), -1);
+    }
+    report.strikes.push({ from: base, to: target, owner: o, damage });
+  }
+}
+
+/** Where a beaten side retreats: the neighbouring region held by it or an ally with most of its own forces. */
+function fallBack(g: Geography, s: State, r: number, o: number): number {
+  const O = g.owners.length;
+  let best = -1, bestForces = -1;
+  for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
+    const l = g.links[g.adjLink[k]];
+    const v = l.a === r ? l.b : l.a;
+    const h = s.holder[v];
+    const safe = g.regions[v].kind === 'sea'
+      ? s.amount[forceCell(g, v, o, FORCE.ships)] > 0 && enemyHeld(g, s, v, o) === 0
+      : h >= 0 && friendly(s, O, o, h) && enemyHeld(g, s, v, o) === 0;
+    if (!safe) continue;
+    const mine = forceTotal(g, s, v, o);
+    if (mine > bestForces) { bestForces = mine; best = v; }
+  }
+  return best;
+}
+
+/** Raw enemy forces standing in a region, without weights: any at all makes it unsafe to retreat into. */
+function enemyHeld(g: Geography, s: State, r: number, o: number): number {
+  const O = g.owners.length;
+  let e = 0;
+  for (let b = 0; b < O; b++) if (b !== o && atWar(s, O, o, b)) e += forceTotal(g, s, r, b);
+  return e;
+}
+
+/**
+ * A land region changes hands when the holder's side has almost nothing left there and an enemy
+ * does. The new holder is the strongest enemy present; the cause is that enemy's move order.
+ */
+export function captures(g: Geography, s: State, P: Params, intents: Intent[], report: DayReport) {
+  const O = g.owners.length;
+  for (const b of report.battles) {
+    const r = b.region;
+    if (g.regions[r].kind !== 'land') continue;
+    const holder = s.holder[r];
+    let defend = 0, bestEnemy = -1, bestStr = 0;
+    for (let o = 0; o < O; o++) {
+      const st = strengthOf(g, s, P, r, o);
+      if (st <= 0) continue;
+      if (holder >= 0 && friendly(s, O, o, holder)) defend += st;
+      else if (holder < 0 || atWar(s, O, o, holder)) if (st > bestStr) { bestStr = st; bestEnemy = o; }
+    }
+    if (bestEnemy >= 0 && defend < P.captureRatio * bestStr) {
+      const order = intents.find((it) => it.owner === bestEnemy && it.path.includes(r))?.id ?? -1;
+      s.holder[r] = bestEnemy;
+      report.captures.push({ region: r, from: holder, to: bestEnemy, order });
+    }
+  }
+  // An empty enemy region is taken by walking in.
+  for (const it of intents) {
+    if (it.at < 0 || it.at >= it.path.length) continue;
+    const r = it.path[it.at];
+    const holder = s.holder[r];
+    if (g.regions[r].kind !== 'land' || holder < 0 || holder === it.owner || !atWar(s, O, it.owner, holder)) continue;
+    if (forceTotal(g, s, r, it.owner) <= 0) continue;
+    let defenders = 0;
+    for (let o = 0; o < O; o++) if (friendly(s, O, o, holder)) defenders += forceTotal(g, s, r, o);
+    if (defenders <= 0) {
+      s.holder[r] = it.owner;
+      report.captures.push({ region: r, from: holder, to: it.owner, order: it.id });
+    }
+  }
+}
+
+export function readinessDrift(g: Geography, s: State, P: Params) {
+  const O = g.owners.length;
+  for (let r = 0; r < g.regions.length; r++) {
+    const supplied = g.regions[r].kind === 'land' ? Math.min(1, s.amount[cell(r, KIND.energy)] > 0 ? 1 : 0.5) : 0.9;
+    for (let o = 0; o < O; o++) {
+      const i = r * O + o;
+      s.readiness[i] += (Math.min(0.9, 0.9 * supplied) - s.readiness[i]) / P.readinessTauDays;
+    }
+  }
+}

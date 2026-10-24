@@ -19,7 +19,7 @@
   canvas { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
   canvas.dragging { cursor: grabbing; }
   canvas.ordering { cursor: crosshair; }
-  #bar { position: fixed; top: 12px; left: 12px; display: flex; gap: 8px; align-items: center;
+  #bar { position: fixed; top: 12px; left: 12px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; max-width: calc(100vw - 24px);
     background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; box-shadow: 0 1px 6px rgba(0,0,0,0.06); }
   #date { font-weight: 600; min-width: 112px; font-variant-numeric: tabular-nums; }
   #bar button:focus-visible, #bar select:focus-visible, #panel .row:focus-visible, #ring button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
@@ -42,6 +42,15 @@
   #ring { position: fixed; display: none; gap: 6px; background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 6px; box-shadow: 0 2px 10px rgba(0,0,0,0.15); }
   #ring button { font: inherit; border: 1px solid var(--line); background: #fff; border-radius: 14px; padding: 4px 10px; cursor: pointer; }
   #ring button.danger { border-color: var(--accent); color: var(--accent); }
+  #help { position: fixed; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100vw - 32px));
+    background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; box-shadow: 0 6px 30px rgba(0,0,0,0.18); }
+  #help[hidden] { display: none; }
+  #help h2 { margin: 0 0 6px; font: 500 20px/1.25 "IBM Plex Serif", Georgia, serif; text-wrap: balance; }
+  #help p { margin: 0 0 8px; color: var(--muted); }
+  #help ul { margin: 0 0 12px; padding-left: 18px; display: grid; gap: 6px; }
+  #help .glyph { font-size: 11px; }
+  #help .close, #panel .close { position: absolute; top: 8px; right: 10px; border: 0; background: none; font-size: 16px; cursor: pointer; color: var(--muted); }
+  #help .act { font: inherit; border: 1px solid var(--ink); background: var(--ink); color: #fff; border-radius: 6px; padding: 5px 14px; cursor: pointer; }
   .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
   @media (max-width: 640px) { #panel { left: 12px; right: 12px; width: auto; top: auto; bottom: 12px; max-height: 50vh; } }
 </style>
@@ -59,6 +68,18 @@
 <div id="panel"></div>
 <div id="ring"></div>
 <div id="toasts"></div>
+<aside id="help" aria-label="How to play">
+  <button class="close" aria-label="Close">×</button>
+  <h2>1 January 2025. The world as it was.</h2>
+  <p>You are the will of one nation. Everything else runs on its own habits, and nothing happens unless someone makes it happen.</p>
+  <ul>
+    <li><b>Drag</b> your badges: armies <span class="glyph">●</span> take ground, fleets <span class="glyph">◆</span> blockade coasts, air wings <span class="glyph">▲</span> strike. Drop on your own ground to move.</li>
+    <li><b>Click</b> any region to see what your nation knows. Click a row to ask why it changed.</li>
+    <li><b>Space</b> runs and pauses the clock. The buttons set a day, a week or a month a second.</li>
+    <li>At war, peace is offered and accepted from any enemy region's panel.</li>
+  </ul>
+  <button class="act" id="help-go">Start</button>
+</aside>
 <script type="module" src="/src/ui/main.ts"></script>
 </body>
 </html>

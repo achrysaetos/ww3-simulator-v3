@@ -1,0 +1,57 @@
+import { type Params } from '../rules';
+import { FORCE, forceCell, type Geography, type State } from '../world';
+import type { DayReport } from '../report';
+import { atWar, friendly } from './shared';
+
+/**
+ * Per (sea zone, owner): the share of shipping to that owner a hostile navy denies there.
+ * denial = hostile / (hostile + escorts + floor). Only sea zones are computed.
+ */
+export function navalDenial(g: Geography, s: State, P: Params): Float64Array {
+  const R = g.regions.length, O = g.owners.length;
+  const out = new Float64Array(R * O);
+  const strength = new Float64Array(O);
+  for (let z = 0; z < R; z++) {
+    if (g.regions[z].kind !== 'sea') continue;
+    let any = false;
+    for (let o = 0; o < O; o++) {
+      const ships = s.amount[forceCell(g, z, o, FORCE.ships)] + 0.5 * s.amount[forceCell(g, z, o, FORCE.planes)];
+      strength[o] = ships * g.quality[o] * s.readiness[z * O + o];
+      if (strength[o] > 0) any = true;
+    }
+    if (!any) continue;
+    for (let o = 0; o < O; o++) {
+      let hostile = 0, escort = 0;
+      for (let b = 0; b < O; b++) {
+        if (strength[b] === 0) continue;
+        if (atWar(s, O, b, o)) hostile += strength[b];
+        else if (friendly(s, O, b, o)) escort += strength[b];
+      }
+      if (hostile > 0) out[z * O + o] = hostile / (hostile + escort + P.navalFloor);
+    }
+  }
+  return out;
+}
+
+/** Destination owner of a lane's cargo is the holder of the port it ends at. */
+export function lanesOpen(g: Geography, s: State, denial: Float64Array, report: DayReport) {
+  const O = g.owners.length;
+  const sum = new Float64Array(O), cnt = new Float64Array(O);
+  for (const lane of g.lanes) {
+    const o = s.holder[lane.to];
+    let open = 1;
+    if (o >= 0) for (const z of lane.via) open *= 1 - denial[z * O + o];
+    report.laneOpen[lane.id] = open;
+    if (lane.purpose === 'import' && o >= 0) { sum[o] += open; cnt[o]++; }
+  }
+  for (let o = 0; o < O; o++) report.exportAccess[o] = cnt[o] > 0 ? sum[o] / cnt[o] : 1;
+}
+
+/** The zone on a lane that denies the most, for the why-chain. */
+export function worstZone(g: Geography, s: State, laneId: number, denial: Float64Array): number {
+  const lane = g.lanes[laneId];
+  const o = s.holder[lane.to];
+  let best = -1, bd = 0;
+  for (const z of lane.via) if (denial[z * g.owners.length + o] > bd) { bd = denial[z * g.owners.length + o]; best = z; }
+  return best;
+}

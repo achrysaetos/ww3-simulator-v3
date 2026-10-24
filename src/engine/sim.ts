@@ -2,7 +2,9 @@
 
 import { defaultParams, type Params } from './rules';
 import { parseWorld, type RawWorld } from './snapshot';
-import { createCauses, createScratch, step, type Causes, type DayReport, type StepScratch } from './step';
+import { createCauses, type Causes } from './reactions';
+import type { DayReport } from './report';
+import { createScratch, step, type StepScratch } from './step';
 import { issue, type Intent, type Issued, type Order } from './orders';
 import { decide } from './habits';
 import { cellCount, cloneState, fingerprint, type World } from './world';

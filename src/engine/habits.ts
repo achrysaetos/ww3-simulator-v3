@@ -7,7 +7,7 @@
 
 import { estimate, sight } from './knowledge';
 import type { Params } from './rules';
-import type { DayReport } from './step';
+import type { DayReport } from './report';
 import type { Intent, Order } from './orders';
 import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, forceCell, type Geography, type State, type World } from './world';
 

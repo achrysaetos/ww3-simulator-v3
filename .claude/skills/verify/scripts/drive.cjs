@@ -29,6 +29,10 @@ const query = args[1] || 'play=CHN';
   await page.goto(`http://localhost:${PORT}/?${query}`);
   await page.waitForFunction(() => window.game && window.game.sim, null, { timeout: 30000 });
   log(`booted in ${Date.now() - t0} ms at ?${query}`);
+  if (await page.locator('#help').isVisible()) {
+    log('help card shown on boot; pressing Start');
+    await page.locator('#help-go').click();
+  }
   let n = 0;
   const shot = async (label) => { const f = path.join(dir, `${String(++n).padStart(2, '0')}-${label}.png`); await page.waitForTimeout(80); await page.screenshot({ path: f }); log(`screenshot ${f}`); };
   const game = (fn, ...a) => page.evaluate(fn, ...a);
@@ -44,7 +48,7 @@ const query = args[1] || 'play=CHN';
   let failed = false;
   try {
     if (!bootOnly) await require(recipe)({ page, game, shot, log, mouse });
-    else await shot('boot');
+    else { await shot('boot'); }
   } catch (e) {
     failed = true;
     log(`FAILED: ${e.message}`);

@@ -1,0 +1,185 @@
+import { KIND, KINDS, type Geography, type State } from './world';
+import type { StepScratch } from './step';
+
+/** Why a reaction ran at the rate it did: its single binding constraint. */
+export const LIMIT = {
+  none: 0,
+  capacity: 1, // index: region whose capacity bound
+  input: 2, // index: cell that ran short (rationed)
+  labour: 3, // index: region that lost people
+  exports: 4, // index: owner whose export lanes are cut
+  mood: 5, // index: region whose mood fell
+  lane: 6, // index: lane id
+  denied: 7, // index: sea zone where a hostile navy denies the lane
+  order: 8, // index: order id
+  enemy: 9, // index: owner fought against
+  hunger: 10, // index: region short of food
+  occupied: 11, // index: region held by a foreign power
+  war: 12, // index: owner at war
+  trend: 13, // index: owner whose sourced trend drives it
+  stock: 14, // index: owner refilling its stocks
+  network: 15, // index: supply network (its lowest region id)
+} as const;
+export type LimitKind = (typeof LIMIT)[keyof typeof LIMIT];
+export const packLimit = (kind: LimitKind, index: number) => kind * 0x1000000 + index;
+export const unpackLimit = (l: number) => ({ kind: Math.floor(l / 0x1000000) as LimitKind, index: l % 0x1000000 });
+
+export const LAW = {
+  produce: 0, farm: 1, mine: 2, eat: 3, spend: 4,
+  market: 5, homes: 6, import: 7,
+  people: 8, trend: 9, mood: 10,
+  move: 11, battle: 12, strike: 13,
+} as const;
+export type Law = (typeof LAW)[keyof typeof LAW];
+export const LAW_NAMES = ['production', 'farming', 'energy production', 'eating', 'government spending',
+  'supply network', 'household use', 'imports', 'births and deaths', 'growth trend', 'public mood',
+  'movement', 'battle', 'air strikes'] as const;
+
+/** Cells that may go negative: a treasury below zero is debt. */
+const mayGoNegative = (g: Geography, c: number) => c < g.regions.length * KINDS + g.owners.length * KINDS && c % KINDS === KIND.money;
+
+/** Daily reaction buffer, reused across days. */
+export class Reactions {
+  n = 0;
+  nTerms = 0;
+  law = new Uint8Array(1 << 15);
+  site = new Int32Array(1 << 15);
+  rate = new Float64Array(1 << 15);
+  /** The rate the law asked for before rationing. */
+  want = new Float64Array(1 << 15);
+  limit = new Float64Array(1 << 15);
+  termStart = new Int32Array((1 << 15) + 1);
+  termCell = new Int32Array(1 << 17);
+  termCoef = new Float64Array(1 << 17);
+
+  reset() {
+    this.n = 0;
+    this.nTerms = 0;
+  }
+
+  begin(law: Law, site: number, rate: number, limit: number) {
+    if (this.n + 1 >= this.law.length) this.growReactions();
+    const i = this.n++;
+    this.law[i] = law;
+    this.site[i] = site;
+    this.rate[i] = rate;
+    this.want[i] = rate;
+    this.limit[i] = limit;
+    this.termStart[i] = this.nTerms;
+    this.termStart[i + 1] = this.nTerms;
+    return i;
+  }
+
+  term(cellId: number, coef: number) {
+    if (this.nTerms + 1 >= this.termCell.length) this.growTerms();
+    this.termCell[this.nTerms] = cellId;
+    this.termCoef[this.nTerms] = coef;
+    this.nTerms++;
+    this.termStart[this.n] = this.nTerms;
+  }
+
+  private growReactions() {
+    const grow = <T extends Uint8Array | Int32Array | Float64Array>(a: T, n: number): T => {
+      const b = new (a.constructor as new (n: number) => T)(n);
+      b.set(a);
+      return b;
+    };
+    const n = this.law.length * 2;
+    this.law = grow(this.law, n);
+    this.site = grow(this.site, n);
+    this.rate = grow(this.rate, n);
+    this.want = grow(this.want, n);
+    this.limit = grow(this.limit, n);
+    this.termStart = grow(this.termStart, n + 1);
+  }
+
+  private growTerms() {
+    const n = this.termCell.length * 2;
+    const c = new Int32Array(n); c.set(this.termCell); this.termCell = c;
+    const k = new Float64Array(n); k.set(this.termCoef); this.termCoef = k;
+  }
+}
+
+/**
+ * The largest contributor to each cell's change on the last day it changed: the law, its site and its
+ * binding constraint. A why-chain follows these pointers.
+ */
+export interface Causes {
+  readonly law: Int8Array;
+  readonly site: Int32Array;
+  readonly limit: Float64Array;
+  readonly delta: Float64Array;
+  readonly day: Int32Array;
+}
+
+export function createCauses(cells: number): Causes {
+  return {
+    law: new Int8Array(cells).fill(-1),
+    site: new Int32Array(cells),
+    limit: new Float64Array(cells),
+    delta: new Float64Array(cells),
+    day: new Int32Array(cells).fill(-1),
+  };
+}
+
+/** Shared inputs are split in proportion: each reaction runs at the smallest share it gets of any input. */
+export function ration(g: Geography, s: State, sc: StepScratch) {
+  const { rx, demand, ratio } = sc;
+  for (let i = 0; i < rx.n; i++) {
+    const rate = rx.rate[i];
+    for (let t = rx.termStart[i]; t < rx.termStart[i + 1]; t++) {
+      const d = rate * rx.termCoef[t];
+      if (d < 0) demand[rx.termCell[t]] -= d;
+    }
+  }
+  for (let i = 0; i < rx.n; i++) {
+    let scale = 1, bind = -1;
+    const rate = rx.rate[i];
+    for (let t = rx.termStart[i]; t < rx.termStart[i + 1]; t++) {
+      const c = rx.termCell[t];
+      if (rate * rx.termCoef[t] >= 0 || mayGoNegative(g, c)) continue;
+      const dm = demand[c];
+      const avail = Math.max(0, s.amount[c]);
+      const r = dm > avail ? avail / dm : 1;
+      ratio[c] = r;
+      if (r < scale) { scale = r; bind = c; }
+    }
+    if (scale < 1) {
+      rx.rate[i] = rate * scale;
+      if (bind >= 0 && scale < 0.999) rx.limit[i] = packLimit(LIMIT.input, bind);
+    }
+  }
+}
+
+/** The one write path: every change to an amount goes through here and leaves its cause. */
+export function apply(g: Geography, s: State, sc: StepScratch, causes: Causes) {
+  const { rx, demand, ratio, causeMag } = sc;
+  const day = s.day;
+  for (let i = 0; i < rx.n; i++) {
+    const rate = rx.rate[i];
+    if (rate === 0) continue;
+    for (let t = rx.termStart[i]; t < rx.termStart[i + 1]; t++) {
+      const c = rx.termCell[t];
+      const d = rate * rx.termCoef[t];
+      s.amount[c] += d;
+      const mag = d < 0 ? -d : d;
+      if (mag > causeMag[c]) {
+        causeMag[c] = mag;
+        causes.law[c] = rx.law[i];
+        causes.site[c] = rx.site[i];
+        causes.limit[c] = rx.limit[i];
+        causes.delta[c] = d;
+        causes.day[c] = day;
+      }
+    }
+  }
+  for (let i = 0; i < rx.n; i++) {
+    for (let t = rx.termStart[i]; t < rx.termStart[i + 1]; t++) {
+      const c = rx.termCell[t];
+      demand[c] = 0;
+      ratio[c] = 1;
+      causeMag[c] = 0;
+      if (s.amount[c] < 0 && !mayGoNegative(g, c)) s.amount[c] = 0;
+    }
+  }
+}

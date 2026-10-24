@@ -34,6 +34,8 @@ node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/<reci
 
 `query` defaults to `play=CHN`. Use `play=TWN`, `play=JPN`, `play=KOR` or `play=PRK` to play another nation, or `play=-1` to watch with no fog.
 
+Every page opens with a help card (`#help`). The driver takes a screenshot of nothing before it, presses its `Start` button (`#help-go`) after boot and logs that, so recipes start on a clear map.
+
 A recipe is `module.exports = async ({ page, game, shot, log, mouse }) => {}`:
 
 - `game(fn)` runs `fn` in the page. Use it to call `window.game`.

@@ -1,7 +1,7 @@
 // Checks a simulated year against the real figures in the snapshot. Shared by tools/year.ts and tests.
 
 import type { Sim } from './sim';
-import type { DayReport } from './step';
+import type { DayReport } from './report';
 import { KIND, cell, moodOf } from './world';
 
 export interface YearRun {

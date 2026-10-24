@@ -1,7 +1,9 @@
 // Why did this change? Follow each cell's recorded cause until it reaches an order, a sourced trend
 // or something the asking nation cannot see. Every step is one plain sentence.
 
-import { LAW_NAMES, LIMIT, navalDenial, unpackLimit, worstZone, type Causes, type DayReport } from './step';
+import { LAW_NAMES, LIMIT, unpackLimit, type Causes } from './reactions';
+import type { DayReport } from './report';
+import { navalDenial, worstZone } from './laws/sea';
 import type { Params } from './rules';
 import { FORCE_KINDS, FORCE_NAMES, KINDS, KIND_NAMES, forceBase, type World } from './world';
 import type { Intent } from './orders';
