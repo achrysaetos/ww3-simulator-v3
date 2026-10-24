@@ -49,6 +49,7 @@ export const PARAM_DEFS = {
   attrition: p(0.015, 'guess', 'share of hostile strength inflicted as losses per day (Lanchester, linear); engaged units lose a few percent a day'),
   defenderBonus: p(1.5, 'guess', 'strength multiplier for forces defending their own land'),
   pinShare: p(0.2, 'guess', 'a moving group stops to fight where it stands only while enemies there have at least this share of its own strength'),
+  retreatLoss: p(0.1, 'guess', 'share of a beaten force lost as it falls back: the wounded, stragglers and abandoned kit (the first day of the Somme cost the British 57k of about 120k who attacked)'),
   breakRatio: p(0.4, 'guess', 'a side whose strength falls below this share of the enemy\'s in a battle falls back, or surrenders if it cannot'),
   captureRatio: p(0.08, 'guess', 'a region falls when its defenders drop below this share of the attackers'),
   shipWeight: p(1.0, 'guess', 'strength per ship crew member, relative to a soldier'),
@@ -82,7 +83,6 @@ export const PARAM_DEFS = {
   strikeKill: p(0.01, 'guess', 'share of a place\'s people killed for each whole of its normal capacity strikes wreck; below the firebombing of Tokyo in March 1945 (about 1.4% killed for 40% burnt), since modern strikes are aimed and cities warned'),
   strikeFloor: p(0.3, 'guess', 'share of a region\'s normal output capacity too dispersed for air strikes to reach'),
   airDefence: p(0.03, 'guess', 'share of the smaller air force lost per day where one strikes and the other defends'),
-  contestedKmPerDay: p(4, 'guess', 'km a force advances per day while fighting'),
 } satisfies Record<string, ParamDef>;
 
 export type ParamName = keyof typeof PARAM_DEFS;

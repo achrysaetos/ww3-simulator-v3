@@ -40,10 +40,12 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
     const enemyHere = enemyStrength(g, s, P, here, it.owner);
     if (enemyHere > 0 && enemyHere >= P.pinShare * group) continue; // pinned: it fights where it stands
     const flying = it.carry[FORCE.troops] <= 0 && it.carry[FORCE.ships] <= 0;
-    const speed = flying ? P.flyKmPerDay : atSea ? P.sailKmPerDay : enemyThere ? P.contestedKmPerDay : P.marchKmPerDay;
+    const speed = flying ? P.flyKmPerDay : atSea ? P.sailKmPerDay : P.marchKmPerDay;
     it.progressKm += speed;
     let reach = it.at + 1;
-    let km = hopKm(g, here, next);
+    // Links run centre to centre. Against enemies on land the fighting starts at the border, half
+    // way, and the battle there decides the rest.
+    let km = hopKm(g, here, next) * (enemyThere && !atSea && !flying ? 0.5 : 1);
     if (it.progressKm < km) continue;
     // A fast group covers several hops in a day, while the ground stays alike and nobody bars the
     // way: it stops at enemy forces and at enemy-held land, which it must take first.
@@ -130,8 +132,8 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
       if (hostile <= 0) continue;
       sides.push(o);
       const total = forceTotal(g, s, r, o);
-      // A side that is badly outmatched does not fight to the last man: it falls back, and with
-      // nowhere to go it surrenders.
+      // A side that is badly outmatched does not fight to the last man: it falls back, losing
+      // some of its forces on the way, and with nowhere to go it surrenders.
       if (str[o] < P.breakRatio * hostile) {
         const to = fallBack(g, s, r, o);
         rx.begin(LAW.battle, r, 1, packLimit(LIMIT.enemy, worstEnemy));
@@ -139,9 +141,9 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
           const c = forceCell(g, r, o, f as 0 | 1 | 2);
           if (s.amount[c] <= 0) continue;
           rx.term(c, -s.amount[c]);
-          if (to >= 0) rx.term(forceCell(g, to, o, f as 0 | 1 | 2), s.amount[c]);
+          if (to >= 0) rx.term(forceCell(g, to, o, f as 0 | 1 | 2), (1 - P.retreatLoss) * s.amount[c]);
         }
-        if (to < 0) losses += total;
+        losses += to < 0 ? total : P.retreatLoss * total;
         continue;
       }
       const loss = Math.min(total, P.attrition * hostile);

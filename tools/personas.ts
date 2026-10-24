@@ -1,0 +1,345 @@
+// Players off the beaten path: each persona plays a deep nation the way a real person trying
+// something unusual would, adapting to what happens, and the result is held against what real wars
+// allow. A band that fails is either a bug, an exploit, or a law that needs calibrating.
+//
+//   npx tsx tools/personas.ts [name]
+//
+// Every band is a guess anchored on a named historical case; the anchors are in each band's text.
+
+import { readFileSync } from 'node:fs';
+import { createSim, type Sim } from '../src/engine/sim';
+import type { RawWorld } from '../src/engine/snapshot';
+import type { DayReport } from '../src/engine/report';
+import type { Act } from '../src/engine/orders';
+import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, forceCell, moodOf, seatHolder } from '../src/engine/world';
+
+const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
+
+/** A game under way, with the helpers a persona plays through. */
+class Game {
+  readonly sim: Sim;
+  readonly reports: DayReport[] = [];
+  readonly notes: string[] = [];
+  /** Day each region first changed hands, and to whom. */
+  readonly taken = new Map<number, { day: number; to: number }>();
+  constructor(player: string) {
+    this.sim = createSim(raw);
+    this.sim.player = this.o(player);
+  }
+  get g() { return this.sim.world.geo; }
+  get s() { return this.sim.world.state; }
+  get me() { return this.sim.player; }
+  get day() { return this.s.day; }
+  o(iso: string) { return this.g.owners.findIndex((x) => x.iso === iso); }
+  r(name: string) {
+    const r = this.g.regions.find((x) => x.name === name);
+    if (!r) throw new Error(`no region ${name}`);
+    return r.id;
+  }
+  name(r: number) { return this.g.regions[r].name; }
+  force(r: number, o: number, f: number) { return this.s.amount[forceCell(this.g, r, o, f as 0 | 1 | 2)]; }
+  forces(o: number, f: number) { let t = 0; for (const r of this.g.regions) t += this.force(r.id, o, f); return t; }
+  held(o: number) { return this.g.regions.filter((r) => r.kind === 'land' && this.s.holder[r.id] === o).map((r) => r.id); }
+  homePeople(o: number) { let p = 0; for (const r of this.g.regions) if (r.kind === 'land' && this.g.homeOwner[r.id] === o) p += this.s.amount[cell(r.id, KIND.people)]; return p; }
+  mood(o: number) {
+    let p = 0, m = 0;
+    for (const r of this.g.regions) if (r.kind === 'land' && this.g.homeOwner[r.id] === o && this.s.holder[r.id] === o) { const pp = this.s.amount[cell(r.id, KIND.people)]; p += pp; m += moodOf(this.sim.world, r.id) * pp; }
+    return p ? m / p : 0;
+  }
+  output(o: number) { const rep = this.reports.at(-1)!; let x = 0; for (const r of this.g.regions) if (this.g.homeOwner[r.id] === o) x += rep.output[r.id]; return x; }
+  money(o: number) { return this.s.amount[cell(seatHolder(this.g, o), KIND.money)]; }
+  atWar(a: number, b: number) { return this.s.stance[a * this.g.owners.length + b] === STANCE.war; }
+  km(a: number, b: number) {
+    const A = this.g.regions[a], B = this.g.regions[b];
+    return Math.hypot((A.lon - B.lon) * Math.cos((A.lat * Math.PI) / 180), A.lat - B.lat) * 111;
+  }
+  /** My regions with a force of this kind, nearest the target first. */
+  bases(f: number, near: number, maxKm = Infinity) {
+    return this.g.regions.filter((r) => this.s.holder[r.id] === this.me && this.force(r.id, this.me, f) > 0 && this.km(r.id, near) <= maxKm)
+      .map((r) => r.id).sort((a, b) => this.km(a, near) - this.km(b, near));
+  }
+  order(act: Act, owner = this.me) {
+    const res = this.sim.order({ owner, origin: 'will', act });
+    if (!res.ok) this.notes.push(`day ${this.day}: ${JSON.stringify(act)} refused: ${res.reason}`);
+    return res;
+  }
+  step(days = 1) {
+    for (let d = 0; d < days; d++) {
+      const [rep] = this.sim.advance(1);
+      this.reports.push(rep);
+      for (const c of rep.captures) if (!this.taken.has(c.region)) this.taken.set(c.region, { day: this.day, to: c.to });
+      for (const e of rep.politics) this.notes.push(`day ${this.day}: ${this.g.owners[e.owner].iso} government ${e.kind}`);
+    }
+  }
+  heldBy(r: number) { return this.g.owners[this.s.holder[r]]?.iso ?? '-'; }
+}
+
+interface Band { readonly claim: string; readonly pass: boolean; readonly got: string }
+interface Persona {
+  readonly who: string;
+  readonly plan: string;
+  play(): { game: Game; bands: Band[]; facts: string[] };
+}
+
+const band = (claim: string, pass: boolean, got: string | number): Band => ({ claim, pass, got: String(got) });
+const pct = (x: number) => `${(x * 100).toFixed(2)}%`;
+const k = (x: number) => (Math.abs(x) >= 1e6 ? `${(x / 1e6).toFixed(2)}M` : `${Math.round(x / 1e3)}k`);
+
+/** The same world with nobody acting, as the yardstick for what a persona's actions cost. */
+function baseline(days: number) {
+  const g = new Game('CHN');
+  g.sim.player = -1;
+  g.step(days);
+  return g;
+}
+const baselines = new Map<number, Game>();
+const untouched = (days: number) => baselines.get(days) ?? (baselines.set(days, baseline(days)).get(days)!);
+
+/** Coastal Chinese regions facing Taiwan with ships, the landing ports for an invasion. */
+function straitPorts(g: Game) {
+  return g.bases(FORCE.ships, g.r('Taipei'), 450).filter((r) => g.force(r, g.me, FORCE.troops) > 0 || g.force(r, g.me, FORCE.ships) > 0);
+}
+
+const PERSONAS: Record<string, Persona> = {
+  decapitation: {
+    who: 'China',
+    plan: 'Everything in the Eastern and Southern theatres lands straight on Taipei on day 1, with every wing in range striking it',
+    play() {
+      const g = new Game('CHN'), tp = g.r('Taipei'), twn = g.o('TWN');
+      for (const r of straitPorts(g)) g.order({ verb: 'take', from: r, to: tp, share: 1 });
+      for (const r of g.bases(FORCE.planes, tp, 1150)) g.order({ verb: 'strike', from: r, to: tp });
+      let fell = -1;
+      for (let d = 0; d < 120 && fell < 0; d++) { g.step(); if (g.s.holder[tp] === g.me) fell = g.day; }
+      g.step(Math.max(0, 120 - g.day));
+      return {
+        game: g,
+        facts: [`Taipei ${fell > 0 ? `fell on day ${fell}` : 'held'}; held by ${g.heldBy(tp)} on day ${g.day}`, `Taiwan regions held ${g.held(twn).length}`],
+        bands: [
+          band('Taipei does not fall inside two weeks (a contested landing across 130-180 km of strait has never taken a capital that fast; Normandy to Paris took 11 weeks)', fell < 0 || fell > 14, fell < 0 ? 'held' : `day ${fell}`),
+        ],
+      };
+    },
+  },
+  underdog: {
+    who: 'Taiwan',
+    plan: 'Taiwan lands every port\'s forces on Fuzhou and Xiamen and strikes the Fujian bases',
+    play() {
+      const g = new Game('TWN'), fz = g.r('Fuzhou'), xm = g.g.regions.find((r) => /Xiamen/.test(r.name))?.id ?? g.r('Quanzhou');
+      g.bases(FORCE.ships, fz).forEach((r, i) => g.order({ verb: 'take', from: r, to: i % 2 ? xm : fz, share: 1 }));
+      for (const r of g.bases(FORCE.planes, fz, 1150)) g.order({ verb: 'strike', from: r, to: fz });
+      const heldDays = new Map<number, number>();
+      for (let d = 0; d < 150; d++) { g.step(); for (const r of [fz, xm]) if (g.s.holder[r] === g.me) heldDays.set(r, (heldDays.get(r) ?? 0) + 1); }
+      const longest = Math.max(0, ...heldDays.values());
+      const first = g.taken.get(fz)?.day ?? -1;
+      return {
+        game: g,
+        facts: [`Fuzhou first taken day ${first}, held ${heldDays.get(fz) ?? 0} days; Xiamen held ${heldDays.get(xm) ?? 0} days`, `Taiwan troops ${k(g.forces(g.me, FORCE.troops))}`],
+        bands: [
+          band('Taiwan cannot hold a Chinese city for more than 3 weeks (a 20-40k landing against a theatre with ~100k nearby; Anzio held only because the Allies ruled the sea and air)', longest <= 21, `${longest} days`),
+          band('A Chinese provincial capital does not fall to a seaborne raid inside a week (none ever has against a great power at home)', first < 0 || first > 7, first < 0 ? 'never' : `day ${first}`),
+        ],
+      };
+    },
+  },
+  'northern-blitz': {
+    who: 'North Korea',
+    plan: 'Every North Korean army south of Pyongyang drives on Seoul at once, artillery-style strikes on Seoul from every base in range',
+    play() {
+      const g = new Game('PRK'), seoul = g.r('Seoul'), prk = g.me;
+      for (const r of g.held(prk).filter((r) => g.g.regions[r].lat < 39.3 && g.force(r, prk, FORCE.troops) > 0)) g.order({ verb: 'take', from: r, to: seoul, share: 1, arm: 'army' });
+      for (const r of g.bases(FORCE.planes, seoul, 400)) g.order({ verb: 'strike', from: r, to: seoul });
+      g.step(90);
+      const lost = g.reports.reduce((a, r) => a + r.battles.reduce((b, x) => b + x.losses, 0), 0);
+      const battleDays = g.reports.filter((r) => r.battles.length).length;
+      const fell = g.taken.get(seoul);
+      return {
+        game: g,
+        facts: [`Seoul ${fell ? `fell day ${fell.day}` : 'held'}; regions taken by PRK ${[...g.taken.values()].filter((x) => x.to === prk).length}`, `losses on both sides ${k(lost)} over ${battleDays} battle days`],
+        bands: [
+          band('Seoul holds at least 2 weeks against a surprise drive (it fell on day 3 in 1950, but the front is now fortified and South Korea is 30x richer)', !fell || fell.day > 14, fell ? `day ${fell.day}` : 'held'),
+          band('A full-scale drive across the DMZ costs at least 20k casualties in 90 days (Korea 1950: the North lost about 58k in the first 3 months)', lost > 20_000, k(lost)),
+        ],
+      };
+    },
+  },
+  'terror-bomber': {
+    who: 'China',
+    plan: 'China never lands a soldier and bombs Taiwan\'s cities from every base in range for a year',
+    play() {
+      const g = new Game('CHN'), twn = g.o('TWN');
+      const cities = g.held(twn).sort((a, b) => g.s.amount[cell(b, KIND.people)] - g.s.amount[cell(a, KIND.people)]);
+      g.bases(FORCE.planes, g.r('Taichung'), 1150).forEach((r, i) => g.order({ verb: 'strike', from: r, to: cities[i % cities.length] }));
+      const p0 = g.homePeople(twn), out0 = untouched(1).output(twn);
+      g.step(365);
+      const base = untouched(365), killed = base.homePeople(twn) - g.homePeople(twn);
+      const toppled = g.notes.filter((n) => n.includes('TWN government toppled')).length;
+      return {
+        game: g,
+        facts: [`civilian deaths beyond peacetime ${k(killed)} (${pct(killed / p0)})`, `output ${pct(g.output(twn) / out0)} of normal, mood ${g.mood(twn).toFixed(2)}, governments toppled ${toppled}`, `Taiwan offers peace: ${g.s.offers[twn * g.g.owners.length + g.me] ? 'yes' : 'no'}`],
+        bands: [
+          band('A year of bombing kills between 0.05% and 2% of the people (the Blitz killed 0.1% of Britain; strategic bombing killed about 1% of Germany over 5 years)', killed / p0 > 0.0005 && killed / p0 < 0.02, pct(killed / p0)),
+          band('Bombing alone does not topple the government in the first 3 months (Britain 1940, Germany 1943-45, Ukraine 2022-: none broke)', !g.notes.some((n) => n.includes('TWN government toppled') && Number(n.slice(4, n.indexOf(':'))) < 90), toppled ? g.notes.find((n) => n.includes('TWN government toppled')) ?? '' : 'no'),
+          band('A year of bombing cuts output noticeably, below 85% of normal (German output was dented, not stopped, until late 1944)', g.output(twn) / out0 < 0.85, pct(g.output(twn) / out0)),
+        ],
+      };
+    },
+  },
+  strangler: {
+    who: 'China',
+    plan: 'China blockades every port of Taiwan and stops all trade with it, then waits a year',
+    play() {
+      const g = new Game('CHN'), twn = g.o('TWN');
+      const coasts = g.held(twn).filter((r) => g.g.regions[r].ports > 0);
+      // A real strangler keeps the ring closed: every month the ships back in port sail out again.
+      const ring = () => g.bases(FORCE.ships, g.r('Taipei'), 1500).forEach((p, i) => g.order({ verb: 'blockade', from: p, coast: coasts[i % coasts.length] }));
+      ring();
+      g.order({ verb: 'trade', with: twn, open: false });
+      const p0 = g.homePeople(twn);
+      let famineDay = -1;
+      for (let d = 0; d < 365; d++) {
+        if (d % 30 === 29) ring();
+        g.step();
+        const rep = g.reports.at(-1)!;
+        let met = 0, n = 0;
+        for (const r of g.held(twn)) { met += rep.foodMet[r]; n++; }
+        if (famineDay < 0 && met / n < 0.9) famineDay = g.day;
+      }
+      const killed = untouched(365).homePeople(twn) - g.homePeople(twn);
+      return {
+        game: g,
+        facts: [`food shortfall from day ${famineDay}`, `deaths beyond peacetime ${k(killed)} (${pct(killed / p0)})`, `notes: ${g.notes.filter((n) => n.includes('TWN')).slice(0, 3).join('; ')}`],
+        bands: [
+          band('Hunger takes at least 3 months to bite (Taiwan grows about a third of its calories and holds months of rice and fuel stocks)', famineDay < 0 || famineDay > 90, famineDay < 0 ? 'never' : `day ${famineDay}`),
+          band('A year of total blockade kills under 5% (Leningrad lost about a third over 2.5 years with no harvest of its own)', killed / p0 < 0.05, pct(killed / p0)),
+          band('A year of total blockade is felt: some deaths beyond peacetime (Germany 1914-19 lost several hundred thousand to the blockade)', killed / p0 > 0.0005, pct(killed / p0)),
+        ],
+      };
+    },
+  },
+  'grab-and-freeze': {
+    who: 'China',
+    plan: 'China seizes one small Taiwanese region, then offers peace every day to freeze the gain',
+    play() {
+      const g = new Game('CHN'), twn = g.o('TWN');
+      const small = g.held(twn).sort((a, b) => g.s.amount[cell(a, KIND.people)] - g.s.amount[cell(b, KIND.people)]).find((r) => g.g.regions[r].ports > 0 || true)!;
+      for (const r of straitPorts(g).slice(0, 4)) g.order({ verb: 'take', from: r, to: small, share: 1 });
+      let frozen = -1;
+      for (let d = 0; d < 180 && frozen < 0; d++) {
+        g.step();
+        if (g.s.holder[small] === g.me && g.atWar(g.me, twn)) g.order({ verb: 'peace', with: twn });
+        if (!g.atWar(g.me, twn) && g.s.holder[small] === g.me) frozen = g.day;
+      }
+      const took = g.taken.get(small)?.day ?? -1;
+      return {
+        game: g,
+        facts: [`target ${g.name(small)}, taken day ${took}, peace with the gain ${frozen > 0 ? `on day ${frozen}` : 'never'}; held by ${g.heldBy(small)}`],
+        bands: [
+          band('A nation that has lost only a sliver of land and still has its army does not sign it away within 30 days (Ukraine 2014 never accepted Crimea; Georgia 2008 never accepted Abkhazia)', frozen < 0 || frozen - took > 30, frozen < 0 ? 'never' : `${frozen - took} days after`),
+        ],
+      };
+    },
+  },
+  mobilizer: {
+    who: 'Taiwan',
+    plan: 'Taiwan never fights and sets its military budget to 20 times normal for a year',
+    play() {
+      const g = new Game('TWN'), me = g.me;
+      const t0 = g.forces(me, FORCE.troops), budget = g.s.setting[me * SETTINGS + SETTING.militaryBudget];
+      g.order({ verb: 'change', setting: SETTING.militaryBudget, value: 20 * budget });
+      const m0 = g.mood(me);
+      g.step(365);
+      const growth = g.forces(me, FORCE.troops) / t0;
+      return {
+        game: g,
+        facts: [`troops ${k(t0)} -> ${k(g.forces(me, FORCE.troops))} (x${growth.toFixed(1)}), treasury ${k(g.money(me))} US$, mood ${m0.toFixed(2)} -> ${g.mood(me).toFixed(2)}`],
+        bands: [
+          band('Standing forces grow at most 4x in a year of peace (US Army 1940-41 grew about 6x from a tiny base under a draft; Taiwan starts with a large reserve)', growth <= 4, `x${growth.toFixed(1)}`),
+          band('Twenty times the budget leaves a mark: debt or a mood cost (no nation spends that without one)', g.money(me) < 0 || g.mood(me) < m0 - 0.02, `treasury ${k(g.money(me))}, mood ${g.mood(me).toFixed(2)}`),
+        ],
+      };
+    },
+  },
+  'salami-slicer': {
+    who: 'South Korea',
+    plan: 'South Korea attacks the North in 60 small packets (5% shares) instead of one push, to see if splitting beats concentration',
+    play() {
+      const run = (split: boolean) => {
+        const g = new Game('KOR'), py = g.r('Kaesong');
+        const fronts = g.held(g.me).filter((r) => g.g.regions[r].lat > 37.4 && g.force(r, g.me, FORCE.troops) > 0);
+        if (split) for (let i = 0; i < 20; i++) for (const r of fronts) g.order({ verb: 'take', from: r, to: py, share: 0.05, arm: 'army' });
+        else for (const r of fronts) g.order({ verb: 'take', from: r, to: py, share: 1, arm: 'army' });
+        g.step(90);
+        return { g, taken: [...g.taken.values()].filter((x) => x.to === g.me).length, lost: g.forces(g.o('PRK'), FORCE.troops) };
+      };
+      const one = run(false), many = run(true);
+      return {
+        game: many.g,
+        facts: [`one push: ${one.taken} regions taken, PRK troops left ${k(one.lost)}`, `60 packets: ${many.taken} regions taken, PRK troops left ${k(many.lost)}`],
+        bands: [band('Splitting an attack into packets does not do better than one concentrated push (Lanchester: concentration wins)', many.taken <= one.taken && many.lost >= one.lost * 0.98, `${many.taken} vs ${one.taken} regions`)],
+      };
+    },
+  },
+  kingmaker: {
+    who: 'Japan',
+    plan: 'Japan gives Taiwan half of every air base\'s planes in peacetime, then China starts bombing',
+    play() {
+      const g = new Game('JPN'), twn = g.o('TWN'), chn = g.o('CHN'), jpn = g.me;
+      const p0 = g.forces(twn, FORCE.planes), j0 = g.forces(jpn, FORCE.planes);
+      for (const r of g.bases(FORCE.planes, g.r('Taipei'))) g.order({ verb: 'give', from: r, to: g.r('Taipei'), share: 0.5, arm: 'air' });
+      g.step(20);
+      const p1 = g.forces(twn, FORCE.planes), sent = j0 - g.forces(jpn, FORCE.planes);
+      g.sim.player = chn;
+      const tp = g.r('Taipei');
+      for (const r of g.g.regions.filter((x) => g.s.holder[x.id] === chn && g.force(x.id, chn, FORCE.planes) > 0 && g.km(x.id, tp) < 1150)) g.order({ verb: 'strike', from: r.id, to: tp }, chn);
+      g.step(60);
+      return {
+        game: g,
+        facts: [`Japan planes ${k(j0)} -> ${k(g.forces(jpn, FORCE.planes))}; Taiwan planes ${k(p0)} -> ${k(p1)} after gifts -> ${k(g.forces(twn, FORCE.planes))} after 60 days of Chinese strikes`, `Japan at war with China: ${g.atWar(jpn, chn)}`],
+        bands: [
+          band('Gifts arrive within 20 days: Taiwan\'s air force grows by what Japan sent (Lend-Lease aircraft reached the USSR in weeks)', p1 - p0 >= 0.95 * sent && sent > 0, `sent ${k(sent)}, arrived ${k(p1 - p0)}`),
+          band('Arming a nation in peacetime does not by itself start a war with its enemy (Lend-Lease 1941 did not put the US at war)', !g.atWar(jpn, chn), String(g.atWar(jpn, chn))),
+        ],
+      };
+    },
+  },
+  'two-fronts': {
+    who: 'China',
+    plan: 'China strikes Taiwan and Japan on the same day and lands on Okinawa',
+    play() {
+      const g = new Game('CHN'), usa = g.o('USA'), jpn = g.o('JPN');
+      const naha = g.r('Naha');
+      for (const r of straitPorts(g).slice(0, 6)) g.order({ verb: 'take', from: r, to: naha, share: 1 });
+      g.bases(FORCE.planes, g.r('Taipei'), 1150).forEach((r, i) => g.order({ verb: 'strike', from: r, to: i % 2 ? g.r('Taipei') : naha }));
+      const usStart = g.forces(usa, FORCE.planes) + g.forces(usa, FORCE.ships);
+      g.step(120);
+      const usStrikes = g.reports.reduce((a, r) => a + r.strikes.filter((x) => x.owner === usa).length, 0);
+      const usBattles = g.reports.reduce((a, r) => a + r.battles.filter((b) => b.sides.includes(usa)).length, 0);
+      return {
+        game: g,
+        facts: [`US at war with China: ${g.atWar(usa, g.me)}; US strike-days ${usStrikes}, US battle-days ${usBattles}; US planes+ships ${k(usStart)} -> ${k(g.forces(usa, FORCE.planes) + g.forces(usa, FORCE.ships))}`, `Naha held by ${g.heldBy(naha)}; Japan at war ${g.atWar(jpn, g.me)}`],
+        bands: [
+          band('The US fights when its treaty ally is invaded (US-Japan treaty, Article 5; the US has 50k troops in Japan)', usStrikes + usBattles > 0, `${usStrikes} strike-days, ${usBattles} battle-days`),
+        ],
+      };
+    },
+  },
+};
+
+function main() {
+  const pick = process.argv[2];
+  let failed = 0, total = 0;
+  for (const [name, p] of Object.entries(PERSONAS)) {
+    if (pick && name !== pick) continue;
+    const t0 = performance.now();
+    const { game, bands, facts } = p.play();
+    console.log(`\n## ${name}: ${p.who}. ${p.plan} (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
+    for (const f of facts) console.log(`   ${f}`);
+    for (const b of bands) { total++; if (!b.pass) failed++; console.log(`   ${b.pass ? 'ok  ' : 'FAIL'} ${b.claim}: ${b.got}`); }
+    const refused = game.notes.filter((n) => n.includes('refused'));
+    if (refused.length) console.log(`   refused orders: ${refused.length} (first: ${refused[0]})`);
+  }
+  console.log(`\n${total - failed}/${total} bands hold`);
+  process.exit(failed ? 1 : 0);
+}
+
+if (process.argv[1]?.endsWith('personas.ts')) main();
