@@ -1,5 +1,5 @@
 import { type Params } from '../rules';
-import { KIND, SETTING, cell, seatHolder, type Geography, type State } from '../world';
+import { FORCE_KINDS, KIND, SETTING, cell, forceCell, seatHolder, type Geography, type State } from '../world';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { moodPer, people, setting } from './shared';
@@ -46,9 +46,41 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
   }
   void prev;
   for (let o = 0; o < g.owners.length; o++) {
-    const spend = g.spend0[o] + (setting(s, o, SETTING.militaryBudget) - (g.owners[o].facts.militaryUsd?.value ?? 0) / 365);
-    if (spend <= 0) continue;
-    rx.begin(LAW.spend, seatHolder(g, o), spend, packLimit(LIMIT.trend, o));
-    rx.term(cell(seatHolder(g, o), KIND.money), -1);
+    const extra = setting(s, o, SETTING.militaryBudget) - (g.owners[o].facts.militaryUsd?.value ?? 0) / 365;
+    const spend = g.spend0[o] + Math.min(0, extra);
+    if (spend > 0) {
+      rx.begin(LAW.spend, seatHolder(g, o), spend, packLimit(LIMIT.trend, o));
+      rx.term(cell(seatHolder(g, o), KIND.money), -1);
+    }
+    if (extra > 0) raiseForces(g, s, P, o, extra, rx);
+  }
+}
+
+/**
+ * Military spending above the snapshot's budget raises new forces, in the services' current
+ * proportions, where each service already stands at home. Growth per day is capped: soldiers
+ * take months to train and ships and aircraft years to build, whatever the budget.
+ */
+function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number, rx: Reactions) {
+  const cost = [P.troopCostUsd, P.shipCostUsd, P.planeCostUsd];
+  const total = [0, 0, 0];
+  for (let r = 0; r < g.regions.length; r++) {
+    if (s.holder[r] !== o || g.homeOwner[r] !== o) continue;
+    for (let f = 0; f < FORCE_KINDS; f++) total[f] += s.amount[forceCell(g, r, o, f as 0 | 1 | 2)];
+  }
+  const people = total[0] + total[1] + total[2];
+  if (people <= 0) return;
+  // Dollars per new person, at the current mix of services.
+  const perPerson = (total[0] * cost[0] + total[1] * cost[1] + total[2] * cost[2]) / people;
+  const capped = P.mobilisePerDay * people * perPerson;
+  const rate = Math.min(extra, capped);
+  rx.begin(LAW.build, seatHolder(g, o), rate, rate < extra ? packLimit(LIMIT.training, o) : packLimit(LIMIT.budget, o));
+  rx.term(cell(seatHolder(g, o), KIND.money), -1);
+  for (let r = 0; r < g.regions.length; r++) {
+    if (s.holder[r] !== o || g.homeOwner[r] !== o) continue;
+    for (let f = 0; f < FORCE_KINDS; f++) {
+      const here = s.amount[forceCell(g, r, o, f as 0 | 1 | 2)];
+      if (here > 0) rx.term(forceCell(g, r, o, f as 0 | 1 | 2), here / people / perPerson);
+    }
   }
 }

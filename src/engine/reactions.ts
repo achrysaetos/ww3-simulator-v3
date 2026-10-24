@@ -19,6 +19,8 @@ export const LIMIT = {
   trend: 13, // index: owner whose sourced trend drives it
   stock: 14, // index: owner refilling its stocks
   network: 15, // index: supply network (its lowest region id)
+  budget: 16, // index: owner whose military budget is above its peacetime level
+  training: 17, // index: owner that cannot raise forces any faster
 } as const;
 export type LimitKind = (typeof LIMIT)[keyof typeof LIMIT];
 export const packLimit = (kind: LimitKind, index: number) => kind * 0x1000000 + index;
@@ -29,12 +31,13 @@ export const LAW = {
   market: 5, homes: 6, import: 7,
   people: 8, trend: 9, mood: 10,
   move: 11, battle: 12, strike: 13,
-  uprising: 14, flight: 15, rebuild: 16,
+  uprising: 14, flight: 15, rebuild: 16, build: 17,
 } as const;
 export type Law = (typeof LAW)[keyof typeof LAW];
 export const LAW_NAMES = ['production', 'farming', 'energy production', 'eating', 'government spending',
   'supply network', 'household use', 'imports', 'births and deaths', 'growth trend', 'public mood',
-  'movement', 'battle', 'air strikes', 'uprising', 'people fleeing', 'rebuilding'] as const;
+  'movement', 'battle', 'air strikes', 'uprising', 'people fleeing', 'rebuilding',
+  'raising forces'] as const;
 
 /** Cells that may go negative: a treasury below zero is debt. */
 const mayGoNegative = (g: Geography, c: number) => c < g.regions.length * KINDS + g.owners.length * KINDS && c % KINDS === KIND.money;

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
 import type { RawWorld } from '../src/engine/snapshot';
-import { FORCE, KIND, STANCE, cell, forceCell } from '../src/engine/world';
+import { FORCE, KIND, SETTING, STANCE, cell, forceCell } from '../src/engine/world';
 
 const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 
@@ -119,5 +119,29 @@ describe('people under fire', () => {
     const left = s.amount[cell(r, KIND.people)] / gg.regions[r].people0;
     expect(left).toBeLessThan(0.9);
     expect(left).toBeGreaterThan(0.39);
+  }, 30_000);
+});
+
+describe('a war budget', () => {
+  it('raises new forces at home, no faster than a nation can train them', () => {
+    const { sim, chn } = china();
+    const gg = sim.world.geo, s = sim.world.state;
+    const forces = () => gg.regions.reduce((a, r) => a + [0, 1, 2].reduce((b, f) => b + s.amount[forceCell(gg, r.id, chn, f as 0 | 1 | 2)], 0), 0);
+    const start = forces();
+    const base = gg.owners[chn].facts.militaryUsd!.value / 365;
+    sim.order({ owner: chn, origin: 'will', act: { verb: 'change', setting: SETTING.militaryBudget, value: base * 3 } });
+    sim.advance(30);
+    const grown = forces() / start - 1;
+    expect(grown).toBeGreaterThan(0.01);
+    expect(grown).toBeLessThan(30 * 0.001 * 1.05);
+  }, 30_000);
+
+  it('raises nothing at the peacetime budget', () => {
+    const { sim, chn } = china();
+    const gg = sim.world.geo, s = sim.world.state;
+    const forces = () => gg.regions.reduce((a, r) => a + [0, 1, 2].reduce((b, f) => b + s.amount[forceCell(gg, r.id, chn, f as 0 | 1 | 2)], 0), 0);
+    const start = forces();
+    sim.advance(30);
+    expect(forces()).toBeCloseTo(start, 0);
   }, 30_000);
 });

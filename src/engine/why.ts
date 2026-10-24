@@ -89,6 +89,12 @@ export function why(w: World, P: Params, causes: Causes, report: DayReport, inte
       case LIMIT.trend:
         steps.push({ text: `This follows ${g.owners[lim.index]?.name ?? 'the nation'}'s real trend (sourced).` });
         break;
+      case LIMIT.budget:
+        steps.push({ text: `${g.owners[lim.index].name} has raised its military budget above peacetime.` });
+        break;
+      case LIMIT.training:
+        steps.push({ text: `${g.owners[lim.index].name} cannot train and equip forces any faster, whatever it spends.` });
+        break;
       case LIMIT.stock:
         steps.push({ text: `${g.owners[lim.index].name} is buying abroad to cover what it does not make and to keep its stocks full.` });
         break;
