@@ -12,6 +12,11 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('why:', whyText);
   assert(whyText.length > 10, 'why-chain opens under the clicked row');
   await shot('why-open');
+  assert(/Treasury|National debt/.test(own), 'own region panel shows the treasury');
+  await page.locator('#panel .row', { hasText: /Treasury|National debt/ }).click();
+  const moneyWhy = await page.locator('#panel .why').innerText();
+  log('treasury why:', moneyWhy);
+  assert(moneyWhy.length > 10, 'the treasury row explains itself');
   await mouse.click(await game(() => window.game.screenPoint('Taipei')));
   const foreign = await game(() => window.game.panelText());
   log('foreign panel:', foreign.replace(/\n/g, ' | '));

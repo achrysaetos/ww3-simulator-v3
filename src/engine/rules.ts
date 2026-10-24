@@ -25,6 +25,11 @@ export const PARAM_DEFS = {
   moodWork_: p(0.3, 'guess', 'mood lost per unit of lost output'),
   moodOccupied: p(0.25, 'guess', 'mood lost when the region is held by a foreign power'),
   moodWar: p(0.05, 'guess', 'mood lost while the nation is at war'),
+  moodTax: p(0.25, 'guess', 'mood lost per unit of tax rate above the snapshot rate, relative to it: doubling taxes costs 0.25'),
+  interestRate: p(0.04, 'guess', 'yearly interest on new government debt, near 2025 ten-year yields'),
+  riskPremium: p(0.05, 'guess', 'extra yearly interest per year of output owed, as lenders grow wary'),
+  debtTolerance: p(0.25, 'guess', 'years of output a nation can borrow before it prints money to pay'),
+  moodDebt: p(0.5, 'guess', 'mood lost per year of output owed beyond what lenders take, as printed money raises prices'),
   readinessTauDays: p(20, 'guess', 'days for readiness to recover toward its supplied level'),
 
   // Flow

@@ -1,8 +1,8 @@
 import { type Params } from '../rules';
-import { KIND, cell, type Geography, type State } from '../world';
+import { KIND, SETTING, cell, type Geography, type State } from '../world';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
-import { inNationAtWar, isOccupied, moodPer, people } from './shared';
+import { debtYears, inNationAtWar, isOccupied, moodPer, people, setting } from './shared';
 
 export function changeLaws(g: Geography, s: State, P: Params, prev: DayReport, rx: Reactions) {
   const O = g.owners.length;
@@ -31,8 +31,11 @@ export function changeLaws(g: Geography, s: State, P: Params, prev: DayReport, r
     const util = out0 > 0 ? Math.min(1, prev.output[r] / out0) : 1;
     const foreign = reg.people0 > 0 && g.owners[o].depth !== 'deep' || isOccupied(g, s, r);
     const war = inNationAtWar(s, O, o) ? 1 : 0;
+    // A nation's own people feel its taxes and, once lenders balk, the prices its printed money raises.
+    const tax = nation >= 0 && !foreign && g.revenueShare[o] > 0 ? P.moodTax * Math.max(0, setting(s, o, SETTING.taxRate) / g.revenueShare[o] - 1) : 0;
+    const prices = nation >= 0 && !foreign ? P.moodDebt * Math.max(0, debtYears(g, s, o) - P.debtTolerance) : 0;
     let target = P.moodBase - P.moodFood * hunger - P.moodEnergy * (1 - prev.energyMet[r]) -
-      P.moodWork_ * (1 - util) - (foreign ? P.moodOccupied : 0) - P.moodWar * war;
+      P.moodWork_ * (1 - util) - (foreign ? P.moodOccupied : 0) - P.moodWar * war - tax - prices;
     target = Math.max(0, Math.min(1, target));
     let limit = packLimit(LIMIT.trend, o), biggest = 0;
     const consider = (v: number, l: number) => { if (v > biggest) { biggest = v; limit = l; } };
@@ -41,6 +44,8 @@ export function changeLaws(g: Geography, s: State, P: Params, prev: DayReport, r
     consider(P.moodWork_ * (1 - util), packLimit(LIMIT.capacity, r));
     if (foreign) consider(P.moodOccupied, packLimit(LIMIT.occupied, r));
     if (war) consider(P.moodWar, packLimit(LIMIT.war, o));
+    consider(tax, packLimit(LIMIT.tax, o));
+    consider(prices, packLimit(LIMIT.debt, o));
     rx.begin(LAW.mood, r, (pp * (target - m)) / P.moodTauDays, limit);
     rx.term(cell(r, KIND.mood), 1);
   }

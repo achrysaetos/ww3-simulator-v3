@@ -2,7 +2,8 @@
 // that has one, and the nation-level controls that belong there (settings at home, peace abroad).
 
 import type { Sim } from '../engine/sim';
-import { KIND, SETTING, SETTINGS, STANCE, cell, forceCell, moodOf } from '../engine/world';
+import { KIND, SETTING, SETTINGS, STANCE, cell, forceCell, moodOf, seatHolder } from '../engine/world';
+import { debtYears } from '../engine/laws/shared';
 import { estimate } from '../engine/knowledge';
 import { why } from '../engine/why';
 
@@ -30,6 +31,16 @@ export function panelHtml(sim: Sim, seen: Uint8Array, r: number, whyFor: number)
       const out = cap > 0 ? rep.output[r] / cap : 0;
       rows.push({ label: 'Output', value: `${Math.round(out * 100)}% of capacity`, cell: cell(r, KIND.capacity), cls: grade(out) });
       rows.push({ label: 'Output per year', value: `$${fmt(rep.output[r] * 365)}` });
+    }
+    if (holder === sim.player) {
+      const money = s.amount[cell(seatHolder(g, holder), KIND.money)];
+      const owed = debtYears(g, s, holder);
+      rows.push({
+        label: money < 0 ? 'National debt' : 'Treasury',
+        value: money < 0 ? `$${fmt(-money)}, ${Math.round(owed * 100)}% of a year's output` : `$${fmt(money)}`,
+        cell: cell(seatHolder(g, holder), KIND.money),
+        cls: owed > sim.params.debtTolerance ? 'bad' : owed > 0 ? 'warn' : '',
+      });
     }
   }
   for (let o = 0; o < g.owners.length; o++) {

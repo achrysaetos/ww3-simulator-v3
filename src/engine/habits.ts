@@ -7,7 +7,7 @@
 // nation arms a partner that is at war.
 
 import { estimate, sight } from './knowledge';
-import { distanceKm } from './laws/shared';
+import { debtYears, distanceKm } from './laws/shared';
 import type { Params } from './rules';
 import type { DayReport } from './report';
 import { findPath, type Intent, type Order } from './orders';
@@ -53,7 +53,7 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
     }
     const view = new View(w, o, intents, P);
     const mine: Order[] = [];
-    warBudget(w, o, mine);
+    warBudget(w, o, P, mine);
     retake(view, mine);
     defend(view, mine);
     breakBlockade(view, report, mine);
@@ -157,11 +157,13 @@ class View {
 
 }
 
-function warBudget(w: World, o: number, out: Order[]) {
+function warBudget(w: World, o: number, P: Params, out: Order[]) {
   const base = (w.geo.owners[o].facts.militaryUsd?.value ?? 0) / 365;
   const now = w.state.setting[o * SETTINGS + SETTING.militaryBudget];
-  if (base > 0 && now < base * WAR_BUDGET * 0.99) {
-    out.push({ owner: o, origin: 'habit', act: { verb: 'change', setting: SETTING.militaryBudget, value: base * WAR_BUDGET } });
+  // Once lenders balk, the nation stops paying for more than its peacetime forces.
+  const want = debtYears(w.geo, w.state, o) < P.debtTolerance ? base * WAR_BUDGET : base;
+  if (base > 0 && Math.abs(now - want) > 0.01 * want) {
+    out.push({ owner: o, origin: 'habit', act: { verb: 'change', setting: SETTING.militaryBudget, value: want } });
   }
 }
 

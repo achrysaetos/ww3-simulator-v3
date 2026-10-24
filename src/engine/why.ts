@@ -95,6 +95,12 @@ export function why(w: World, P: Params, causes: Causes, report: DayReport, inte
       case LIMIT.training:
         steps.push({ text: `${g.owners[lim.index].name} cannot train and equip forces any faster, whatever it spends.` });
         break;
+      case LIMIT.tax:
+        steps.push({ text: `${g.owners[lim.index].name} taxes more than its people are used to.` });
+        break;
+      case LIMIT.debt:
+        steps.push({ text: `${g.owners[lim.index].name} is in debt: it pays interest, and once lenders balk it prints money and prices rise.` });
+        break;
       case LIMIT.stock:
         steps.push({ text: `${g.owners[lim.index].name} is buying abroad to cover what it does not make and to keep its stocks full.` });
         break;

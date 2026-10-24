@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
 import { findPath } from '../src/engine/orders';
 import type { RawWorld } from '../src/engine/snapshot';
-import { FORCE, KIND, SETTING, STANCE, cell, forceCell } from '../src/engine/world';
+import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, forceCell, moodOf, seatHolder } from '../src/engine/world';
+import { gdp0 } from '../src/engine/laws/shared';
 
 const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 
@@ -225,5 +226,30 @@ describe('an occupied city', () => {
     const before = troops();
     sim.advance(30);
     expect(troops()).toBeGreaterThan(1.5 * before);
+  }, 30_000);
+});
+
+describe('the treasury', () => {
+  const taipeiMood = (sim: Sim) => moodOf(sim.world, sim.world.geo.regions.find((r) => r.name === 'Taipei')!.id);
+  const money = (sim: Sim, o: number) => sim.world.state.amount[cell(seatHolder(sim.world.geo, o), KIND.money)];
+
+  it('makes debt cost interest and, past what lenders take, sours the public', () => {
+    const calm = china(), owing = china();
+    const debt = -0.6 * gdp0(owing.sim.world.geo, owing.twn);
+    owing.sim.world.state.amount[cell(seatHolder(owing.sim.world.geo, owing.twn), KIND.money)] = debt;
+    calm.sim.advance(60);
+    owing.sim.advance(60);
+    expect(money(owing.sim, owing.twn)).toBeLessThan(debt);
+    expect(taipeiMood(owing.sim)).toBeLessThan(taipeiMood(calm.sim) - 0.05);
+  }, 30_000);
+
+  it('collects more from higher taxes, at a cost in mood', () => {
+    const calm = china(), taxed = china();
+    const s = taxed.sim.world.state;
+    taxed.sim.order({ owner: taxed.twn, origin: 'will', act: { verb: 'change', setting: SETTING.taxRate, value: 2 * s.setting[taxed.twn * SETTINGS + SETTING.taxRate] } });
+    calm.sim.advance(60);
+    taxed.sim.advance(60);
+    expect(money(taxed.sim, taxed.twn)).toBeGreaterThan(money(calm.sim, calm.twn));
+    expect(taipeiMood(taxed.sim)).toBeLessThan(taipeiMood(calm.sim) - 0.05);
   }, 30_000);
 });
