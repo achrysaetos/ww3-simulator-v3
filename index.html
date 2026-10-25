@@ -131,6 +131,10 @@
   #battles .bar i { display: block; height: 100%; }
   #battles .bar i:last-child { flex: 1; }
   #battles .sides { display: flex; justify-content: space-between; font: 500 12px var(--sans); color: var(--ink-2); }
+  #battles .kitrow { display: flex; justify-content: space-between; font: 500 11px var(--sans); color: var(--ink-3); }
+  #battles .kitrow > span { display: flex; gap: 8px; }
+  #battles .kitrow > span > span { display: inline-flex; align-items: center; gap: 3px; }
+  #battles .kitrow svg.kit { width: 20px; height: 11px; }
   #battles .odds { font: 500 13px var(--sans); }
   #battles .beat { font: italic 400 13px/1.3 var(--serif); color: var(--ink-2); }
   #battles .calls { display: flex; gap: 6px; margin-top: 2px; }
@@ -174,11 +178,11 @@
   <h2>1 January 2025. The world as it was.</h2>
   <p>You are the will of one nation. Everything else runs on its own habits, and nothing happens unless someone makes it happen.</p>
   <ul>
-    <li><b>Drag</b> your forces onto the map. Tanks take ground, ships blockade coasts, jets strike. A tag by the pointer says what letting go will do; while dragging, keys 1 to 9 send that many tenths and 0 sends all. Generals fight the battles.</li>
+    <li><b>Drag</b> your forces onto the map. Tanks take ground, ships blockade coasts, jets strike. A tag by the pointer says what letting go will do; while dragging, keys 1 to 9 send that many tenths and 0 sends all. Battles fight themselves; each gets a card where you can commit reserves or pull back.</li>
     <li><b>Drag your flag</b> (beside your nation's name, top right) onto a district to aim at it: onto another nation's ground to take it, onto your own to protect it. The strip at the top shows what stands in the way, as your nation has seen it.</li>
     <li><b>Click</b> a city, port, plant, base or formation to see what it is and what it can do; the map shows its reach.</li>
     <li><b>Build</b> on your own land: press a chip on the Build line of a district's panel, or drag it onto another of your districts.</li>
-    <li><b>Click</b> another nation's land to trade with it, stop trading, or make peace on current lines.</li>
+    <li><b>Click</b> another nation's land to trade with it, stop trading, make peace on current lines, or read what its forces seem gathered for.</li>
     <li><b>Space</b> runs and pauses the clock.</li>
   </ul>
   <button class="act" id="help-go">Start</button>

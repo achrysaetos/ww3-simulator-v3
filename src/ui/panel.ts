@@ -746,6 +746,15 @@ export function battlesHtml(sim: Sim, shown = 3): string {
     for (let o = 0; o < O; o++) if (friendly(s, O, o, b.sides[side])) n += s.amount[forceCell(g, b.region, o, kind)];
     return n;
   };
+  // The heavy kit each side has in the fight, as silhouettes with counts; none at sea.
+  const kit = (b: Battle, side: 0 | 1, ink: string) => {
+    if (g.regions[b.region].kind === 'sea') return '';
+    return KIT_ROWS.map(([e, k, words]) => {
+      let n = 0;
+      for (let o = 0; o < O; o++) if (friendly(s, O, o, b.sides[side])) n += s.amount[equipCell(g, b.region, o, e)];
+      return n >= 1 ? `<span title="${words}">${kitSvg(k, ink)}${fmt(n)}</span>` : '';
+    }).join('');
+  };
   const cards = live.slice(0, shown).map(({ b, st }) => {
     const me = sideOf(s, O, b, p), them = (1 - me) as 0 | 1, share = st[0] + st[1] > 0 ? st[me] / (st[0] + st[1]) : 0.5;
     const inkOf = (side: 0 | 1) => OWNER_INK[g.owners[b.sides[side]].iso] ?? '#485866';
@@ -755,6 +764,7 @@ export function battlesHtml(sim: Sim, shown = 3): string {
     return `<div class="battle" data-battle="${b.id}"><div class="head"><span class="k">Battle · day ${s.day - b.started + 1}</span><button class="v" data-zoom="${b.region}">${g.regions[b.region].name}</button></div>`
       + `<div class="bar"><i style="width:${(share * 100).toFixed(1)}%;background:${inkOf(me)}"></i><i style="background:${inkOf(them)}"></i></div>`
       + `<div class="sides"><span>${g.owners[b.sides[me]].name} ${fmt(troops(b, me))}</span><span>${fmt(troops(b, them))} ${g.owners[b.sides[them]].name}</span></div>`
+      + `<div class="kitrow"><span>${kit(b, me, inkOf(me))}</span><span>${kit(b, them, inkOf(them))}</span></div>`
       + `<div class="odds">Odds ${oddsText(st[me], st[them])}</div>${last ? `<div class="beat">${beatText(sim, b, last)}</div>` : ''}`
       + `<div class="calls"><button data-commit="${b.id}"${reserves >= 1 ? '' : ' disabled'} title="${reserves >= 1 ? 'Send your troops from the quiet districts next to it' : 'No quiet district of yours next to it has troops'}">Commit reserve${reserves >= 1 ? ` · ${fmt(reserves)}` : ''}</button>`
       + `<button data-pullback="${b.id}"${back >= 0 ? '' : ' disabled'} title="${back >= 0 ? `Fall back to ${g.regions[back].name}` : 'Nowhere safe to fall back to'}">Pull back</button></div></div>`;
