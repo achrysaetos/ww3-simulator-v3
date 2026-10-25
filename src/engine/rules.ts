@@ -16,6 +16,9 @@ export const PARAM_DEFS = {
   // Convert
   famine: p(0.015, 'guess', 'share of people who die per day with no food at all; with famineCurve, fitted to the Dutch Hunger Winter (about half of need, 0.4% dead in six months) and the siege of Leningrad (about a fifth of need, near 0.15% a day at its worst)'),
   foodWaste: p(0.3, 'guess', 'share of a peacetime food supply lost or wasted between farm and mouth, which people stop wasting once food is dear: FAO puts food lost and wasted near a third'),
+  farmHands: p(0.25, 'guess', 'share of a region\'s usual workers its farms need to keep full output: farming employs under a twentieth of workers in Taiwan, Japan and Korea, and the people idled by war take up the work, so farms run short of hands only once most people have gone'),
+  sowGain: p(0.6, 'guess', 'most a nation\'s farms can add to their usual calories by turning spare land over to staple crops: Taiwan has about 200,000 ha fallow, half of it fit for two crops a year (Council of Agriculture, about 2015), and grew sweet potatoes on 230,000 ha in 1955 (JCRR 1956); 100,000 ha of sweet potatoes cropped twice at about 22 t/ha and 860 kcal/kg adds near half of its home calories, fallow single crops and second rice crops the rest'),
+  sowDays: p(150, 'guess', 'days to turn spare land over to staple crops and bring in the first harvest: sweet potatoes take four to five months, rice about four'),
   famineCurve: p(9, 'guess', 'how steeply deaths rise as the food shortfall deepens: a rationed nation short of a third of its food loses almost no one'),
 
   // Change over time

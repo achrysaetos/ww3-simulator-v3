@@ -47,6 +47,7 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
   const labourOf = (o: number) => (working0[o] > 0 ? working[o] / working0[o] : 1);
   for (let o = 0; o < O; o++) day.trend[o] = (built0[o] > 0 ? built[o] / built0[o] : 1) * labourOf(o);
   const armsLive = new Float64Array(O);
+  const ration = rationing(g, s, prev);
   for (let r = 0; r < R; r++) {
     const reg = g.regions[r];
     const o = s.holder[r];
@@ -92,7 +93,8 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
     const hands = Math.min(1, labour / Math.max(1e-9, labourOf(nation)));
     const trend = day.trend[nation];
     const why = hands < 1 ? packLimit(LIMIT.labour, r) : packLimit(LIMIT.trend, nation);
-    make(rx, day, r, o, LAW.farm, GOOD.food, gd.made[r * G + GOOD.food] * Math.min(1, labour), labour < 1 ? packLimit(LIMIT.labour, r) : packLimit(LIMIT.capacity, r));
+    const farmHands = Math.min(1, labour / P.farmHands);
+    farm(rx, day, ration, r, o, gd.made[r * G + GOOD.food] * farmHands * (1 + P.sowGain * s.sown[r]), farmHands < 1 ? packLimit(LIMIT.labour, r) : packLimit(LIMIT.capacity, r));
     // Wells and mines as one reaction: they draw on nothing, so nothing rations them apart.
     const dug = trend * hands;
     if (dug > 0 && (gd.made[r * G + GOOD.crude] > 0 || gd.made[r * G + GOOD.gas] > 0 || gd.made[r * G + GOOD.coal] > 0)) {
@@ -384,6 +386,48 @@ function join(g: Geography, s: State, o: number, perUnit: number[], total: numbe
 }
 
 const MINED = [GOOD.crude, GOOD.gas, GOOD.coal];
+
+/**
+ * Where each network's harvest goes today. Once food in a network costs twice its 2024 price, the
+ * state takes in each harvest and issues it to every region of the network by its people, as ration
+ * cards do; until then each farm feeds its own region and the market spreads what is left over.
+ */
+interface Ration {
+  /** Per region: the regions its harvest is shared over, or none while its network is not rationed. */
+  readonly over: (number[] | null)[];
+  /** Per region: its share of its network's people. */
+  readonly share: Float64Array;
+}
+
+function rationing(g: Geography, s: State, prev: DayReport): Ration {
+  const R = g.regions.length, gd = g.goods;
+  const over: (number[] | null)[] = new Array(R).fill(null), share = new Float64Array(R);
+  const members = new Map<number, number[]>(), total = new Map<number, number>();
+  for (let r = 0; r < R; r++) {
+    const c = prev.network[r];
+    if (c < 0 || prev.price[r * GOODS + GOOD.food] < 2 * gd.price0[GOOD.food]) continue;
+    const pp = people(s, r);
+    if (!members.has(c)) { members.set(c, []); total.set(c, 0); }
+    members.get(c)!.push(r);
+    total.set(c, total.get(c)! + pp);
+    share[r] = pp;
+  }
+  for (const [c, list] of members) {
+    if (list.length < 2) continue;
+    const t = total.get(c)!;
+    for (const r of list) { over[r] = list; share[r] = t > 0 ? share[r] / t : 0; }
+  }
+  return { over, share };
+}
+
+function farm(rx: Reactions, day: GoodsDay, ration: Ration, r: number, o: number, amount: number, limit: number) {
+  const over = ration.over[r];
+  if (!over) return make(rx, day, r, o, LAW.farm, GOOD.food, amount, limit);
+  if (!(amount > 0)) return;
+  rx.begin(LAW.farm, r, amount, packLimit(LIMIT.network, over[0]));
+  for (const m of over) if (ration.share[m] > 0) rx.term(cell(m, KIND.food), ration.share[m]);
+  day.made[o * GOODS + GOOD.food] += amount;
+}
 
 function make(rx: Reactions, day: GoodsDay, r: number, o: number, law: Law, k: number, amount: number, limit: number) {
   if (!(amount > 0)) return;

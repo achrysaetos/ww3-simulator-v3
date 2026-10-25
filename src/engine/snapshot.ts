@@ -291,6 +291,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     worldTrade: Float64Array.from({ length: GOODS }, (_, k) => owners.reduce((a, o) => a + (o.depth === 'deep' ? goods.geo.net0[o.id * GOODS + k] : 0), 0)),
     picture: createPicture(geo),
     building: new Int32Array(R * BUILDS).fill(-1),
+    sown: new Float64Array(R),
   };
   const a = state.amount;
   for (const r of raw.regions) {

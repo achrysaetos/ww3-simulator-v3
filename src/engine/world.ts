@@ -341,6 +341,8 @@ export interface State {
   readonly picture: Picture;
   /** Per region x BUILDS: the owner building there, paying from its treasury, or -1. */
   readonly building: Int32Array;
+  /** Per region: share of its spare farmland turned over to staple crops since food grew dear, 0 to 1. */
+  readonly sown: Float64Array;
 }
 
 export interface World {
@@ -427,6 +429,7 @@ export function cloneState(s: State): State {
     worldTrade: s.worldTrade.slice(),
     picture: { day: s.picture.day.slice(), how: s.picture.how.slice(), who: s.picture.who.slice(), amount: s.picture.amount.slice(), site: s.picture.site.slice(), work: s.picture.work.slice(), stock: s.picture.stock.slice(), stockDay: s.picture.stockDay.slice(), watching: s.picture.watching.slice() },
     building: s.building.slice(),
+    sown: s.sown.slice(),
   };
 }
 
@@ -461,5 +464,6 @@ export function fingerprint(s: State): string {
   mix(s.picture.who);
   mix(s.picture.amount);
   mix(s.building);
+  mix(s.sown);
   return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
 }
