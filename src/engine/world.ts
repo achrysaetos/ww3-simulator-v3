@@ -14,8 +14,11 @@
 // too: they are counted in the force cells, taken out of the working-age group when they join, so a
 // nation's population is its civilians plus its forces.
 //
-// Infrastructure sites (ports, power plants, refineries, LNG terminals, air bases, naval bases) come last, one cell
+// Infrastructure sites (ports, power plants, refineries, LNG terminals, air bases, naval bases) come next, one cell
 // each: site cell = siteBase + site id. A site's cell is its condition, 1 whole and 0 wrecked.
+//
+// Construction comes last: one cell per region and kind of thing a nation can build, holding how far
+// the work there has got, 0 to 1: build cell = buildBase + region * BUILDS + build kind.
 
 export const KIND = {
   young: 0, working: 1, old: 2, mood: 3,
@@ -96,6 +99,18 @@ export interface Region {
 /** The infrastructure the engine models one by one. Cities stay as the regions' people. */
 export type SiteKind = 'port' | 'power' | 'refinery' | 'terminal' | 'airbase' | 'navalbase';
 
+/**
+ * What a nation can build in a region it holds. The first SITE_BUILDS are sites: each land region has
+ * one buildable site of each such kind (Geography.slots), which counts once its construction is done.
+ * Factories and arms works add to the region's capacity and arms industry when they are finished.
+ */
+export const BUILD = { power: 0, refinery: 1, terminal: 2, port: 3, airbase: 4, factory: 5, arms: 6 } as const;
+export const BUILDS = 7;
+export const SITE_BUILDS = 5;
+export type BuildKind = keyof typeof BUILD;
+export const BUILD_KINDS = Object.keys(BUILD) as readonly BuildKind[];
+export type SiteBuildKind = Extract<BuildKind, SiteKind>;
+
 export interface Site {
   readonly id: number;
   readonly kind: SiteKind;
@@ -105,7 +120,10 @@ export interface Site {
   readonly lat: number;
   /** Its weight among sites of its kind: MW, barrels a day, or a class weight (see sites.ts). */
   readonly size: number;
-  /** Its position in sites.json's list, with LNG terminals after it (snapshot allSites), so the map can find it. */
+  /**
+   * Its position in sites.json's list, with LNG terminals after it (snapshot allSites), so the map can
+   * find it; -1 for a site a nation can build (Geography.slots), whose size counts only once it is built.
+   */
   readonly index: number;
   /** The nation that runs it where that is not the nation whose land it stands on (US bases in Japan and Korea), or -1. */
   readonly operator: number;
@@ -213,9 +231,14 @@ export interface Geography {
   readonly regions: readonly Region[];
   readonly links: readonly Link[];
   readonly lanes: readonly Lane[];
-  /** Infrastructure, ordered by region so that region r's sites are ids siteStart[r] to siteStart[r + 1]. */
+  /**
+   * Infrastructure: the real sites, ordered by region so that region r's are ids siteStart[r] to
+   * siteStart[r + 1], then the sites nations can build, which have size 0 until built.
+   */
   readonly sites: readonly Site[];
   readonly siteStart: Int32Array;
+  /** Per region x site build kind (BUILD below SITE_BUILDS): the site that can be built there, or -1. */
+  readonly slots: Int32Array;
   readonly owners: readonly Owner[];
   /** Per region: the nation whose people live there, by the snapshot; -1 for sea. */
   readonly homeOwner: Int32Array;
@@ -284,6 +307,8 @@ export interface State {
   readonly ammo: Float64Array;
   /** Per good: the box's net purchase from the rest of the world per day, as the rest of the world has come to expect it. */
   readonly worldTrade: Float64Array;
+  /** Per region x BUILDS: the owner building there, paying from its treasury, or -1. */
+  readonly building: Int32Array;
 }
 
 export interface World {
@@ -316,7 +341,9 @@ export const equipCell = (g: Geography, region: number, owner: number, e: EquipK
   equipBase(g) + (region * g.owners.length + owner) * EQUIP_KINDS + e;
 export const siteBase = (g: Geography) => equipBase(g) + g.regions.length * g.owners.length * EQUIP_KINDS;
 export const siteCell = (g: Geography, site: number) => siteBase(g) + site;
-export const cellCount = (g: Geography) => siteBase(g) + g.sites.length;
+export const buildBase = (g: Geography) => siteBase(g) + g.sites.length;
+export const buildCell = (g: Geography, region: number, b: number) => buildBase(g) + region * BUILDS + b;
+export const cellCount = (g: Geography) => buildBase(g) + g.regions.length * BUILDS;
 
 /** Civilians in a region, all ages. */
 export function peopleIn(s: State, region: number): number {
@@ -362,6 +389,7 @@ export function cloneState(s: State): State {
     unrest: s.unrest.slice(),
     ammo: s.ammo.slice(),
     worldTrade: s.worldTrade.slice(),
+    building: s.building.slice(),
   };
 }
 
@@ -389,5 +417,6 @@ export function fingerprint(s: State): string {
   mix(s.unrest);
   mix(s.ammo);
   mix(s.worldTrade);
+  mix(s.building);
   return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
 }

@@ -3,16 +3,21 @@
 // Everything inside the engine trusts the shapes built here.
 
 import {
+  BUILD,
+  BUILDS,
+  BUILD_KINDS,
   COHORTS,
   COHORT_YEARS,
   EQUIP,
   FORCE,
   type Label,
+  GOOD,
   GOODS,
   KIND,
   MUNITIONS,
   SETTING,
   SETTINGS,
+  SITE_BUILDS,
   STANCE,
   cell,
   cellCount,
@@ -29,10 +34,11 @@ import {
   type Owner,
   type Region,
   type Site,
+  type SiteBuildKind,
   type State,
   type World,
 } from './world';
-import { siteOf } from './sites';
+import { siteOf, siteWord } from './sites';
 import { DEFAULT_SAVINGS, SAVINGS } from './build';
 import { GOOD_DEFS, buildGoods, type RawGoods } from './goods';
 
@@ -252,11 +258,11 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     if (i !== undefined && j !== undefined) tradeShare[i * O + j] = t.share;
   }
 
-  const { sites, siteStart } = buildSites(allSites(rawSites, raw.goods), regions, ownerIndex);
+  const { sites, siteStart, slots } = buildSites(allSites(rawSites, raw.goods), regions, ownerIndex, links, lanes, homeOwner);
   const goods = buildGoods({ goods: raw.goods, owners, regions: raw.regions, sites, lanes, homeOwner, foodHome });
 
   const geo: Geography = {
-    date: raw.date, regions, links, lanes, sites, siteStart, owners, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
+    date: raw.date, regions, links, lanes, sites, siteStart, slots, owners, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
     goods: goods.geo, revenueShare, spend0, outputTrend, savings, birthRate, deathRate, exportShare, quality, satellites, electionTerm, capital,
   };
 
@@ -275,6 +281,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     unrest: new Int32Array(O),
     ammo: new Float64Array(O * MUNITIONS).fill(1),
     worldTrade: Float64Array.from({ length: GOODS }, (_, k) => owners.reduce((a, o) => a + (o.depth === 'deep' ? goods.geo.net0[o.id * GOODS + k] : 0), 0)),
+    building: new Int32Array(R * BUILDS).fill(-1),
   };
   const a = state.amount;
   for (const r of raw.regions) {
@@ -318,8 +325,37 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
   return { geo, state };
 }
 
-/** The infrastructure on land regions, ordered by region so each region's sites are one run of ids. */
-function buildSites(raw: RawSites, regions: readonly Region[], ownerIndex: ReadonlyMap<string, number>): { sites: Site[]; siteStart: Int32Array } {
+/** guess: degrees from a region's centre at which its buildable sites stand, spread round it by kind. */
+const SLOT_OFFSET_DEG = 0.06;
+
+/**
+ * One buildable site per land region of a deep nation and site build kind, after the real sites:
+ * power plants, refineries and air bases anywhere, ports on the coast, LNG terminals where an
+ * import lane lands.
+ */
+function buildSlots(regions: readonly Region[], links: readonly Link[], lanes: readonly Lane[], homeOwner: Int32Array, first: number): { sites: Site[]; slots: Int32Array } {
+  const coast = new Uint8Array(regions.length), landing = new Uint8Array(regions.length);
+  for (const l of links) if (l.kind === 'coast') coast[l.a] = coast[l.b] = 1;
+  for (const l of lanes) if (l.purpose === 'import') landing[l.to] = 1;
+  const slots = new Int32Array(regions.length * SITE_BUILDS).fill(-1), sites: Site[] = [];
+  for (const r of regions) {
+    if (r.kind !== 'land' || homeOwner[r.id] < 0) continue;
+    for (const kind of BUILD_KINDS.slice(0, SITE_BUILDS) as SiteBuildKind[]) {
+      const b = BUILD[kind];
+      if ((kind === 'port' && !coast[r.id]) || (kind === 'terminal' && !landing[r.id])) continue;
+      const angle = (b * 2 * Math.PI) / SITE_BUILDS, id = first + sites.length;
+      slots[r.id * SITE_BUILDS + b] = id;
+      sites.push({
+        id, kind, name: `${r.name} ${siteWord(kind)}`, region: r.id, size: 0, index: -1, operator: -1, good: kind === 'power' ? GOOD.gas : -1,
+        lon: r.lon + (SLOT_OFFSET_DEG * Math.cos(angle)) / Math.cos((r.lat * Math.PI) / 180), lat: r.lat + SLOT_OFFSET_DEG * Math.sin(angle),
+      });
+    }
+  }
+  return { sites, slots };
+}
+
+/** The infrastructure on land regions, ordered by region so each region's sites are one run of ids, then the sites nations can build. */
+function buildSites(raw: RawSites, regions: readonly Region[], ownerIndex: ReadonlyMap<string, number>, links: readonly Link[], lanes: readonly Lane[], homeOwner: Int32Array): { sites: Site[]; siteStart: Int32Array; slots: Int32Array } {
   if (!raw || !Array.isArray(raw.sites)) throw new Error('sites.json: sites must be an array');
   const kept = raw.sites.flatMap((s, index) => {
     const what = siteOf(s);
@@ -332,7 +368,8 @@ function buildSites(raw: RawSites, regions: readonly Region[], ownerIndex: Reado
   const siteStart = new Int32Array(regions.length + 1);
   for (const s of sites) siteStart[s.region + 1]++;
   for (let r = 0; r < regions.length; r++) siteStart[r + 1] += siteStart[r];
-  return { sites, siteStart };
+  const built = buildSlots(regions, links, lanes, homeOwner, sites.length);
+  return { sites: [...sites, ...built.sites], siteStart, slots: built.slots };
 }
 
 function distanceKm(a: { lon: number; lat: number }, b: { lon: number; lat: number }): number {

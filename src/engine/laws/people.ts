@@ -1,6 +1,6 @@
 import { type Params } from '../rules';
 import { COHORTS, FORCE, KIND, cell, forceCell, seatHolder, siteCell, type Geography, type State } from '../world';
-import { SITE_KINDS, condition } from '../sites';
+import { SITE_KINDS, condition, siteSize } from '../sites';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { atWar, forceTotal, isOccupied, moodPer, people } from './shared';
@@ -70,7 +70,7 @@ export function repairLaws(g: Geography, s: State, P: Params, prev: DayReport, r
     if (gap <= 0 || o < 0 || o !== g.homeOwner[site.region] || g.owners[o].depth !== 'deep' || struck.has(site.id)) continue;
     rx.begin(LAW.repair, site.region, Math.min(gap, P.repairPerDay), packLimit(LIMIT.crews, o));
     rx.term(siteCell(g, site.id), 1);
-    rx.term(cell(seatHolder(g, o), KIND.money), -SITE_KINDS[site.kind].repairUsd.value * site.size);
+    rx.term(cell(seatHolder(g, o), KIND.money), -SITE_KINDS[site.kind].repairUsd.value * siteSize(g, s, site));
   }
 }
 

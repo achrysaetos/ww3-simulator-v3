@@ -219,7 +219,7 @@ export function buildGoods(input: GoodsInput): GoodsBuilt {
     if (fabShare > 0) for (const p of fabs) made[p.region * G + GOOD.chips] += (home[GOOD.chips] * num(p.share)) / fabShare;
     else mine.forEach((r) => { made[r.id * G + GOOD.chips] = output > 0 ? (home[GOOD.chips] * r.gdpUsd) / 365 / output : 0; });
 
-    const refineries = sites.filter((s) => s.kind === 'refinery' && homeOwner[s.region] === i);
+    const refineries = sites.filter((s) => s.kind === 'refinery' && s.size > 0 && homeOwner[s.region] === i);
     const bpd = refineries.reduce((a, s) => a + s.size, 0);
     if (bpd > 0) for (const s of refineries) refine[s.region] += (use[GOOD.crude] * s.size) / bpd;
     else mine.forEach((r) => { refine[r.id] = people > 0 ? (use[GOOD.crude] * r.people) / people : 0; });
@@ -230,7 +230,7 @@ export function buildGoods(input: GoodsInput): GoodsBuilt {
     for (let g = 0; g < G; g++) {
       if (g === GOOD.food || g === GOOD.crude) continue;
       const d = GOOD_DEFS[g];
-      const plants = sites.filter((s) => s.kind === 'power' && s.good === g && homeOwner[s.region] === i);
+      const plants = sites.filter((s) => s.kind === 'power' && s.good === g && s.size > 0 && homeOwner[s.region] === i);
       const mw = plants.reduce((a, s) => a + s.size, 0);
       const burnt = mw > 0 ? d.powerShare.value * use[g] : 0;
       for (const s of plants) burn[s.region * G + g] += (burnt * s.size) / mw;

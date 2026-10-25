@@ -4,7 +4,7 @@ import { EQUIP_LIST, KIT } from '../kit';
 import type { Intent } from '../orders';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
-import { condition, effectivePorts, kmToPoint, nationShares, regionShare } from '../sites';
+import { condition, effectivePorts, kmToPoint, nationShares, regionShare, siteSize, sizeIn } from '../sites';
 import { ammoOf, atWar, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, forceTotal, friendly, linkBetween, strengthOf, type GoodsDay } from './shared';
 
 /**
@@ -330,10 +330,8 @@ function siteStrike(g: Geography, s: State, P: Params, aim: number, damage: numb
   rx.term(siteCell(g, aim), -1);
   const owner = site.operator >= 0 ? site.operator : s.holder[site.region];
   if (site.kind === 'airbase' && owner >= 0) {
-    let fields = 0;
-    for (let i = g.siteStart[site.region]; i < g.siteStart[site.region + 1]; i++) if (g.sites[i].kind === 'airbase') fields += g.sites[i].size;
     const planes = forceCell(g, site.region, owner, FORCE.planes);
-    if (s.amount[planes] > 0) rx.term(planes, -P.planesOnGround * (site.size / fields) * s.amount[planes]);
+    if (s.amount[planes] > 0) rx.term(planes, -P.planesOnGround * (siteSize(g, s, site) / sizeIn(g, s, site.region, 'airbase')) * s.amount[planes]);
   }
   return true;
 }

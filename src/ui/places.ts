@@ -50,7 +50,7 @@ function minKOf(s: Site): number {
 export const cityRadius = (pop: number) => 2.2 + 1.5 * Math.sqrt(Math.min(pop, 20e6) / 2e6);
 
 export function buildPlaces(sites: readonly Site[], g: Geography): Place[] {
-  const engineId = new Map(g.sites.map((s) => [s.index, s.id]));
+  const engineId = new Map(g.sites.filter((s) => s.index >= 0).map((s) => [s.index, s.id]));
   return sites
     .map((site, i) => {
       const kind = kindOf(site), [x, y] = project(site.lon, site.lat);
