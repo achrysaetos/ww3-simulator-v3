@@ -5,12 +5,11 @@ import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';
 import type { Group } from './badges';
 import { SIGHT } from '../engine/knowledge';
-import { GOOD, GOODS, KIND, cell, moodOf, type Geography, type World, peopleIn } from '../engine/world';
+import { GOOD, GOODS, KIND, cell, seedOf, shareOf, type Geography, type World, peopleIn } from '../engine/world';
 import { project } from './shapes';
 import { drawGlyph, PLACE_STYLE } from './icons';
 import { INFRA_R, type Place } from './places';
 import type { RailLine } from './sites';
-import { detail } from './motion';
 
 /** Soft territory fills: each nation reads as a tint on calm paper. */
 export const OWNER_COLOURS: Record<string, string> = {
@@ -33,7 +32,9 @@ function condition(w: World, rep: DayReport, r: number): number {
   const foodDays = people > 0 && normal > 0 ? w.state.amount[cell(r, KIND.food)] / people / normal : 1;
   const cap = w.state.amount[cell(r, KIND.capacity)];
   const out = cap > 0 ? rep.output[r] / cap : 1;
-  return Math.min(1, foodDays, rep.energyMet[r], moodOf(w, r) / 0.6, out || 1);
+  const home = g.homeOwner[r];
+  const backing = home >= 0 ? shareOf(w.state, r, KIND.backing) / Math.max(seedOf(g, home, KIND.backing), 0.01) : 1;
+  return Math.min(1, foodDays, rep.energyMet[r], backing, out || 1);
 }
 
 /** Land in its holder's tint; the player's own land warmed where it is in trouble. */
@@ -51,100 +52,70 @@ export function regionFill(w: World, rep: DayReport, player: number, r: number):
   return base;
 }
 
-/**
- * Denied sea lanes as red lines where the nation watches them: from the hostile fleet that stops
- * the traffic (`block`) to the port, or the whole lane where damage, not a fleet, closes it.
- */
-export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport, seen: Uint8Array, sh: Shipping, block: Float64Array, px: number) {
-  const g = sim.world.geo, s = sim.world.state;
-  ctx.lineWidth = 2 * px;
-  for (const lane of g.lanes) {
-    const open = rep.laneOpen[lane.id], path = sh.lanes[lane.id];
-    if (open > 0.95 || !path) continue;
-    if (sim.player >= 0 && s.holder[lane.to] !== sim.player && seen[lane.to] < SIGHT.watched) continue;
-    ctx.strokeStyle = `rgba(196,82,59,${0.15 + 0.5 * (1 - open)})`;
-    ctx.beginPath();
-    let d = 0, started = false;
-    const from = block[lane.id] === Infinity ? 0 : block[lane.id];
-    path.pts.forEach(([x, y], i) => {
-      if (i > 0) d += path.seg[i - 1];
-      if (d < from - 1e-9) return;
-      if (!started) {
-        const [sx, sy] = pointAt(path, from);
-        ctx.moveTo(sx, sy);
-        started = true;
-      }
-      ctx.lineTo(x, y);
-    });
-    ctx.stroke();
-  }
-}
+/** Screen pixels of red drawn at a port's end of a lane that damage, not a fleet, closes. */
+const STUB_PX = 22;
 
 /**
- * Moving groups as marching dashes along their remaining path: strong for your orders, faint for
- * habits. Strikes on one target (a place, or one site in it) merge into one arc from where their
- * planes come from on average.
- * Foreign orders show only where the nation watches the ground.
+ * Denied sea lanes, where the nation watches them. A lane a hostile fleet stops draws nothing here:
+ * the fleet, the ships waiting before it and the cargo that stops there already say it. A lane closed
+ * by damage draws a short red stub into its port, darker the more closed. Returns the stubs drawn.
  */
-export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8Array, centre: readonly [number, number][], px: number, t: number, travelling: ReadonlyMap<number, readonly [number, number]>) {
-  const p = sim.player;
-  const raids = new Map<string, { owner: number; at: readonly [number, number]; x: number; y: number; planes: number }>();
-  for (const it of sim.intents) {
-    if (it.status !== 'striking' || !(it.owner === p || p < 0 || Math.max(seen[it.path[0]], seen[it.path[1]]) >= SIGHT.watched)) continue;
-    const key = `${it.owner},${it.path[1]},${it.site}`;
-    const site = it.site >= 0 ? sim.world.geo.sites[it.site] : null;
-    const at = site ? project(site.lon, site.lat) : centre[it.path[1]];
-    const raid = raids.get(key) ?? { owner: it.owner, at, x: 0, y: 0, planes: 0 };
-    const [x, y] = centre[it.path[0]], w = Math.max(1, it.carry[2]);
-    raid.x += x * w;
-    raid.y += y * w;
-    raid.planes += w;
-    raids.set(key, raid);
+export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport, seen: Uint8Array, sh: Shipping, block: Float64Array, px: number): number {
+  const g = sim.world.geo, s = sim.world.state;
+  // Lanes into one port along one approach share a stub, drawn at the most closed lane's strength.
+  const stubs = new Map<string, { L: LanePath; shut: number }>();
+  for (const lane of g.lanes) {
+    const open = rep.laneOpen[lane.id], L = sh.lanes[lane.id];
+    if (open > 0.95 || !L || block[lane.id] !== Infinity) continue;
+    if (sim.player >= 0 && s.holder[lane.to] !== sim.player && seen[lane.to] < SIGHT.watched) continue;
+    const [x, y, heading] = pointAt(L, L.total);
+    const key = `${x.toFixed(3)},${y.toFixed(3)},${heading.toFixed(1)}`, prev = stubs.get(key);
+    if (!prev || prev.shut < 1 - open) stubs.set(key, { L, shut: 1 - open });
   }
-  const close = detail(1 / px);
-  let n = 0;
-  for (const raid of raids.values()) {
-    const ax = raid.x / raid.planes, ay = raid.y / raid.planes, [bx, by] = raid.at;
-    const mx = (ax + bx) / 2 - (by - ay) * 0.2, my = (ay + by) / 2 + (bx - ax) * 0.2;
-    ctx.strokeStyle = 'rgba(196,82,59,0.8)';
-    ctx.lineWidth = (1 + 0.4 * Math.log10(raid.planes)) * px;
-    ctx.setLineDash([2 * px, 3 * px]);
-    ctx.lineDashOffset = -t * 30 * px;
+  ctx.lineWidth = 2 * px;
+  ctx.lineCap = 'round';
+  for (const { L, shut } of stubs.values()) {
+    const [ax, ay] = pointAt(L, Math.max(0, L.total - STUB_PX * px)), [bx, by] = pointAt(L, L.total);
+    ctx.strokeStyle = `rgba(196,82,59,${0.25 + 0.6 * shut})`;
     ctx.beginPath();
     ctx.moveTo(ax, ay);
-    ctx.quadraticCurveTo(mx, my, bx, by);
+    ctx.lineTo(bx, by);
     ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.lineDashOffset = 0;
-    ctx.lineWidth = 1.4 * px;
-    ctx.beginPath();
-    ctx.arc(bx, by, 5 * px, 0, Math.PI * 2);
-    ctx.moveTo(bx - 8 * px, by); ctx.lineTo(bx + 8 * px, by);
-    ctx.moveTo(bx, by - 8 * px); ctx.lineTo(bx, by + 8 * px);
-    ctx.stroke();
-    if (close > 0) drawSorties(ctx, [ax, ay], [mx, my], [bx, by], raid.planes, OWNER_INK[sim.world.geo.owners[raid.owner].iso] ?? '#555', (n++ * 0.37) % 1, t, px, close);
   }
+  return stubs.size;
+}
+
+/** Days over which an order's arrow fades to its faintest. */
+const ORDER_FADE_DAYS = 20;
+
+/**
+ * The player's own orders on the move as thin marching dashes along the rest of their path, fading
+ * as the order ages. Habits and foreign orders draw no arrow: their columns already move on the map.
+ * Returns the segments drawn.
+ */
+export function drawOrders(ctx: CanvasRenderingContext2D, sim: Sim, centre: readonly [number, number][], px: number, t: number, travelling: ReadonlyMap<number, readonly [number, number]>): number {
+  const day = sim.world.state.day;
+  let segments = 0;
   for (const it of sim.intents) {
-    if (it.status !== 'moving') continue;
-    const own = it.owner === p || p < 0;
-    if (!own && seen[it.path[it.at]] < SIGHT.watched) continue;
+    if (it.status !== 'moving' || it.owner !== sim.player || it.origin !== 'will') continue;
     const pts: (readonly [number, number])[] = it.path.slice(it.at).map((r) => centre[r]);
     if (pts.length < 2) continue;
     // A group on its way draws the rest of its road from where it is now.
     const now = travelling.get(it.id);
     if (now) pts[0] = now;
-    ctx.strokeStyle = own ? (it.origin === 'will' ? 'rgba(29,111,224,0.9)' : 'rgba(29,111,224,0.45)') : 'rgba(196,82,59,0.85)';
-    ctx.fillStyle = ctx.strokeStyle;
-    ctx.lineWidth = (it.origin === 'will' ? 2.6 : 1.6) * px;
-    ctx.setLineDash([7 * px, 5 * px]);
+    const fade = Math.max(0.3, 1 - (day - it.issuedDay) / ORDER_FADE_DAYS);
+    ctx.strokeStyle = ctx.fillStyle = `rgba(29,111,224,${(0.85 * fade).toFixed(2)})`;
+    ctx.lineWidth = 1.6 * px;
+    ctx.setLineDash([6 * px, 4 * px]);
     ctx.lineDashOffset = -t * 24 * px;
     ctx.beginPath();
     pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
     ctx.stroke();
+    segments += pts.length - 1;
     ctx.setLineDash([]);
     ctx.lineDashOffset = 0;
     const [ax, ay] = pts[pts.length - 2], [bx, by] = pts[pts.length - 1];
-    const ang = Math.atan2(by - ay, bx - ax), head = 8 * px;
+    const ang = Math.atan2(by - ay, bx - ax), head = 6 * px;
     ctx.beginPath();
     ctx.moveTo(bx, by);
     ctx.lineTo(bx - head * Math.cos(ang - 0.45), by - head * Math.sin(ang - 0.45));
@@ -152,34 +123,10 @@ export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8
     ctx.closePath();
     ctx.fill();
   }
+  return segments;
 }
 
-/** Seconds of motion a sortie takes out to its target and home again. */
-const SORTIE_S = 2.4;
-
-/**
- * Jets flying a raid's arc out to the target and back, one to three by the raid's size, spaced along
- * it. They fly on the motion clock, so they hang in the air while the game is paused.
- */
-function drawSorties(ctx: CanvasRenderingContext2D, a: readonly [number, number], m: readonly [number, number], b: readonly [number, number], planes: number, ink: string, offset: number, t: number, px: number, close: number) {
-  const jets = Math.min(3, 1 + Math.floor(Math.log10(Math.max(1, planes))));
-  ctx.fillStyle = ink;
-  ctx.globalAlpha = 0.5 + 0.5 * close;
-  for (let j = 0; j < jets; j++) {
-    const f = (t / SORTIE_S + offset + j * 0.12) % 1, home = f >= 0.5, u = home ? 2 - 2 * f : 2 * f;
-    const x = (1 - u) ** 2 * a[0] + 2 * u * (1 - u) * m[0] + u * u * b[0], y = (1 - u) ** 2 * a[1] + 2 * u * (1 - u) * m[1] + u * u * b[1];
-    let dx = 2 * (1 - u) * (m[0] - a[0]) + 2 * u * (b[0] - m[0]), dy = 2 * (1 - u) * (m[1] - a[1]) + 2 * u * (b[1] - m[1]);
-    if (home) { dx = -dx; dy = -dy; }
-    ctx.save();
-    ctx.translate(x, y);
-    ctx.rotate(Math.atan2(dy, dx) + Math.PI / 2);
-    drawGlyph(ctx, 'jet', 0, 0, (4 + 2 * close) * px);
-    ctx.restore();
-  }
-  ctx.globalAlpha = 1;
-}
-
-type Box = { x0: number; y0: number; x1: number; y1: number };
+export type Box = { x0: number; y0: number; x1: number; y1: number };
 
 /** Rail lines, built once: every point for close views, a thinned copy for wide ones. */
 export interface Rail { readonly fine: Path2D; readonly coarse: Path2D }
@@ -457,7 +404,7 @@ function halo(ctx: CanvasRenderingContext2D, text: string, x: number, y: number,
  * zoomed in, then district names wherever no city already names the place. A name that would cover
  * a formation or a louder name is skipped.
  */
-export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: readonly [number, number][], k: number, badges: readonly Group[], shown: readonly Place[]) {
+export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: readonly [number, number][], k: number, badges: readonly Group[], shown: readonly Place[], avoid: readonly Box[]) {
   // Text is set in screen pixels: fonts a fraction of a world unit tall render with broken metrics.
   const m = ctx.getTransform(), dpr = devicePixelRatio;
   const toScreen = (x: number, y: number): [number, number] => [(m.a * x + m.e) / dpr, (m.d * y + m.f) / dpr];
@@ -483,7 +430,7 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
       ctx.fillText(name.split('').join(' '), x, y);
     }
   }
-  const taken: Box[] = badges.map((b) => ({ x0: b.sx - (b.radius + 2), y0: b.sy - (b.radius + 2), x1: b.sx + (b.radius + 2), y1: b.sy + (b.radius + 2) }));
+  const taken: Box[] = [...avoid, ...badges.map((b) => ({ x0: b.sx - (b.radius + 2), y0: b.sy - (b.radius + 2), x1: b.sx + (b.radius + 2), y1: b.sy + (b.radius + 2) }))];
   // Infrastructure icons block other infrastructure names, but a city's name may run over them:
   // a reader looks for Xiamen before the power plant beside it.
   const icons: Box[] = [];

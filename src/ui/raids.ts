@@ -1,0 +1,194 @@
+// Air raids on the map. A live strike reads as a quiet mark on its target, shared by every raid on
+// that spot and, at wide views, by raids close by, with jets flying out and back. The arcs from the
+// bases show only for what the player has selected: the target, or a wing flying at it.
+
+import type { Sim } from '../engine/sim';
+import { SIGHT } from '../engine/knowledge';
+import { project } from './shapes';
+import { drawGlyph } from './icons';
+import { OWNER_INK } from './paint';
+import { detail } from './motion';
+
+type Pt = readonly [number, number];
+
+/** Every live strike on one target, a region or one site in it, whoever flies it. */
+export interface Raid {
+  readonly target: number;
+  readonly at: Pt;
+  planes: number;
+  /** Strike orders flying at it. */
+  wings: number;
+  /** Planes by the nation flying them. */
+  readonly byOwner: Map<number, number>;
+  /** Planes by the region they fly from. */
+  readonly from: Map<number, number>;
+}
+
+/** Raids on screen together: one mark, counting every strike order in it. */
+export interface RaidMark {
+  readonly x: number;
+  readonly y: number;
+  readonly wings: number;
+  readonly planes: number;
+  readonly targets: readonly number[];
+  /** Whether it bundles a raid the player selected. */
+  readonly lit: boolean;
+}
+
+/** Live strikes by target. Foreign ones show only where the nation watches the ground at either end. */
+export function gatherRaids(sim: Sim, seen: Uint8Array, centre: readonly Pt[]): Raid[] {
+  const p = sim.player, g = sim.world.geo, raids = new Map<string, Raid>();
+  for (const it of sim.intents) {
+    if (it.status !== 'striking' || !(it.owner === p || p < 0 || Math.max(seen[it.path[0]], seen[it.path[1]]) >= SIGHT.watched)) continue;
+    const key = `${it.path[1]},${it.site}`;
+    let raid = raids.get(key);
+    if (!raid) {
+      const site = it.site >= 0 ? g.sites[it.site] : null;
+      raid = { target: it.path[1], at: site ? project(site.lon, site.lat) : centre[it.path[1]], planes: 0, wings: 0, byOwner: new Map(), from: new Map() };
+      raids.set(key, raid);
+    }
+    const w = Math.max(1, it.carry[2]);
+    raid.planes += w;
+    raid.wings++;
+    raid.byOwner.set(it.owner, (raid.byOwner.get(it.owner) ?? 0) + w);
+    raid.from.set(it.path[0], (raid.from.get(it.path[0]) ?? 0) + w);
+  }
+  return [...raids.values()];
+}
+
+/** Screen pixels within which raids share one mark: wide at the East Asia view, tight closer in. */
+const BUNDLE_PX = (k: number) => (k < 60 ? 48 : 14);
+/** Degrees of bearing from the target within which a selected raid's bases share one arc. */
+const BASES_DEG = 15;
+/** Screen pixels a raid's mark sits up and right of its target, clear of a formation's badge or a place's mark. */
+const MARK_PX = 12;
+const RED = 'rgba(196,82,59,0.85)';
+
+/** The bend of a raid's arc: a fifth of its length to one side, so arcs into one target fan out. */
+const bend = (a: Pt, b: Pt): Pt => [(a[0] + b[0]) / 2 - (b[1] - a[1]) * 0.2, (a[1] + b[1]) / 2 + (b[0] - a[0]) * 0.2];
+
+/**
+ * Jets on every raid, and for raids `picked` says the player selected, arcs from their bases (bases
+ * close together on screen share one). Drawn under the formations. Returns how many arcs it drew.
+ */
+export function drawRaids(ctx: CanvasRenderingContext2D, sim: Sim, raids: readonly Raid[], centre: readonly Pt[], k: number, t: number, picked: (r: Raid) => boolean): number {
+  const px = 1 / k, close = detail(k), g = sim.world.geo;
+  let arcs = 0;
+  raids.forEach((raid, n) => {
+    const b = raid.at;
+    if (picked(raid)) {
+      ctx.strokeStyle = RED;
+      ctx.setLineDash([2 * px, 3 * px]);
+      ctx.lineDashOffset = -t * 30 * px;
+      // Bases seen from the target in about the same direction share one arc, from their middle.
+      const bearing = ([r]: [number, number]): Pt => { const [x, y] = centre[r], d = Math.hypot(x - b[0], y - b[1]) || 1; return [(x - b[0]) / d, (y - b[1]) / d]; };
+      for (const base of cluster([...raid.from], bearing, ([, planes]) => planes, 2 * Math.sin((BASES_DEG * Math.PI) / 360))) {
+        const a = weightedMiddle(base.members, centre), m = bend(a, b);
+        ctx.lineWidth = (1 + 0.4 * Math.log10(base.weight)) * px;
+        ctx.beginPath();
+        ctx.moveTo(a[0], a[1]);
+        ctx.quadraticCurveTo(m[0], m[1], b[0], b[1]);
+        ctx.stroke();
+        arcs++;
+      }
+      ctx.setLineDash([]);
+      ctx.lineDashOffset = 0;
+    }
+    if (close <= 0) return;
+    let lead = -1, most = 0;
+    for (const [o, planes] of raid.byOwner) if (planes > most) { most = planes; lead = o; }
+    const a = weightedMiddle([...raid.from], centre);
+    drawSorties(ctx, a, bend(a, b), b, raid.planes, OWNER_INK[g.owners[lead].iso] ?? '#555', (n * 0.37) % 1, t, px, close);
+  });
+  return arcs;
+}
+
+/** Raids close together on screen share one mark, on the heaviest; `picked` says which raids the player selected. */
+export function markRaids(raids: readonly Raid[], k: number, picked: (r: Raid) => boolean): RaidMark[] {
+  return cluster(raids, (r) => r.at, (r) => r.planes, BUNDLE_PX(k) / k).map((c) => ({
+    x: c.x, y: c.y, planes: c.weight, wings: c.members.reduce((n, r) => n + r.wings, 0), targets: c.members.map((r) => r.target), lit: c.members.some(picked),
+  }));
+}
+
+/** The screen box a mark and its count cover, given its target's screen point, for names to keep clear of. */
+export const markBox = (sx: number, sy: number) => ({ x0: sx + MARK_PX - 9, y0: sy - MARK_PX - 9, x1: sx + MARK_PX + 26, y1: sy - MARK_PX + 9 });
+
+/**
+ * Raid marks: a small red jet diving at what is struck, set off to its upper right so it clears the
+ * formation or place under it, with the count of strike orders beside it when there are several.
+ * Drawn over the formations, in screen pixels; a selected raid's mark is larger.
+ */
+export function drawRaidMarks(ctx: CanvasRenderingContext2D, marks: readonly RaidMark[]) {
+  // Text a fraction of a world unit tall renders with broken metrics, so the marks are set in screen pixels.
+  const tr = ctx.getTransform(), dpr = devicePixelRatio;
+  ctx.save();
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.font = '600 10px "Inter", system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.lineJoin = 'round';
+  for (const m of marks) {
+    const x = (tr.a * m.x + tr.e) / dpr + MARK_PX, y = (tr.d * m.y + tr.f) / dpr - MARK_PX, size = m.lit ? 7.5 : 5.5;
+    ctx.save();
+    ctx.translate(x, y);
+    // Nose toward the target, down and to the left.
+    ctx.rotate((5 * Math.PI) / 4);
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    drawGlyph(ctx, 'jet', 0, 0, size * 1.45);
+    ctx.fillStyle = '#b23a26';
+    drawGlyph(ctx, 'jet', 0, 0, size);
+    ctx.restore();
+    if (m.wings < 2) continue;
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.fillStyle = '#b23a26';
+    ctx.strokeText(String(m.wings), x + size + 2, y);
+    ctx.fillText(String(m.wings), x + size + 2, y);
+  }
+  ctx.restore();
+}
+
+/** The planes-weighted middle of some bases. */
+function weightedMiddle(bases: readonly [number, number][], centre: readonly Pt[]): Pt {
+  let x = 0, y = 0, w = 0;
+  for (const [r, planes] of bases) { x += centre[r][0] * planes; y += centre[r][1] * planes; w += planes; }
+  return [x / w, y / w];
+}
+
+/** Items within `reach` world units of a heavier one join it; each group sits on its heaviest item. */
+function cluster<T>(items: readonly T[], at: (item: T) => Pt, weight: (item: T) => number, reach: number): { x: number; y: number; weight: number; members: T[] }[] {
+  const out: { x: number; y: number; weight: number; members: T[] }[] = [];
+  for (const item of [...items].sort((a, b) => weight(b) - weight(a))) {
+    const [x, y] = at(item);
+    let into = out.find((c) => Math.hypot(c.x - x, c.y - y) <= reach);
+    if (!into) out.push((into = { x, y, weight: 0, members: [] }));
+    into.weight += weight(item);
+    into.members.push(item);
+  }
+  return out;
+}
+
+/** Seconds of motion a sortie takes out to its target and home again. */
+const SORTIE_S = 2.4;
+
+/**
+ * Jets flying a raid's arc out to the target and back, one to three by the raid's size, spaced along
+ * it. They fly on the motion clock, so they hang in the air while the game is paused.
+ */
+function drawSorties(ctx: CanvasRenderingContext2D, a: Pt, m: Pt, b: Pt, planes: number, ink: string, offset: number, t: number, px: number, close: number) {
+  const jets = Math.min(3, 1 + Math.floor(Math.log10(Math.max(1, planes))));
+  ctx.fillStyle = ink;
+  ctx.globalAlpha = 0.5 + 0.5 * close;
+  for (let j = 0; j < jets; j++) {
+    const f = (t / SORTIE_S + offset + j * 0.12) % 1, home = f >= 0.5, u = home ? 2 - 2 * f : 2 * f;
+    const x = (1 - u) ** 2 * a[0] + 2 * u * (1 - u) * m[0] + u * u * b[0], y = (1 - u) ** 2 * a[1] + 2 * u * (1 - u) * m[1] + u * u * b[1];
+    let dx = 2 * (1 - u) * (m[0] - a[0]) + 2 * u * (b[0] - m[0]), dy = 2 * (1 - u) * (m[1] - a[1]) + 2 * u * (b[1] - m[1]);
+    if (home) { dx = -dx; dy = -dy; }
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.atan2(dy, dx) + Math.PI / 2);
+    drawGlyph(ctx, 'jet', 0, 0, (4 + 2 * close) * px);
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
+}

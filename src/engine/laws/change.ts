@@ -1,12 +1,13 @@
 import { type Params } from '../rules';
-import { COHORTS, COHORT_YEARS, GOOD, GOODS, KIND, SETTING, cell, debtYears, type Geography, type State } from '../world';
+import { COHORTS, COHORT_YEARS, GOOD, GOODS, KIND, SETTING, STANCE, cell, debtYears, seedOf, type Belief, type Geography, type State } from '../world';
 import { BASKET } from '../goods';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
-import { inNationAtWar, isOccupied, moodPer, people, setting } from './shared';
+import { carryBeliefs } from '../beliefs';
+import { people, setting } from './shared';
 
 export function changeLaws(g: Geography, s: State, P: Params, prev: DayReport, rx: Reactions) {
-  const O = g.owners.length;
+  const lived = nationTerms(g, s, P);
   for (let r = 0; r < g.regions.length; r++) {
     const reg = g.regions[r];
     const o = s.holder[r];
@@ -14,12 +15,11 @@ export function changeLaws(g: Geography, s: State, P: Params, prev: DayReport, r
     const pp = people(s, r);
     if (pp <= 0) continue;
     const nation = g.owners[o].depth === 'deep' ? o : -1;
-    const m = moodPer(s, r);
     const hunger = 1 - prev.foodMet[r];
     const starving = P.famine * hunger ** P.famineCurve;
     const why = hunger > 0.01 ? packLimit(LIMIT.hunger, r) : packLimit(LIMIT.trend, o);
     // Births, deaths and growing older as one reaction: each age group gains those growing into it
-    // and loses its dead and those growing out of it.
+    // and loses its dead and those growing out of it. The newborn and the dead hold the region's beliefs.
     rx.begin(LAW.people, r, 1, why);
     let net = 0;
     COHORTS.forEach((k, c) => {
@@ -31,43 +31,147 @@ export function changeLaws(g: Geography, s: State, P: Params, prev: DayReport, r
       rx.term(cell(r, k), born - died + grownIn - grownOut);
       net += born - died;
     });
-    rx.term(cell(r, KIND.mood), net * m);
+    carryBeliefs(rx, s, r, -net);
 
-    const out0 = s.amount[cell(r, KIND.capacity)];
-    // Work lost to disruption, not to an ageing workforce: output against what its people could make.
-    const able = out0 * Math.min(1.2, reg.working0 > 0 ? s.amount[cell(r, KIND.working)] / reg.working0 : 1);
-    const util = able > 0 ? Math.min(1, prev.output[r] / able) : 1;
-    const foreign = reg.people0 > 0 && g.owners[o].depth !== 'deep' || isOccupied(g, s, r);
-    const war = inNationAtWar(s, O, o) ? 1 : 0;
-    // A nation's own people feel its taxes and, once lenders balk, the prices its printed money raises.
-    const tax = nation >= 0 && !foreign && g.revenueShare[o] > 0 ? P.moodTax * Math.max(0, setting(s, o, SETTING.taxRate) / g.revenueShare[o] - 1) : 0;
-    const prices = nation >= 0 && !foreign ? P.moodDebt * Math.max(0, debtYears(g, s, o) - P.debtTolerance) : 0;
-    // People feel what they pay for food, fuel and gas against 2024 prices.
-    let basket = 0, weights = 0, dearest: number = GOOD.food, rise = 0;
-    for (let k = 0; k < GOODS; k++) {
-      const w = BASKET[k];
-      if (w <= 0) continue;
-      const ratio = prev.price[r * GOODS + k] / g.goods.price0[k];
-      basket += w * ratio;
-      weights += w;
-      if (w * (ratio - 1) > rise) { rise = w * (ratio - 1); dearest = k; }
-    }
-    // Felt up to a doubling of living costs; past that the shortage itself bites, through hunger and power cuts.
-    const living = weights > 0 ? P.moodPrices * Math.min(1, Math.max(0, basket / weights - 1)) : 0;
-    let target = P.moodBase - P.moodFood * hunger - P.moodEnergy * (1 - prev.energyMet[r]) -
-      P.moodWork_ * (1 - util) - (foreign ? P.moodOccupied : 0) - P.moodWar * war - tax - prices - living;
-    target = Math.max(0, Math.min(1, target));
-    let limit = packLimit(LIMIT.trend, o), biggest = 0;
-    const consider = (v: number, l: number) => { if (v > biggest) { biggest = v; limit = l; } };
-    consider(P.moodFood * hunger, packLimit(LIMIT.hunger, r));
-    consider(P.moodEnergy * (1 - prev.energyMet[r]), prev.met[r * GOODS + GOOD.fuel] <= prev.energyMet[r] ? packLimit(LIMIT.input, cell(r, KIND.fuel)) : prev.gridWhy[r]);
-    consider(living, packLimit(LIMIT.price, r * GOODS + dearest));
-    consider(P.moodWork_ * (1 - util), packLimit(LIMIT.capacity, r));
-    if (foreign) consider(P.moodOccupied, packLimit(LIMIT.occupied, r));
-    if (war) consider(P.moodWar, packLimit(LIMIT.war, o));
-    consider(tax, packLimit(LIMIT.tax, o));
-    consider(prices, packLimit(LIMIT.debt, o));
-    rx.begin(LAW.mood, r, (pp * (target - m)) / P.moodTauDays, limit);
-    rx.term(cell(r, KIND.mood), 1);
+    beliefLaws(g, s, P, prev, lived, r, pp, rx);
   }
+}
+
+/** What a nation lives through as a whole, which pulls on the beliefs of each of its regions alike. */
+interface NationTerms {
+  /** Per owner: the rally's lift still left, as a share of its first lift (1 on the day war starts, 0 at peace). */
+  readonly rally: Float64Array;
+  /** Per owner: war support lost to casualties so far (Mueller's log of casualties per million). */
+  readonly casualties: Float64Array;
+  /** Per owner: share of its home people under enemy rule, and enemy people it holds against its own. */
+  readonly lost: Float64Array;
+  readonly won: Float64Array;
+  /** Per owner: 1 while an enemy holds its capital. */
+  readonly capitalLost: Uint8Array;
+  /** Per owner: backing lost to taxes above the snapshot rate and to prices once it prints money. */
+  readonly tax: Float64Array;
+  readonly prices: Float64Array;
+}
+
+function nationTerms(g: Geography, s: State, P: Params): NationTerms {
+  const O = g.owners.length, R = g.regions.length;
+  const home = new Float64Array(O), lost = new Float64Array(O), won = new Float64Array(O);
+  for (let r = 0; r < R; r++) {
+    const h = g.homeOwner[r], o = s.holder[r];
+    if (h < 0 || g.regions[r].kind !== 'land') continue;
+    const pp = people(s, r);
+    home[h] += pp;
+    if (o !== h && o >= 0 && s.stance[h * O + o] === STANCE.war) {
+      lost[h] += pp;
+      won[o] += pp;
+    }
+  }
+  const t: NationTerms = {
+    rally: new Float64Array(O), casualties: new Float64Array(O), lost, won, capitalLost: new Uint8Array(O),
+    tax: new Float64Array(O), prices: new Float64Array(O),
+  };
+  for (let o = 0; o < O; o++) {
+    t.tax[o] = g.revenueShare[o] > 0 ? P.costTax * Math.max(0, setting(s, o, SETTING.taxRate) / g.revenueShare[o] - 1) : 0;
+    t.prices[o] = P.costDebt * Math.max(0, debtYears(g, s, o) - P.debtTolerance);
+    const cap = g.capital[o];
+    t.capitalLost[o] = cap >= 0 && s.holder[cap] !== o && s.holder[cap] >= 0 && s.stance[o * O + s.holder[cap]] === STANCE.war ? 1 : 0;
+    lost[o] = home[o] > 0 ? lost[o] / home[o] : 0;
+    won[o] = home[o] > 0 ? Math.min(1, won[o] / home[o]) : 0;
+    if (s.warStart[o] < 0 || home[o] <= 0) continue;
+    t.rally[o] = Math.exp(-(s.day - s.warStart[o]) / P.rallyDays);
+    // A nation fighting only on its own side of the line, attacked and not attacking, feels its losses less.
+    let attacker = false;
+    for (let b = 0; b < O; b++) attacker ||= s.stance[o * O + b] === STANCE.war && s.started[o * O + b] === 1;
+    const perMillion = (s.casualties[o] / home[o]) * 1e6;
+    t.casualties[o] = P.mueller * (attacker ? 1 : P.defenceStake) * Math.log10(1 + perMillion / P.muellerStart);
+  }
+  return t;
+}
+
+/**
+ * Each belief relaxes toward a target set by what the region's people live through, at a pace set
+ * by how freely news reaches them. Beliefs are about their home nation, whoever holds the region:
+ * under an enemy they keep their loyalty and do not blame their own government for the occupier's
+ * shortages. Each reaction's cause is the largest pull away from where polls put it at the start.
+ */
+function beliefLaws(g: Geography, s: State, P: Params, prev: DayReport, lived: NationTerms, r: number, pp: number, rx: Reactions) {
+  const h = g.homeOwner[r];
+  if (h < 0) return;
+  const reg = g.regions[r];
+  const tau = P.beliefTauDays / Math.max(0.05, g.pressFreedom[h]);
+  const deep = g.owners[h].depth === 'deep';
+
+  // Backing for the war.
+  let target = seedOf(g, h, KIND.war);
+  pick.reset();
+  if (deep) {
+    const hunger = 1 - prev.foodMet[r];
+    const struck = s.amount[cell(r, KIND.wrecked)];
+    const wrecked = Math.max(0, struck / Math.max(struck + s.amount[cell(r, KIND.capacity)], 1) - P.rebuildMinGap);
+    target += pick.pull(P.rally * lived.rally[h], packLimit(LIMIT.rally, h))
+      + pick.pull(-lived.casualties[h], packLimit(LIMIT.casualties, h))
+      + pick.pull(-P.hungerWar * hunger, packLimit(LIMIT.hunger, r))
+      + pick.pull(-P.costLand * lived.lost[h], packLimit(LIMIT.lost, h))
+      + pick.pull(P.winWar * lived.won[h], packLimit(LIMIT.won, h))
+      + pick.pull(P.anger * wrecked, packLimit(LIMIT.struck, r));
+  }
+  relax(s, r, pp, KIND.war, target, tau, rx);
+
+  // Backing for the government. Its own people blame it for hardship at home, and for a war they have turned against.
+  target = seedOf(g, h, KIND.backing);
+  pick.reset();
+  if (deep) {
+    const warNow = s.amount[cell(r, KIND.war)] / pp;
+    target += pick.pull(P.rallyBacking * lived.rally[h], packLimit(LIMIT.rally, h))
+      + pick.pull(-P.costCapital * lived.capitalLost[h], packLimit(LIMIT.occupied, Math.max(0, g.capital[h])))
+      + pick.pull(-P.warDrag * Math.max(0, seedOf(g, h, KIND.war) - warNow), packLimit(LIMIT.opinion, cell(r, KIND.war)));
+    if (s.holder[r] === h) {
+      const out0 = s.amount[cell(r, KIND.capacity)];
+      // Work lost to disruption, not to an ageing workforce: output against what its people could make.
+      const able = out0 * Math.min(1.2, reg.working0 > 0 ? s.amount[cell(r, KIND.working)] / reg.working0 : 1);
+      const util = able > 0 ? Math.min(1, prev.output[r] / able) : 1;
+      // What a household pays for food, fuel and gas against 2024 prices, felt up to a doubling of
+      // living costs; past that the shortage itself bites, through hunger and power cuts.
+      let basket = 0, weights = 0, dearest: number = GOOD.food, rise = 0;
+      for (let k = 0; k < GOODS; k++) {
+        const wt = BASKET[k];
+        if (wt <= 0) continue;
+        const ratio = prev.price[r * GOODS + k] / g.goods.price0[k];
+        basket += wt * ratio;
+        weights += wt;
+        if (wt * (ratio - 1) > rise) { rise = wt * (ratio - 1); dearest = k; }
+      }
+      const living = weights > 0 ? P.costPrices * Math.min(1, Math.max(0, basket / weights - 1)) : 0;
+      const energyWhy = prev.met[r * GOODS + GOOD.fuel] <= prev.energyMet[r] ? packLimit(LIMIT.input, cell(r, KIND.fuel)) : prev.gridWhy[r];
+      target += pick.pull(-P.costHunger * (1 - prev.foodMet[r]), packLimit(LIMIT.hunger, r))
+        + pick.pull(-P.costEnergy * (1 - prev.energyMet[r]), energyWhy)
+        + pick.pull(-living, packLimit(LIMIT.price, r * GOODS + dearest))
+        + pick.pull(-P.costWork * (1 - util), packLimit(LIMIT.idle, r))
+        + pick.pull(-lived.tax[h], packLimit(LIMIT.tax, h))
+        + pick.pull(-lived.prices[h], packLimit(LIMIT.debt, h));
+    }
+  }
+  relax(s, r, pp, KIND.backing, target, tau, rx);
+  // Loyalty has no law of its own: who people feel they belong to changes over generations, not in a
+  // war's span, so it moves only with the people who hold it.
+}
+
+/** The largest pull on a belief today, the cause its change records. Less than half a point is noise: the belief is drifting back to where polls put it. */
+const pick = {
+  most: 0.005,
+  limit: -1,
+  reset() { this.most = 0.005; this.limit = -1; },
+  pull(v: number, limit: number): number {
+    const a = v < 0 ? -v : v;
+    if (a > this.most) { this.most = a; this.limit = limit; }
+    return v;
+  },
+};
+
+function relax(s: State, r: number, pp: number, b: Belief, target: number, tau: number, rx: Reactions) {
+  const m = s.amount[cell(r, b)] / pp, gap = Math.max(0, Math.min(1, target)) - m;
+  // A belief already where its people's lives put it needs no reaction: most regions, most days of peace.
+  if (gap < 1e-6 && gap > -1e-6) return;
+  rx.begin(LAW.opinion, r, (pp * gap) / tau,pick.limit >= 0 ? pick.limit : packLimit(LIMIT.polls, cell(r, b)));
+  rx.term(cell(r, b), 1);
 }

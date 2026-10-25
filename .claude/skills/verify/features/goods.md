@@ -2,7 +2,7 @@
 
 Each region holds stocks of food, crude oil, fuel, gas, coal and chips (`KIND.food` to `KIND.chips`), and each nation holds missiles, interceptors and shells at its seat. Farms, wells, mines, fabs and refineries make goods; people, industry, homes and power plants use them. Inside a supply network goods flow toward the regions with the fewest days left. Each nation buys what it lacks from the world market (the outside world's seat) over its open import lanes, at the world price, and gas lands only as far as the LNG terminals at the end of a lane stand.
 
-A good's price in a network rises as its days of stock fall below what the nation normally keeps, and with the world price as far as the nation imports it. Dear food, fuel and gas lower public mood, up to a doubling of living costs. Industry short of fuel, gas, coal or chips loses output by its dependence on each, and power plants short of their fuel take their share of the grid with them.
+A good's price in a network rises as its days of stock fall below what the nation normally keeps, and with the world price as far as the nation imports it. Dear food, fuel and gas lower backing for the government, up to a doubling of living costs (see [Beliefs](./beliefs.md)). Industry short of fuel, gas, coal or chips loses output by its dependence on each, and power plants short of their fuel take their share of the grid with them.
 
 ## Sub-features
 

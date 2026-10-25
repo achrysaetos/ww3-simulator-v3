@@ -9,7 +9,7 @@
 import { createSim, type Sim } from '../src/engine/sim';
 import type { DayReport } from '../src/engine/report';
 import type { Act } from '../src/engine/orders';
-import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, forceCell, moodOf, seatHolder, peopleIn } from '../src/engine/world';
+import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, forceCell, shareOf, seatHolder, peopleIn } from '../src/engine/world';
 import { raw, sites } from './data';
 
 
@@ -44,9 +44,9 @@ export class Game {
     for (const r of this.g.regions) if (r.kind === 'land' && this.g.homeOwner[r.id] === o) p += peopleIn(this.s, r.id);
     return p + this.forces(o, FORCE.troops) + this.forces(o, FORCE.ships) + this.forces(o, FORCE.planes);
   }
-  mood(o: number) {
+  backing(o: number) {
     let p = 0, m = 0;
-    for (const r of this.g.regions) if (r.kind === 'land' && this.g.homeOwner[r.id] === o && this.s.holder[r.id] === o) { const pp = peopleIn(this.s, r.id); p += pp; m += moodOf(this.sim.world, r.id) * pp; }
+    for (const r of this.g.regions) if (r.kind === 'land' && this.g.homeOwner[r.id] === o && this.s.holder[r.id] === o) { const pp = peopleIn(this.s, r.id); p += pp; m += shareOf(this.sim.world.state, r.id, KIND.backing) * pp; }
     return p ? m / p : 0;
   }
   output(o: number) { const rep = this.reports.at(-1)!; let x = 0; for (const r of this.g.regions) if (this.g.homeOwner[r.id] === o) x += rep.output[r.id]; return x; }
@@ -225,7 +225,7 @@ const PERSONAS: Record<string, Persona> = {
       const toppled = g.notes.filter((n) => n.includes('TWN government toppled')).length;
       return {
         game: g,
-        facts: [`deaths beyond peacetime, civilian and military, ${k(killed)} (${pct(killed / p0)})`, `output ${pct(g.output(twn) / out0)} of normal, mood ${g.mood(twn).toFixed(2)}, governments toppled ${toppled}`, `Taiwan offers peace: ${g.s.offers[twn * g.g.owners.length + g.me] ? 'yes' : 'no'}`],
+        facts: [`deaths beyond peacetime, civilian and military, ${k(killed)} (${pct(killed / p0)})`, `output ${pct(g.output(twn) / out0)} of normal, backing ${g.backing(twn).toFixed(2)}, governments toppled ${toppled}`, `Taiwan offers peace: ${g.s.offers[twn * g.g.owners.length + g.me] ? 'yes' : 'no'}`],
         bands: [
           band('A year of bombing kills between 0.05% and 2% of the people (the Blitz killed 0.1% of Britain; strategic bombing killed about 1% of Germany over 5 years)', killed / p0 > 0.0005 && killed / p0 < 0.02, pct(killed / p0)),
           band('Bombing alone does not topple the government in the first 3 months (Britain 1940, Germany 1943-45, Ukraine 2022-: none broke)', !g.notes.some((n) => n.includes('TWN government toppled') && Number(n.slice(4, n.indexOf(':'))) < 90), toppled ? g.notes.find((n) => n.includes('TWN government toppled')) ?? '' : 'no'),
@@ -297,16 +297,16 @@ const PERSONAS: Record<string, Persona> = {
       const personnel = () => g.forces(me, FORCE.troops) + g.forces(me, FORCE.ships) + g.forces(me, FORCE.planes);
       const p0 = personnel(), budget = g.s.setting[me * SETTINGS + SETTING.militaryBudget];
       g.order({ verb: 'change', setting: SETTING.militaryBudget, value: 20 * budget });
-      const m0 = g.mood(me);
+      const m0 = g.backing(me);
       g.step(365);
       const growth = personnel() / p0, output = g.output(me) / untouched(365).output(me);
       return {
         game: g,
-        facts: [`forces ${k(p0)} -> ${k(personnel())} (x${growth.toFixed(1)}), output ${pct(output)} of an untouched year, treasury ${k(g.money(me))} US$, mood ${m0.toFixed(2)} -> ${g.mood(me).toFixed(2)}`],
+        facts: [`forces ${k(p0)} -> ${k(personnel())} (x${growth.toFixed(1)}), output ${pct(output)} of an untouched year, treasury ${k(g.money(me))} US$, backing ${m0.toFixed(2)} -> ${g.backing(me).toFixed(2)}`],
         bands: [
           band('Standing forces, all services, grow at most 4x in a year of peace (US Army 1940-41 grew about 6x from a tiny base under a draft; Israel\'s 2023 call-up nearly tripled its forces in days)', growth <= 4, `x${growth.toFixed(1)}`),
           band('Calling up workers costs output: 1 to 10% below an untouched year (Israel\'s 2023 call-up of some 3% of its people cut output about 5% in a quarter)', output < 0.99 && output > 0.9, pct(output)),
-          band('Twenty times the budget leaves a mark: debt or a mood cost (no nation spends that without one)', g.money(me) < 0 || g.mood(me) < m0 - 0.02, `treasury ${k(g.money(me))}, mood ${g.mood(me).toFixed(2)}`),
+          band('Twenty times the budget leaves a mark: debt or a cost in backing for the government (no nation spends that without one)', g.money(me) < 0 || g.backing(me) < m0 - 0.02, `treasury ${k(g.money(me))}, backing ${g.backing(me).toFixed(2)}`),
         ],
       };
     },

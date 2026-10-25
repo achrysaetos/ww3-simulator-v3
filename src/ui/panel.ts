@@ -3,9 +3,10 @@
 
 import type { Sim } from '../engine/sim';
 import {
-  BUILDS, BUILD_KINDS, EQUIP_NAMES, GOOD, GOODS, KIND, MUNITIONS, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, equipCell, forceCell, goodKind, moodOf, munitionKind, seatHolder,
-  peopleIn, siteCell, type BuildKind, type Geography, type SiteBuildKind,
+  BUILDS, BUILD_KINDS, EQUIP_NAMES, GOOD, GOODS, KIND, MUNITIONS, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, equipCell, forceCell, goodKind, munitionKind, seatHolder,
+  seedOf, shareOf, peopleIn, siteCell, type Belief, type BuildKind, type Geography, type SiteBuildKind,
 } from '../engine/world';
+import { POLLS, nationalShares } from '../engine/beliefs';
 import { GOOD_DEFS, MUNITION_DEFS } from '../engine/goods';
 import { EQUIP_LIST } from '../engine/kit';
 import { SIGHT, estimate } from '../engine/knowledge';
@@ -13,15 +14,22 @@ import { BUILD_STYLE, drawGlyph, PLACE_STYLE, type Glyph } from './icons';
 import { ARM_FORCE, type BadgeArm } from './badges';
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
-import { goodDays, why, whyGood, whyOutput, type WhyStep } from '../engine/why';
+import { goodDays, why, whyBelief, whyGood, whyOutput, type WhyStep } from '../engine/why';
 import { SITE_KINDS, condition, gridShares, isBuilt, nationShares, progress, regionShare, siteSize, siteWord } from '../engine/sites';
 import { BUILD_DEFS, aBuild, buildTerms } from '../engine/build';
 import { buildRefusal } from '../engine/orders';
 import { reservistsLeft } from '../engine/laws/convert';
+import { seaState, seasonWord } from '../engine/season';
 
 /** A game day as a calendar date. */
 export function dateOf(day: number): string {
   return new Date(Date.UTC(2025, 0, 1 + day)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+/** The sea a nation would cross, and a few words on its season for the date bar: the Taiwan Strait, or the Yellow Sea for the Koreas. */
+export function seasonOf(day: number, iso: string): { text: string; title: string } {
+  const st = iso === 'KOR' || iso === 'PRK' ? seaState(37.5, 125, day) : seaState(24, 119.5, day);
+  return { text: seasonWord(st), title: `${st.sea.replace(/^the /, '')}: beach landings and sea lift at ${Math.round(st.share * 100)}% of a calm day` };
 }
 
 /** The panel's markup for region r, with the why-chain open under the row for cell whyFor. */
@@ -38,8 +46,7 @@ export function panelHtml(sim: Sim, seen: Uint8Array, r: number, whyFor: number,
     if (own) {
       const ages = [KIND.young, KIND.working, KIND.old].map((k) => fmt(s.amount[cell(r, k)]));
       rows.push({ label: 'Children, working age, elderly', value: ages.join(' · '), cell: cell(r, KIND.old) });
-      const mood = moodOf(w, r);
-      rows.push({ label: 'Public mood', value: `${Math.round(mood * 100)}%`, cell: cell(r, KIND.mood), cls: grade(mood / 0.6) });
+      rows.push(...beliefRows(sim, r));
       rows.push(...goodsRows(sim, r));
       const cap = s.amount[cell(r, KIND.capacity)];
       const out = cap > 0 ? rep.output[r] / cap : 0;
@@ -58,7 +65,6 @@ export function panelHtml(sim: Sim, seen: Uint8Array, r: number, whyFor: number,
       });
       const due = s.nextElection[holder];
       if (due >= 0) rows.push({ label: 'Next election', value: dateOf(due) });
-      if (s.unrest[holder] > 0) rows.push({ label: 'Government', value: 'the public has turned against it', cls: 'bad' });
       const left = reservistsLeft(g, s, sim.params, holder);
       if (left >= 1) rows.push({ label: 'Reservists not called up', value: fmt(left), cell: cell(seatHolder(g, holder), KIND.reservists) });
       rows.push(...munitionRows(sim, holder));
@@ -193,15 +199,61 @@ export function baseMilitary(sim: Sim, owner: number): number {
   return (o.facts.militaryUsd?.value ?? 0) / 365;
 }
 
+/**
+ * What the region's people believe, in plain words, each row opening its why-chain. Loyalty shows
+ * where it decides something: under an occupier, and where polls find a rival identity at home.
+ */
+function beliefRows(sim: Sim, r: number): { label: string; value: string; cell: number; cls?: string; why: () => WhyStep[] }[] {
+  const w = sim.world, g = w.geo, s = w.state, P = sim.params, home = g.homeOwner[r];
+  if (home < 0) return [];
+  const share = (b: Belief) => shareOf(s, r, b);
+  const nation = g.owners[home].name, people = POLLS[g.owners[home].iso]?.people ?? `of ${nation}`;
+  const atWar = s.stance.subarray(home * g.owners.length, (home + 1) * g.owners.length).includes(STANCE.war);
+  const backing = share(KIND.backing), war = share(KIND.war), loyal = share(KIND.loyalty);
+  const why = (b: Belief) => () => whyBelief(w, P, sim.causes, sim.report(), sim.intents, r, b);
+  const rows = [
+    { label: `${pct(backing)} back the government`, value: trend(sim, r, KIND.backing), cell: cell(r, KIND.backing), cls: backing < P.protestLine ? 'bad' : backing < seedOf(g, home, KIND.backing) - 0.05 ? 'warn' : '', why: why(KIND.backing) },
+    { label: atWar ? `${pct(war)} back the war` : `${pct(war)} would back a war to defend ${nation}`, value: trend(sim, r, KIND.war), cell: cell(r, KIND.war), cls: war < P.desertLine ? 'bad' : war < P.draftLine ? 'warn' : '', why: why(KIND.war) },
+  ];
+  if (s.holder[r] !== home || POLLS[g.owners[home].iso]?.loyalty.label === 'sourced') rows.push({ label: `${pct(loyal)} see themselves as ${people}`, value: trend(sim, r, KIND.loyalty), cell: cell(r, KIND.loyalty), cls: '', why: why(KIND.loyalty) });
+  return rows;
+}
+
+/** Which way a belief is moving, in a word: by more than about half a point a month, or steady. */
+function trend(sim: Sim, r: number, b: Belief): string {
+  const perDay = b === KIND.loyalty ? 0 : sim.report().opinionDrift[r * 2 + (b === KIND.war ? 1 : 0)];
+  return perDay > 0.0002 ? 'rising' : perDay < -0.0002 ? 'falling' : 'steady';
+}
+
+/** Where the nation's people stand and what it is costing, in a few calm sentences. */
+function nationBeliefs(sim: Sim): string {
+  const w = sim.world, g = w.geo, s = w.state, P = sim.params, p = sim.player;
+  const shares = nationalShares(g, s), backing = shares[p * 3], war = shares[p * 3 + 1];
+  if (backing < 0) return '';
+  const atWar = s.stance.subarray(p * g.owners.length, (p + 1) * g.owners.length).includes(STANCE.war);
+  const lines = [`${pct(backing)} of your people back the government; ${pct(war)} ${atWar ? 'back the war' : 'would back a war to defend the nation'}.`];
+  if (backing < P.protestLine) lines.push('Protests and strikes are costing output.');
+  if (atWar && war < P.desertLine) lines.push('Soldiers are deserting.');
+  else if (atWar && war < P.draftLine) lines.push('Fewer answer the call-up.');
+  if (s.unrest[p] > 0) {
+    const left = Math.max(0, P.collapseDays - s.unrest[p]);
+    lines.push(backing < P.collapseLine
+      ? `Fewer than ${pct(P.collapseLine)} back the government. If that lasts ${left} more days, it falls.`
+      : `The generals have turned against the war. If that lasts ${left} more days, they remove the government.`);
+  }
+  return `<p class="note">${lines.join(' ')}</p>`;
+}
+
 function nationControls(sim: Sim): string {
   const s = sim.world.state, p = sim.player;
   const tax = s.setting[p * SETTINGS + SETTING.taxRate];
   const mil = s.setting[p * SETTINGS + SETTING.militaryBudget] / (baseMilitary(sim, p) || 1);
-  return `<div class="sub" style="margin-top:10px">Your nation</div>
+  return `<div class="sub" style="margin-top:10px">Your nation</div>${nationBeliefs(sim)}
     <label>Tax rate ${(tax * 100).toFixed(0)}%<input type="range" min="0.05" max="0.5" step="0.01" value="${tax}" data-setting="${SETTING.taxRate}" data-name="the tax rate"></label>
     <label>Military budget ×${mil.toFixed(1)}<input type="range" min="0.5" max="4" step="0.1" value="${mil}" data-setting="${SETTING.militaryBudget}" data-name="the military budget"></label>`;
 }
 
+const pct = (x: number) => `${Math.round(x * 100)}%`;
 const fmt = (x: number) => x >= 1e9 ? `${(x / 1e9).toFixed(1)}bn` : x >= 1e6 ? `${(x / 1e6).toFixed(1)}m` : x >= 1e3 ? `${Math.round(x / 1e3)}k` : `${Math.round(x)}`;
 
 const chipCache = new Map<string, string>();
@@ -288,7 +340,7 @@ export function placeHtml(sim: Sim, seen: Uint8Array, place: Place, source: Site
   switch (place.kind) {
     case 'city': {
       list.push(['district people now', fmt(peopleIn(s, r))]);
-      if (own) list.push(['public mood', `${Math.round(moodOf(w, r) * 100)}%`]);
+      if (own && g.homeOwner[r] >= 0) list.push(['back the government', pct(shareOf(s, r, KIND.backing))]);
       list.push(['garrison', known(holder >= 0 ? forceSeen(sim, seen, [r], holder, 0) : null)]);
       text = holder === p ? 'Your city. Drag an army chip onto it to reinforce it.' : 'Drag an army onto it to take it, or a jet to strike it. Nothing happens until you let go.';
       break;

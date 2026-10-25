@@ -7,7 +7,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await mouse.click(await game(() => window.game.groundPoint('Shanghai')));
   const own = await game(() => window.game.panelText());
   log('panel:', own.replace(/\n/g, ' | '));
-  assert(/Shanghai/.test(own) && /Public mood/.test(own) && /(^|\n)Food\n?\s*\d+ days/.test(own), 'own region panel shows mood and food in days');
+  assert(/Shanghai/.test(own) && /back the government/.test(own) && /(^|\n)Food\n?\s*\d+ days/.test(own), 'own region panel shows backing for the government and food in days');
   assert(/Equipment\s+\d[\d.k]* armour/.test(own), 'own forces list their equipment');
   await page.locator('#panel .row', { hasText: /^Food/ }).click();
   const whyText = await page.locator('#panel .why').innerText();
@@ -22,7 +22,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await mouse.click(await game(() => window.game.groundPoint('Taipei')));
   const foreign = await game(() => window.game.panelText());
   log('foreign panel:', foreign.replace(/\n/g, ' | '));
-  assert(/Taipei|Taiwan/.test(foreign) && !/Public mood/.test(foreign), 'foreign place hides inner state');
+  assert(/Taipei|Taiwan/.test(foreign) && !/back the government/.test(foreign), 'foreign place hides inner state');
   assert(!/Equipment/.test(foreign), 'foreign forces show no equipment');
   await shot('foreign');
   // Clicking Taipei lands on Taiwan's army chip: its panel gives the count China can see.

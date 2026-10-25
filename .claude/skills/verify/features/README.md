@@ -5,7 +5,7 @@ This directory is the maintained source for verifying what a player can do on th
 ## Baseline preconditions
 
 - Start the server with `.claude/skills/verify/scripts/serve.sh`. Only drive an instance that `doctor.sh` reports as ours, with a build that matches the checkout.
-- Every recipe loads a fresh page, so it starts on 1 Jan 2025 from the sourced snapshot. Nothing persists between runs.
+- Every recipe loads a fresh page, so it starts on 1 Jan 2025 from the sourced snapshot. Nothing persists between runs: each drive opens a new browser, so no autosave carries over.
 - The default player is China (`?play=CHN`).
 
 ## Driving conventions
@@ -29,6 +29,7 @@ This directory is the maintained source for verifying what a player can do on th
 - [People dots](./people-dots.md) covers the dots that show where civilians live, and how they thin out where people die, flee or are called up.
 - [Drag orders](./drag-order.md) covers dragging forces to move or take, the verb ring for momentous takes, toasts, and the order playing out.
 - [Clock](./clock.md) covers the speed buttons, the space key and pausing.
+- [Season](./season.md) covers the season at sea beside the date: heavy seas, typhoons, summer rains or a crossing window.
 - [Blockade](./blockade.md) covers dragging a fleet onto a foreign coast and the closing of its sea lanes.
 - [Goods](./goods.md) covers goods as days left and prices in the region panel, munitions in the nation section, LNG terminals, and a blockade running a nation's gas dry.
 - [Air strikes](./strike.md) covers air wings striking forces or industry every day, and AI air support.
@@ -36,7 +37,9 @@ This directory is the maintained source for verifying what a player can do on th
 - [Gifts of forces](./give.md) covers giving forces to a nation at peace through the ring, and AI aid to partners at war.
 - [Peace](./peace.md) covers offering and accepting peace on current lines from the panel, and AI offers.
 - [Trade](./trade.md) covers trade stopping in war or by choice from the panel, what it costs each side, and AI sanctions.
+- [Beliefs](./beliefs.md) covers what each region's people believe, shown in plain words with the poll behind each share, what moves those shares, and protests, desertion and slow call-ups when they fall.
 - [Politics](./politics.md) covers election dates in the panel, elections held, lost or put off, governments falling to unrest, and the new government's peace offer.
+- [Saved games](./save.md) covers the autosave, continuing from the help card, saving and opening a file, and refusing a save from another build.
 - [Nation picker](./nation-picker.md) covers switching which nation you play, or watching with no fog.
 - [Help card](./help.md) covers the card that opens every page and the ways to close it.
 - [Building](./build.md) covers the district panel's `Build` line, pressing or dragging a chip onto your ground, sites rising on the map, their panels and why-chains, and the finishing toast.

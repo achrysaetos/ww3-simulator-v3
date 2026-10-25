@@ -6,10 +6,11 @@ import geometryUrl from '../../data-build/out/geometry.json?url';
 import sitesUrl from '../../data-build/out/sites.json?url';
 import popgridUrl from '../../data-build/out/popgrid.json?url';
 import goodsUrl from '../../data-build/out/goods.json?url';
-import { createSim, type Sim } from '../engine/sim';
+import { createSim, type Opened, type Sim } from '../engine/sim';
 import { allSites, type RawWorld } from '../engine/snapshot';
 import type { RawGoods } from '../engine/goods';
-import { BUILD, BUILDS, COMMIT, FORCE, SETTING, STANCE, forceCell, type BuildKind, type SiteBuildKind, type World } from '../engine/world';
+import { BUILD, BUILDS, COMMIT, FORCE, KIND, SETTING, STANCE, forceCell, type BuildKind, type SiteBuildKind, type World } from '../engine/world';
+import { national } from '../engine/beliefs';
 import { condition, isBuilt, progress } from '../engine/sites';
 import { aBuild, buildTerms, buildWord } from '../engine/build';
 import { SIGHT, sight } from '../engine/knowledge';
@@ -18,14 +19,16 @@ import { buildRefusal, type Act, type Arm, type Issued } from '../engine/orders'
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { ARMS, ARM_FORCE, anchorsFor, drawBadges, groupForces, type Anchors, type BadgeArm, type Group } from './badges';
 import { buildDots, drawDots, type Dots } from './dots';
-import { COAST, OWNER_INK, SEA, pointAt, buildRail, buildShipping, drawIntents, drawLabels, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
-import { baseMilitary, chip, dateOf, lanesAt, panelHtml, placeHtml, unitHtml, type UnitPick } from './panel';
+import { COAST, OWNER_INK, SEA, pointAt, buildRail, buildShipping, drawLabels, drawOrders, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
+import { baseMilitary, chip, dateOf, lanesAt, panelHtml, placeHtml, seasonOf, unitHtml, type UnitPick } from './panel';
 import { INFRA_R, buildPlaces, builtPlace, byShowing, placesShown, type Place } from './places';
 import { BUILD_STYLE, PLACE_STYLE, drawGlyph, type Glyph } from './icons';
 import { loadPopGrid, loadSites, type PopGrid, type RawSites } from './sites';
 import { Flashes, Trips, motionRate, type Convoy } from './motion';
 import { Fronts } from './fronts';
 import { Flows } from './flows';
+import { drawRaidMarks, drawRaids, gatherRaids, markBox, markRaids, type Raid, type RaidMark } from './raids';
+import { downloadSave, pickSave, readAutosave, writeAutosave } from './saves';
 
 /** Kilometres per world unit: the projection keeps a degree of latitude as one unit. */
 const KM_PER_UNIT = 111;
@@ -45,7 +48,14 @@ async function boot() {
   // The map draws every site the engine knows, LNG terminals from goods.json among them.
   const sites = allSites(listed, goods);
   sim.player = sim.world.geo.owners.findIndex((o) => o.iso === playAs);
-  new Game(sim, geo, raw, sites, pop);
+  const saved = readAutosave();
+  new Game(sim, geo, raw, sites, pop, saved === null ? null : sim.open(saved));
+}
+
+/** Months since the start of year 0, so that a change of month is a change of this number. */
+function monthOf(day: number): number {
+  const d = new Date(Date.UTC(2025, 0, 1 + day));
+  return d.getUTCFullYear() * 12 + d.getUTCMonth();
 }
 
 class Game {
@@ -58,14 +68,18 @@ class Game {
   private t = 0;
   /** Real seconds, for what answers the pointer (the drag line) whatever the clock does. */
   private real = 0;
-  private readonly trips: Trips;
-  private readonly flashes = new Flashes();
-  private readonly fronts: Fronts;
-  private readonly flows: Flows;
+  private trips!: Trips;
+  private flashes!: Flashes;
+  private fronts!: Fronts;
+  private flows!: Flows;
   private frontsDrawn: { fronts: number; contested: number[] } = { fronts: 0, contested: [] };
   /** Groups on the move as last drawn. */
   private convoys: Convoy[] = [];
   private flashesDrawn = 0;
+  /** Lines the war layer drew in the last frame: raid arcs, denied-lane segments, order segments. */
+  private linesDrawn = { raids: 0, lanes: 0, orders: 0 };
+  /** Raid marks as last drawn. */
+  private raidMarks: RaidMark[] = [];
   /** Every real place, in the order they show as you zoom in. */
   private readonly basePlaces: Place[];
   /** The real places and the sites being built or built since, in the same order. */
@@ -112,8 +126,10 @@ class Game {
   /** How far each nation at war with the player has committed to it, as last told. */
   private commitSeen = new Int8Array(0);
   private cutSeen = new Uint8Array(0);
+  /** The month of the last autosave check: a new month saves the game. */
+  private month: number;
 
-  constructor(private readonly sim: Sim, geometry: Geometry, private readonly raw: RawWorld, private readonly sites: RawSites, pop: PopGrid) {
+  constructor(private readonly sim: Sim, geometry: Geometry, private readonly raw: RawWorld, private readonly sites: RawSites, pop: PopGrid, private readonly autosaved: Opened | null) {
     const g = sim.world.geo;
     this.shapes = buildShapes(g, geometry);
     this.places = this.basePlaces = buildPlaces(sites.sites, g);
@@ -134,10 +150,8 @@ class Game {
       return best;
     });
     this.rail = buildRail(sites.rails);
-    this.fronts = new Fronts(this.shapes);
-    this.flows = new Flows(g, this.shipping);
-    // A group sets off from, and arrives at, the point its badge sits on there.
-    this.trips = new Trips(g, (r, arm) => this.anchors[arm]?.[r] ?? this.shapes.centre[r]);
+    this.resetMotion();
+    this.month = monthOf(sim.world.state.day);
     this.dots = buildDots(sim.world, this.shapes, geometry, pop);
     this.seen = sight(sim.world, sim.player);
     this.fit();
@@ -296,6 +310,25 @@ class Game {
     const closeHelp = () => { help.hidden = true; };
     help.querySelector('.close')!.addEventListener('click', closeHelp);
     document.getElementById('help-go')!.addEventListener('click', closeHelp);
+    const saved = this.autosaved;
+    if (saved?.ok) {
+      const go = document.getElementById('help-continue')!;
+      go.textContent = `Continue ${dateOf(saved.day)}`;
+      go.hidden = false;
+      go.addEventListener('click', () => { this.resume(saved); closeHelp(); });
+    } else if (saved) {
+      this.toast(`Your last game was not continued. ${saved.reason}`);
+    }
+    document.getElementById('save')!.addEventListener('click', () => {
+      const day = new Date(Date.UTC(2025, 0, 1 + this.sim.world.state.day)).toISOString().slice(0, 10);
+      downloadSave(this.sim.save(), `world-${day}.json`);
+    });
+    document.getElementById('open')!.addEventListener('click', async () => {
+      const opened = this.sim.open(await pickSave());
+      if (!opened.ok) return this.toast(opened.reason);
+      this.resume(opened);
+      this.toast(`Continued from ${dateOf(opened.day)}.`);
+    });
     this.syncRelations();
     this.setSpeed(0);
   }
@@ -324,10 +357,42 @@ class Game {
   }
 
   private setSpeed(days: number) {
+    if (days === 0 && this.speed > 0) writeAutosave(this.sim.save());
     this.speed = days;
     for (const b of document.querySelectorAll<HTMLButtonElement>('#bar button[data-speed]')) {
       b.classList.toggle('on', Number(b.dataset.speed) === days);
     }
+  }
+
+  /** Continues a saved game: the world is replaced, so what the map remembered of the old one goes. */
+  private resume(opened: Extract<Opened, { ok: true }>) {
+    opened.resume();
+    this.month = monthOf(this.sim.world.state.day);
+    (document.getElementById('who') as HTMLSelectElement).value = String(this.sim.player);
+    this.resetMotion();
+    this.convoys = [];
+    this.select(-1);
+    this.hideRing();
+    this.setSpeed(0);
+    this.seen = sight(this.sim.world, this.sim.player);
+    this.syncRelations();
+    this.dirty = true;
+  }
+
+  private resetMotion() {
+    const g = this.sim.world.geo;
+    this.flashes = new Flashes();
+    this.fronts = new Fronts(this.shapes);
+    this.flows = new Flows(g, this.shipping);
+    // A group sets off from, and arrives at, the point its badge sits on there.
+    this.trips = new Trips(g, (r, arm) => this.anchors[arm]?.[r] ?? this.shapes.centre[r]);
+  }
+
+  /** Days have passed: the first day of a new month saves the game. */
+  private advanced() {
+    const m = monthOf(this.sim.world.state.day);
+    if (m !== this.month) writeAutosave(this.sim.save());
+    this.month = m;
   }
 
   /** The player's badge under the pointer, or failing that the player's forces in the region under it. */
@@ -546,6 +611,7 @@ class Game {
         this.carry -= n;
         n = Math.min(n, 5);
         for (const rep of this.sim.advance(n)) this.notice(rep);
+        this.advanced();
         this.seen = sight(this.sim.world, this.sim.player);
         this.dirty = true;
         this.renderPanel();
@@ -605,16 +671,20 @@ class Game {
       const mine = ev.owner === p, name = g.owners[ev.owner].name;
       const atWar = s.stance.subarray(ev.owner * O, ev.owner * O + O).includes(STANCE.war);
       const after = atWar ? ` The new government offers peace to ${mine ? 'every enemy' : 'its enemies'}.` : '';
+      const backing = () => `${Math.round(national(g, s, ev.owner, KIND.backing) * 100)}%`;
       const text = {
         held: mine ? 'Your government won the election.' : `${name} held its election; the government stays.`,
         lost: `${mine ? 'Your' : `${name}'s`} government lost the election.${after}`,
         postponed: `${mine ? 'Your' : `${name}'s`} election is put off while enemies hold ${mine ? 'your' : 'its'} land.`,
         toppled: `${mine ? 'Your' : `${name}'s`} government fell: ${mine ? 'your' : 'its'} people turned against it.${after}`,
+        coup: `${mine ? 'Your' : `${name}'s`} generals removed the government over a war ${mine ? 'your' : 'its'} people no longer back.${after}`,
         capital: `${mine ? 'Your' : `${name}'s`} capital has fallen. The nation is shaken.`,
+        protests: `Protests and strikes spread in ${mine ? 'your nation' : name}: only ${backing()} back the government.`,
+        calm: `Protests die down in ${mine ? 'your nation' : name}: ${backing()} back the government again.`,
       }[ev.kind];
       this.toast(text);
       const enemy = p >= 0 && s.stance[p * O + ev.owner] === STANCE.war;
-      if ((mine || (enemy && ev.kind !== 'held' && ev.kind !== 'postponed')) && this.speed > 1) this.setSpeed(1);
+      if ((mine || (enemy && ev.kind !== 'held' && ev.kind !== 'postponed' && ev.kind !== 'calm')) && this.speed > 1) this.setSpeed(1);
     }
     for (const ev of rep.builds) {
       if (ev.owner !== p) continue;
@@ -637,6 +707,9 @@ class Game {
     const ctx = this.bctx, w = this.sim.world, g = w.geo, s = w.state;
     const dpr = devicePixelRatio;
     document.getElementById('date')!.textContent = dateOf(this.sim.world.state.day);
+    const season = seasonOf(this.sim.world.state.day, g.owners[this.sim.player]?.iso ?? ''), seasonEl = document.getElementById('season')!;
+    seasonEl.textContent = season.text;
+    seasonEl.title = season.title;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = SEA;
     ctx.fillRect(0, 0, this.base.width, this.base.height);
@@ -739,14 +812,20 @@ class Game {
     this.frontsDrawn = this.fronts.draw(ctx, this.k, this.t);
     this.flows.draw(ctx, this.t, this.k, { x0, y0, x1, y1 });
     ({ sailing: this.shipsDrawn, waiting: this.shipsWaiting } = drawShipping(ctx, this.shipping, rep.laneOpen, this.flows.block, this.t, px, { x0, y0, x1, y1 }, lit));
-    drawWar(ctx, this.sim, rep, this.seen, this.shipping, this.flows.block, px);
-    drawIntents(ctx, this.sim, this.seen, this.shapes.centre, px, this.t, new Map(this.convoys.map((c) => [c.id, [c.x, c.y] as const])));
+    const lanes = drawWar(ctx, this.sim, rep, this.seen, this.shipping, this.flows.block, px);
+    const orders = drawOrders(ctx, this.sim, this.shapes.centre, px, this.t, new Map(this.convoys.map((c) => [c.id, [c.x, c.y] as const])));
     const building = (p: Place) => p.siteId >= 0 && !isBuilt(g, w.state, g.sites[p.siteId]);
     drawPlaces(ctx, this.shown.filter((p) => !building(p)), px, (id) => condition(g, w.state, id), pl);
     this.drawWorks(ctx, this.shown.filter(building), px);
+    // A raid's arcs show for its selected target, or for a selected formation it flies from or strikes.
+    const sel = this.selected, raids = gatherRaids(this.sim, this.seen, this.shapes.centre);
+    const picked = (r: Raid) => r.target === sel || (!!u && (u.regions.includes(r.target) || (u.arm === 'air' && r.byOwner.has(u.owner) && u.regions.some((x) => r.from.has(x)))));
+    this.linesDrawn = { raids: drawRaids(ctx, this.sim, raids, this.shapes.centre, this.k, this.t, picked), lanes, orders };
     this.flashesDrawn = this.flashes.draw(ctx, this.t, px);
-    drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, this.shown);
+    this.raidMarks = markRaids(raids, this.k, picked);
+    drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, this.shown, this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty)));
     drawBadges(ctx, w, this.sim.player, this.groups, px, selGroup);
+    drawRaidMarks(ctx, this.raidMarks);
     if (this.drag?.from && this.drag.moved) {
       const { x: fx, y: fy } = this.drag.from;
       const [hx, hy] = this.toWorld(this.drag.x, this.drag.y);
@@ -978,7 +1057,7 @@ class Game {
       },
       panelText: () => document.getElementById('panel')!.innerText,
       setSpeed: (d: number) => this.setSpeed(d),
-      advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.seen = sight(this.sim.world, this.sim.player); this.dirty = true; this.renderPanel(); },
+      advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.advanced(); this.seen = sight(this.sim.world, this.sim.player); this.dirty = true; this.renderPanel(); },
       order: (verb: 'move' | 'take' | 'give', from: string, to: string, arm?: Arm) => this.send(verb, [byName(from)], byName(to), arm),
       badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1 })),
       /**
@@ -1005,6 +1084,10 @@ class Game {
       fronts: () => ({ fronts: this.frontsDrawn.fronts, contested: this.frontsDrawn.contested.map((r) => g.regions[r].name) }),
       /** Strike flashes drawn in the last frame. */
       flashes: () => this.flashesDrawn,
+      /** Lines the war layer drew in the last frame: raid arcs, denied-lane segments and order segments. */
+      lines: () => ({ ...this.linesDrawn }),
+      /** Raid marks as last drawn: each target's screen point, the strike orders and planes it bundles, its targets, and whether it is selected. */
+      raids: () => this.raidMarks.map((m) => ({ x: m.x * this.k + this.tx, y: m.y * this.k + this.ty, wings: m.wings, planes: Math.round(m.planes), targets: m.targets.map((r) => g.regions[r].name), lit: m.lit })),
       /** Groups on the move as last drawn, at their screen points along their paths. */
       convoys: () => this.convoys.map((c) => ({
         id: c.id, owner: g.owners[c.owner].iso, arm: c.arm, afloat: c.afloat, here: g.regions[c.here].name, next: g.regions[c.next].name,

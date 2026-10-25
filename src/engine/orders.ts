@@ -62,6 +62,8 @@ export interface Intent {
   progressKm: number;
   /** Troops of this group that have passed through the next link so far: a big column takes days to cross. */
   queued: number;
+  /** Share of the group's troops the season's seas kept from embarking; 0 if they never did. */
+  seaCut: number;
   /** For a gift, the nation it is for; -1 otherwise. */
   readonly recipient: number;
   /** For a strike aimed at one site, the site; -1 otherwise. */
@@ -222,7 +224,7 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       // Kit goes where its troops go: the same share of the place's equipment as of its troops.
       const kit = Array.from({ length: EQUIP_KINDS }, (_, e) => (carry[FORCE.troops] > 0 ? share * s.amount[equipCell(g, act.from, order.owner, e as EquipKind)] : 0));
       const intent: Intent = {
-        id: nextId(), owner: order.owner, verb: act.verb, origin: order.origin, path, at: 0, progressKm: 0, queued: 0, recipient: act.verb === 'give' ? recipient : -1, site: -1,
+        id: nextId(), owner: order.owner, verb: act.verb, origin: order.origin, path, at: 0, progressKm: 0, queued: 0, seaCut: 0, recipient: act.verb === 'give' ? recipient : -1, site: -1,
         carry, kit,
         status: 'moving', reason: '', issuedDay: s.day,
       };
@@ -283,7 +285,7 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
         }
       }
       const intent: Intent = {
-        id: nextId(), owner: order.owner, verb: 'strike', origin: order.origin, path: [act.from, act.to], at: 0, progressKm: 0, queued: 0, recipient: -1, site: act.site ?? -1,
+        id: nextId(), owner: order.owner, verb: 'strike', origin: order.origin, path: [act.from, act.to], at: 0, progressKm: 0, queued: 0, seaCut: 0, recipient: -1, site: act.site ?? -1,
         carry: [0, 0, planes], kit: [0, 0, 0], status: 'striking', reason: '', issuedDay: s.day,
       };
       intents.push(intent);

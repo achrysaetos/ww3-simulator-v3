@@ -7,11 +7,12 @@ import { EQUIP_LIST, KIT } from '../kit';
 import { DEPENDENCE, MUNITION_DEFS } from '../goods';
 import { LAW, LIMIT, packLimit, type Law, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
-import { moodPer, people, setting, type GoodsDay } from './shared';
+import { people, setting, willingToServe, workFactor, type GoodsDay } from './shared';
+import { carryBeliefs } from '../beliefs';
 import { condition, gridShares, isBuilt, regionShare, siteSize, sizeIn, slotOf, standing, worstIn } from '../sites';
 
 /**
- * Production and use. Each region makes output from its capacity, as far as its people, mood,
+ * Production and use. Each region makes output from its capacity, as far as its people, protests,
  * markets, grid and goods allow; farms, wells and mines, refineries and fabs make goods; industry,
  * homes and power plants use them up. The economy's use of a good, and a plant's fuel, are their
  * own reactions, so a shortage shows the next day as a share of need met rather than stopping
@@ -54,8 +55,7 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
     const labour = reg.working0 > 0 ? Math.min(1.2, s.amount[cell(r, KIND.working)] / reg.working0) : 0;
     // Workers on building sites are not at their usual jobs.
     const atWork = reg.working0 > 0 ? Math.min(1.2, Math.max(0, s.amount[cell(r, KIND.working)] - prev.builders[r]) / reg.working0) : 0;
-    const mood = moodPer(s, r);
-    const moodFactor = Math.max(0.2, Math.min(1.1, 1 - P.moodWork * (P.moodBase - mood) / P.moodBase));
+    const strikes = workFactor(g, s, P, r);
     const exportFactor = 1 - g.exportShare[o] * (1 - report.exportAccess[o]);
     const occupied = reg.people0 > 0 && g.owners[o].depth === 'deep' ? 1 : 0.5; // a foreign holder runs it at half
     const cap = s.amount[cell(r, KIND.capacity)];
@@ -65,7 +65,7 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
     let limit = packLimit(LIMIT.capacity, r), worst = 1;
     if (atWork < worst) { worst = atWork; limit = packLimit(LIMIT.labour, r); }
     if (exportFactor < worst) { worst = exportFactor; limit = packLimit(LIMIT.exports, o); }
-    if (moodFactor < worst) { worst = moodFactor; limit = packLimit(LIMIT.mood, r); }
+    if (strikes < worst) { worst = strikes; limit = packLimit(LIMIT.protest, r); }
     // The scarcest supply binds: the grid, or a good that industry ran short of yesterday.
     let supply = 1;
     if (power < supply && gridWorst[net] >= 0) {
@@ -81,7 +81,7 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
       supply = f;
       if (f < worst) { worst = f; limit = packLimit(LIMIT.input, cell(r, goodKind(k))); }
     }
-    const rate = cap * atWork * moodFactor * exportFactor * occupied * supply;
+    const rate = cap * atWork * strikes * exportFactor * occupied * supply;
     rx.begin(LAW.produce, r, rate, limit);
     rx.term(cell(seatHolder(g, o), KIND.money), setting(s, o, SETTING.taxRate));
     armsLive[o] += s.amount[cell(r, KIND.arms)] * power;
@@ -147,6 +147,7 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
       }
     }
   }
+  const war = report.shares;
   for (let o = 0; o < O; o++) {
     const extra = setting(s, o, SETTING.militaryBudget) - (g.owners[o].facts.militaryUsd?.value ?? 0) / 365;
     // Government spending keeps its share of the nation's trend output, so a growing economy does not
@@ -165,7 +166,7 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
         makeMunition(g, s, o, m, gd.munitionsMade[o * MUNITIONS + m] * works, 0, works < 0.999 ? packLimit(LIMIT.arms, o) : packLimit(LIMIT.trend, o), rx);
       }
     }
-    if (extra > 0) raiseForces(g, s, P, o, extra, works, armsLive[o], rx);
+    if (extra > 0) raiseForces(g, s, P, o, extra, willingToServe(P, war[o * 3 + 1]), works, armsLive[o], rx);
     lift(g, s, o, rx);
     const debt = debtYears(g, s, o);
     if (debt > 0) {
@@ -264,7 +265,7 @@ export function reservistsLeft(g: Geography, s: State, P: Params, o: number): nu
  * months to train and ships and aircraft years to build, whatever the budget. What is left buys
  * munitions beyond the peacetime pace, then heavy equipment.
  */
-function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number, works: number, armsLive: number, rx: Reactions) {
+function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number, willing: number, works: number, armsLive: number, rx: Reactions) {
   const cost = [P.troopCostUsd, P.shipCostUsd, P.planeCostUsd];
   const total = [0, 0, 0];
   for (let r = 0; r < g.regions.length; r++) {
@@ -277,9 +278,11 @@ function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number
   const pool = cell(seatHolder(g, o), KIND.reservists);
   // The reservists a nation can arm report over callUpDays, at an even pace, as far as the budget allows.
   const paper = g.owners[o].facts.reservists?.value ?? 0;
-  const callUp = Math.min(reservistsLeft(g, s, P, o), (P.reserveKit * paper) / P.callUpDays, extra / P.reservistCostUsd);
+  const pace = (willing * P.reserveKit * paper) / P.callUpDays;
+  const callUp = Math.min(reservistsLeft(g, s, P, o), pace, extra / P.reservistCostUsd);
   if (callUp > 0 && total[0] > 0) {
-    rx.begin(LAW.callUp, seatHolder(g, o), callUp, callUp * P.reservistCostUsd < extra ? packLimit(LIMIT.reserves, o) : packLimit(LIMIT.budget, o));
+    const why = callUp * P.reservistCostUsd >= extra ? LIMIT.budget : willing < 1 && callUp === pace ? LIMIT.draft : LIMIT.reserves;
+    rx.begin(LAW.callUp, seatHolder(g, o), callUp, packLimit(why, o));
     rx.term(cell(seatHolder(g, o), KIND.money), -P.reservistCostUsd);
     rx.term(pool, -1);
     join(g, s, o, [1, 0, 0], total, callUp, P.reserveReadiness, rx);
@@ -289,8 +292,8 @@ function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number
 
   // Dollars per new person, at the current mix of services.
   const perPerson = (total[0] * cost[0] + total[1] * cost[1] + total[2] * cost[2]) / personnel;
-  const rate = Math.min(extra, P.mobilisePerDay * g.personnel0[o] * perPerson);
-  rx.begin(LAW.build, seatHolder(g, o), rate, rate < extra ? packLimit(LIMIT.training, o) : packLimit(LIMIT.budget, o));
+  const rate = Math.min(extra, willing * P.mobilisePerDay * g.personnel0[o] * perPerson);
+  rx.begin(LAW.build, seatHolder(g, o), rate, rate < extra ? packLimit(willing < 1 ? LIMIT.draft : LIMIT.training, o) : packLimit(LIMIT.budget, o));
   rx.term(cell(seatHolder(g, o), KIND.money), -1);
   join(g, s, o, total.map((x) => x / personnel / perPerson), total, rate, P.recruitReadiness, rx);
   const left = surgeMunitions(g, s, P, o, extra - rate, works, rx);
@@ -376,7 +379,7 @@ function join(g: Geography, s: State, o: number, perUnit: number[], total: numbe
     const from = (joining * s.amount[cell(r, KIND.working)]) / working;
     if (from <= 0) continue;
     rx.term(cell(r, KIND.working), -from);
-    rx.term(cell(r, KIND.mood), -from * moodPer(s, r));
+    carryBeliefs(rx, s, r, from);
   }
 }
 

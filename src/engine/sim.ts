@@ -9,6 +9,7 @@ import { issue, type Intent, type Issued, type Order } from './orders';
 import { decide } from './habits';
 import { distanceKm } from './laws/shared';
 import { kmToPoint } from './sites';
+import { openSave, writeSave, type SaveFile, type SimParts } from './save';
 import { BUILD_KINDS, COMMIT, SETTINGS, cellCount, cloneState, fingerprint, type World } from './world';
 
 export interface Sim {
@@ -23,7 +24,15 @@ export interface Sim {
   advance(days: number): DayReport[];
   order(order: Order): Issued;
   fingerprint(): string;
+  /** The game as it stands, to continue later with `open`. */
+  save(): SaveFile;
+  /** Checks a saved game against this sim, changing nothing: `resume` then continues it here. */
+  open(file: unknown): Opened;
 }
+
+export type Opened =
+  | { readonly ok: true; readonly day: number; readonly player: number; resume(): void }
+  | { readonly ok: false; readonly reason: string };
 
 export interface SimOptions {
   readonly params?: Partial<Params>;
@@ -41,6 +50,7 @@ export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {})
   let id = 0;
   const nextId = () => id++;
   const habits = opts.habits ?? true;
+  const parts = (): SimParts => ({ state: world.state, causes, report: scratch.report, intents });
 
   const sim: Sim = {
     world, params, causes, intents,
@@ -66,6 +76,19 @@ export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {})
       return bad ? { ok: false, reason: bad } : issue(world, intents, order, nextId);
     },
     fingerprint: () => fingerprint(world.state),
+    save: () => writeSave(world.geo, parts(), sim.player, id),
+    open(file) {
+      const got = openSave(world.geo, parts(), file);
+      if (!got.ok) return got;
+      return {
+        ok: true, day: got.day, player: got.player,
+        resume() {
+          got.apply(parts());
+          sim.player = got.player;
+          id = got.nextId;
+        },
+      };
+    },
   };
   return sim;
 }

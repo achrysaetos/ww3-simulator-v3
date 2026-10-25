@@ -1,11 +1,13 @@
 import { type Params } from '../rules';
-import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, MUNITION, buildCell, cell, equipCell, forceCell, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
+import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, MUNITION, buildCell, cell, equipCell, forceCell, peopleIn, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
 import { EQUIP_LIST, KIT } from '../kit';
 import type { Intent } from '../orders';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { condition, effectivePorts, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
-import { ammoOf, atWar, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, forceTotal, friendly, linkBetween, strengthOf, type GoodsDay } from './shared';
+import { seaStateIn } from '../season';
+import { ammoOf, atWar, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, forceTotal, friendly, linkBetween, strengthOf, type GoodsDay } from './shared';
+import { carryBeliefs } from '../beliefs';
 
 /**
  * A move intent carries committed forces along its path one region at a time. It advances at
@@ -88,14 +90,23 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
       continue;
     }
     // The group moves what it carries, less any losses where it stands. Troops cross water only
-    // as far as the ships moving with them can lift.
-    let liftShare = 1;
+    // as far as the ships moving with them can lift, and they embark only what the season's seas allow.
+    let liftShare = 1, slowBeach = false;
     if (g.regions[next].kind === 'sea' && present(FORCE.troops) > 0) {
-      liftShare = Math.min(1, (present(FORCE.ships) * P.liftPerShip) / present(FORCE.troops));
+      const room = (present(FORCE.ships) * P.liftPerShip) / present(FORCE.troops);
+      liftShare = Math.min(1, room);
+      if (g.regions[here].kind === 'land') {
+        const seas = Math.min(1, room * seaStateIn(g, next, s.day).share);
+        it.seaCut = liftShare > 0 ? 1 - seas / liftShare : 0;
+        liftShare = seas;
+      }
+    } else if (link >= 0 && g.links[link].kind === 'coast' && troops > cap) {
+      slowBeach = seaStateIn(g, here, s.day).share < 0.9;
     }
     // Ships stay at sea on a landing: they stop in the last sea zone and the troops go on without them.
     const ashore = g.regions[next].kind !== 'sea' && present(FORCE.troops) > 0;
-    rx.begin(LAW.move, next, 1, packLimit(LIMIT.order, it.id));
+    const weatherBound = (atSea && it.seaCut >= 0.1) || slowBeach;
+    rx.begin(LAW.move, next, 1, packLimit(weatherBound ? LIMIT.weather : LIMIT.order, it.id));
     let moved = 0;
     for (let f = 0; f < FORCE_KINDS; f++) {
       const amount = f === FORCE.ships && ashore ? 0 : present(f) * (f === FORCE.troops ? liftShare : 1);
@@ -166,24 +177,30 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
       const total = forceTotal(g, s, r, o);
       // A side worn down by its losses and still outmatched does not fight to the last man: it
       // falls back, losing some of its forces on the way, and with nowhere to go it surrenders.
+      // Fresh enemy reserves behind the enemy's front counter-attack and pursue, so a beaten side
+      // loses more falling back from a deep enemy than from one with nothing left to send.
       const ready = r * O + o;
       if (s.readiness[ready] < P.breakReadiness && str[o] < hostile) {
         const to = fallBack(g, s, r, o);
+        let fresh = 0;
+        for (let b = 0; b < O; b++) if (b !== o && str[b] > 0 && atWar(s, O, o, b)) fresh += depthOf(g, s, P, r, b);
+        const c0 = forceCell(g, r, o, 0), beaten = fightingWeight(g, P, r, s.amount[c0], s.amount[c0 + 1], s.amount[c0 + 2]);
+        const retreatLoss = P.retreatLoss * Math.min(P.pursuitMax, 1 + fresh / Math.max(beaten, 1));
         rx.begin(LAW.battle, r, 1, packLimit(LIMIT.enemy, worstEnemy));
         for (let f = 0; f < FORCE_KINDS; f++) {
           const c = forceCell(g, r, o, f as 0 | 1 | 2);
           if (s.amount[c] <= 0) continue;
           rx.term(c, -s.amount[c]);
-          if (to >= 0) rx.term(forceCell(g, to, o, f as 0 | 1 | 2), (1 - P.retreatLoss) * s.amount[c]);
+          if (to >= 0) rx.term(forceCell(g, to, o, f as 0 | 1 | 2), (1 - retreatLoss) * s.amount[c]);
         }
         // Kit falls back with its crews and is abandoned at the same rate; a surrender gives it all up.
         for (const e of EQUIP_LIST) {
           const c = equipCell(g, r, o, e);
           if (s.amount[c] <= 0) continue;
           rx.term(c, -s.amount[c]);
-          if (to >= 0) rx.term(equipCell(g, to, o, e), (1 - P.retreatLoss) * s.amount[c]);
+          if (to >= 0) rx.term(equipCell(g, to, o, e), (1 - retreatLoss) * s.amount[c]);
         }
-        losses += to < 0 ? total : P.retreatLoss * total;
+        losses += to < 0 ? total : retreatLoss * total;
         continue;
       }
       const loss = Math.min(total, P.attrition * hostile);
@@ -300,7 +317,7 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
         // The dead are counted against the share of the whole place wrecked, so rebuilt ground bombed again kills again.
         const wrecked = exposed / Math.max(g.regions[target].output0, 1);
         for (const k of COHORTS) rx.term(cell(target, k), -P.strikeKill * wrecked * s.amount[cell(target, k)]);
-        rx.term(cell(target, KIND.mood), -P.strikeKill * wrecked * s.amount[cell(target, KIND.mood)]);
+        carryBeliefs(rx, s, target, P.strikeKill * wrecked * peopleIn(s, target));
       }
     }
     lossesToDefence(g, P, base, o, sortie, defence, defender, rx);
@@ -431,14 +448,16 @@ export function readinessDrift(g: Geography, s: State, P: Params, supplied: Floa
 /**
  * Troops a link can pass in a day. Over land: its roads and railways, and a trickle across country
  * along the border. Between land and sea: the ports on the land side, and the beaches along the
- * coast for a landing. Between sea zones, ships are not held up.
+ * coast for a landing as far as the season's seas allow; harbours are sheltered. Between sea zones,
+ * ships are not held up.
  */
 export function throughput(g: Geography, s: State, P: Params, l: number): number {
   const link = g.links[l];
   if (link.kind === 'land') return P.roadPerDay * link.roads + P.railPerDay * link.rails + P.offRoadPerKm * link.borderKm;
   if (link.kind === 'coast') {
     const land = g.regions[link.a].kind === 'sea' ? link.b : link.a;
-    return P.portPerDay * effectivePorts(g, s, land) + P.beachPerKm * link.borderKm;
+    const sea = land === link.a ? link.b : link.a;
+    return P.portPerDay * effectivePorts(g, s, land) + P.beachPerKm * link.borderKm * seaStateIn(g, sea, s.day).share;
   }
   return Infinity;
 }

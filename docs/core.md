@@ -15,7 +15,7 @@ Forces are the one amount that needs a second index, because several owners can 
 | Convert | Leontief: `min(capacity, input / per)` times modifiers | farming, eating, manufacturing, taxation, arms production |
 | Flow | pressure: capacity times the gap in scarcity between two ends | food by rail, fuel by sea, trade with a counter-flow of money |
 | Contest | Lanchester: losses proportional to hostile strength | battle, blockade, strike |
-| Change over time | linear growth, or relaxation toward a target | births and deaths, wear, mood, technology |
+| Change over time | linear growth, or relaxation toward a target | births and deaths, wear, beliefs, technology |
 
 Topics are rows in `src/engine/rules.ts`. A new kind of thing is a new row, never a new module. Every coefficient is a named, labelled parameter (measured, sourced or guess) so the harness can tune it by name.
 
@@ -27,7 +27,11 @@ Topics are rows in `src/engine/rules.ts`. A new kind of thing is a new row, neve
 
 **Entering a war is a decision; starting one is the player's.** An attack is war with the target and, at once, with its treaty allies (`declareWar`). Any other nation that fights does so through the `enter` order, which joins a war already under way and so is open to habits. Each pair at war carries a commitment (`State.commit`): full, or limited, which is air strikes from bases the nation may fly from and nothing more. Every AI nation enters by the same rule (`habits.ts` `enterWars`): full once its own land or bases are struck; for a partner, limited against a bombing campaign and full against troops ashore, when its forces can reach; and as the host of an ally's bases, limited once that ally fights in full and the enemy fights near its shores, if its public is not against it. An ally's wings fly from a host's land only once the host is at war too. An overseas power fighting in full brings in forces from outside the map by lift (`laws/convert` `lift`).
 
+**People push back through beliefs, not meters.** Each region holds three beliefs as counts of people: those who back their government, those who back their nation's war (at peace, who would back one to defend it), and those who see themselves as belonging to their nation (`beliefs.ts`). Each starts at a real poll's share where one exists and a labelled guess where none can be taken (China, North Korea). Backing and war support relax toward a target set by what people live through (`laws/change`): casualties by the log of their count per million (Mueller), a rally on going to war that fades, hunger, fuel and power shortages, living costs (the price of food, fuel and gas against 2024, felt up to a doubling), lost work, taxes, printed money, land lost or won, bombed cities, a lost capital, and, for the government, a war people have turned against. They shift at a pace set by the RSF press-freedom score, so China's and North Korea's controlled media slow every shift. People act once a share crosses a line, through laws that already exist: below a quarter backing the government, protests and strikes cut output (`laws/convert`); below a third backing the war, soldiers desert (`laws/people`) and fewer answer the call-up; elections are lost once backing falls ten points below its poll; a government falls after 90 days under 15%; and where no elections are held the generals remove a government whose war fewer than 30% back (`laws/politics`). A new government offers peace (`habits.ts`). The player's nation runs under the same laws, so its war is limited by these consequences and never by a refused order.
+
 **Determinism.** Fixed loop order, no random state (noise is a hash of seed, place and day), and only `+ - * / sqrt min max` inside the step.
+
+**Saves are generic over the state.** `src/engine/save.ts` walks the sim's changing parts field by field: `State`, `Causes` (so why-chains survive), yesterday's `DayReport` (today's laws read it) and the intents, plus the player and the next order id. Typed arrays are stored as runs of one value, about 1 MB a game. A new field in any of these, typed array or plain data, is saved with no edit to the serializer; a `Map` or class instance throws on save. A save is refused unless its format number, a hash of the geography and the layout of every field (names, array types, lengths) match the running build, so a new kind or site that changes `cellCount` makes older saves fail with a message instead of loading shifted. Two things are not checked and need `SAVE_FORMAT` bumped: a change in what an intent's fields mean, and state kept anywhere else (a closure in `createSim`, a scratch buffer that lives across days). `tests/save.test.ts` runs 100 days, saves, loads into a fresh sim and runs 100 more against 200 straight; it fails on any such missed state.
 
 ## Synthesis decision
 
@@ -35,7 +39,7 @@ Three candidate designs were sketched in parallel (`docs/arena/`). The cross-jud
 
 - **Base: candidate 1, the reaction network**, because it unifies all four processes in one loop and its seats remove every special case for national stocks and thin powers.
 - **From candidate 3:** causes recorded on every write rather than from weekly checkpoints, so "why did this fall yesterday" works; a money counter-flow on trade so volumes are priced; the seven-verb order union.
-- **From candidate 2:** properties stored as totals (mood mass rather than mood), so moving people carries their mood with no extra code; why-chains filtered by what the asker can see.
+- **From candidate 2:** properties stored as totals (the number of people holding a belief rather than its share), so moving people carries their beliefs with no extra code; why-chains filtered by what the asker can see.
 - **Rejected:** candidate 1's copy-on-write structure with stamped facts (too much to read for what it buys); candidate 2's task holders and grip amount (more concepts than the first slice needs); candidate 3's single unowned force stock (cannot represent an invasion).
 
 ## Goods, prices and munitions
@@ -52,7 +56,22 @@ Three candidate designs were sketched in parallel (`docs/arena/`). The cross-jud
 
 **Munitions** (missiles, interceptors, shells) are stocks at each seat, from goods.json; United States stocks are counted at `usInRegionShare` of the worldwide total. Strikes fire missiles, defending surface-to-air kit fires interceptors, and battles fire shells on land and missiles at sea. Each firing is a reaction, so rationing caps it at what is left, and the share fired is tomorrow's `ammo`. Out of missiles, a strike does `1 - missileShare` of its damage. Out of interceptors, air defence kit stops defending. Out of shells, artillery keeps `dryFire` of its firepower. Arms works make munitions at their peacetime pace, drawing chips. Above the peacetime budget a nation buys up to three times that pace at unit cost.
 
-**People adapt to dear food:** they waste less of it, down to `1 - foodWaste` of the peacetime supply once its price has doubled. Farms keep working whatever the public's mood.
+**People adapt to dear food:** they waste less of it, down to `1 - foodWaste` of the peacetime supply once its price has doubled. Farms keep working whatever people think of the government; protests cut other output.
+
+## Battles in depth
+
+**Only the front fights; the depth sustains it.** A region's front is `frontDensity` men per km across it (`frontKm`, the square root of its area). Men beyond that are the depth, and the depth works in four ways:
+
+- It keeps the front full. Losses are spread over the whole stack, so the front stays at its width until the depth is spent, and capture needs the whole stack ground down.
+- It absorbs shock. Readiness falls with the share of the whole stack lost, so a deep side breaks later than a shallow one taking the same losses.
+- It holds the kit. The front fields the kit first, as far as its men can crew it, so reservists added behind the front never thin out the tanks and guns that fight.
+- It pursues. A side that breaks loses `retreatLoss` times `1 + fresh enemy depth / its own men`, up to `pursuitMax` times, as fresh reserves counter-attack it on the way out.
+
+So a mobilised defender costs an attacker more: the same North Korean assault on Suwon loses 76k on day 0 and 113k after 90 days of South Korean call-up (accept `timing`). As a check against the 3:1 rule, with equal quality and no kit, an attack takes open farmland from 2:1, high mountains from 2.5:1, and a dense city held at its full width not at all within 30 days, even at 4:1.
+
+## Seasons at sea
+
+**The date sets what can cross.** `src/engine/season.ts` gives each sea zone a climate (the Taiwan Strait belt, the northern seas, the South China Sea) by its latitude and longitude, and each climate a month-by-month share of a calm day's beach landings and sea lift, eased between month centres. Troops embarking from land onto the sea get that share of their ships' lift, and beaches pass that share of their calm-day rate; harbours are sheltered and pass their full rate. The Taiwan Strait allows 30% in January and 95% in April, with typhoons from July to September and the plum rains in May and June (guesses after Easton, The Chinese Invasion Threat, 2017, recalled). A landing cut by the season records it as its cause, so the why-chain says, for example, that heavy seas from the winter monsoon kept 70% of the troops from embarking. The date bar names the season in the strait, or in the Yellow Sea for the Koreas.
 
 ## Growth and building
 
@@ -68,4 +87,4 @@ Three candidate designs were sketched in parallel (`docs/arena/`). The cross-jud
 
 ## What it deliberately does not do
 
-No per-topic modules. No unit smaller than a region. No scores or meters. No random number generator with state.
+No per-topic modules. No unit smaller than a region. No scores or meters. No random number generator with state, so a save holds no seed.

@@ -1,13 +1,21 @@
 import { type Params } from '../rules';
-import { EQUIP, GOODS, KIND, MUNITION, MUNITIONS, SETTINGS, STANCE, cell, equipCell, forceCell, munitionKind, peopleIn, seatHolder, type Geography, type State } from '../world';
+import { EQUIP, GOODS, KIND, MUNITION, MUNITIONS, SETTINGS, STANCE, cell, equipCell, forceCell, munitionKind, peopleIn, seatHolder, shareOf, type Geography, type State } from '../world';
 import { LAW, type Reactions } from '../reactions';
 import { EQUIP_LIST, KIT } from '../kit';
 
 export const people = peopleIn;
-export const moodPer = (s: State, r: number) => {
-  const pp = people(s, r);
-  return pp > 0 ? s.amount[cell(r, KIND.mood)] / pp : 0;
-};
+/**
+ * Share of its work a region still does while protests and strikes spread against its government:
+ * all of it while at least protestLine back the government, down to 1 - protestWork when no one
+ * does. People under a foreign holder do not strike against their own government.
+ */
+export function workFactor(g: Geography, s: State, P: Params, r: number): number {
+  if (s.holder[r] !== g.homeOwner[r]) return 1;
+  return 1 - (P.protestWork * Math.max(0, P.protestLine - shareOf(s, r, KIND.backing))) / P.protestLine;
+}
+
+/** Share of the call-up that reports, given the share of the nation backing the war (-1 where it has no people). */
+export const willingToServe = (P: Params, war: number) => (war < 0 ? 1 : Math.min(1, war / P.draftLine));
 export const setting = (s: State, o: number, k: number) => s.setting[o * SETTINGS + k];
 export const atWar = (s: State, O: number, a: number, b: number) => s.stance[a * O + b] === STANCE.war;
 /** Trade stops between nations at war, and where either has stopped trading with the other. */
@@ -31,7 +39,9 @@ export function forceTotal(g: Geography, s: State, r: number, o: number) {
  * and forces beyond what it holds wait their turn, so a bigger stack fights longer, not harder. On
  * land the troops fight with their kit, each weighed by the ground: defending infantry gains in
  * mountains and cities, armour loses in both, and a defender's artillery fires on ground it knows.
- * Kit fights only as far as the troops there can man it, and is fielded in the same share as they are.
+ * Kit fights only as far as the men in the front can crew it: the line is held by the equipped
+ * formations, and the depth behind it is reservists and rear echelons, so men added beyond the front
+ * never thin out the kit that fights.
  */
 export function strengthOf(g: Geography, s: State, P: Params, r: number, o: number, defending = false): number {
   const c = forceCell(g, r, o, 0);
@@ -55,9 +65,9 @@ export function strengthOf(g: Geography, s: State, P: Params, r: number, o: numb
     crews += n * K.crew.value;
     kit += n * K.firepower.value * (1 + (K.mountains.value - 1) * rugged) * urban ** K.urban.value * (defending ? K.defend.value : 1) * (e === EQUIP.artillery ? shells : 1);
   }
-  const manned = crews > raw ? raw / crews : 1;
+  const manned = crews > front ? front / crews : 1;
   const troops = defending ? front * P.defenderBonus * urban * (1 + P.ruggedDefence * rugged) : front;
-  return (troops + (front / raw) * manned * kit) * morale;
+  return (troops + manned * kit) * morale;
 }
 
 /** How much a region's buildings favour a defender street by street: 1 in open country, more in a dense city. */
@@ -77,6 +87,13 @@ export function fightingWeight(g: Geography, P: Params, r: number, troops: numbe
 
 /** Width of the front across a region, in km. */
 export const frontKm = (g: Geography, r: number) => Math.sqrt(g.regions[r].areaKm2);
+
+/** Fighting weight an owner holds in a region beyond what its front can use, weighed by quality and readiness: its fresh reserves. */
+export function depthOf(g: Geography, s: State, P: Params, r: number, o: number): number {
+  const c = forceCell(g, r, o, 0);
+  const raw = fightingWeight(g, P, r, s.amount[c], s.amount[c + 1], s.amount[c + 2]);
+  return Math.max(0, raw - P.frontDensity * frontKm(g, r)) * g.quality[o] * s.readiness[r * g.owners.length + o];
+}
 
 export function enemyStrength(g: Geography, s: State, P: Params, r: number, o: number): number {
   const O = g.owners.length;
