@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 import rasterio
 from rasterio.mask import mask
-from shapely.geometry import box, mapping
+from shapely.geometry import LineString, box, mapping
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
@@ -266,7 +266,10 @@ def owners() -> list[dict]:
         "birthsPer1000": ("SP.DYN.CBRT.IN", "per 1,000"),
         "deathsPer1000": ("SP.DYN.CDRT.IN", "per 1,000"),
         "inflationPct": ("FP.CPI.TOTL.ZG", "%"),
+        "youngShare": ("SP.POP.0014.TO.ZS", "share of people aged 0-14"),
+        "oldShare": ("SP.POP.65UP.TO.ZS", "share of people aged 65 and over"),
     }
+    percent_as_share = {"youngShare", "oldShare"}
     loaded = {}
     for key, (ind, _) in series.items():
         path = CACHE / "worldbank" / f"{ind}.json"
@@ -278,7 +281,10 @@ def owners() -> list[dict]:
         for key, (ind, unit) in series.items():
             if iso in loaded[key]:
                 year, value = loaded[key][iso]
-                facts[key] = {"value": value, "unit": unit, "label": "sourced", "source": f"World Bank {ind} {year}"}
+                if key in percent_as_share:
+                    facts[key] = {"value": value / 100, "unit": unit, "label": "sourced", "source": f"World Bank {ind} {year}, percent divided by 100"}
+                else:
+                    facts[key] = {"value": value, "unit": unit, "label": "sourced", "source": f"World Bank {ind} {year}"}
         depth = "deep" if iso in DEEP else "thin"
         out.append({"id": iso, "name": name, "depth": depth, "facts": facts})
     # The World Bank publishes no series for Taiwan; these figures are quoted from Taiwan's own statistics.
@@ -293,6 +299,10 @@ def owners() -> list[dict]:
         "deathsPer1000": {"value": 8.6, "unit": "per 1,000", "label": "sourced", "source": "Taiwan Ministry of the Interior, 2024 deaths about 201,000"},
         "exportsUsd": {"value": 5.0e11, "unit": "US$", "label": "sourced", "source": "Taiwan Ministry of Finance, 2024 merchandise and service exports, rounded"},
         "revenuePctGdp": {"value": 12.0, "unit": "%", "label": "guess", "source": "central government revenue is low by OECD standards"},
+        # Wikipedia's Demographics of Taiwan table (read 2026-10-25) gives 12.6% and 16.0% for 2020; the
+        # end-2024 shares below follow that trend but were not fetched from the Ministry itself.
+        "youngShare": {"value": 0.114, "unit": "share of people aged 0-14", "label": "guess", "source": "as recalled from Taiwan Ministry of the Interior household registration, end of 2024, about 11.4%"},
+        "oldShare": {"value": 0.192, "unit": "share of people aged 65 and over", "label": "guess", "source": "as recalled from Taiwan Ministry of the Interior household registration, end of 2024, about 19.2%"},
     })
     # The World Bank publishes no GDP for North Korea.
     prk = next(o for o in out if o["id"] == "PRK")
@@ -426,6 +436,50 @@ ENERGY_STOCK_DAYS = {
     "KOR": fact(90, "days", "guess", "oil reserves of about 200 days; gas and coal for weeks"),
     "PRK": fact(30, "days", "guess", "thin reserves"),
 }
+# Ground equipment per nation, in systems. Armour is tanks plus armoured fighting vehicles (IFVs, APCs,
+# fire support and reconnaissance vehicles; not recovery, engineer, mortar or anti-tank carriers, nor
+# unarmoured light vehicles). Artillery is tube and rocket artillery, not mortars. Air defence is
+# surface-to-air missile launchers (fire-unit vehicles) of the army and air force, not MANPADS or guns.
+# "Wikipedia list" means the per-system counts on Wikipedia's "List of equipment of the ..." page for that
+# army, read 2026-10-25, which mostly cite the IISS Military Balance; we add them up.
+EQUIPMENT = {
+    "CHN": {
+        "armour": fact(22_620, "systems", "measured", "Wikipedia list (PLA Ground Force): 5,370 tanks, 8,800 IFVs, 8,450 APCs"),
+        "artillery": fact(6_510, "systems", "measured", "Wikipedia list (PLA Ground Force): 2,940 self-propelled and 900 towed guns, 2,670 rocket launchers"),
+        "airDefence": fact(1_652, "SAM launchers", "measured", "Wikipedia list (PLA Ground Force) 754 HQ-7/16/17, HQ-6D and Tor launchers; Wikipedia's PLA Air Force page, IISS Military Balance 2025: 898 HQ-9/22/12/6/11 and S-300/400 launchers"),
+    },
+    "TWN": {
+        "armour": fact(3_766, "systems", "measured", "Wikipedia list (ROC Army): 1,018 tanks; 683 CM32/33/34, 1,025 CM21, 650 M113, 300 V-150, 90 AAV-7"),
+        "artillery": fact(1_609, "systems", "measured", "Wikipedia list (ROC Army): 1,203 towed and 295 self-propelled guns, 111 rocket launchers"),
+        "airDefence": fact(430, "SAM launchers", "guess", "Wikipedia list (ROC Army): 219 TC-2, Avenger and Stinger DMS launchers; plus about 210 for the air force's roughly 42 Patriot, Hawk, Tien Kung and Skyguard batteries (Wikipedia's ROC Air Force page) at about 5 launchers each"),
+    },
+    "JPN": {
+        "armour": fact(1_917, "systems", "measured", "Wikipedia list (JGSDF): 479 Type 10 and Type 90 tanks, 255 Type 16, 70 Type 89, 111 Type 87, 52 AAV-7, 719 Type 73 and 96 APCs, 231 Type 82; Komatsu LAV light vehicles left out"),
+        "artillery": fact(772, "systems", "measured", "Wikipedia list (JGSDF): 480 FH-70, 135 Type 99, 58 Type 19, 99 M270"),
+        "airDefence": fact(416, "SAM launchers", "guess", "Wikipedia list (JGSDF): 196 Type 81, 93 and 11 launchers; Type 03 (about 100) and the air force's Patriot (about 120, as recalled from the IISS Military Balance) not listed there"),
+    },
+    "KOR": {
+        "armour": fact(5_337, "systems", "measured", "Wikipedia list (ROK Army): 1,771 K1, K1A2 and K2 tanks; 1,700 K200, 466 K21, about 800 K200 variants, 600 K806 and K808"),
+        "artillery": fact(8_338, "systems", "measured", "Wikipedia list (ROK Army): 5,800 towed and 2,480 self-propelled guns, 58 M270; K239 Chunmoo launchers listed without a count"),
+        "airDefence": fact(244, "SAM launchers", "guess", "Wikipedia list (ROK Army): 120 Chunma; Wikipedia's ROK Air Force page: 8 Patriot and 19 Cheongung batteries, at about 6 and 4 launchers each"),
+    },
+    "PRK": {
+        "armour": fact(6_560, "systems", "sourced", "IISS Military Balance 2024 as reported on Wikipedia's list of equipment of the KPA Ground Force: over 3,500 tanks, 560 light tanks, 2,500 APCs"),
+        "artillery": fact(14_100, "systems", "sourced", "IISS Military Balance 2024 as reported on Wikipedia's list of equipment of the KPA Ground Force: over 8,600 towed and self-propelled guns, 5,500 rocket launchers"),
+        "airDefence": fact(350, "SAM launchers", "guess", "as recalled from the IISS Military Balance: a few hundred S-75, S-125 and S-200 launchers, many of them old"),
+    },
+}
+# Arms production per year. SIPRI Top 100 arms-producing companies 2023 (fact sheet, December 2024,
+# fetched): combined arms revenues of each country's companies in the Top 100. Exports are included; the
+# figure is what was made in 2023, not a surge to full wartime output.
+ARMS_REVENUE = {
+    "CHN": fact(103e9, "US$ per year", "sourced", "SIPRI Top 100 2023: nine Chinese companies, $103 billion"),
+    "TWN": fact(3.22e9, "US$ per year", "sourced", "SIPRI Top 100 2023: NCSIST, $3.22 billion"),
+    "JPN": fact(10.0e9, "US$ per year", "sourced", "SIPRI Top 100 2023: five Japanese companies, $10.0 billion"),
+    "KOR": fact(11.0e9, "US$ per year", "sourced", "SIPRI Top 100 2023: four South Korean companies, $11.0 billion"),
+    "PRK": fact(1.5e9, "US$ per year", "guess", "about two fifths of its guessed $4 billion military spending, raised by shell and missile sales to Russia since 2023"),
+}
+ARMS_GDP_SHARE = 0.8  # guess: arms plants sit in the regions holding the top 80% of a nation's GDP; poorer, rural regions get none
 NON_FOSSIL_PRIMARY_FACTOR = 2.6  # guess: OWID's substitution method counts a TWh of clean electricity as about 2.6 TWh of primary energy
 # guess: army, navy and air force personnel rounded from the IISS Military Balance 2024 as
 # recalled, not checked against the book; used only as shares of each nation's sourced total.
@@ -447,6 +501,62 @@ US_BASES = [  # sourced: US Department of Defense personnel reports, 2024, round
     {"name": "Iwakuni and Sasebo", "lon": 130.0, "lat": 33.5, "troops": 1000, "ships": 3000, "planes": 3000},
     {"name": "Pyeongtaek and Osan", "lon": 127.0, "lat": 37.0, "troops": 20000, "ships": 500, "planes": 8000},
 ]
+# guess: equipment at the US bases and with the Russian group, as recalled, not checked. Okinawa: the
+# Marines' amphibious vehicles and artillery, and the Army's Patriot battalion at Kadena (4 batteries).
+# Korea: one rotational armoured brigade (about 87 tanks and 150 Bradleys plus carriers), its Paladins
+# and the 210th Field Artillery's rocket launchers, and the 35th Air Defense Artillery's Patriot and THAAD.
+US_EQUIPMENT = {
+    "Okinawa": {"armour": 60, "artillery": 24, "airDefence": 24},
+    "Yokosuka and Kanto": {"armour": 0, "artillery": 0, "airDefence": 0},
+    "Iwakuni and Sasebo": {"armour": 0, "artillery": 0, "airDefence": 0},
+    "Pyeongtaek and Osan": {"armour": 300, "artillery": 50, "airDefence": 54},
+}
+# guess: the Eastern Military District's forces in the box after losses in Ukraine, about half their 2021 kit.
+RUS_EQUIPMENT = {"armour": 1500, "artillery": 800, "airDefence": 150}
+
+# Where China's army stands: its 13 group armies and the two big frontier districts. HQ cities are
+# from each formation's Wikipedia page (read 2026-10-25); coordinates are the city's. Strengths are a
+# guess: a group army has about a dozen brigades of 3,000 to 5,000 (IISS Military Balance 2024 lists 13
+# for the 73rd, as reported on Wikipedia), so about 45,000; Xinjiang and Tibet hold several divisions.
+PLA_ARMIES = [
+    ("71st Group Army", "Xuzhou", 117.18, 34.26, 45_000),
+    ("72nd Group Army", "Huzhou", 120.09, 30.89, 45_000),
+    ("73rd Group Army", "Xiamen", 118.10, 24.58, 45_000),
+    ("74th Group Army", "Huizhou", 114.42, 23.11, 45_000),
+    ("75th Group Army", "Kunming", 102.71, 25.04, 45_000),
+    ("76th Group Army", "Xining", 101.78, 36.62, 45_000),
+    ("77th Group Army", "Chongzhou", 103.67, 30.63, 45_000),
+    ("78th Group Army", "Harbin", 126.63, 45.75, 45_000),
+    ("79th Group Army", "Liaoyang", 123.17, 41.27, 45_000),
+    ("80th Group Army", "Weifang", 119.16, 36.71, 45_000),
+    ("81st Group Army", "Zhangjiakou", 114.88, 40.82, 45_000),
+    ("82nd Group Army", "Baoding", 115.46, 38.87, 45_000),
+    ("83rd Group Army", "Xinxiang", 113.93, 35.30, 45_000),
+    ("Xinjiang Military District", "Urumqi", 87.62, 43.83, 70_000),
+    ("Tibet Military District", "Lhasa", 91.13, 29.65, 40_000),
+]
+ARMY_AT_HQ = 0.5          # guess: half of a formation sits in its HQ region, the rest in brigades in the cities around it
+ARMY_SPREAD_KM = 300.0    # guess: brigades within about 300 km of the HQ (the 75th's sit up to 600 km away)
+# Every province-level unit has a military district or garrison command at its capital, with its
+# reserve, coastal and border defence units, and the People's Armed Police contingent beside it.
+PROVINCIAL_GARRISON = 15_000  # guess: both together, a division's worth per province
+PROVINCIAL_SEATS = [
+    ("Beijing", 116.40, 39.90), ("Tianjin", 117.20, 39.13), ("Shanghai", 121.47, 31.23), ("Chongqing", 106.55, 29.56),
+    ("Shijiazhuang", 114.51, 38.04), ("Taiyuan", 112.55, 37.87), ("Hohhot", 111.75, 40.84), ("Shenyang", 123.43, 41.80),
+    ("Changchun", 125.32, 43.82), ("Harbin", 126.63, 45.75), ("Nanjing", 118.80, 32.06), ("Hangzhou", 120.16, 30.27),
+    ("Hefei", 117.23, 31.82), ("Fuzhou", 119.30, 26.08), ("Nanchang", 115.86, 28.68), ("Jinan", 117.12, 36.65),
+    ("Zhengzhou", 113.63, 34.75), ("Wuhan", 114.31, 30.59), ("Changsha", 112.94, 28.23), ("Guangzhou", 113.26, 23.13),
+    ("Nanning", 108.37, 22.82), ("Haikou", 110.35, 20.02), ("Chengdu", 104.07, 30.57), ("Guiyang", 106.63, 26.65),
+    ("Kunming", 102.71, 25.04), ("Lhasa", 91.13, 29.65), ("Xi'an", 108.94, 34.34), ("Lanzhou", 103.83, 36.06),
+    ("Xining", 101.78, 36.62), ("Yinchuan", 106.23, 38.49), ("Urumqi", 87.62, 43.83),
+]
+# The Korean armies face the DMZ. Points along the line, west to east.
+DMZ = [(126.1, 37.75), (126.7, 37.95), (127.1, 38.25), (127.6, 38.3), (128.1, 38.3), (128.4, 38.6)]
+FRONT_KM = 100.0
+FRONT_SHARE = {  # share of the army within FRONT_KM of the DMZ
+    "PRK": fact(0.7, "share of troops", "guess", "as recalled from South Korea's Defense White Paper: about 70% of the North's ground forces south of the Pyongyang-Wonsan line, within about 100 km of the DMZ"),
+    "KOR": fact(0.6, "share of troops", "guess", "the Ground Operations Command's forward corps hold the DMZ and Seoul; the Second Operations Command holds the south"),
+}
 
 
 def energy_facts() -> dict[str, dict]:
@@ -469,11 +579,53 @@ def energy_facts() -> dict[str, dict]:
     return out
 
 
+def troop_shares(iso: str, regions: gpd.GeoDataFrame, idx: list[int], people: list[float], troops: float) -> dict[int, float]:
+    """Each region's share of a nation's army. China's group armies stand at their headquarters and the
+    regions around them; the Korean armies stand near the DMZ; what is left garrisons every region by
+    the square root of its people, since every city has its garrison and its reserve units."""
+    towns = {i: math.sqrt(max(people[i], 0.0)) for i in idx}
+    tsum = sum(towns.values())
+    shares = {i: 0.0 for i in idx}
+    centre = {i: regions.geometry.iloc[i].representative_point() for i in idx}
+
+    def spread(weight: float, members: list[int], by: dict[int, float]) -> None:
+        msum = sum(by[i] for i in members)
+        for i in members:
+            shares[i] += weight * by[i] / msum
+
+    def home(lon: float, lat: float):
+        hq = gpd.GeoSeries.from_xy([lon], [lat], crs="EPSG:4326").to_crs(EQUAL_AREA).iloc[0]
+        return min(idx, key=lambda i: regions.geometry.iloc[i].distance(hq)), hq
+
+    placed = 0.0
+    if iso == "CHN":
+        cities = {i: max(people[i], 0.0) for i in idx}
+        for _, _, lon, lat, strength in PLA_ARMIES:
+            seat, hq = home(lon, lat)
+            near = [i for i in idx if centre[i].distance(hq) <= ARMY_SPREAD_KM * 1000] or [seat]
+            share = strength / troops
+            shares[seat] += share * ARMY_AT_HQ
+            spread(share * (1 - ARMY_AT_HQ), near, cities)
+            placed += share
+        for _, lon, lat in PROVINCIAL_SEATS:
+            shares[home(lon, lat)[0]] += PROVINCIAL_GARRISON / troops
+            placed += PROVINCIAL_GARRISON / troops
+    elif iso in FRONT_SHARE:
+        line = LineString(DMZ)
+        line = gpd.GeoSeries([line], crs="EPSG:4326").to_crs(EQUAL_AREA).iloc[0]
+        front = [i for i in idx if centre[i].distance(line) <= FRONT_KM * 1000]
+        placed = FRONT_SHARE[iso]["value"]
+        spread(placed, front, towns)
+    assert placed < 1, f"{iso}: placed armies exceed its troops"
+    for i in idx:
+        shares[i] += (1 - placed) * towns[i] / tsum
+    return shares
+
+
 def force_rows(regions: gpd.GeoDataFrame, wgs: gpd.GeoDataFrame, owner_rows: list[dict], people: list[float], port_counts: list[int], coastal: set[int]) -> list[dict]:
-    """Station each deep owner's armed forces: troops in every region, weighted by the square root
-    of its people, since every city has its garrison and its reserve units; air wings at one base per
+    """Station each deep owner's armed forces: troops per troop_shares; air wings at one base per
     province in its most populous region, weighted by the square root of the province's people;
-    fleets at its biggest ports."""
+    fleets at its biggest ports. Equipment follows the troops."""
     by_owner = {o["id"]: o for o in owner_rows}
     rows = []
     for iso in DEEP:
@@ -484,9 +636,9 @@ def force_rows(regions: gpd.GeoDataFrame, wgs: gpd.GeoDataFrame, owner_rows: lis
             provinces.setdefault(regions.iloc[i]["province"], []).append(i)
         garrisons = {max(members, key=lambda k: people[k]): math.sqrt(sum(max(people[k], 0.0) for k in members)) for members in provinces.values()}
         wsum = sum(garrisons.values())
-        towns = {i: math.sqrt(max(people[i], 0.0)) for i in idx}
-        tsum = sum(towns.values())
         split = {k: v / sum(SERVICES[iso].values()) for k, v in SERVICES[iso].items()}
+        army = troop_shares(iso, regions, idx, people, total * split["troops"])
+        kit = {k: EQUIPMENT[iso][k]["value"] for k in ("armour", "artillery", "airDefence")}
         harbours = [i for i in idx if port_counts[i] > 0 and i in coastal] or [i for i in idx if i in coastal]
         ports_by_people = sorted(harbours, key=lambda k: -people[k])
         fleets: list[int] = []
@@ -496,22 +648,79 @@ def force_rows(regions: gpd.GeoDataFrame, wgs: gpd.GeoDataFrame, owner_rows: lis
             if all(regions.iloc[i]["province"] != regions.iloc[f]["province"] for f in fleets):
                 fleets.append(i)
         fleets = fleets or idx[:1]
-        for i in sorted(set(garrisons) | set(fleets) | {k for k, v in towns.items() if v > 0}):
+        for i in sorted(set(garrisons) | set(fleets) | {k for k, v in army.items() if v > 0}):
             w = garrisons.get(i, 0.0)
             rows.append({"owner": iso, "region": i,
-                         "troops": round(total * split["troops"] * towns.get(i, 0.0) / tsum),
+                         "troops": round(total * split["troops"] * army.get(i, 0.0)),
                          "planes": round(total * split["planes"] * w / wsum),
-                         "ships": round(total * split["ships"] / len(fleets)) if i in fleets else 0})
+                         "ships": round(total * split["ships"] / len(fleets)) if i in fleets else 0,
+                         **{k: round(v * army.get(i, 0.0)) for k, v in kit.items()}})
     for base in US_BASES:
         pt = gpd.GeoSeries.from_xy([base["lon"]], [base["lat"]], crs="EPSG:4326").iloc[0]
         land_idx = [i for i in range(len(wgs)) if regions.iloc[i]["kind"] == "land"]
         i = min(land_idx, key=lambda k: wgs.geometry.iloc[k].distance(pt))
-        rows.append({"owner": "USA", "region": i, "troops": base["troops"], "ships": base["ships"], "planes": base["planes"], "base": base["name"]})
+        rows.append({"owner": "USA", "region": i, "troops": base["troops"], "ships": base["ships"], "planes": base["planes"],
+                     **US_EQUIPMENT[base["name"]], "base": base["name"]})
     rus = [i for i in range(len(regions)) if regions.iloc[i]["owner"] == "RUS"]
     if rus:
-        rows.append({"owner": "RUS", "region": rus[0], "troops": 80000, "ships": 15000, "planes": 20000,
+        rows.append({"owner": "RUS", "region": rus[0], "troops": 80000, "ships": 15000, "planes": 20000, **RUS_EQUIPMENT,
                      "base": "Eastern Military District in the box (guess)"})
     return rows
+
+
+RUGGED_FULL_M = 400.0  # guess: a mean local relief of 400 m over 18 km is high mountain country, rugged 1
+
+
+def ruggedness(geoms_wgs84: list) -> list[float]:
+    """Mean local relief per region: the standard deviation of ETOPO1 elevation (sea floor counted as sea
+    level) in a 5 by 5 window of 2 arc-minute cells, about 18 km across, averaged over the region and
+    divided by RUGGED_FULL_M."""
+    path = CACHE / "etopo" / "etopo180_2min.nc"
+    with rasterio.open(path) as src:
+        z = np.clip(src.read(1).astype("float64"), 0, None)
+        transform = src.transform
+    k = 2
+
+    def box_mean(a: np.ndarray) -> np.ndarray:
+        c = np.pad(np.pad(a, k, mode="edge").cumsum(0).cumsum(1), ((1, 0), (1, 0)))
+        n = 2 * k + 1
+        return (c[n:, n:] - c[:-n, n:] - c[n:, :-n] + c[:-n, :-n]) / (n * n)
+
+    relief = np.sqrt(np.clip(box_mean(z * z) - box_mean(z) ** 2, 0, None))
+    profile = {"driver": "GTiff", "height": relief.shape[0], "width": relief.shape[1], "count": 1,
+               "dtype": "float64", "crs": "EPSG:4326", "transform": transform, "nodata": np.nan}
+    out = []
+    with rasterio.MemoryFile() as mem:
+        with mem.open(**profile) as dst:
+            dst.write(relief, 1)
+        with mem.open() as src:
+            for geom in geoms_wgs84:
+                try:
+                    data, _ = mask(src, [mapping(geom)], crop=True, all_touched=True, filled=True, nodata=np.nan)
+                except ValueError:
+                    out.append(0.0)
+                    continue
+                mean = float(np.nanmean(data)) if np.isfinite(data).any() else 0.0
+                out.append(min(1.0, mean / RUGGED_FULL_M))
+    return out
+
+
+def arms_per_day(regions: gpd.GeoDataFrame, gdp: list[float]) -> list[float]:
+    """Each nation's yearly arms output, per day, shared among its richest regions by GDP (manufacturing's
+    share of GDP is national, so it does not change the split within a nation)."""
+    out = [0.0] * len(regions)
+    for iso in DEEP:
+        idx = sorted((i for i in range(len(regions)) if regions.iloc[i]["owner"] == iso and regions.iloc[i]["kind"] == "land"), key=lambda i: -gdp[i])
+        total, running, makers = sum(gdp[i] for i in idx), 0.0, []
+        for i in idx:
+            if running >= ARMS_GDP_SHARE * total:
+                break
+            makers.append(i)
+            running += gdp[i]
+        msum = sum(gdp[i] for i in makers)
+        for i in makers:
+            out[i] = ARMS_REVENUE[iso]["value"] / 365 * gdp[i] / msum
+    return out
 
 
 def main() -> None:
@@ -557,6 +766,8 @@ def main() -> None:
         o["foodSelfSufficiency"] = FOOD_SELF_SUFFICIENCY[iso]
         o["foodStockDays"] = FOOD_STOCK_DAYS[iso]
         o["energyStockDays"] = ENERGY_STOCK_DAYS[iso]
+        o.update(EQUIPMENT[iso])
+        o["armsRevenueUsd"] = ARMS_REVENUE[iso]
     for o in owner_rows:
         if o["id"] in QUALITY:
             o["facts"]["quality"] = fact(QUALITY[o["id"]], "relative to China", "guess", "training, kit and spending per soldier")
@@ -565,6 +776,11 @@ def main() -> None:
         by_owner[iso]["facts"]["capitalRegion"] = fact(i, "region id", "sourced", f"{city}, seat of government")
     coastal = {l[e] for l in link_rows if l["kind"] == "coast" for e in ("a", "b")}
     forces = force_rows(regions, wgs, owner_rows, pop, port_counts, coastal)
+    arms = arms_per_day(regions, gdp)
+    on_land = [i for i in range(len(regions)) if regions.iloc[i]["kind"] != "sea"]
+    rugged = [0.0] * len(regions)
+    for i, v in zip(on_land, ruggedness([wgs.geometry.iloc[i] for i in on_land])):
+        rugged[i] = v
 
     region_rows = []
     for i, r in enumerate(wgs.itertuples()):
@@ -574,6 +790,7 @@ def main() -> None:
             "districts": int(r.districts), "areaKm2": round(float(regions.iloc[i]["areaKm2"]), 1),
             "lon": round(c.x, 3), "lat": round(c.y, 3),
             "people": round(pop[i]), "gdpUsd": round(gdp[i]), "ports": port_counts[i],
+            **({"arms": round(arms[i]), "rugged": round(rugged[i], 3)} if r.kind != "sea" else {}),
         })
     labels = {
         "regions": "measured: geoBoundaries ADM2 (CHN, TWN, JPN, KOR, PRK) merged within provinces to at least 4,000 km2; Natural Earth admin-0 for outside countries; sea cells of 1.5 degrees clipped by Natural Earth land",
@@ -581,7 +798,9 @@ def main() -> None:
         "gdpUsd": "measured: Kummu et al. 2026 gridded GDP 2024 shares per region, scaled to each nation's 2024 GDP in current US$ (sourced)",
         "links": "measured: shared borders of 3 km grown outlines; roads and rails are Natural Earth 10m lines crossing the border",
         "ports": "measured: Natural Earth 10m ports within 5 km",
-        "forces": "guess: each nation's active personnel (sourced); troops in every region by the square root of its people, air wings in one base per province, ships at the four biggest ports; US bases sourced from DoD reports",
+        "forces": "guess: each nation's active personnel (sourced); China's group armies at their HQ cities (sourced) and within 300 km, 15,000 at each provincial capital, the Korean armies within 100 km of the DMZ, the rest of each army in every region by the square root of its people; air wings in one base per province, ships at the four biggest ports; US bases sourced from DoD reports; armour, artillery and air defence split in proportion to troops from each nation's totals (see owner facts)",
+        "arms": "measured: SIPRI Top 100 2023 arms revenue per nation (sourced; North Korea a guess) per day, split by GDP among the regions holding the top 80% of national GDP (guess); others 0",
+        "rugged": "measured: ETOPO1 elevation at 2 arc-minutes (NOAA, via ERDDAP), standard deviation in an 18 km window, averaged per region, 400 m of relief = 1 (guess)",
     }
     world = {"date": "2025-01-01", "labels": labels, "owners": owner_rows, "regions": region_rows, "links": link_rows, "forces": forces, "ties": TIES, "trade": trade_rows()}
     (OUT / "world.json").write_text(json.dumps(world, separators=(",", ":")))
