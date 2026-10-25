@@ -51,7 +51,7 @@ module.exports = async ({ page, game, shot, log }) => {
   await shot('landing-ended');
 
   for (const port of ['Quanzhou', 'Shanghai', 'Guangzhou']) {
-    await game(() => window.game.zoomToPoint(118.5, 26.8, 30));
+    await game(() => window.game.zoomToPoint(118.5, 26.8, 60));
     await page.waitForTimeout(150);
     const fleet = await badgeOf('fleet', port);
     assert(fleet, `a Chinese fleet badge covers ${port}`);

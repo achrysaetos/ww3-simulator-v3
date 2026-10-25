@@ -481,7 +481,13 @@ function siteHint(sim: Sim, id: number): string {
   return `Drag an air wing onto it to strike it${holder >= 0 && s.stance[p * O + holder] !== STANCE.war ? '. That means war' : ''}.`;
 }
 
-export interface UnitPick { owner: number; arm: BadgeArm; regions: readonly number[] }
+export interface UnitPick {
+  owner: number;
+  arm: BadgeArm;
+  regions: readonly number[];
+  /** The command it was picked as, when the map shows whole commands; its garrisons behind the lines when it shows them so. */
+  command?: { name: string; whole: boolean };
+}
 
 const SERVICE: Record<string, Record<BadgeArm, string>> = {
   CHN: { army: 'PLA Ground Force', fleet: 'PLA Navy', air: 'PLA Air Force' },
@@ -505,6 +511,7 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
   const how = Math.min(...looks.map((l) => l.how)) as Look, age = s.day - Math.min(...looks.map((l) => l.day));
   const biggest = [...u.regions].sort((a, b) => at(b) - at(a))[0];
   const name = SERVICE[iso]?.[u.arm] ?? `${g.owners[u.owner].name} ${u.arm}`;
+  const where = !u.command ? `around ${g.regions[biggest].name}` : u.command.whole ? u.command.name : `${u.command.name}, behind the lines`;
   const list: [string, string, string?][] = [[ARM_WORD[u.arm], `${exact ? '' : '~'}${fmt(strength)}`], ['districts', `${u.regions.length}`]];
   if (mine && u.arm === 'army') {
     for (const e of EQUIP_LIST) {
@@ -520,5 +527,5 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
     : u.arm === 'army' ? 'The outlined districts are a day\'s march. Drag the chip onto any of them, or onto enemy ground to take it.'
       : u.arm === 'fleet' ? 'Drag the chip onto a sea zone to sail, or onto an enemy coast to blockade it.'
         : 'The ring is its reach. Drag the chip onto a target inside it to strike every day.';
-  return head(chip(ARM_GLYPH[u.arm], colour), name, `${mine ? 'Yours' : g.owners[u.owner].name} · around ${g.regions[biggest].name}`) + facts(list) + hint(text);
+  return head(chip(ARM_GLYPH[u.arm], colour), name, `${mine ? 'Yours' : g.owners[u.owner].name} · ${where}`) + facts(list) + hint(u.command ? `${text} Zoom in to see its formations.` : text);
 }

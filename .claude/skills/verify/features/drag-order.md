@@ -33,7 +33,7 @@ Preconditions:
 
 ## Gotchas
 
-- At a low zoom, badges group a whole screen cell. Dragging such a badge sends every region's forces in it.
+- At a low zoom, a badge covers several districts: a whole command below scale 45 (see [Commands and zoom](./commands.md)), and everything within 90 px otherwise. Dragging such a badge sends every district's forces in it.
 - An army that must cross water embarks on its port's ships and leaves its planes behind. Ships stop in the last sea zone, so the landed group is troops only. Idle air wings in range strike enemies where the nation's own attacks are fighting.
 - An outmatched side falls back, or surrenders if it has nowhere to go. A landing that is beaten ends `impossible` (`its forces were beaten back or lost; …`) the next day it would advance.
 - The drag tag is drawn on the canvas. Read it with `window.game.tag()` while the mouse is still down.
