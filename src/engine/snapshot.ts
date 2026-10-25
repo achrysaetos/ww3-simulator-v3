@@ -300,6 +300,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     protesting: new Uint8Array(O),
     ammo: new Float64Array(O * MUNITIONS).fill(1),
     worldTrade: Float64Array.from({ length: GOODS }, (_, k) => owners.reduce((a, o) => a + (o.depth === 'deep' ? goods.geo.net0[o.id * GOODS + k] : 0), 0)),
+    edge: Float64Array.from(owners, (o) => goods.geo.stockDays[o.id * GOODS + GOOD.chips]),
     picture: createPicture(geo),
     building: new Int32Array(R * BUILDS).fill(-1),
     sown: new Float64Array(R),

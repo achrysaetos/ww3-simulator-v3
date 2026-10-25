@@ -5,7 +5,6 @@ import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import type { ArmySupply } from './supply';
 import type { GoodsDay } from './shared';
-import { WORLD_DAYS } from '../goods';
 import { regionShare, siteSize, slotOf, worstIn } from '../sites';
 
 /**
@@ -14,8 +13,9 @@ import { regionShare, siteSize, slotOf, worstIn } from '../sites';
  * open sea lanes: it buys what it does not make and what it needs to refill its stocks, and sells
  * what it makes beyond its use, at the world price; its other exports pay for its goods as they did
  * at the snapshot, as far as they still reach market. The rest of the world keeps the world market
- * supplied as far as its spare capacity allows. A good's price in a network rises as its days of
- * stock fall below what the nation normally keeps, and with the world price as far as it imports.
+ * supplied as far as the spare capacity of what it makes allows. A good's price in a network rises
+ * as its days of stock fall below what the nation normally keeps, and with the world price as far
+ * as it imports.
  */
 export function flowLaws(g: Geography, s: State, P: Params, sup: ArmySupply, day: GoodsDay, report: DayReport, rx: Reactions) {
   const R = g.regions.length, O = g.owners.length, G = GOODS, gd = g.goods;
@@ -163,7 +163,7 @@ export function flowLaws(g: Geography, s: State, P: Params, sup: ArmySupply, day
   // The rest of the world supplies the box what it has come to expect the box to buy, and refills
   // the world market toward normal as far as its spare capacity allows.
   for (let k = 0; k < G; k++) {
-    const room = P.worldSlack * gd.worldStock[k] / WORLD_DAYS;
+    const room = gd.worldSpare[k];
     const refill = Math.max(-room, Math.min(room, (gd.worldStock[k] - s.amount[cell(wseat, goodKind(k))]) / P.worldRestockDays));
     const rate = s.worldTrade[k] + refill;
     if (Math.abs(rate) < 1e-9) continue;

@@ -11,7 +11,7 @@ import {
 } from './world';
 import { BUILD_DEFS, aBuild, buildWord } from './build';
 import { POLLS } from './beliefs';
-import { GOOD_DEFS, MUNITION_DEFS } from './goods';
+import { EDGE_DEPENDENCE, GOOD_DEFS, MUNITION_DEFS } from './goods';
 import { STATECRAFT, banAt, exportLoss, importCut } from './statecraft';
 import { DONE, condition, exportOutputLost, gridShares, powerLoss, regionShare, siteWord, worstIn } from './sites';
 import { WEATHER_TEXT, seaStateIn } from './season';
@@ -135,7 +135,7 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
       break;
     }
     case LIMIT.world:
-      steps.push({ text: `The rest of the world cannot ship ${KIND_NAMES[goodKind(lim.index)]} any faster: it has about ${Math.round(P.worldSlack * 100)}% to spare over the region's normal trade (guess).` });
+      steps.push({ text: `The rest of the world cannot ship ${KIND_NAMES[goodKind(lim.index)]} any faster: it can add only about ${Math.round(GOOD_DEFS[lim.index].spare.value * 100)}% to what it makes, and it makes ${Math.round((1 - GOOD_DEFS[lim.index].boxShare.value) * 100)}% of the world's (guesses).` });
       break;
     case LIMIT.labour:
       steps.push({ text: `Fewer people are left in ${g.regions[lim.index].name} to work.`, region: lim.index });
@@ -302,6 +302,11 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
       const o = Math.floor(lim.index / GOODS), k = lim.index % GOODS, O = g.owners.length;
       const by = g.owners.filter((a) => s.ban[banAt(O, a.id, o, k)]).map((a) => a.name);
       steps.push({ text: `${by.join(' and ')} no longer ${by.length > 1 ? 'sell' : 'sells'} ${g.owners[o].name} ${GOOD_DEFS[k].name.toLowerCase()}, about ${Math.round(importCut(g, s, o, k) * 100)}% of what it bought abroad; it buys the rest elsewhere at the world price (guess: a seller's ${GOOD_DEFS[k].name.toLowerCase()} go to buyers as its exports go, or as its chips go, sourced).` });
+      break;
+    }
+    case LIMIT.edge: {
+      const o = lim.index, makers = g.owners.filter((m) => g.goods.edge[m.id] > 0).map((m) => `${m.name} ${Math.round(g.goods.edge[m.id] * 100)}%`);
+      steps.push({ text: `${g.owners[o].name} has run through its stock of leading-edge chips, which only their makers can supply (${makers.join(', ')} of the world's, SIA/BCG); the products built around them stop (guess: ${Math.round(EDGE_DEPENDENCE.value * 100)}% of output with none at all).` });
       break;
     }
   }

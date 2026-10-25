@@ -31,6 +31,7 @@ import { favourDrift, keepLedger } from './statecraft';
 import { nationalShares } from './beliefs';
 import { createGoodsDay, holdReserve, resetGoodsDay, type GoodsDay } from './laws/shared';
 import { look } from './knowledge';
+import { edgeLaws } from './laws/edge';
 import { createArmySupply, planSupply, readSupply, supplyLaws, type ArmySupply } from './laws/supply';
 
 export interface StepScratch {
@@ -71,6 +72,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   const seaControl = navalDenial(g, s, P);
   lanesOpen(g, s, seaControl, report);
   nationalShares(g, s, report.shares);
+  edgeLaws(g, s, P, report, sc.goods);
   convertLaws(g, s, P, prev, report, rx, sc.goods);
   changeLaws(g, s, P, prev, rx);
   peopleLaws(g, s, P, prev, rx);
@@ -159,13 +161,17 @@ function readCompletion(g: Geography, s: State, sc: StepScratch, report: DayRepo
   }
 }
 
-/** The rest of the world comes to expect what the box buys from it, over worldAdjustDays. */
+/**
+ * The rest of the world comes to expect what the box buys from it, over worldAdjustDays, but builds
+ * or closes no more than its spare capacity of a good in that time.
+ */
 function expectTrade(g: Geography, s: State, P: Params, report: DayReport) {
   const O = g.owners.length;
   for (let k = 0; k < GOODS; k++) {
     let net = 0;
     for (let o = 0; o < O; o++) net += report.imports[o * GOODS + k] - report.exports[o * GOODS + k];
-    s.worldTrade[k] += (net - s.worldTrade[k]) / P.worldAdjustDays;
+    const most = g.goods.worldSpare[k] / P.worldAdjustDays;
+    s.worldTrade[k] += Math.max(-most, Math.min(most, (net - s.worldTrade[k]) / P.worldAdjustDays));
   }
 }
 

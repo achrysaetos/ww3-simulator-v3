@@ -34,6 +34,10 @@ export interface GoodDef {
   readonly plantFuels: readonly string[];
   /** Weight in what a household pays to live, which its backing for the government feels. */
   readonly basket: Fact;
+  /** Share of the world's output of it made in the box's deep nations; the rest of the world makes the rest. */
+  readonly boxShare: Fact;
+  /** Share of what the rest of the world makes of it that it can add or hold back at once, and add again each year as it builds. */
+  readonly spare: Fact;
 }
 
 export const GOOD_DEFS: readonly GoodDef[] = [
@@ -42,12 +46,16 @@ export const GOOD_DEFS: readonly GoodDef[] = [
     dependence: fact(0, 'share', 'guess', 'hunger works through people: deaths, flight and backing for the government, not output directly'),
     homeShare: fact(1, 'share', 'guess', 'people eat'), powerShare: fact(0, 'share', 'guess', 'none'), plantFuels: [],
     basket: fact(0.55, 'weight', 'guess', 'food is about half of what poorer households spend on necessities, a fifth to a quarter in rich East Asia; weighted up because a food price shock is what the public feels most'),
+    boxShare: fact(0.23, 'share', 'guess', 'China grows about a fifth of the world\'s cereals (FAO, recalled), Japan and the Koreas a little more'),
+    spare: fact(0.05, 'share', 'guess', 'exporters can release stocks and plant more, but a harvest comes once a year'),
   },
   {
     key: 'crudeOil', name: 'Crude oil', priceUnit: 'US$/bbl',
     dependence: fact(0, 'share', 'guess', 'only refineries use crude; its shortage reaches the economy as a fuel shortage'),
     homeShare: fact(0, 'share', 'guess', 'none'), powerShare: fact(0, 'share', 'guess', 'none'), plantFuels: [],
     basket: fact(0, 'weight', 'guess', 'households buy fuel, not crude'),
+    boxShare: fact(0.05, 'share', 'guess', 'China pumps about 4.2 of the world\'s 82 million barrels a day (EIA, recalled)'),
+    spare: fact(0.04, 'share', 'guess', 'OPEC spare capacity is 3 to 5% of world oil (IEA, recalled)'),
   },
   {
     key: 'refinedFuel', name: 'Fuel', priceUnit: 'US$/bbl',
@@ -55,6 +63,8 @@ export const GOOD_DEFS: readonly GoodDef[] = [
     homeShare: fact(0.35, 'share', 'guess', 'private cars, heating oil and LPG, near a third of oil use in IEA balances for Japan, Korea and Taiwan'),
     powerShare: fact(0.03, 'share', 'guess', 'little oil is burnt for power outside Japan\'s peaking plants'), plantFuels: ['oil'],
     basket: fact(0.3, 'weight', 'guess', 'petrol and heating fuel in household budgets, weighted up for how loudly a fuel price shock is felt'),
+    boxShare: fact(0.27, 'share', 'guess', 'the box\'s refineries run about 22 of the world\'s 83 million barrels a day (China 15, Japan and Korea about 3 each, recalled)'),
+    spare: fact(0.05, 'share', 'guess', 'refineries outside the box run near 80% of capacity and can run harder'),
   },
   {
     key: 'gas', name: 'Gas', priceUnit: 'US$/t',
@@ -62,6 +72,8 @@ export const GOOD_DEFS: readonly GoodDef[] = [
     homeShare: fact(0.25, 'share', 'guess', 'city gas for cooking and heating, a quarter to a third of gas outside power in Japan and Korea'),
     powerShare: fact(0.5, 'share', 'guess', 'Taiwan burns about 80% of its gas for power, Japan about 65%, Korea about 45% and China about 20% (IEA balances)'), plantFuels: ['gas'],
     basket: fact(0.15, 'weight', 'guess', 'household gas bills'),
+    boxShare: fact(0.06, 'share', 'guess', 'China produces about 240 of the world\'s 4,100 bcm (IEA, recalled); Japan, Korea and Taiwan almost none'),
+    spare: fact(0.03, 'share', 'guess', 'LNG plants run near full and new trains take years'),
   },
   {
     key: 'coal', name: 'Coal', priceUnit: 'US$/t',
@@ -69,18 +81,30 @@ export const GOOD_DEFS: readonly GoodDef[] = [
     homeShare: fact(0.03, 'share', 'guess', 'a little household heating in north China and North Korea'),
     powerShare: fact(0.6, 'share', 'guess', 'China and Japan burn about 55 to 60% of their coal for power, Taiwan and Korea more (IEA balances)'), plantFuels: ['coal'],
     basket: fact(0, 'weight', 'guess', 'households feel coal through electricity, whose price is not modelled'),
+    boxShare: fact(0.53, 'share', 'guess', 'China mines about 4.7 of the world\'s 8.8 Gt (IEA Coal 2024, recalled)'),
+    spare: fact(0.1, 'share', 'guess', 'Indonesian and Australian mines answer price within months'),
   },
   {
     key: 'chips', name: 'Chips', priceUnit: 'US$ per US$ of 2024 chips',
     dependence: fact(0.25, 'share', 'guess', 'electronics, cars and machinery, about a quarter of manufacturing; the 2021 chip shortage cut world car output about 10% on a much smaller shortfall'),
     homeShare: fact(0, 'share', 'guess', 'chips are counted where industry uses them'), powerShare: fact(0, 'share', 'guess', 'none'), plantFuels: [],
     basket: fact(0, 'weight', 'guess', 'none'),
+    boxShare: fact(0.74, 'share', 'sourced', 'recalled, not fetched: SIA/BCG \'Emerging Resilience\' 2024, world wafer capacity in 2022: China 24%, Korea 19%, Taiwan 18%, Japan 13%, the shares goods.json makes each nation\'s chip production from; Taiwan also makes about 60% of foundry output and 92% of the leading edge'),
+    spare: fact(0.1, 'share', 'guess', 'fabs in the US, Europe, Israel and Singapore ran near 80% of capacity in 2024; a new fab takes two to three years'),
   },
 ];
 
 /** Per good: output's dependence on it, and its weight in the living-cost basket, as flat arrays for the daily laws. */
 export const DEPENDENCE = Float64Array.from(GOOD_DEFS, (d) => d.dependence.value);
 export const BASKET = Float64Array.from(GOOD_DEFS, (d) => d.basket.value);
+
+/**
+ * Leading-edge logic chips (phone, PC and server processors, AI accelerators) are a part of the
+ * chips good that only their makers can supply: Taiwan makes 92% and Korea 8% (goods.json
+ * advancedShare, SIA/BCG). The products built around them stop without them however many other
+ * chips there are.
+ */
+export const EDGE_DEPENDENCE = fact(0.07, 'share', 'guess', 'share of output lost with no leading-edge chips at all: phones, computers, servers and network gear, and the services run on new ones; China\'s computer, communication and electronics manufacturing is about a tenth of its industrial revenue (NBS, recalled), less in value added');
 
 /**
  * Share of its snapshot stock of missiles and interceptors a nation holds back from daily fighting
@@ -110,7 +134,7 @@ export const MUNITION_DEFS: readonly MunitionDef[] = [
 // goods.json, as the data build writes it.
 
 interface RawFact { value: number; unit: string; label: string; source: string; low?: number; high?: number }
-interface RawFlows { production: RawFact; consumption: RawFact; imports: RawFact; exports: RawFact; stock: RawFact }
+interface RawFlows { production: RawFact; consumption: RawFact; imports: RawFact; exports: RawFact; stock: RawFact; advancedShare?: RawFact }
 export interface RawPlace {
   good: string; owner: string; role: 'refinery' | 'lngTerminal' | 'oilReserve' | 'fab';
   name: string; lon: number; lat: number; region: number; share: RawFact;
@@ -296,6 +320,14 @@ export function buildGoods(input: GoodsInput): GoodsBuilt {
     if (o.depth !== 'deep') continue;
     for (let g = 0; g < G; g++) worldStock[g] += WORLD_DAYS * lane0[o.id * G + g];
   }
+  // What the rest of the world can add to what it sells the box is a share of what it makes, which
+  // is the box's own making scaled by the box's share of world output: it does not grow with the
+  // box's trade, so a blockaded maker's sales are not made good from it.
+  const worldSpare = Float64Array.from(GOOD_DEFS, (d, g) => {
+    const share = d.boxShare.value, made = owners.reduce((a, o) => a + (o.depth === 'deep' ? use0[o.id * G + g] - net0[o.id * G + g] : 0), 0);
+    return share > 0 ? d.spare.value * made * (1 - share) / share : 0;
+  });
+  const edge = Float64Array.from(owners, (o) => num(raw.nations[o.iso]?.chips?.advancedShare));
 
   // Munitions: open-source stocks and peacetime production; United States stocks are worldwide, so
   // only the Indo-Pacific share counts here.
@@ -318,7 +350,7 @@ export function buildGoods(input: GoodsInput): GoodsBuilt {
   const armsAt = Int32Array.from(regions.filter((r) => (r.arms ?? 0) > 0).map((r) => r.id));
 
   return {
-    geo: { price0, stockDays, perDollar, perPerson, use0, net0, lane0, bill0, made, refine, burn, burnPerMW, perBpd, laneShare, world, worldStock, munitionsMade, munitionStock0: munitionStock, munitionCost: munitionCost(raw), armed, arms0, armsAt },
+    geo: { price0, stockDays, perDollar, perPerson, use0, net0, lane0, bill0, made, refine, burn, burnPerMW, perBpd, laneShare, world, worldStock, worldSpare, edge, munitionsMade, munitionStock0: munitionStock, munitionCost: munitionCost(raw), armed, arms0, armsAt },
     munitionStock,
   };
 }
