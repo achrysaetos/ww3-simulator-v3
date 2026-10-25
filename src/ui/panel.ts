@@ -3,19 +3,21 @@
 
 import type { Sim } from '../engine/sim';
 import {
-  EQUIP_NAMES, GOOD, GOODS, KIND, MUNITIONS, SETTING, SETTINGS, STANCE, cell, debtYears, equipCell, forceCell, goodKind, munitionKind, seatHolder, seedOf, shareOf, peopleIn, siteCell,
-  type Belief, type Geography,
+  BUILDS, BUILD_KINDS, EQUIP_NAMES, GOOD, GOODS, KIND, MUNITIONS, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, equipCell, forceCell, goodKind, munitionKind, seatHolder,
+  seedOf, shareOf, peopleIn, siteCell, type Belief, type BuildKind, type Geography, type SiteBuildKind,
 } from '../engine/world';
 import { POLLS, nationalShares } from '../engine/beliefs';
 import { GOOD_DEFS, MUNITION_DEFS } from '../engine/goods';
 import { EQUIP_LIST } from '../engine/kit';
-import { LOOK, believed, lastLook, siteSeen, type Look } from '../engine/knowledge';
-import { drawGlyph, PLACE_STYLE, type Glyph } from './icons';
+import { LOOK, believed, lastLook, siteSeen, workSeen, type Look } from '../engine/knowledge';
+import { BUILD_STYLE, drawGlyph, PLACE_STYLE, type Glyph } from './icons';
 import { ARM_FORCE, type BadgeArm } from './badges';
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
 import { goodDays, why, whyBelief, whyGood, whyOutput, type WhyStep } from '../engine/why';
-import { SITE_KINDS, gridShares, nationShares, regionShare, siteWord } from '../engine/sites';
+import { DONE, SITE_KINDS, gridShares, nationShares, regionShare, siteSize, siteWord } from '../engine/sites';
+import { BUILD_DEFS, aBuild, buildTerms } from '../engine/build';
+import { buildRefusal } from '../engine/orders';
 import { reservistsLeft } from '../engine/laws/convert';
 import { seaState, seasonWord } from '../engine/season';
 
@@ -56,6 +58,7 @@ export function panelHtml(sim: Sim, r: number, whyFor: number, header?: string):
       const out = cap > 0 ? rep.output[r] / cap : 0;
       rows.push({ label: 'Output', value: `${Math.round(out * 100)}% of capacity`, cell: cell(r, KIND.capacity), cls: grade(out), why: () => whyOutput(w, sim.params, sim.causes, rep, sim.intents, r) });
       rows.push({ label: 'Output per year', value: `$${fmt(rep.output[r] * 365)}` });
+      rows.push(...buildRows(sim, r));
     }
     if (holder === sim.player) {
       const money = s.amount[cell(seatHolder(g, holder), KIND.money)];
@@ -96,12 +99,43 @@ export function panelHtml(sim: Sim, r: number, whyFor: number, header?: string):
     if (row.cell !== undefined && row.cell === whyFor) html += whyHtml(row.why ? row.why() : why(w, sim.params, sim.causes, rep, sim.intents, row.cell));
   }
   if (!rows.length) html += `<div class="sub">${look.how === LOOK.none ? 'Your nation has no picture of here.' : 'Nothing here.'}</div>`;
-  if (sim.player >= 0 && holder === sim.player) html += nationControls(sim);
+  if (sim.player >= 0 && holder === sim.player) html += buildLine(sim, r) + nationControls(sim);
   else if (sim.player >= 0 && holder >= 0) html += diplomacy(sim, holder);
   return html;
 }
 
 type Row = { label: string; value: string; cell?: number; cls?: string; why?: () => WhyStep[] };
+
+/** The work under way in a region, each row asking why it stands where it does. */
+function buildRows(sim: Sim, r: number): Row[] {
+  const s = sim.world.state, rows: Row[] = [];
+  for (let b = 0; b < BUILDS; b++) {
+    if (s.building[r * BUILDS + b] < 0) continue;
+    rows.push(buildRow(sim, r, BUILD_KINDS[b], `Building ${aBuild(BUILD_KINDS[b])}`));
+  }
+  return rows;
+}
+
+/** How far the work on one building has come and when it should open at its full pace. */
+function buildRow(sim: Sim, r: number, kind: BuildKind, label: string): Row {
+  const s = sim.world.state, c = buildCell(sim.world.geo, r, BUILD_KINDS.indexOf(kind)), done = Math.min(1, s.amount[c]);
+  const opens = dateOf(s.day + Math.ceil((1 - done) * BUILD_DEFS[kind].days.value)).replace(/^\d+ /, '');
+  return { label, value: `${Math.floor(done * 100)}% · opens about ${opens}`, cell: c };
+}
+
+/**
+ * What the player can build in a region it holds, one chip a kind: press one to build here, or drag
+ * it onto another district of yours. The page paints each chip's glyph (chip), so this stays plain markup.
+ */
+function buildLine(sim: Sim, r: number): string {
+  const g = sim.world.geo, s = sim.world.state, p = sim.player;
+  if (g.regions[r].kind !== 'land' || g.owners[p].depth !== 'deep') return '';
+  const chips = BUILD_KINDS.filter((k) => !buildRefusal(g, s, p, r, k)).map((k) => {
+    const { cost, time } = buildTerms(k), st = BUILD_STYLE[k];
+    return `<button class="buildchip" data-build="${k}" data-glyph="${st.glyph}" data-colour="${st.colour}" title="${BUILD_DEFS[k].label} · ${cost}, ${time}" aria-label="Build ${aBuild(k)}"></button>`;
+  });
+  return chips.length ? `<div class="build"><span>Build</span>${chips.join('')}</div>` : '';
+}
 
 /** The goods people feel (food, fuel, gas) always; the others only where they run short or dear. */
 const ALWAYS_SHOWN = [GOOD.food, GOOD.fuel, GOOD.gas];
@@ -230,7 +264,7 @@ const fmt = (x: number) => x >= 1e9 ? `${(x / 1e9).toFixed(1)}bn` : x >= 1e6 ? `
 
 const chipCache = new Map<string, string>();
 /** A glyph on a coloured disc as an image, the same mark the map draws. */
-function chip(glyph: Glyph, colour: string): string {
+export function chip(glyph: Glyph, colour: string): string {
   const key = `${glyph}${colour}`;
   let url = chipCache.get(key);
   if (!url) {
@@ -343,11 +377,12 @@ export function placeHtml(sim: Sim, place: Place, source: SiteSource | undefined
       break;
   }
   if (place.siteId >= 0) text = siteHint(sim, place.siteId);
+  const siteBlock = place.siteId >= 0 ? siteHtml(sim, place.siteId, whyFor) : '';
   const credit = source ? ` <span class="credit">${esc(source.name)}, ${esc(source.license || 'compiled by hand')}.</span>` : '';
-  const header = head(chip(style.glyph, style.colour), esc(site.name), `${style.label} · ${nation}`) + `<p class="note">${describe(site)}${credit}</p>` +
-    (place.siteId >= 0 ? siteHtml(sim, place.siteId, whyFor) : '') +
-    facts(list) + hint(text) + `<div class="section">District · ${g.regions[r].name}</div>`;
-  return panelHtml(sim, r, whyFor, header);
+  const header = head(chip(style.glyph, style.colour), esc(site.name), `${style.label} · ${nation}`) + `<p class="note">${place.siteId >= 0 && workSeen(w, sim.player, place.siteId) < DONE ? 'When finished: ' : ''}${describe(site)}${credit}</p>` +
+    siteBlock + facts(list) + hint(text) + `<div class="section">District · ${g.regions[r].name}</div>`;
+  // A site being built and its district's row share the work's cell; its why-chain opens once, under the site.
+  return panelHtml(sim, r, siteBlock.includes('class="why"') ? -1 : whyFor, header);
 }
 
 /**
@@ -357,11 +392,16 @@ export function placeHtml(sim: Sim, place: Place, source: SiteSource | undefined
 function siteHtml(sim: Sim, id: number, whyFor: number): string {
   const w = sim.world, g = w.geo, s = w.state, P = sim.params, site = g.sites[id], r = site.region;
   const own = s.holder[r] === sim.player || sim.player < 0, left = siteSeen(w, sim.player, id), c = siteCell(g, id);
-  const look = lastLook(w, sim.player, r);
-  const value = own ? `${Math.round(left * 100)}%` : look.how >= LOOK.orbit ? `about ${Math.round(left * 100)}%, ${seenWhen(look.how, s.day - look.day)}` : 'unseen';
-  const cls = !own && look.how < LOOK.orbit ? '' : left >= 0.9 ? 'ok' : left >= 0.5 ? 'warn' : 'bad';
+  const look = lastLook(w, sim.player, r), work = workSeen(w, sim.player, id);
   // A look taken today saw what the why-chain would explain, so it may be asked; an older one may not.
   const asks = own || (look.how >= LOOK.orbit && look.day === s.day);
+  if (work < DONE) {
+    const kind = site.kind as SiteBuildKind, mine = buildRow(sim, r, kind, s.building[r * BUILDS + BUILD_KINDS.indexOf(kind)] >= 0 ? 'Being built' : 'Work stopped');
+    const row: Row = own ? mine : { label: 'Being built', value: `about ${Math.round(work * 100)}%, ${seenWhen(look.how, s.day - look.day)}`, cell: asks ? mine.cell : undefined };
+    return `<div class="row" data-cell="${row.cell ?? ''}"><span>${row.label}</span><span>${row.value}</span></div>${row.cell !== undefined && whyFor === row.cell ? whyHtml(why(w, P, sim.causes, sim.report(), sim.intents, row.cell)) : ''}`;
+  }
+  const value = own ? `${Math.round(left * 100)}%` : look.how >= LOOK.orbit ? `about ${Math.round(left * 100)}%, ${seenWhen(look.how, s.day - look.day)}` : 'unseen';
+  const cls = !own && look.how < LOOK.orbit ? '' : left >= 0.9 ? 'ok' : left >= 0.5 ? 'warn' : 'bad';
   let html = `<div class="row" data-cell="${asks ? c : ''}"><span>Condition</span><span class="${cls}">${value}</span></div>`;
   if (whyFor === c) html += whyHtml(why(w, P, sim.causes, sim.report(), sim.intents, c));
   html += `<p class="note">${supplies(sim, id, own)}</p>`;
@@ -383,7 +423,8 @@ function carries(sim: Sim, id: number): [string, string] {
   const w = sim.world, g = w.geo, s = w.state, P = sim.params, rep = sim.report(), site = g.sites[id], r = site.region;
   const pct = (x: number) => `${Math.round(x * 100)}%`;
   const place = g.regions[r].name, home = g.homeOwner[r], nation = home >= 0 ? g.owners[home].name : place;
-  const sameKind = (test: (i: number) => boolean) => g.sites.reduce((a, x) => a + (x.kind === site.kind && test(x.region) ? x.size : 0), 0);
+  const sameKind = (test: (i: number) => boolean) => g.sites.reduce((a, x) => a + (x.kind === site.kind && test(x.region) ? siteSize(g, s, x) : 0), 0);
+  const size = siteSize(g, s, site);
   switch (site.kind) {
     case 'power': {
       const net = rep.network[r] >= 0 ? rep.network[r] : r;
@@ -397,7 +438,7 @@ function carries(sim: Sim, id: number): [string, string] {
         `That grid has ${pct(grid[net])} of its capacity now${loss > 0.005 ? `, which costs them ${pct(loss)} of their output` : ''}.`];
     }
     case 'port': {
-      const share = site.size / sameKind((x) => x === r), now = regionShare(g, s, r, 'port');
+      const share = size / sameKind((x) => x === r), now = regionShare(g, s, r, 'port');
       const what = g.regions[r].ports > 0 ? `${place}'s port capacity, which lands troops and supplies fleets, and of the sea lanes into it` : `the sea lanes into ${place}`;
       return [`Carries ${pct(share)} of ${what}.`, `They run at ${pct(now)} now.`];
     }
@@ -429,6 +470,7 @@ function siteHint(sim: Sim, id: number): string {
   const s = sim.world.state, g = sim.world.geo, holder = s.holder[g.sites[id].region], p = sim.player, O = g.owners.length;
   const label = siteWord(g.sites[id].kind);
   if (p < 0) return `Pick a nation to strike or defend its ${label}s.`;
+  if (workSeen(sim.world, p, id) < DONE) return holder === p ? 'Being built. Enemy jets within reach can strike the work and set it back.' : `Drag an air wing onto it to set the work back${holder >= 0 && s.stance[p * O + holder] !== STANCE.war ? '. That means war' : ''}.`;
   if (holder === p) return `Your ${label}. Enemy jets within reach can strike it; repairs take months and treasury money.`;
   if (holder >= 0 && s.stance[p * O + holder] === STANCE.ally) return `An ally's ${label}.`;
   return `Drag an air wing onto it to strike it${holder >= 0 && s.stance[p * O + holder] !== STANCE.war ? '. That means war' : ''}.`;

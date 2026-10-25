@@ -14,8 +14,11 @@
 // too: they are counted in the force cells, taken out of the working-age group when they join, so a
 // nation's population is its civilians plus its forces.
 //
-// Infrastructure sites (ports, power plants, refineries, LNG terminals, air bases, naval bases) come last, one cell
+// Infrastructure sites (ports, power plants, refineries, LNG terminals, air bases, naval bases) come next, one cell
 // each: site cell = siteBase + site id. A site's cell is its condition, 1 whole and 0 wrecked.
+//
+// Construction comes last: one cell per region and kind of thing a nation can build, holding how far
+// the work there has got, 0 to 1: build cell = buildBase + region * BUILDS + build kind.
 
 import type { Picture } from './knowledge';
 
@@ -24,23 +27,24 @@ export const KIND = {
   food: 4, crude: 5, fuel: 6, gas: 7, coal: 8, chips: 9,
   capacity: 10, money: 11, reservists: 12, arms: 13,
   missiles: 14, interceptors: 15, shells: 16,
-  war: 17, loyalty: 18,
+  war: 17, loyalty: 18, wrecked: 19,
 } as const;
-export const KINDS = 19;
+export const KINDS = 20;
 export type Kind = (typeof KIND)[keyof typeof KIND];
 export const KIND_NAMES = ['children', 'working-age people', 'elderly', 'people backing the government', 'food', 'crude oil', 'fuel', 'gas', 'coal', 'chips',
-  'capacity', 'money', 'reservists', 'arms industry', 'missiles', 'interceptors', 'shells', 'people backing the war', 'people loyal to their nation'] as const;
+  'capacity', 'money', 'reservists', 'arms industry', 'missiles', 'interceptors', 'shells', 'people backing the war', 'people loyal to their nation', 'wrecked capacity'] as const;
 /**
  * Units of each kind. A belief (backing, war, loyalty) is stored as the number of people who hold it, so
  * moving people moves their beliefs with them; its share is that number over the region's civilians.
  * Goods (food to chips) are held in every region and in the world market's seat; munitions (missiles,
  * interceptors, shells) only in a nation's seat. Reservists sit at a nation's seat; an overseas power's
  * seat also holds the forces it can send from outside the map (its 'reinforcements' fact), which arrive
- * by lift (laws/convert).
+ * by lift (laws/convert). Wrecked capacity is output capacity strikes destroyed that the region has not yet
+ * rebuilt (laws/build).
  */
 export const KIND_UNITS = ['persons aged 0-14', 'persons aged 15-64', 'persons aged 65+', 'persons', 'person-days of food',
   'barrels of crude oil', 'barrels of refined fuel', 'tonnes of LNG equivalent', 'tonnes of coal (6,000 kcal)', 'US$ of chips at 2024 prices',
-  'US$ per day of output', 'US$', 'persons', 'US$ per day of military equipment', 'missiles', 'interceptors', 'shells', 'persons', 'persons'] as const;
+  'US$ per day of output', 'US$', 'persons', 'US$ per day of military equipment', 'missiles', 'interceptors', 'shells', 'persons', 'persons', 'US$ per day of output'] as const;
 /** The goods, in kind order: index g holds kind KIND.food + g. */
 export const GOOD = { food: 0, crude: 1, fuel: 2, gas: 3, coal: 4, chips: 5 } as const;
 export const GOODS = 6;
@@ -109,6 +113,18 @@ export interface Region {
 /** The infrastructure the engine models one by one. Cities stay as the regions' people. */
 export type SiteKind = 'port' | 'power' | 'refinery' | 'terminal' | 'airbase' | 'navalbase';
 
+/**
+ * What a nation can build in a region it holds. The first SITE_BUILDS are sites: each land region has
+ * one buildable site of each such kind (Geography.slots), which counts once its construction is done.
+ * Factories and arms works add to the region's capacity and arms industry when they are finished.
+ */
+export const BUILD = { power: 0, refinery: 1, terminal: 2, port: 3, airbase: 4, factory: 5, arms: 6 } as const;
+export const BUILDS = 7;
+export const SITE_BUILDS = 5;
+export type BuildKind = keyof typeof BUILD;
+export const BUILD_KINDS = Object.keys(BUILD) as readonly BuildKind[];
+export type SiteBuildKind = Extract<BuildKind, SiteKind>;
+
 export interface Site {
   readonly id: number;
   readonly kind: SiteKind;
@@ -118,7 +134,10 @@ export interface Site {
   readonly lat: number;
   /** Its weight among sites of its kind: MW, barrels a day, or a class weight (see sites.ts). */
   readonly size: number;
-  /** Its position in sites.json's list, with LNG terminals after it (snapshot allSites), so the map can find it. */
+  /**
+   * Its position in sites.json's list, with LNG terminals after it (snapshot allSites), so the map can
+   * find it; -1 for a site a nation can build (Geography.slots), whose size counts only once it is built.
+   */
   readonly index: number;
   /** The nation that runs it where that is not the nation whose land it stands on (US bases in Japan and Korea), or -1. */
   readonly operator: number;
@@ -152,6 +171,10 @@ export interface GoodsGeo {
   readonly refine: Float64Array;
   /** Per region x good: what its power plants burn when whole. */
   readonly burn: Float64Array;
+  /** Per region x good: what a plant there burns per MW, as its region's plants of that fuel do, or else its nation's. */
+  readonly burnPerMW: Float64Array;
+  /** Per owner: barrels of crude its refineries run per barrel a day of their capacity. */
+  readonly perBpd: Float64Array;
   /** Per lane x good: share of its destination nation's trade in the good that crosses it. */
   readonly laneShare: Float64Array;
   /** The owner whose seat is the world market (the rest of the world), or -1. */
@@ -226,9 +249,14 @@ export interface Geography {
   readonly regions: readonly Region[];
   readonly links: readonly Link[];
   readonly lanes: readonly Lane[];
-  /** Infrastructure, ordered by region so that region r's sites are ids siteStart[r] to siteStart[r + 1]. */
+  /**
+   * Infrastructure: the real sites, ordered by region so that region r's are ids siteStart[r] to
+   * siteStart[r + 1], then the sites nations can build, which have size 0 until built.
+   */
   readonly sites: readonly Site[];
   readonly siteStart: Int32Array;
+  /** Per region x site build kind (BUILD below SITE_BUILDS): the site that can be built there, or -1. */
+  readonly slots: Int32Array;
   readonly owners: readonly Owner[];
   /** Per region: the nation whose people live there, by the snapshot; -1 for sea. */
   readonly homeOwner: Int32Array;
@@ -248,8 +276,13 @@ export interface Geography {
   /** Per owner: the tax share and baseline daily spending. */
   readonly revenueShare: Float64Array;
   readonly spend0: Float64Array;
-  /** Per owner: growth of output per person per day, and births minus deaths per person per day. */
+  /**
+   * Per owner: the sourced growth of output per worker per day. Capacity grows only by investment
+   * (laws/build); this sets how fast capacity wears out, so that an untouched year grows at the real rate.
+   */
   readonly outputTrend: Float64Array;
+  /** Per owner: the share of its output its people and firms save and invest. */
+  readonly savings: Float64Array;
   /** Per owner: births per civilian per day; per owner x age group: deaths per person per day. */
   readonly birthRate: Float64Array;
   readonly deathRate: Float64Array;
@@ -306,6 +339,8 @@ export interface State {
   readonly worldTrade: Float64Array;
   /** What each nation has seen of the others, and when (knowledge.ts). */
   readonly picture: Picture;
+  /** Per region x BUILDS: the owner building there, paying from its treasury, or -1. */
+  readonly building: Int32Array;
 }
 
 export interface World {
@@ -338,7 +373,9 @@ export const equipCell = (g: Geography, region: number, owner: number, e: EquipK
   equipBase(g) + (region * g.owners.length + owner) * EQUIP_KINDS + e;
 export const siteBase = (g: Geography) => equipBase(g) + g.regions.length * g.owners.length * EQUIP_KINDS;
 export const siteCell = (g: Geography, site: number) => siteBase(g) + site;
-export const cellCount = (g: Geography) => siteBase(g) + g.sites.length;
+export const buildBase = (g: Geography) => siteBase(g) + g.sites.length;
+export const buildCell = (g: Geography, region: number, b: number) => buildBase(g) + region * BUILDS + b;
+export const cellCount = (g: Geography) => buildBase(g) + g.regions.length * BUILDS;
 
 /** Civilians in a region, all ages. */
 export function peopleIn(s: State, region: number): number {
@@ -388,7 +425,8 @@ export function cloneState(s: State): State {
     protesting: s.protesting.slice(),
     ammo: s.ammo.slice(),
     worldTrade: s.worldTrade.slice(),
-    picture: { day: s.picture.day.slice(), how: s.picture.how.slice(), who: s.picture.who.slice(), amount: s.picture.amount.slice(), site: s.picture.site.slice(), stock: s.picture.stock.slice(), stockDay: s.picture.stockDay.slice(), watching: s.picture.watching.slice() },
+    picture: { day: s.picture.day.slice(), how: s.picture.how.slice(), who: s.picture.who.slice(), amount: s.picture.amount.slice(), site: s.picture.site.slice(), work: s.picture.work.slice(), stock: s.picture.stock.slice(), stockDay: s.picture.stockDay.slice(), watching: s.picture.watching.slice() },
+    building: s.building.slice(),
   };
 }
 
@@ -422,5 +460,6 @@ export function fingerprint(s: State): string {
   mix(s.picture.day);
   mix(s.picture.who);
   mix(s.picture.amount);
+  mix(s.building);
   return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
 }

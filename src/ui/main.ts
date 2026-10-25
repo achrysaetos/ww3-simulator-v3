@@ -9,17 +9,20 @@ import goodsUrl from '../../data-build/out/goods.json?url';
 import { createSim, type Opened, type Sim } from '../engine/sim';
 import { allSites, type RawWorld } from '../engine/snapshot';
 import type { RawGoods } from '../engine/goods';
-import { COMMIT, FORCE, KIND, SETTING, STANCE, forceCell, type World } from '../engine/world';
+import { BUILD, BUILDS, COMMIT, FORCE, KIND, SETTING, STANCE, forceCell, type BuildKind, type SiteBuildKind, type World } from '../engine/world';
 import { national } from '../engine/beliefs';
-import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, lastLook, sight, siteSeen } from '../engine/knowledge';
+import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, lastLook, sight, siteSeen, workSeen } from '../engine/knowledge';
+import { DONE, progress } from '../engine/sites';
+import { aBuild, buildTerms, buildWord } from '../engine/build';
 import type { DayReport } from '../engine/report';
-import type { Act, Arm, Issued } from '../engine/orders';
+import { buildRefusal, type Act, type Arm, type Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { ARMS, ARM_FORCE, anchorsFor, drawBadges, groupForces, type Anchors, type BadgeArm, type Group } from './badges';
 import { buildDots, drawDots, type Dots } from './dots';
 import { COAST, OWNER_INK, SEA, pointAt, buildRail, buildShipping, drawLabels, drawOrders, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
-import { baseMilitary, dateOf, lanesAt, panelHtml, placeHtml, seasonOf, unitHtml, type UnitPick } from './panel';
-import { buildPlaces, placesShown, type Place } from './places';
+import { baseMilitary, chip, dateOf, lanesAt, panelHtml, placeHtml, seasonOf, unitHtml, type UnitPick } from './panel';
+import { INFRA_R, buildPlaces, builtPlace, byShowing, placesShown, type Place } from './places';
+import { BUILD_STYLE, PLACE_STYLE, drawGlyph, type Glyph } from './icons';
 import { loadPopGrid, loadSites, type PopGrid, type RawSites } from './sites';
 import { Flashes, Trips, motionRate, type Convoy } from './motion';
 import { Fronts } from './fronts';
@@ -78,7 +81,14 @@ class Game {
   /** Raid marks as last drawn. */
   private raidMarks: RaidMark[] = [];
   /** Every real place, in the order they show as you zoom in. */
-  private readonly places: Place[];
+  private readonly basePlaces: Place[];
+  /** The real places and the sites being built or built since, in the same order. */
+  private places: Place[];
+  /** The built and building sites last added to the places, so they are rebuilt only when that changes. */
+  private worksKey = '';
+  /** A building chip dragged out of the panel: what it builds, the district it came from, and the pointer. */
+  private buildDrag: { what: BuildKind; from: number; sx: number; sy: number; x: number; y: number; moved: boolean } | null = null;
+  private buildHover = -1;
   /** Places as last drawn. */
   private shown: Place[] = [];
   private pickPlace: Place | null = null;
@@ -122,7 +132,7 @@ class Game {
   constructor(private readonly sim: Sim, geometry: Geometry, private readonly raw: RawWorld, private readonly sites: RawSites, pop: PopGrid, private readonly autosaved: Opened | null) {
     const g = sim.world.geo;
     this.shapes = buildShapes(g, geometry);
-    this.places = buildPlaces(sites.sites, g);
+    this.places = this.basePlaces = buildPlaces(sites.sites, g);
     const bases = (kinds: Place['kind'][]) => this.places.filter((p) => kinds.includes(p.kind)).map((p) => ({ region: p.site.region, x: p.x, y: p.y }));
     this.anchors = { air: anchorsFor(g, this.shapes.centre, bases(['airbase'])), fleet: anchorsFor(g, this.shapes.centre, bases(['navalbase', 'port'])) };
     const harbours = new Map<number, [number, number]>();
@@ -263,6 +273,23 @@ class Game {
     for (const b of document.querySelectorAll<HTMLButtonElement>('#bar button[data-speed]')) {
       b.addEventListener('click', () => this.setSpeed(Number(b.dataset.speed)));
     }
+    addEventListener('pointermove', (e) => {
+      const d = this.buildDrag;
+      if (!d) return;
+      if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 5) d.moved = true;
+      d.x = e.clientX;
+      d.y = e.clientY;
+      this.buildHover = document.elementFromPoint(d.x, d.y) === c ? this.regionAt(d.x, d.y) : -1;
+    });
+    addEventListener('pointerup', () => {
+      const d = this.buildDrag;
+      this.buildDrag = null;
+      this.buildHover = -1;
+      document.body.classList.remove('ordering');
+      if (!d) return;
+      const at = !d.moved ? d.from : document.elementFromPoint(d.x, d.y) === c ? this.regionAt(d.x, d.y) : -1;
+      if (at >= 0) this.build(at, d.what);
+    });
     addEventListener('keydown', (e) => {
       if (e.key === ' ') { e.preventDefault(); this.setSpeed(this.speed ? 0 : 7); }
       if (e.key === 'Escape') { this.select(-1); this.hideRing(); document.getElementById('help')!.hidden = true; }
@@ -531,6 +558,14 @@ class Game {
     this.dirty = true;
   }
 
+  private build(at: number, what: BuildKind) {
+    const name = this.sim.world.geo.regions[at].name;
+    const res = this.will({ verb: 'build', at, what });
+    this.toast(res.ok ? `Building ${aBuild(what)} at ${name}: ${res.note}.` : `Cannot build ${aBuild(what)} at ${name}: ${res.reason}.`);
+    this.renderPanel();
+    this.dirty = true;
+  }
+
   private showRing(px: number, py: number, items: { label: string; danger?: boolean; run: () => void }[]) {
     const ring = document.getElementById('ring')!;
     ring.innerHTML = '';
@@ -650,6 +685,11 @@ class Game {
       this.toast(text);
       const enemy = p >= 0 && s.stance[p * O + ev.owner] === STANCE.war;
       if ((mine || (enemy && ev.kind !== 'held' && ev.kind !== 'postponed' && ev.kind !== 'calm')) && this.speed > 1) this.setSpeed(1);
+    }
+    for (const ev of rep.builds) {
+      if (ev.owner !== p) continue;
+      const place = g.regions[ev.region].name;
+      this.toast(ev.done ? `The ${ev.kind === 'arms' ? 'new arms works' : buildWord(ev.kind)} at ${place} ${ev.kind === 'arms' ? 'are' : 'is'} finished.` : `Work on ${aBuild(ev.kind)} at ${place} stopped: the ground was lost.`);
     }
     for (const c of rep.captures) {
       if (p < 0 || c.from === p || c.to === p || this.seen[c.region]) {
@@ -773,6 +813,7 @@ class Game {
     const pl = this.pickPlace;
     const lit = new Set(pl && ['port', 'navalbase'].includes(pl.kind) ? lanesAt(g, pl.site) : []);
     const [x0, y0, x1, y1] = this.viewBox();
+    this.syncWorks();
     this.shown = placesShown(this.places, { k: this.k, tx: this.tx, ty: this.ty, w: innerWidth, h: innerHeight });
     this.convoys = this.trips.update(this.sim, this.seen, this.carry, 1 / this.k);
     this.groups = groupForces(w, this.sim.player, this.seen, this.shapes.centre, { k: this.k, tx: this.tx, ty: this.ty }, this.anchors, this.convoys);
@@ -784,7 +825,9 @@ class Game {
     ({ sailing: this.shipsDrawn, waiting: this.shipsWaiting } = drawShipping(ctx, this.shipping, rep.laneOpen, this.flows.block, this.t, px, { x0, y0, x1, y1 }, lit));
     const lanes = drawWar(ctx, this.sim, rep, this.seen, this.shipping, this.flows.block, px);
     const orders = drawOrders(ctx, this.sim, this.shapes.centre, px, this.t, new Map(this.convoys.map((c) => [c.id, [c.x, c.y] as const])));
-    drawPlaces(ctx, this.shown, px, (id) => siteSeen(w, this.sim.player, id), pl);
+    const building = (p: Place) => p.siteId >= 0 && workSeen(w, this.sim.player, p.siteId) < DONE;
+    drawPlaces(ctx, this.shown.filter((p) => !building(p)), px, (id) => siteSeen(w, this.sim.player, id), pl);
+    this.drawWorks(ctx, this.shown.filter(building), px);
     // A raid's arcs show for its selected target, or for a selected formation it flies from or strikes.
     const sel = this.selected, raids = gatherRaids(this.sim, this.seen, this.shapes.centre);
     const picked = (r: Raid) => r.target === sel || (!!u && (u.regions.includes(r.target) || (u.arm === 'air' && r.byOwner.has(u.owner) && u.regions.some((x) => r.from.has(x)))));
@@ -822,19 +865,94 @@ class Game {
       ctx.setLineDash([]);
       ctx.lineDashOffset = 0;
       const verb = this.verbFor(this.drag.from, this.hover, site);
-      if (verb) {
-        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-        ctx.font = '600 12px "Inter", system-ui, sans-serif';
-        const tw = ctx.measureText(verb).width, bx = this.drag.x + 16, by = this.drag.y + 14;
-        ctx.fillStyle = verb.includes('war') ? '#b23a26' : '#1f242c';
-        ctx.beginPath();
-        ctx.roundRect(bx, by, tw + 20, 24, 12);
-        ctx.fill();
-        ctx.fillStyle = '#fff';
-        ctx.textAlign = 'left';
-        ctx.textBaseline = 'middle';
-        ctx.fillText(verb, bx + 10, by + 12.5);
-      }
+      if (verb) this.pill(verb, this.drag.x, this.drag.y, verb.includes('war') ? '#b23a26' : '#1f242c');
+    }
+    if (this.buildDrag?.moved) this.drawBuildDrag(ctx, px, this.buildDrag);
+  }
+
+  /** The words for what letting go will do, in a dark pill beside the pointer. */
+  private pill(text: string, x: number, y: number, ink: string) {
+    const ctx = this.ctx;
+    ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    ctx.font = '600 12px "Inter", system-ui, sans-serif';
+    const tw = ctx.measureText(text).width, bx = x + 16, by = y + 14;
+    ctx.fillStyle = ink;
+    ctx.beginPath();
+    ctx.roundRect(bx, by, tw + 20, 24, 12);
+    ctx.fill();
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, bx + 10, by + 12.5);
+  }
+
+  /** A building chip on its way to the map: the district it would go to, the chip, and what letting go does. */
+  private drawBuildDrag(ctx: CanvasRenderingContext2D, px: number, d: NonNullable<Game['buildDrag']>) {
+    const g = this.sim.world.geo, r = this.buildHover;
+    const refusal = r >= 0 ? buildRefusal(g, this.sim.world.state, this.sim.player, r, d.what) : null;
+    if (r >= 0 && !refusal) {
+      ctx.fillStyle = 'rgba(29,111,224,0.12)';
+      ctx.fill(this.shapes.paths[r]);
+      ctx.strokeStyle = 'rgba(29,111,224,0.9)';
+      ctx.lineWidth = 2 * px;
+      ctx.stroke(this.shapes.paths[r]);
+    }
+    const st = BUILD_STYLE[d.what], dpr = devicePixelRatio;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.fillStyle = st.colour;
+    ctx.beginPath();
+    ctx.arc(d.x, d.y, 11, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = ctx.strokeStyle = '#fff';
+    drawGlyph(ctx, st.glyph, d.x, d.y, 6.5);
+    if (r < 0) return;
+    const { cost, time } = buildTerms(d.what);
+    if (refusal) this.pill(`Cannot build here: ${refusal}`, d.x, d.y, '#6b7280');
+    else this.pill(`Build ${aBuild(d.what)} at ${g.regions[r].name} · ${cost}, ${time}`, d.x, d.y, '#1f242c');
+  }
+
+  /** Adds to the places each site the player knows is being built or built, and drops those whose work is gone. */
+  private syncWorks() {
+    const g = this.sim.world.geo, s = this.sim.world.state, p = this.sim.player, ids: number[] = [];
+    for (const id of g.slots) {
+      if (id < 0) continue;
+      const site = g.sites[id], r = site.region;
+      const begun = p < 0 || s.holder[r] === p ? progress(g, s, site) > 0 || s.building[r * BUILDS + BUILD[site.kind as SiteBuildKind]] >= 0 : workSeen(this.sim.world, p, id) > 0;
+      if (begun) ids.push(id);
+    }
+    const key = ids.join(',');
+    if (key === this.worksKey) return;
+    this.worksKey = key;
+    this.places = [...this.basePlaces, ...ids.map((id) => builtPlace(g.sites[id], g))].sort(byShowing);
+  }
+
+  /** Sites under construction: the mark of their kind, pale, ringed by how far the work has come. */
+  private drawWorks(ctx: CanvasRenderingContext2D, works: readonly Place[], px: number) {
+    for (const p of works) {
+      if (p.kind === 'city') continue;
+      const st = PLACE_STYLE[p.kind], done = workSeen(this.sim.world, this.sim.player, p.siteId), a0 = -Math.PI / 2;
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, (INFRA_R + 2.5) * px, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#eef0f3';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, INFRA_R * px, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = ctx.strokeStyle = st.colour;
+      drawGlyph(ctx, st.glyph, p.x, p.y, INFRA_R * 0.6 * px);
+      ctx.lineWidth = 1 * px;
+      ctx.strokeStyle = '#9aa3ad';
+      ctx.setLineDash([2 * px, 2 * px]);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, (INFRA_R + 1.6) * px, a0 + done * Math.PI * 2, a0 + Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.lineWidth = 2.2 * px;
+      ctx.strokeStyle = st.colour;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, (INFRA_R + 1.6) * px, a0, a0 + done * Math.PI * 2);
+      ctx.stroke();
     }
   }
 
@@ -893,6 +1011,14 @@ class Game {
       this.renderPanel();
       this.dirty = true;
     });
+    for (const el of panel.querySelectorAll<HTMLButtonElement>('button[data-build]')) {
+      el.innerHTML = chip(el.dataset.glyph as Glyph, el.dataset.colour!);
+      el.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        this.buildDrag = { what: el.dataset.build as BuildKind, from: this.selected, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, moved: false };
+        document.body.classList.add('ordering');
+      });
+    }
     for (const el of panel.querySelectorAll<HTMLInputElement>('input[data-setting]')) {
       el.addEventListener('change', () => {
         const k = Number(el.dataset.setting);
@@ -917,6 +1043,7 @@ class Game {
       places: () => this.shown.map((p) => ({
         name: p.site.name, kind: p.kind, region: g.regions[p.site.region].name, x: p.x * this.k + this.tx, y: p.y * this.k + this.ty,
         siteId: p.siteId, condition: p.siteId >= 0 ? siteSeen(this.sim.world, this.sim.player, p.siteId) : null,
+        progress: p.siteId >= 0 ? workSeen(this.sim.world, this.sim.player, p.siteId) : null,
       })),
       /** Merchant ships sailing on screen in the last frame, all and by the nation holding each lane's end, and how many wait at blockades. */
       ships: () => {

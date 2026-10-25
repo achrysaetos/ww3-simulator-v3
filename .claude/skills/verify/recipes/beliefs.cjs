@@ -43,8 +43,8 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     const twn = g.owners.findIndex((o) => o.iso === 'TWN');
     const id = (n) => g.regions.find((r) => r.name === n).id;
     sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id('Quanzhou'), coast: id('Kaohsiung') } });
-    // Force cells sit after the holders and before equipment and sites (engine world.ts).
-    const forceBase = s.amount.length - g.sites.length - 2 * R * O * 3;
+    // Force cells sit after the holders and before equipment, sites and build cells (7 a region; engine world.ts).
+    const forceBase = s.amount.length - R * 7 - g.sites.length - 2 * R * O * 3;
     const ships = (r) => s.amount[forceBase + (r * O + chn) * 3 + 1];
     const zones = [...new Set(g.links.filter((l) => l.kind === 'coast').map((l) => (g.regions[l.a].kind === 'sea' ? [l.b, l.a] : [l.a, l.b]))
       .filter(([land]) => s.holder[land] === twn).map(([, sea]) => sea))];

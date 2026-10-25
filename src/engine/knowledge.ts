@@ -10,7 +10,8 @@
 // Every constant is a guess unless its note says otherwise.
 
 import { monthOf } from './season';
-import { EQUIP_KINDS, FORCE_KINDS, MUNITIONS, STANCE, equipBase, forceBase, munitionKind, cell, seatHolder, siteBase, type Geography, type Label, type Owner, type State, type World } from './world';
+import { isSlot, progress } from './sites';
+import { EQUIP_KINDS, FORCE_KINDS, MUNITIONS, SITE_BUILDS, STANCE, buildCell, equipBase, forceBase, munitionKind, cell, seatHolder, siteBase, type Geography, type Label, type Owner, type State, type World } from './world';
 import type { Intent } from './orders';
 
 /** How a region was last seen, worst to best. Higher looks overwrite lower ones taken the same day. */
@@ -37,6 +38,8 @@ export interface Picture {
   readonly amount: Float32Array;
   /** Per watcher x site: its condition at the latest look at its region. */
   readonly site: Float32Array;
+  /** Per watcher x site: for a site a nation can build, how far its work had got at the latest look, 0 to 1. */
+  readonly work: Float32Array;
   /** Per watcher x owner x munition: the stock as last estimated by intelligence, and the day. */
   readonly stock: Float32Array;
   readonly stockDay: Int32Array;
@@ -120,6 +123,7 @@ export function createPicture(g: Geography): Picture {
     who: new Int8Array(O * R * SLOTS).fill(-1),
     amount: new Float32Array(O * R * SLOTS * SEEN_KINDS),
     site: new Float32Array(O * g.sites.length).fill(1),
+    work: new Float32Array(O * g.sites.length),
     stock: new Float32Array(O * O * MUNITIONS),
     stockDay: new Int32Array(O * O).fill(-1),
     watching: new Uint8Array(O),
@@ -276,6 +280,12 @@ function record(g: Geography, s: State, sc: Scratch, o: number, r: number, how: 
   if (how >= LOOK.orbit) {
     const S = g.sites.length, sb = sc.sb;
     for (let i = g.siteStart[r]; i < g.siteStart[r + 1]; i++) pic.site[o * S + i] = Math.round(s.amount[sb + i] * 10) / 10;
+    for (let b = 0; b < SITE_BUILDS; b++) {
+      const i = g.slots[r * SITE_BUILDS + b];
+      if (i < 0) continue;
+      pic.site[o * S + i] = Math.round(s.amount[sb + i] * 10) / 10;
+      pic.work[o * S + i] = Math.round(s.amount[buildCell(g, r, b)] * 10) / 10;
+    }
   }
   const base = k * SLOTS, mask = sc.present[r] & ~sc.friends[o];
   if (!mask && pic.who[base] < 0) return;
@@ -463,6 +473,13 @@ export function siteSeen(w: World, o: number, site: number): number {
   const g = w.geo, s = w.state, r = g.sites[site].region;
   if (o < 0 || s.holder[r] === o || (g.sites[site].operator >= 0 && knowsExactly(w, o, g.sites[site].operator))) return s.amount[siteBase(g) + site];
   return s.picture.site[o * g.sites.length + site];
+}
+
+/** How far the work on a site had got when o last saw it: exact where siteSeen is, and 1 for a site of the snapshot. */
+export function workSeen(w: World, o: number, site: number): number {
+  const g = w.geo, s = w.state, x = g.sites[site];
+  if (!isSlot(x) || o < 0 || s.holder[x.region] === o) return progress(g, s, x);
+  return s.picture.work[o * g.sites.length + site];
 }
 
 /** A nation's munition stock as o last estimated it, and the day, or exact for itself and its allies. */

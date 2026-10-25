@@ -151,6 +151,9 @@ export interface GoodsBuilt {
   readonly munitionStock: Float64Array;
 }
 
+/** guess: crude a refinery runs per barrel a day of capacity in a nation whose refineries no source sizes: a usual utilisation. */
+const UNKNOWN_RUNS = 0.8;
+
 export function buildGoods(input: GoodsInput): GoodsBuilt {
   const { goods: raw, owners, regions, sites, lanes, homeOwner } = input;
   const O = owners.length, R = regions.length, L = lanes.length, G = GOODS;
@@ -159,6 +162,7 @@ export function buildGoods(input: GoodsInput): GoodsBuilt {
   const price0 = new Float64Array(G), stockDays = perOwnerGood(), perDollar = perOwnerGood(), perPerson = perOwnerGood(), use0 = perOwnerGood();
   const net0 = perOwnerGood(), lane0 = perOwnerGood(), bill0 = new Float64Array(O);
   const made = new Float64Array(R * G), refine = new Float64Array(R), burn = new Float64Array(R * G);
+  const burnPerMW = new Float64Array(R * G), perBpd = new Float64Array(O).fill(UNKNOWN_RUNS);
   const laneShare = new Float64Array(L * G);
 
   // Food is counted in person-days: one person-day is the box's grain use per person per day, priced at grain.
@@ -219,8 +223,9 @@ export function buildGoods(input: GoodsInput): GoodsBuilt {
     if (fabShare > 0) for (const p of fabs) made[p.region * G + GOOD.chips] += (home[GOOD.chips] * num(p.share)) / fabShare;
     else mine.forEach((r) => { made[r.id * G + GOOD.chips] = output > 0 ? (home[GOOD.chips] * r.gdpUsd) / 365 / output : 0; });
 
-    const refineries = sites.filter((s) => s.kind === 'refinery' && homeOwner[s.region] === i);
+    const refineries = sites.filter((s) => s.kind === 'refinery' && s.size > 0 && homeOwner[s.region] === i);
     const bpd = refineries.reduce((a, s) => a + s.size, 0);
+    if (bpd > 0) perBpd[i] = use[GOOD.crude] / bpd;
     if (bpd > 0) for (const s of refineries) refine[s.region] += (use[GOOD.crude] * s.size) / bpd;
     else mine.forEach((r) => { refine[r.id] = people > 0 ? (use[GOOD.crude] * r.people) / people : 0; });
     for (const r of mine) made[r.id * G + GOOD.crude] = use[GOOD.crude] > 0 ? (home[GOOD.crude] * refine[r.id]) / use[GOOD.crude] : 0;
@@ -230,10 +235,15 @@ export function buildGoods(input: GoodsInput): GoodsBuilt {
     for (let g = 0; g < G; g++) {
       if (g === GOOD.food || g === GOOD.crude) continue;
       const d = GOOD_DEFS[g];
-      const plants = sites.filter((s) => s.kind === 'power' && s.good === g && homeOwner[s.region] === i);
+      const plants = sites.filter((s) => s.kind === 'power' && s.good === g && s.size > 0 && homeOwner[s.region] === i);
       const mw = plants.reduce((a, s) => a + s.size, 0);
       const burnt = mw > 0 ? d.powerShare.value * use[g] : 0;
       for (const s of plants) burn[s.region * G + g] += (burnt * s.size) / mw;
+      // A plant burns the same per MW as the others of its fuel in its region, or else in its nation.
+      for (const r of mine) burnPerMW[r.id * G + g] = mw > 0 ? burnt / mw : 0;
+      const here = new Map<number, number>();
+      for (const s of plants) here.set(s.region, (here.get(s.region) ?? 0) + s.size);
+      for (const [r, m] of here) burnPerMW[r * G + g] = burn[r * G + g] / m;
       const rest = use[g] - burnt;
       perPerson[i * G + g] = people > 0 ? (d.homeShare.value * rest) / people : 0;
       perDollar[i * G + g] = output > 0 ? ((1 - d.homeShare.value) * rest) / output : 0;
@@ -298,7 +308,7 @@ export function buildGoods(input: GoodsInput): GoodsBuilt {
   const armsAt = Int32Array.from(regions.filter((r) => (r.arms ?? 0) > 0).map((r) => r.id));
 
   return {
-    geo: { price0, stockDays, perDollar, perPerson, use0, net0, lane0, bill0, made, refine, burn, laneShare, world, worldStock, munitionsMade, munitionCost: munitionCost(raw), armed, arms0, armsAt },
+    geo: { price0, stockDays, perDollar, perPerson, use0, net0, lane0, bill0, made, refine, burn, burnPerMW, perBpd, laneShare, world, worldStock, munitionsMade, munitionCost: munitionCost(raw), armed, arms0, armsAt },
     munitionStock,
   };
 }

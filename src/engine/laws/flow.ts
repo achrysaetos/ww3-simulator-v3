@@ -5,7 +5,7 @@ import type { DayReport } from '../report';
 import type { ArmySupply } from './supply';
 import type { GoodsDay } from './shared';
 import { WORLD_DAYS } from '../goods';
-import { regionShare, worstIn } from '../sites';
+import { regionShare, siteSize, slotOf, worstIn } from '../sites';
 
 /**
  * Goods move and are priced. Inside each connected supply network of a nation, each good flows
@@ -82,14 +82,19 @@ export function flowLaws(g: Geography, s: State, P: Params, sup: ArmySupply, day
       }
     }
     // A lane serves the nation holding its home port; gas lands as far as the port's terminals stand.
+    // An LNG terminal built at a port adds what it can land a year to the gas the lanes into it carry.
     const lanes = g.lanes, serves = new Int32Array(lanes.length).fill(-1), terminals = new Float64Array(lanes.length);
+    const shares = gd.laneShare.slice(), landings = new Int32Array(g.regions.length);
+    for (const lane of lanes) if (lane.purpose === 'import' && lane.via.length > 0) landings[lane.to]++;
     for (let l = 0; l < lanes.length; l++) {
       const lane = lanes[l], o = s.holder[lane.to];
       if (lane.purpose !== 'import' || o < 0 || g.owners[o].depth !== 'deep' || g.homeOwner[lane.to] !== o) continue;
       serves[l] = o;
       terminals[l] = regionShare(g, s, lane.to, 'terminal');
+      const built = slotOf(g, lane.to, 'terminal');
+      if (built >= 0 && lane.via.length > 0 && gd.lane0[o * G + GOOD.gas] > 0) shares[l * G + GOOD.gas] += siteSize(g, s, g.sites[built]) / 365 / gd.lane0[o * G + GOOD.gas] / landings[lane.to];
       for (let k = 0; k < G; k++) {
-        const share = gd.laneShare[l * G + k];
+        const share = shares[l * G + k];
         if (share > 0) openSum[o * G + k] += share * report.laneOpen[l] * (k === GOOD.gas ? terminals[l] : 1);
       }
     }
@@ -98,7 +103,7 @@ export function flowLaws(g: Geography, s: State, P: Params, sup: ArmySupply, day
       if (o < 0) continue;
       const lane = lanes[l], open = report.laneOpen[l];
       for (let k = 0; k < G; k++) {
-        const i = o * G + k, share = gd.laneShare[l * G + k];
+        const i = o * G + k, share = shares[l * G + k];
         if (share <= 0 || openSum[i] <= 0 || want[i] === 0) continue;
         const landing = k === GOOD.gas ? terminals[l] : 1, through = open * landing;
         const dir = want[i] > 0 ? 1 : -1;

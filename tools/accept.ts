@@ -17,7 +17,9 @@ import { createScratch, step, type StepScratch } from '../src/engine/step';
 import { LAW, LAW_NAMES, LIMIT, unpackLimit } from '../src/engine/reactions';
 import { why, whyOutput } from '../src/engine/why';
 import type { Params } from '../src/engine/rules';
-import { SITE_KINDS, kmToPoint } from '../src/engine/sites';
+import { SITE_KINDS, kmToPoint, slotOf } from '../src/engine/sites';
+import { throughput } from '../src/engine/laws/contest';
+import { BUILD_DEFS } from '../src/engine/build';
 import { distanceKm } from '../src/engine/laws/shared';
 import {
   COHORTS, COMMIT, EQUIP, FORCE, FORCE_KINDS, GOOD, GOODS, KIND, KINDS, KIND_NAMES, MUNITION, MUNITIONS, SETTING, SETTINGS, STANCE, cell, cellCount, cloneState, equipBase, equipCell, fingerprint, forceBase, forceCell, gdp0, goodKind, munitionKind, peopleIn,
@@ -407,6 +409,8 @@ const bombing = once(() => {
   const capSet = new Set(run.g.regions.filter((r) => run.g.homeOwner[r.id] === twn && r.kind === 'land').map((r) => cell(r.id, KIND.capacity)));
   const treasury = cell(seatHolder(run.g, twn), KIND.money);
   const capAfter = new Float64Array(LAWS), moneyAfter = new Float64Array(LAWS);
+  const coal = cell(target, goodKind(GOOD.coal));
+  let rebuildCoal = 0, rebuildHands = 0;
   for (const b of run.bases(chn, FORCE.planes, target, run.P.airRangeKm)) run.order({ verb: 'strike', from: b, to: target });
   run.step(60);
   const cap60 = read.capacity(run.w, target);
@@ -416,9 +420,42 @@ const bombing = once(() => {
   run.step(180, () => {
     const fc = run.flows((c) => (capSet.has(c) ? 0 : -1), 1), fm = run.flows((c) => (c === treasury ? 0 : -1), 1);
     for (let l = 0; l < LAWS; l++) { capAfter[l] += fc[l]; moneyAfter[l] += fm[l]; }
+    rebuildCoal -= run.flows((c) => (c === coal ? 0 : -1), 1)[LAW.rebuild];
+    rebuildHands = Math.max(rebuildHands, run.rep.builders[target]);
     if (run.day === 150) cap150 = read.capacity(run.w, target);
   });
-  return { run, twn, target, cap60, cap150, peace, capAfter, moneyAfter };
+  return { run, twn, target, cap60, cap150, peace, capAfter, moneyAfter, rebuildCoal, rebuildHands };
+});
+
+/**
+ * Taiwan, on no habits, orders a factory at Taipei and a port in a coastal region that has none; a
+ * twin world builds nothing. The factory is read against the twin, the port against itself.
+ */
+const buildRun = once(() => {
+  const run = new Run('TWN', false), twin = new Run('TWN', false), g = run.g, s = run.s;
+  const factory = run.r('Taipei');
+  const port = g.regions.find((r) => r.kind === 'land' && r.ports === 0 && s.holder[r.id] === run.me && slotOf(g, r.id, 'port') >= 0)!.id;
+  const coast = g.links.findIndex((l) => l.kind === 'coast' && (l.a === port || l.b === port));
+  const lands = () => throughput(g, s, run.P, coast);
+  const lands0 = lands();
+  const refused = [run.order({ verb: 'build', at: factory, what: 'factory' }), run.order({ verb: 'build', at: port, what: 'port' })].flatMap((x) => (x.ok ? [] : [x.reason])).join('; ');
+  const coal = cell(factory, goodKind(GOOD.coal)), cap = cell(factory, KIND.capacity), days = BUILD_DEFS.factory.days.value;
+  let coalUsed = 0, hands = 0, gapBefore = 0, factoryDone = -1, portDone = -1, landsBefore = 0;
+  const finished = (r: number) => run.rep.builds.some((b) => b.region === r && b.done);
+  for (let d = 0; d < days + 10; d++) {
+    run.dayOnce();
+    twin.dayOnce();
+    coalUsed -= run.flows((c) => (c === coal ? 0 : -1), 1)[LAW.construct];
+    hands = Math.max(hands, run.rep.builders[factory]);
+    if (factoryDone < 0 && finished(factory)) factoryDone = run.day;
+    if (run.day === Math.round(days) - 10) gapBefore = s.amount[cap] - twin.s.amount[cap];
+  }
+  const gapAfter = s.amount[cap] - twin.s.amount[cap];
+  run.step(BUILD_DEFS.port.days.value + 10 - run.day, () => {
+    if (run.day === Math.round(BUILD_DEFS.port.days.value) - 7) landsBefore = lands();
+    if (portDone < 0 && finished(port)) portDone = run.day;
+  });
+  return { run, twin, factory, port, coalUsed, hands, gapBefore, gapAfter, factoryDone, portDone, lands0, landsBefore, landsAfter: lands(), refused };
 });
 
 /**
@@ -563,7 +600,7 @@ export const SCENARIOS: Record<string, Scenario> = {
       const stock = (k: number) => land.reduce((a, r) => a + run.s.amount[cell(r, goodKind(k))], 0);
       const days = (k: number) => stock(k) / land.reduce((a, r) => a + run.rep.need[r * G + k], 0);
       const oil = () => (stock(GOOD.crude) + stock(GOOD.fuel)) / (stock0.crude + stock0.fuel);
-      const stock0 = { crude: stock(GOOD.crude), fuel: stock(GOOD.fuel) };
+      const stock0 = { crude: stock(GOOD.crude), fuel: stock(GOOD.fuel) }, capacity0 = land.reduce((a, r) => a + read.capacity(run.w, r), 0);
       const limitNames = Object.fromEntries(Object.entries(LIMIT).map(([name, v]) => [v, name]));
       let gasOut = -1, firstShort = -1, mostShort = 0, worstEnergy = 1, worstFood = 1, oil60 = 1, limits = '', out10 = 0, out30 = 0, chain30 = '';
       run.step(180, () => {
@@ -591,8 +628,10 @@ export const SCENARIOS: Record<string, Scenario> = {
         for (const r of land) { worstEnergy = Math.min(worstEnergy, run.rep.energyMet[r]); worstFood = Math.min(worstFood, run.rep.foodMet[r]); }
       });
       const out = read.output(run.w, run.rep, twn) / read.output(untouched(180).w, untouched(180).rep, twn);
+      const capacity = (w: World) => land.reduce((a, r) => a + read.capacity(w, r), 0), grown = (capacity(run.w) - capacity0) / (capacity(untouched(180).w) - capacity0);
       return {
         facts: [
+          `over the 180 days Taiwan's capacity changed by ${pct(grown)} of what it grew in an untouched world${grown < 0 ? ': it shrank, wear outrunning what idle plants invest' : ''}`,
           `Taiwan's gas below a day of use from day ${gasOut}; oil (crude and fuel) at ${pct(oil60)} of day 0 on day 60 (sourced reserves: LNG about 11 days, oil about 120); worst energy need met ${pct(worstEnergy)}, worst food need met ${pct(worstFood)}`,
           `output ${pct(out)} of untouched on day 180; what limits each region's production on day 180: ${limits}`,
           `Taipei's output on day 30: ${chain30}`,
@@ -604,6 +643,7 @@ export const SCENARIOS: Record<string, Scenario> = {
           band('Output falls as the gas goes: lower on day 30 than on day 10', out30 < out10, `${pct(out10 / read.output(untouched(30).w, untouched(30).rep, twn))} -> ${pct(out30 / read.output(untouched(30).w, untouched(30).rep, twn))} of untouched`),
           band('The shortage itself holds production back, and the output why-chain says so: on day 30 Taipei\'s chain names its unfuelled gas plants and the blockaded lane', /gas-fired plants/.test(chain30) && /denied/.test(chain30), firstShort < 0 ? 'no region bound by a good; see the chain above' : `bound by a good from day ${firstShort}, at most ${mostShort} of ${land.length} regions`),
           band('Output falls with the blockade: below 95% of an untouched world', out < 0.95, pct(out)),
+          band('Investment follows output: capacity grows less under blockade than in an untouched world', grown < 1, pct(grown)),
         ],
       };
     },
@@ -655,17 +695,26 @@ export const SCENARIOS: Record<string, Scenario> = {
   },
   construction: {
     criterion: 2,
-    plan: 'A nation builds a factory and a road and then uses them',
+    plan: 'Taiwan orders a factory at Taipei and a port on a coast with none, and a twin world builds nothing; no nation acts on its habits. Rebuilding is read from the bombing run',
     play() {
-      const { run, twn, moneyAfter } = bombing();
-      const paid = -moneyAfter[LAW.rebuild];
+      const { run, twin, factory, port, coalUsed, hands, gapBefore, gapAfter, factoryDone, portDone, lands0, landsBefore, landsAfter, refused } = buildRun();
+      const { run: bombed, twn, moneyAfter, rebuildCoal, rebuildHands } = bombing();
+      const unit = BUILD_DEFS.factory.costUsd.value / (365 * run.P.rebuildCostYears), paid = -moneyAfter[LAW.rebuild];
+      const due = { factory: Math.round(BUILD_DEFS.factory.days.value), port: Math.round(BUILD_DEFS.port.days.value) };
       return {
-        facts: [`Taiwan spent ${k(paid)} US$ rebuilding over the 180 days after the bombing (the bombing run)`],
+        facts: [
+          `factory at ${run.name(factory)} done on day ${factoryDone} (due ${due.factory}); ${k(coalUsed)} t of coal for its steel and cement, up to ${k(hands)} builders; capacity against the twin ${k(gapBefore)} before and ${k(gapAfter)} US$/day after, one factory being ${k(unit)}`,
+          `port at ${run.name(port)} done on day ${portDone} (due ${due.port}); troops its coast lands a day ${k(lands0)} at the start, ${k(landsBefore)} the week before, ${k(landsAfter)} after`,
+          `Taiwan spent ${k(paid)} US$ rebuilding over the 180 days after the bombing, with ${k(rebuildCoal)} t of coal and up to ${k(rebuildHands)} builders at ${bombed.name(bombed.r('Taichung'))}`,
+          `twin capacity at ${run.name(factory)} ${k(read.capacity(twin.w, factory))}${refused ? `; refused: ${refused}` : ''}`,
+        ],
         bands: [
-          notBuilt('Building a factory takes steel, cement, machinery and workers, and adds capacity only when they arrive', 'no order builds anything; capacity only follows its trend or is rebuilt'),
-          notBuilt('Building a road, railway or port raises how many troops and goods a link carries', 'links have fixed roads, rails and ports; there is no construction'),
-          notBuilt('Rebuilding wrecked capacity draws on materials and workers, not only money', 'rebuilding costs treasury money alone'),
-          band(`Rebuilding wrecked capacity draws on the treasury (${run.g.owners[twn].iso})`, paid > 0, `${k(paid)} US$`),
+          band('Building a factory takes steel and cement (as coal), and workers away from their jobs', coalUsed > 0 && hands > 0, `${k(coalUsed)} t, ${k(hands)} builders`),
+          band('A factory adds no capacity while it is being built, then about one factory\'s worth when finished, on time within a month', gapBefore <= 0 && Math.abs(gapAfter - gapBefore - unit) < 0.1 * unit && Math.abs(factoryDone - due.factory) <= 30, `${k(gapAfter - gapBefore)} vs ${k(unit)} on day ${factoryDone}`),
+          band('Building a port raises how many troops its coast lands a day, and only once it is finished', landsBefore === lands0 && landsAfter >= lands0 + 0.99 * run.P.portPerDay, `${k(lands0)} -> ${k(landsBefore)} -> ${k(landsAfter)}`),
+          notBuilt('Building a road or railway raises how many troops and goods a land link carries', 'roads and railways cannot be built; land links keep the ones in the snapshot'),
+          band('Rebuilding wrecked capacity draws on materials and workers, not only money', rebuildCoal > 0 && rebuildHands > 0, `${k(rebuildCoal)} t of coal, ${k(rebuildHands)} builders`),
+          band(`Rebuilding wrecked capacity draws on the treasury (${bombed.g.owners[twn].iso})`, paid > 0, `${k(paid)} US$`),
         ],
       };
     },
@@ -930,16 +979,16 @@ export const SCENARIOS: Record<string, Scenario> = {
       const { run, target, cap60, cap150, peace, capAfter } = bombing();
       const base = (d: number) => read.capacity(untouched(d).w, target);
       const dmg60 = cap60 / base(60), dmg150 = cap150 / base(150), dmg240 = read.capacity(run.w, target) / base(240);
-      const capOther = [...Array(LAWS).keys()].filter((l) => l !== LAW.rebuild && l !== LAW.trend && capAfter[l] > 1).map((l) => `${LAW_NAMES[l]} ${k(capAfter[l])}`);
+      const capOther = [...Array(LAWS).keys()].filter((l) => l !== LAW.rebuild && l !== LAW.invest && capAfter[l] > 1).map((l) => `${LAW_NAMES[l]} ${k(capAfter[l])}`);
       return {
         facts: [
           `peace: ${peace.ok ? peace.note : peace.reason}`,
           `Taichung capacity vs untouched: day 60 ${pct(dmg60)}, day 150 ${pct(dmg150)}, day 240 ${pct(dmg240)}`,
-          `after peace, Taiwan's capacity rose by rebuilding ${k(capAfter[LAW.rebuild])} and trend ${k(capAfter[LAW.trend])} US$/day of output`,
+          `after peace, Taiwan's capacity rose by rebuilding ${k(capAfter[LAW.rebuild])} and investment ${k(capAfter[LAW.invest])} US$/day of output`,
         ],
         bands: [
           band('Wrecked capacity is still visible 3 months after the bombing stops: Taichung below 95% of an untouched world on day 150', dmg60 < 0.95 && dmg150 < 0.95, `day 60 ${pct(dmg60)}, day 150 ${pct(dmg150)}`),
-          band('Capacity comes back, and only through rebuilding and its trend', capOther.length === 0 && dmg240 > dmg60, capOther.length ? capOther.join(', ') : `day 240 ${pct(dmg240)}`),
+          band('Capacity comes back, and only through rebuilding and investment', capOther.length === 0 && dmg240 > dmg60, capOther.length ? capOther.join(', ') : `day 240 ${pct(dmg240)}`),
         ],
       };
     },

@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
-import { declareWar } from '../src/engine/orders';
-import { LOOK, believed, believedForces, lastLook, sight } from '../src/engine/knowledge';
+import { buildRefusal, declareWar } from '../src/engine/orders';
+import { LOOK, believed, believedForces, lastLook, sight, workSeen } from '../src/engine/knowledge';
+import { progress, slotOf } from '../src/engine/sites';
 import { distanceKm } from '../src/engine/laws/shared';
 import { COMMIT, FORCE, MUNITION, cell, forceCell, munitionKind, seatHolder } from '../src/engine/world';
 import { raw, sites } from '../tools/data';
@@ -145,5 +146,25 @@ describe('what a nation knows', () => {
     expect(blind.seen).toBe(0);
     expect(blind.commit).toBe(COMMIT.none);
     expect(seeing.commit).toBe(COMMIT.full);
+  }, 60_000);
+  it('sees a foreign building only as far as its last look caught it', () => {
+    const play = (revisit: number) => {
+      const { sim, g, s, o } = game();
+      const chn = o('CHN'), twn = o('TWN');
+      (g.revisit as Float64Array)[chn] = revisit;
+      const live = sight(sim.world, chn);
+      const at = g.regions.find((r) => s.holder[r.id] === twn && !live[r.id] && slotOf(g, r.id, 'power') >= 0 && !buildRefusal(g, s, twn, r.id, 'power'))!.id;
+      sim.player = chn;
+      expect(sim.order({ owner: twn, origin: 'will', act: { verb: 'build', at, what: 'power' } }).ok).toBe(true);
+      sim.advance(60);
+      const site = slotOf(g, at, 'power');
+      return { truth: progress(g, s, g.sites[site]), seen: workSeen(sim.world, chn, site), own: workSeen(sim.world, twn, site) };
+    };
+    const blind = play(10_000), seeing = play(1);
+    expect(blind.truth).toBeGreaterThan(0.04);
+    expect(blind.own).toBe(blind.truth);
+    expect(blind.seen).toBe(0);
+    expect(seeing.seen).toBeGreaterThan(0);
+    expect(Math.abs(seeing.seen - seeing.truth)).toBeLessThan(0.1);
   }, 60_000);
 });

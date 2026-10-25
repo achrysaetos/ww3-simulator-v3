@@ -11,7 +11,7 @@ import { watch } from './knowledge';
 import { distanceKm } from './laws/shared';
 import { kmToPoint } from './sites';
 import { openSave, writeSave, type SaveFile, type SimParts } from './save';
-import { COMMIT, SETTINGS, cellCount, cloneState, fingerprint, type World } from './world';
+import { BUILD_KINDS, COMMIT, SETTINGS, cellCount, cloneState, fingerprint, type World } from './world';
 
 export interface Sim {
   readonly world: World;
@@ -126,6 +126,7 @@ function malformed(w: World, order: Order): string | null {
     case 'enter':
       if (!nation(act.against) || (act.beside !== undefined && !nation(act.beside))) return 'no such nation';
       return act.level === COMMIT.limited || act.level === COMMIT.full ? null : 'no such commitment';
+    case 'build': return place(act.at) ? (BUILD_KINDS.includes(act.what) ? null : 'no such thing to build') : 'no such place';
     case 'change':
       return Number.isInteger(act.setting) && act.setting >= 0 && act.setting < SETTINGS ? (Number.isFinite(act.value) && act.value >= 0 ? null : 'not a usable value') : 'no such setting';
   }
