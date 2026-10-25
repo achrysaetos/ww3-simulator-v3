@@ -1187,7 +1187,11 @@ class Game {
       },
       panelText: () => document.getElementById('panel')!.innerText,
       /** The drag tag beside the pointer as last drawn, or '' when none shows. */
-      tag: () => (this.drag?.from && this.drag.moved ? this.tag.drop?.tag ?? '' : ''),
+      tag: () => {
+        const d = this.buildDrag;
+        if (d?.moved && isCraft(d.what)) return this.buildHover >= 0 ? this.craftDrop(this.buildHover, d.what).tag : '';
+        return this.drag?.from && this.drag.moved ? this.tag.drop?.tag ?? '' : '';
+      },
       setSpeed: (d: number) => this.setSpeed(d),
       advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.advanced(); this.seen = sight(this.sim.world, this.sim.player); this.dirty = true; this.renderPanel(); },
       order: (verb: 'move' | 'take' | 'give', from: string, to: string, arm?: Arm) => this.send(verb, [byName(from)], byName(to), arm),

@@ -312,7 +312,7 @@ function nationEconomy(sim: Sim): string {
   const mil = s.setting[p * SETTINGS + SETTING.militaryBudget] / (baseMilitary(sim, p) || 1);
   const lines = [
     `Output is $${fmt(L[l + 1] * 365)} a year, ${growth >= 0 ? 'up' : 'down'} ${Math.abs(growth).toFixed(1)}% since the start, ${yearly.toFixed(1)}% a year; ${lastMonth >= 0 ? 'up' : 'down'} ${Math.abs(lastMonth).toFixed(2)}% over the last month.`,
-    `The treasury ${month >= 0 ? 'gained' : 'lost'} $${fmt(Math.abs(month))} last month, at a ${settingLabel(SETTING.taxRate, s.setting[p * SETTINGS + SETTING.taxRate]).toLowerCase()} and a ${settingLabel(SETTING.militaryBudget, mil).toLowerCase()}.`,
+    `The treasury ${month >= 0 ? 'gained' : 'lost'} $${fmt(Math.abs(month))} last month, with taxes at ${pct(s.setting[p * SETTINGS + SETTING.taxRate])} of output and the military budget at ${mil.toFixed(1)} times its peacetime size.`,
   ];
   return `<p class="note">${lines.join(' ')}</p>`;
 }
