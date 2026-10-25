@@ -22,15 +22,15 @@ export function changeLaws(g: Geography, s: State, P: Params, prev: DayReport, r
     // and loses its dead and those growing out of it. The newborn and the dead hold the region's beliefs.
     rx.begin(LAW.people, r, 1, why);
     let net = 0;
-    COHORTS.forEach((k, c) => {
-      const n = s.amount[cell(r, k)];
+    for (let c = 0; c < COHORTS.length; c++) {
+      const k = COHORTS[c], n = s.amount[cell(r, k)];
       const born = c === 0 && nation >= 0 ? pp * g.birthRate[nation] : 0;
       const died = n * ((nation >= 0 ? g.deathRate[nation * COHORTS.length + c] : 0) + starving);
       const grownIn = c > 0 ? s.amount[cell(r, COHORTS[c - 1])] / (365 * COHORT_YEARS[c - 1]) : 0;
       const grownOut = c + 1 < COHORTS.length ? n / (365 * COHORT_YEARS[c]) : 0;
       rx.term(cell(r, k), born - died + grownIn - grownOut);
       net += born - died;
-    });
+    }
     carryBeliefs(rx, s, r, -net);
 
     beliefLaws(g, s, P, prev, lived, r, pp, rx);
