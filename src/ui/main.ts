@@ -11,7 +11,7 @@ import { allSites, type RawWorld } from '../engine/snapshot';
 import type { RawGoods } from '../engine/goods';
 import { COMMIT, FORCE, KIND, SETTING, STANCE, forceCell, type World } from '../engine/world';
 import { national } from '../engine/beliefs';
-import { LOOK, sight, siteSeen } from '../engine/knowledge';
+import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, lastLook, sight, siteSeen } from '../engine/knowledge';
 import type { DayReport } from '../engine/report';
 import type { Act, Arm, Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
@@ -686,6 +686,17 @@ class Game {
       ctx.fillStyle = regionFill(w, rep, this.sim.player, r.id);
       ctx.fill(this.shapes.paths[r.id]);
     }
+    // A faint haze over land the player's nation has not looked at for days, deepening as the look ages.
+    // The sea is left clear: its zones are a grid, and hazing them draws rectangles.
+    if (this.sim.player >= 0) {
+      for (const r of g.regions) {
+        if (r.kind !== 'land') continue;
+        const look = lastLook(w, this.sim.player, r.id), age = look.how === LOOK.none ? FADE_DAYS : s.day - look.day;
+        if (age <= STRIKE_SEEN_DAYS) continue;
+        ctx.fillStyle = `rgba(120,128,140,${(0.05 + 0.13 * Math.min(1, age / FADE_DAYS)).toFixed(2)})`;
+        ctx.fill(this.shapes.paths[r.id]);
+      }
+    }
     ctx.lineWidth = 0.8 * px;
     ctx.strokeStyle = 'rgba(255,255,255,0.75)';
     for (const r of g.regions) if (r.kind === 'land') ctx.stroke(this.shapes.paths[r.id]);
@@ -931,7 +942,11 @@ class Game {
       setSpeed: (d: number) => this.setSpeed(d),
       advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.advanced(); this.seen = sight(this.sim.world, this.sim.player); this.dirty = true; this.renderPanel(); },
       order: (verb: 'move' | 'take' | 'give', from: string, to: string, arm?: Arm) => this.send(verb, [byName(from)], byName(to), arm),
-      badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1 })),
+      badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, age: gr.age, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1 })),
+      /** The real number of a nation's forces of one kind in a region (0 troops, 1 ships, 2 planes), to check what the player is shown against. */
+      truth: (name: string, iso: string, kind = 0) => this.sim.world.state.amount[forceCell(g, byName(name), g.owners.findIndex((o) => o.iso === iso), kind as 0 | 1 | 2)],
+      /** The player's nation's latest look at a region: days ago, and how (LOOK: 1 open sources, 2 orbit, 3 strike, 4 patrols, 5 own ground). */
+      look: (name: string) => { const l = lastLook(this.sim.world, this.sim.player, byName(name)); return { age: this.sim.world.state.day - l.day, how: l.how }; },
       /**
        * Flow particles drawn in the last frame: cargo on the sea lanes by the nation holding each lane's
        * port, supply on the roads to the fronts, and how many lanes a hostile fleet is stopping.
