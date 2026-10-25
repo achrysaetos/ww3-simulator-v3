@@ -66,7 +66,12 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(/Protests and strikes spread in Taiwan: only \d+% back the government\./.test(protests), 'protests raise a toast once backing falls below a quarter');
 
   await page.selectOption('#who', { label: 'Play Taiwan' });
-  const angry = await openTaipei();
+  // The toast reads the nation's share; Taipei's own row can sit a point above it for a few days.
+  let angry = await openTaipei();
+  for (let i = 0; i < 6 && !/(^|\n)(1\d|2[0-4]|\d)% back the government/.test(angry); i++) {
+    await game(() => window.game.advance(5));
+    angry = await openTaipei();
+  }
   log('panel:', angry.replace(/\n/g, ' | '));
   assert(/Protests and strikes are costing output\./.test(angry), 'the nation section says what the protests cost');
   assert(/back the government\s+falling/.test(angry), 'the row says which way backing is going');
