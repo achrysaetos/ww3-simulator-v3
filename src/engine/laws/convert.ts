@@ -4,7 +4,7 @@ import {
   type EquipKind, type Geography, type State,
 } from '../world';
 import { EQUIP_LIST, KIT } from '../kit';
-import { DEPENDENCE, EDGE_DEPENDENCE, MUNITION_DEFS, shortageLoss } from '../goods';
+import { DEPENDENCE, MUNITION_DEFS, shortageLoss } from '../goods';
 import { LAW, LIMIT, packLimit, type Law, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { people, setting, willingToServe, workFactor, type GoodsDay } from './shared';
@@ -81,11 +81,6 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
       if (f >= supply) continue;
       supply = f;
       if (f < worst) { worst = f; limit = packLimit(LIMIT.input, cell(r, goodKind(k))); }
-    }
-    const edge = 1 - EDGE_DEPENDENCE.value * (1 - day.edgeMet[o]);
-    if (edge < supply) {
-      supply = edge;
-      if (edge < worst) { worst = edge; limit = packLimit(LIMIT.edge, o); }
     }
     const rate = cap * atWork * strikes * exportFactor * occupied * supply;
     rx.begin(LAW.produce, r, rate, limit);

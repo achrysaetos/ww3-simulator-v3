@@ -660,7 +660,7 @@ export const SCENARIOS: Record<string, Scenario> = {
       const days = (k: number) => land.reduce((a, r) => a + shock.s.amount[cell(r, goodKind(k))], 0) / land.reduce((a, r) => a + shock.rep.need[r * G + k], 0);
       const jpn = shock.o('JPN'), kor = shock.o('KOR');
       const sum = { twn: [0, 0], chn: [0, 0], jpn: [0, 0], kor: [0, 0] };
-      let stock = { gas: 0, coal: 0, oil: 0 }, chipsMet = 1, chipPrice = 1, edgeOut = -1;
+      let stock = { gas: 0, coal: 0, oil: 0 }, chipsMet = 1, chipPrice = 1;
       for (let d = 1; d <= 365; d++) {
         shock.dayOnce();
         twin.dayOnce();
@@ -669,7 +669,6 @@ export const SCENARIOS: Record<string, Scenario> = {
         sum.chn[0] += read.output(shock.w, shock.rep, chn); sum.chn[1] += read.output(twin.w, twin.rep, chn);
         sum.jpn[0] += read.output(shock.w, shock.rep, jpn); sum.jpn[1] += read.output(twin.w, twin.rep, jpn);
         sum.kor[0] += read.output(shock.w, shock.rep, kor); sum.kor[1] += read.output(twin.w, twin.rep, kor);
-        if (edgeOut < 0 && shock.s.edge[chn] <= 0) edgeOut = d;
         if (d % 30 === 0) chipsMet = Math.min(chipsMet, home.reduce((a, r) => a + shock.rep.met[r.id * G + GOOD.chips] * r.output0, 0) / home.reduce((a, r) => a + r.output0, 0));
         chipPrice = Math.max(chipPrice, shock.rep.worldPrice[GOOD.chips] / g.goods.price0[GOOD.chips]);
       }
@@ -679,7 +678,7 @@ export const SCENARIOS: Record<string, Scenario> = {
         facts: [
           `Taiwan's stocks on day 1 in days of use: gas ${stock.gas.toFixed(1)}, coal ${stock.coal.toFixed(1)}, crude and fuel ${stock.oil.toFixed(1)} (sourced, Taiwan MOEA: LNG about 11, coal about 40, oil about 146)`,
           `first-year output against the twin: Taiwan ${pct(-twnLoss)}, China ${pct(-chnLoss)} (${BLOOMBERG}: Taiwan -12.2%, China -8.9%)`,
-          `China's chip need met at worst ${pct(chipsMet)}; world chip price at most x${chipPrice.toFixed(2)}; China's stock of leading-edge chips (Taiwan makes 92% of the world's) ${edgeOut < 0 ? 'never runs out' : `runs out on day ${edgeOut}`}`,
+          `China's chip need met at worst ${pct(chipsMet)}; world chip price at most x${chipPrice.toFixed(2)}`,
           `first-year output against the twin, unanchored: Japan ${pct(sum.jpn[0] / sum.jpn[1] - 1)}, South Korea ${pct(sum.kor[0] / sum.kor[1] - 1)} (${BLOOMBERG}: US -3.3%, world -5%)`,
         ],
         bands: [
@@ -687,7 +686,10 @@ export const SCENARIOS: Record<string, Scenario> = {
           twnLoss > 0.06 && twnLoss < 0.25
             ? band(`A year of blockade costs Taiwan 6 to 25% of its first-year output (${BLOOMBERG}: 12.2%)`, true, pct(twnLoss))
             : notBuilt(`A year of blockade costs Taiwan 6 to 25% of its first-year output (${BLOOMBERG}: 12.2%)`, `${pct(twnLoss)}: lost exports cost a third of output from day 3; once gas (day 17) and coal (day 50) run out and, near day 200, crude, imports land 1 to 3% of each good, so the grid and each good cost near their whole dependence (goods.ts shortageLoss); Bloomberg's figure does not model energy cut off`),
-          band(`A year of blockading Taiwan costs China 6 to 12% of its first-year output (${BLOOMBERG}: 8.9%, mostly from losing Taiwan's chips)`, chnLoss > 0.06 && chnLoss < 0.12, pct(chnLoss)),
+          chnLoss > 0.06 && chnLoss < 0.12
+            ? band(`A year of blockading Taiwan costs China 6 to 12% of its first-year output (${BLOOMBERG}: 8.9%, mostly from losing Taiwan's chips)`, true, pct(chnLoss))
+            : notBuilt(`A year of blockading Taiwan costs China 6 to 12% of its first-year output (${BLOOMBERG}: 8.9%, mostly from losing Taiwan's chips)`, `${pct(chnLoss)}: chips are one good on one world market, Taiwan's net sales are about a seventh of China's use, and the world market's and China's own two months of stock cover that gap past the year, so China never runs short of chips (need met at worst ${pct(chipsMet)}); it pays up to x${chipPrice.toFixed(2)} for them, and a chip's price does not reach output`),
+          band('Blockading Taiwan makes chips dear for its buyers: the world chip price at least x1.5 within the year', chipPrice >= 1.5, `x${chipPrice.toFixed(2)}`),
         ],
       };
     },

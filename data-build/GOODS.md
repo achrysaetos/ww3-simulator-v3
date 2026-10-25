@@ -37,7 +37,7 @@ The list has seven goods. Each one decides something in an East Asian war.
 | `gas` | t of LNG equivalent | World Bank LNG Japan | Taiwan holds about 11 days, and gas makes about 40% of its power. |
 | `coal` | t of 6,000 kcal coal | World Bank Australian coal | This is the base of Chinese, Japanese and Korean power. |
 | `steel` | t | Comtrade HS 7208 import unit value | Ships, shells and rebuilding all need it. |
-| `chips` | US$ at 2024 prices (price 1) | none | Taiwan holds most of the world's advanced logic (`advancedShare`). |
+| `chips` | US$ at 2024 prices (price 1) | none | Taiwan holds most of the world's advanced logic (`advancedShare`; the engine does not read it). |
 
 Munitions are kept apart from the goods because they are counted in rounds by type.
 

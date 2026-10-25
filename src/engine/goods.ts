@@ -106,14 +106,6 @@ export const BASKET = Float64Array.from(GOOD_DEFS, (d) => d.basket.value);
 export const shortageLoss = (dependence: number, met: number) => dependence * (1 - Math.max(0, Math.min(1, met))) ** 1.5;
 
 /**
- * Leading-edge logic chips (phone, PC and server processors, AI accelerators) are a part of the
- * chips good that only their makers can supply: Taiwan makes 92% and Korea 8% (goods.json
- * advancedShare, SIA/BCG). The products built around them stop without them however many other
- * chips there are.
- */
-export const EDGE_DEPENDENCE = fact(0.07, 'share', 'guess', 'share of output lost with no leading-edge chips at all: phones, computers, servers and network gear, and the services run on new ones; China\'s computer, communication and electronics manufacturing is about a tenth of its industrial revenue (NBS, recalled), less in value added');
-
-/**
  * Share of its snapshot stock of missiles and interceptors a nation holds back from daily fighting
  * unless it changes the setting: magazines kept for the decisive battle rather than spent on
  * harassment. After 2022 both Russia and Ukraine rationed their guided rounds once stocks fell; the
@@ -141,7 +133,7 @@ export const MUNITION_DEFS: readonly MunitionDef[] = [
 // goods.json, as the data build writes it.
 
 interface RawFact { value: number; unit: string; label: string; source: string; low?: number; high?: number }
-interface RawFlows { production: RawFact; consumption: RawFact; imports: RawFact; exports: RawFact; stock: RawFact; advancedShare?: RawFact }
+interface RawFlows { production: RawFact; consumption: RawFact; imports: RawFact; exports: RawFact; stock: RawFact }
 export interface RawPlace {
   good: string; owner: string; role: 'refinery' | 'lngTerminal' | 'oilReserve' | 'fab';
   name: string; lon: number; lat: number; region: number; share: RawFact;
@@ -334,7 +326,6 @@ export function buildGoods(input: GoodsInput): GoodsBuilt {
     const share = d.boxShare.value, made = owners.reduce((a, o) => a + (o.depth === 'deep' ? use0[o.id * G + g] - net0[o.id * G + g] : 0), 0);
     return share > 0 ? d.spare.value * made * (1 - share) / share : 0;
   });
-  const edge = Float64Array.from(owners, (o) => num(raw.nations[o.iso]?.chips?.advancedShare));
 
   // Munitions: open-source stocks and peacetime production; United States stocks are worldwide, so
   // only the Indo-Pacific share counts here.
@@ -357,7 +348,7 @@ export function buildGoods(input: GoodsInput): GoodsBuilt {
   const armsAt = Int32Array.from(regions.filter((r) => (r.arms ?? 0) > 0).map((r) => r.id));
 
   return {
-    geo: { price0, stockDays, perDollar, perPerson, use0, net0, lane0, bill0, made, refine, burn, burnPerMW, perBpd, laneShare, world, worldStock, worldSpare, edge, munitionsMade, munitionStock0: munitionStock, munitionCost: munitionCost(raw), armed, arms0, armsAt },
+    geo: { price0, stockDays, perDollar, perPerson, use0, net0, lane0, bill0, made, refine, burn, burnPerMW, perBpd, laneShare, world, worldStock, worldSpare, munitionsMade, munitionStock0: munitionStock, munitionCost: munitionCost(raw), armed, arms0, armsAt },
     munitionStock,
   };
 }

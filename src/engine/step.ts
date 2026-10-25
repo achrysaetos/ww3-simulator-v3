@@ -31,7 +31,6 @@ import { favourDrift, keepLedger } from './statecraft';
 import { nationalShares } from './beliefs';
 import { createGoodsDay, holdReserve, resetGoodsDay, type GoodsDay } from './laws/shared';
 import { look } from './knowledge';
-import { edgeLaws } from './laws/edge';
 import { createArmySupply, planSupply, readSupply, supplyLaws, type ArmySupply } from './laws/supply';
 
 export interface StepScratch {
@@ -72,7 +71,6 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   const seaControl = navalDenial(g, s, P);
   lanesOpen(g, s, seaControl, report);
   nationalShares(g, s, report.shares);
-  edgeLaws(g, s, P, report, sc.goods);
   convertLaws(g, s, P, prev, report, rx, sc.goods);
   changeLaws(g, s, P, prev, rx);
   peopleLaws(g, s, P, prev, rx);
