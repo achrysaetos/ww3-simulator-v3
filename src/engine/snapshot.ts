@@ -129,7 +129,7 @@ export function parseWorld(raw: RawWorld): World {
   const perOwner = () => new Float64Array(O);
   const energyPerDollar = perOwner(), energyPerPerson = perOwner(), revenueShare = perOwner(), spend0 = perOwner(), outputTrend = perOwner();
   const birthRate = perOwner(), deathRate = new Float64Array(O * COHORTS.length);
-  const popTrend = perOwner(), exportShare = perOwner(), quality = perOwner(), foodTargetDays = perOwner();
+  const exportShare = perOwner(), quality = perOwner(), foodTargetDays = perOwner();
   const satellites = new Uint8Array(raw.owners.length), electionTerm = perOwner(), capital = new Int32Array(O).fill(-1);
   const energyTargetDays = perOwner(), homeFood = perOwner(), homeEnergy = perOwner();
   for (const o of owners) {
@@ -141,8 +141,6 @@ export function parseWorld(raw: RawWorld): World {
     energyPerPerson[i] = pop > 0 ? (HOUSEHOLD_ENERGY_SHARE * energyUse) / pop / 365 : 0;
     revenueShare[i] = fact(i, 'revenuePctGdp', DEFAULT_REVENUE_SHARE * 100) / 100;
     spend0[i] = (revenueShare[i] * gdp) / 365;
-    const popGrowth = (fact(i, 'birthsPer1000', 0) - fact(i, 'deathsPer1000', 0)) / 1000;
-    popTrend[i] = popGrowth / 365;
     birthRate[i] = fact(i, 'birthsPer1000', 0) / 1000 / 365;
     // Deaths fall mostly on the old: spread the nation's crude death rate over the age groups by
     // relative risk, so that at the snapshot's age structure the total matches the sourced rate.
@@ -199,7 +197,7 @@ export function parseWorld(raw: RawWorld): World {
 
   const geo: Geography = {
     date: raw.date, regions, links, lanes, owners, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
-    farm, mine, energyPerDollar, energyPerPerson, revenueShare, spend0, outputTrend, popTrend, birthRate, deathRate, exportShare, quality, satellites, electionTerm, capital,
+    farm, mine, energyPerDollar, energyPerPerson, revenueShare, spend0, outputTrend, birthRate, deathRate, exportShare, quality, satellites, electionTerm, capital,
     foodTargetDays, energyTargetDays, homeFood, homeEnergy,
   };
 

@@ -13,7 +13,7 @@ import { createSim, type Sim } from '../src/engine/sim';
 import type { RawWorld } from '../src/engine/snapshot';
 import type { DayReport } from '../src/engine/report';
 import type { Act } from '../src/engine/orders';
-import { issue } from '../src/engine/orders';
+import { declareWar, issue } from '../src/engine/orders';
 import { decide } from '../src/engine/habits';
 import { createScratch, step, type StepScratch } from '../src/engine/step';
 import { LAW, LAW_NAMES, LIMIT, unpackLimit } from '../src/engine/reactions';
@@ -412,12 +412,9 @@ function laneZone(run: Run, o: number) {
   return { zone: zones[0], onAny };
 }
 
-/** War with no fighting: a strike ordered from a base out of range declares the war and then ends with nothing hit. */
+/** War with no fighting: the war is declared as setup, with no order sent that could fight it. */
 function declareWarFromAfar(run: Run, attacker: number, target: number) {
-  const far = run.g.regions.filter((r) => run.s.holder[r.id] === attacker && read.force(run.w, r.id, attacker, FORCE.planes) > 0)
-    .map((r) => r.id).sort((a, b) => distanceKm(run.g, b, target) - distanceKm(run.g, a, target))[0];
-  if (distanceKm(run.g, far, target) <= run.P.airRangeKm) throw new Error('no base out of range to declare war from');
-  return run.order({ verb: 'strike', from: far, to: target }, attacker);
+  declareWar(run.s, run.g.owners.length, attacker, run.s.holder[target]);
 }
 
 export const SCENARIOS: Record<string, Scenario> = {

@@ -137,7 +137,6 @@ export interface Geography {
   readonly spend0: Float64Array;
   /** Per owner: growth of output per person per day, and births minus deaths per person per day. */
   readonly outputTrend: Float64Array;
-  readonly popTrend: Float64Array;
   /** Per owner: births per civilian per day; per owner x age group: deaths per person per day. */
   readonly birthRate: Float64Array;
   readonly deathRate: Float64Array;

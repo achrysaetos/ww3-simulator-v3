@@ -164,6 +164,7 @@ describe('a war budget', () => {
 
   it('calls up reservists first, as many as the budget pays for', () => {
     const { sim, twn } = china();
+    sim.player = twn;
     const gg = sim.world.geo, s = sim.world.state, pool = cell(seatHolder(gg, twn), KIND.reservists);
     const troops = () => gg.regions.reduce((a, r) => a + s.amount[forceCell(gg, r.id, twn, FORCE.troops)], 0);
     const start = troops(), reservists = s.amount[pool];

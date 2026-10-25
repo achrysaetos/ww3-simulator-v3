@@ -45,11 +45,19 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
     }
   }
   void prev;
+  const working = new Float64Array(g.owners.length), working0 = new Float64Array(g.owners.length);
+  for (let r = 0; r < R; r++) {
+    const o = g.homeOwner[r];
+    if (o < 0) continue;
+    working0[o] += g.regions[r].working0;
+    if (s.holder[r] === o) working[o] += s.amount[cell(r, KIND.working)];
+  }
   for (let o = 0; o < g.owners.length; o++) {
     const extra = setting(s, o, SETTING.militaryBudget) - (g.owners[o].facts.militaryUsd?.value ?? 0) / 365;
-    // Government spending keeps its share of the nation's trend output, so a growing economy does
-    // not pile up a surplus; a war or a blockade that cuts output still leaves it to be paid.
-    const trend = Math.exp((g.outputTrend[o] + g.popTrend[o]) * s.day);
+    // Government spending keeps its share of the nation's trend output, output per worker times the
+    // working-age people it still holds, so a growing economy does not pile up a surplus and an
+    // ageing one does not sink into debt; a war or a blockade that cuts output still leaves it to be paid.
+    const trend = working0[o] > 0 ? Math.exp(g.outputTrend[o] * s.day) * working[o] / working0[o] : Math.exp(g.outputTrend[o] * s.day);
     const spend = g.spend0[o] * trend + Math.min(0, extra);
     if (spend > 0) {
       rx.begin(LAW.spend, seatHolder(g, o), spend, packLimit(LIMIT.trend, o));
@@ -109,13 +117,15 @@ function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number
 
 /**
  * Terms adding `perUnit[f]` of each service per unit of the reaction, spread over home regions in
- * proportion to where that service stands. The newcomers are working-age civilians of the region
- * they join in, and they pull its forces' readiness down.
+ * proportion to where that service stands. The newcomers are working-age civilians drawn from every
+ * home region by its share of the working-age people, and they pull their forces' readiness down.
  */
 function join(g: Geography, s: State, o: number, perUnit: number[], total: number[], rate: number, readiness: number, rx: Reactions) {
+  let working = 0, joining = 0;
   for (let r = 0; r < g.regions.length; r++) {
     if (s.holder[r] !== o || g.homeOwner[r] !== o) continue;
-    let here = 0, added = 0, joining = 0;
+    working += s.amount[cell(r, KIND.working)];
+    let here = 0, added = 0;
     for (let f = 0; f < FORCE_KINDS; f++) {
       const c = forceCell(g, r, o, f as 0 | 1 | 2), x = s.amount[c];
       here += x;
@@ -125,11 +135,15 @@ function join(g: Geography, s: State, o: number, perUnit: number[], total: numbe
       joining += share;
       added += rate * share;
     }
-    if (joining > 0) {
-      rx.term(cell(r, KIND.working), -joining);
-      rx.term(cell(r, KIND.mood), -joining * moodPer(s, r));
-    }
     const i = r * g.owners.length + o;
     if (here + added > 0) s.readiness[i] = (s.readiness[i] * here + readiness * added) / (here + added);
+  }
+  if (working <= 0 || joining <= 0) return;
+  for (let r = 0; r < g.regions.length; r++) {
+    if (s.holder[r] !== o || g.homeOwner[r] !== o) continue;
+    const from = (joining * s.amount[cell(r, KIND.working)]) / working;
+    if (from <= 0) continue;
+    rx.term(cell(r, KIND.working), -from);
+    rx.term(cell(r, KIND.mood), -from * moodPer(s, r));
   }
 }

@@ -39,7 +39,9 @@ export function changeLaws(g: Geography, s: State, P: Params, prev: DayReport, r
     }
 
     const out0 = s.amount[cell(r, KIND.capacity)];
-    const util = out0 > 0 ? Math.min(1, prev.output[r] / out0) : 1;
+    // Work lost to disruption, not to an ageing workforce: output against what its people could make.
+    const able = out0 * Math.min(1.2, reg.working0 > 0 ? s.amount[cell(r, KIND.working)] / reg.working0 : 1);
+    const util = able > 0 ? Math.min(1, prev.output[r] / able) : 1;
     const foreign = reg.people0 > 0 && g.owners[o].depth !== 'deep' || isOccupied(g, s, r);
     const war = inNationAtWar(s, O, o) ? 1 : 0;
     // A nation's own people feel its taxes and, once lenders balk, the prices its printed money raises.

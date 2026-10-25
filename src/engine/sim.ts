@@ -7,6 +7,7 @@ import type { DayReport } from './report';
 import { createScratch, step, type StepScratch } from './step';
 import { issue, type Intent, type Issued, type Order } from './orders';
 import { decide } from './habits';
+import { distanceKm } from './laws/shared';
 import { SETTINGS, cellCount, cloneState, fingerprint, type World } from './world';
 
 export interface Sim {
@@ -60,12 +61,18 @@ export function createSim(raw: RawWorld, opts: SimOptions = {}): Sim {
       return out;
     },
     order(order) {
-      const bad = malformed(world, order);
+      const bad = malformed(world, order) ?? outOfReach(world, params, order);
       return bad ? { ok: false, reason: bad } : issue(world, intents, order, nextId);
     },
     fingerprint: () => fingerprint(world.state),
   };
   return sim;
+}
+
+/** A strike beyond the air wings' range is refused before it can declare a war it could not wage. */
+function outOfReach(w: World, P: Params, order: Order): string | null {
+  const act = order.act;
+  return act.verb === 'strike' && distanceKm(w.geo, act.from, act.to) > P.airRangeKm ? 'the target is out of range of that air base' : null;
 }
 
 /** Orders come from outside the engine; below this point their places, nations and amounts are trusted. */
