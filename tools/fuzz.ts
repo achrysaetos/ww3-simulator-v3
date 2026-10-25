@@ -6,6 +6,7 @@
 
 import { createSim, type Sim } from '../src/engine/sim';
 import type { Act, Order } from '../src/engine/orders';
+import { AIM } from '../src/engine/aims';
 import { FORCE, KIND, SETTINGS, STANCE, cell, forceCell, seatHolder, peopleIn } from '../src/engine/world';
 import { raw, sites } from './data';
 
@@ -67,11 +68,12 @@ function broken(sim: Sim, prev: { stance: Int8Array }, ordered: boolean, capture
   for (let a = 0; a < O; a++) for (let b = 0; b < O; b++) {
     if (s.stance[a * O + b] !== s.stance[b * O + a]) out.push(`stance ${g.owners[a].iso}-${g.owners[b].iso} not mutual`);
     if (a === b && s.stance[a * O + b] !== STANCE.peace) out.push(`${g.owners[a].iso} at odds with itself`);
-    // Habits never start a war: a new war needs an order on that day, or is a nation entering a war
-    // already under way, which neither side started.
+    // A new war needs an order on that day, a nation entering a war already under way (which neither
+    // side started), or a nation starting one on the take it declared as its aim.
     const entered = !s.started[a * O + b] && !s.started[b * O + a] &&
       [...Array(O).keys()].some((c) => prev.stance[a * O + c] === STANCE.war || prev.stance[b * O + c] === STANCE.war);
-    if (a < b && s.stance[a * O + b] === STANCE.war && prev.stance[a * O + b] !== STANCE.war && !ordered && !entered) out.push(`war ${g.owners[a].iso}-${g.owners[b].iso} began with no order`);
+    const chosen = (x: number, y: number) => s.started[x * O + y] === 1 && s.aim[x] === AIM.take;
+    if (a < b && s.stance[a * O + b] === STANCE.war && prev.stance[a * O + b] !== STANCE.war && !ordered && !entered && !chosen(a, b) && !chosen(b, a)) out.push(`war ${g.owners[a].iso}-${g.owners[b].iso} began with no order`);
   }
   for (const c of captures) {
     if (g.regions[c.region].kind !== 'land') out.push(`${g.regions[c.region].name} (${g.regions[c.region].kind}) captured`);

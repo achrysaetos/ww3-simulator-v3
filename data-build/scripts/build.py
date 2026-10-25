@@ -62,12 +62,17 @@ def world_bank(indicator: str) -> dict[str, tuple[int, float]]:
     return best
 
 
+# geoBoundaries names two of Taiwan's outlying townships only in Chinese script.
+ROMANISED = {"金湖鎮": "Jinhu", "南竿鄉": "Nangan"}
+
+
 def districts() -> gpd.GeoDataFrame:
     frames = []
     for iso in DEEP:
         adm2 = gpd.read_file(CACHE / "geoboundaries" / f"{iso}-ADM2.geojson")[["shapeName", "geometry"]]
         adm1 = gpd.read_file(CACHE / "geoboundaries" / f"{iso}-ADM1.geojson")[["shapeName", "geometry"]]
         adm2 = adm2.rename(columns={"shapeName": "name"})
+        adm2["name"] = adm2["name"].replace(ROMANISED)
         adm1 = adm1.rename(columns={"shapeName": "province"})
         pts = adm2.copy()
         pts["geometry"] = adm2.geometry.representative_point()

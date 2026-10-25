@@ -17,7 +17,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await page.waitForTimeout(150);
   await mouse.click(await game(() => window.game.groundPoint('Beijing')));
   await page.waitForTimeout(150);
-  assert.equal(await page.locator('button.makechip').count(), 4, 'most needed and one chip per kind');
+  assert.equal(await page.locator('button.makechip[data-make]').count(), 4, 'most needed and one chip per kind');
   assert(await page.locator('button.makechip[data-make="-1"]').evaluate((el) => el.classList.contains('on')), 'the works start on most needed');
   await page.locator('button.makechip[data-make="0"]').click();
   await page.waitForTimeout(150);

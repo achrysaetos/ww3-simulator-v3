@@ -20,7 +20,7 @@ import { fallBack } from '../engine/laws/contest';
 import { sourceOf } from '../engine/laws/supply';
 import { voicesHtml } from './voices';
 import { friendly } from '../engine/laws/shared';
-import { obstacles, type Aim, type AimVerb } from '../engine/aims';
+import { aimSeen, obstacles, type Aim, type AimVerb } from '../engine/aims';
 import { formationName, formationParent } from '../engine/formations';
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
@@ -220,12 +220,23 @@ function diplomacy(sim: Sim, b: number): string {
     const theyStopped = (s.embargo[b * O + p] === 1 ? ` ${name} no longer trades with you.` : '') + banWords(sim, b, p) + banWords(sim, p, b);
     const weStopped = s.embargo[p * O + b] === 1;
     const button = `<button class="act" data-trade="${b}" data-open="${weStopped ? 1 : 0}">${weStopped ? 'Resume trade' : 'Stop trading'} with ${name}</button>`;
-    return `<div class="sub" style="margin-top:10px">${standing}${theyStopped}</div><p class="note">${favourWords(sim, b)}</p>${button}`;
+    return `<div class="sub" style="margin-top:10px">${standing}${theyStopped}</div><p class="note">${favourWords(sim, b)}</p>${intelLine(sim, b)}${button}`;
   }
   const theyOffer = s.offers[b * O + p] === 1, weOffer = s.offers[p * O + b] === 1;
   const line = theyOffer ? `${name} offers peace on current lines.` : weOffer ? `You have offered ${name} peace on current lines.` : `You are at war with ${name}.`;
   const button = weOffer ? '' : `<button class="act" data-peace="${b}">${theyOffer ? 'Accept peace' : 'Offer peace on current lines'}</button>`;
-  return `<div class="sub bad" style="margin-top:10px">${line}</div>${button}`;
+  return `<div class="sub bad" style="margin-top:10px">${line}</div>${intelLine(sim, b)}${button}`;
+}
+
+/** What the player's nation reads of another's aim from the forces it has seen gather, with how sure it can be. */
+function intelLine(sim: Sim, b: number): string {
+  const g = sim.world.geo, seen = aimSeen(sim.world, sim.player, b);
+  if (!seen) return `<p class="intel"><span>Intelligence</span>No sign of an aim in what you have seen of its forces.</p>`;
+  const place = g.regions[seen.aim.at].name, mine = sim.world.state.holder[seen.aim.at] === sim.player;
+  const what = seen.aim.verb === 'take' ? `to take ${mine ? 'your ' : ''}${place}` : `to protect ${place}`;
+  const forces = [seen.troops >= 1 ? `${fmt(seen.troops)} troops` : '', seen.sailors >= 1 ? `${fmt(seen.sailors)} sailors on warships` : ''].filter(Boolean).join(' and ');
+  const when = seen.age <= 1 ? 'seen today' : `last seen ${seen.age} days ago`;
+  return `<p class="intel"><span>Intelligence</span>Likely aims ${what}. It has ${forces} gathered within reach, ${when}. Confidence ${seen.confidence}.</p>`;
 }
 
 /** One nation's bans on another, as a sentence; '' when there are none. */

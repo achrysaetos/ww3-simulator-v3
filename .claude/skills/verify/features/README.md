@@ -31,6 +31,7 @@ This directory is the maintained source for verifying what a player can do on th
 - [Battles](./battles.md) covers the battle card under the aim strip (place, day, troops, strength bar, odds, last moment), Commit reserve and Pull back, the slowed clock, moment toasts, and a formation's days in battle and history lines.
 - [Supply](./supply.md) covers the card line saying where a force draws food and fuel and how many days that place holds, the cut-off card, red supply lines to a starved front, and the out-of-supply toast.
 - [Opinion](./opinion.md) covers the `N% back you` line in the clock strip, voices in a district's panel, and the relief slider and crackdown button.
+- [Intelligence](./intel.md) covers the intelligence line in a foreign nation's panel, AI aims at peace, their buildup and the rare war of choice.
 - [Formations](./formations.md) covers named formations drawn as framed kit tokens with their names, the formation card, and dragging one formation.
 - [Commands and zoom](./commands.md) covers forces drawn one mark per real command zoomed out, garrisons behind the lines in between, and every formation at the strait view.
 - [Motion](./motion.md) covers formations moving along their paths, landings as boats, sorties, strike flashes, fronts, contested ground and captures, and what pausing stops.

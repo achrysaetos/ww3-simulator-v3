@@ -214,8 +214,10 @@ export function issue(w: World, P: Params, intents: Intent[], order: Order, next
   const { geo: g, state: s } = w;
   const O = g.owners.length;
   const act = order.act;
-  // Habits keep the peace: only the player's will starts a war.
-  if (order.origin === 'habit' && wouldStartWar(g, s, order)) return { ok: false, reason: 'habits never start a war' };
+  // Habits keep the peace except on the aim a nation has declared: a war of choice starts only with a
+  // take of the ground it said it wants, so the rival had the chance to see it coming.
+  const onAim = act.verb === 'take' && s.aim[order.owner] === AIM.take && s.aimAt[order.owner] === act.to;
+  if (order.origin === 'habit' && !onAim && wouldStartWar(g, s, order)) return { ok: false, reason: 'habits start a war only on their aim' };
   switch (act.verb) {
     case 'move':
     case 'take':
@@ -429,13 +431,14 @@ export function issue(w: World, P: Params, intents: Intent[], order: Order, next
     case 'aim': {
       if (!act.aim) {
         s.aim[order.owner] = AIM.none;
-        s.aimAt[order.owner] = -1;
+        s.aimAt[order.owner] = s.aimDay[order.owner] = -1;
         return { ok: true, note: 'aim dropped' };
       }
       const refusal = aimRefusal(w, order.owner, act.aim, act.at);
       if (refusal) return { ok: false, reason: refusal };
       // A nation that aims at something keeps its picture of the world from now on.
       watch(w, order.owner);
+      if (s.aim[order.owner] !== AIM[act.aim] || s.aimAt[order.owner] !== act.at) s.aimDay[order.owner] = s.day;
       s.aim[order.owner] = AIM[act.aim];
       s.aimAt[order.owner] = act.at;
       return { ok: true, note: `aim: ${act.aim} ${g.regions[act.at].name}` };

@@ -22,7 +22,7 @@
 
 import { believed, believedForces, siteSeen, strikeUnseen } from './knowledge';
 import { seaStateIn } from './season';
-import { AIM, LANDING_KM, LANDING_SEASON, type AimVerb } from './aims';
+import { AIM, LANDING_KM, LANDING_SEASON, claims, obstacles, type AimVerb } from './aims';
 import { kmToPoint, progress, restOf } from './sites';
 import { national } from './beliefs';
 import { counterMeasures } from './statecraft';
@@ -32,6 +32,7 @@ import type { Params } from './rules';
 import type { DayReport } from './report';
 import { findSafePath, type Intent, type Order } from './orders';
 import { plan } from './plans';
+import { reservesFor } from './battles';
 import { RESERVE } from './goods';
 import { COMMIT, FORCE, GOOD, GOODS, KIND, SETTING, SETTINGS, STANCE, cell, commitment, debtYears, forceCell, seatHolder, seedOf, type Commit, type Geography, type State, type World, peopleIn } from './world';
 
@@ -121,12 +122,6 @@ const HOLD_PATIENCE = 360;
 const BLOCKADE_SHUT = 0.5;
 /** Share of food and energy (added) a blockaded people must go without for the blockade to bite. A guess. */
 const SIEGE_BITES = 0.1;
-/**
- * Land a nation's constitution claims from another, which it fights to take once at war: the PRC
- * constitution's preamble claims Taiwan, and the ROK (Article 3) and DPRK constitutions each claim the
- * whole peninsula. Sourced.
- */
-const CLAIMS: Readonly<Record<string, readonly string[]>> = { CHN: ['TWN'], KOR: ['PRK'], PRK: ['KOR'] };
 /** Local odds a nation wants before it attacks enemy land: the 3:1 rule of thumb for an attack on a prepared defence. */
 const ATTACK_ODDS = 3;
 /** Days a column may take to cross into the ground it attacks: a column slower than that is no attack. A guess. */
@@ -154,7 +149,7 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
     // war budget, attacks and strikes nothing, and only holds its ground while it sues. For the
     // player's nation this stops only the habits; every order the player gives still goes out.
     const suing = s.fellDay[o] >= 0;
-    if (o !== player) orders.push(...declareAim(w, o));
+    if (o !== player) orders.push(...declareAim(w, P, o), ...(suing ? [] : startWar(w, P, o)));
     if (o !== player) orders.push(...sanctions(w, o), ...counterMeasures(w, o), ...(suing ? [] : enterWars(w, o, intents, P, report)), ...plan(w, o, report, P));
     if (!atWarWithAnyone(s, O, o)) {
       if (o !== player) orders.push(...aid(w, o, intents).slice(0, MAX_ORDERS));
@@ -525,7 +520,7 @@ type Aim = 'take' | 'punish' | 'defend';
  * capital of the first enemy whose land it claims, else to protect its own capital; at peace, none.
  * Only a change is ordered.
  */
-function declareAim(w: World, o: number): Order[] {
+function declareAim(w: World, P: Params, o: number): Order[] {
   const g = w.geo, s = w.state, O = g.owners.length;
   let verb: AimVerb | null = null, at = -1;
   for (let e = 0; e < O && verb !== 'take'; e++) {
@@ -533,13 +528,118 @@ function declareAim(w: World, o: number): Order[] {
     if (aimAgainst(w, o, e) === 'take' && g.capital[e] >= 0 && s.holder[g.capital[e]] === e) { verb = 'take'; at = g.capital[e]; }
     else if (g.capital[o] >= 0 && s.holder[g.capital[o]] === o) { verb = 'protect'; at = g.capital[o]; }
   }
+  // At peace, a nation that claims a rival's land aims to take some of it while the rival and its
+  // backers no longer outmatch it and what it has seen makes the odds look within reach; it drops the
+  // aim when either stops being true.
+  if (verb === null && !atWarWithAnyone(s, O, o) && s.fellDay[o] < 0) {
+    let best = PREPARE_ODDS;
+    for (const r of claimedFronts(w, o)) {
+      if (deterred(w, o, s.holder[r])) continue;
+      const x = odds(w, P, o, r);
+      if (x >= best) { best = x; verb = 'take'; at = r; }
+    }
+  }
   if ((verb ? AIM[verb] : AIM.none) === s.aim[o] && (verb === null || s.aimAt[o] === at)) return [];
   return [{ owner: o, origin: 'habit', act: { verb: 'aim', aim: verb, at } }];
 }
 
+/** The claimed land o could strike first: its rivals' districts next to its own, and their capitals. */
+function claimedFronts(w: World, o: number): number[] {
+  const g = w.geo, s = w.state, out = new Set<number>();
+  for (let e = 0; e < g.owners.length; e++) {
+    if (!claims(g, o, e)) continue;
+    if (g.capital[e] >= 0 && s.holder[g.capital[e]] === e) out.add(g.capital[e]);
+    for (let r = 0; r < g.regions.length; r++) {
+      if (g.regions[r].kind !== 'land' || s.holder[r] !== o) continue;
+      for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
+        const l = g.links[g.adjLink[k]], v = l.a === r ? l.b : l.a;
+        if (l.kind === 'land' && s.holder[v] === e && g.regions[v].kind === 'land') out.add(v);
+      }
+    }
+  }
+  return [...out];
+}
+
+/**
+ * Whether the war o would start against e is one it could lose: its military spending, the open measure
+ * of its whole power, against e's and that of every ally or partner of e that would come in. A partner
+ * comes in when its people would back a war; a nation the game models thinly has no people to ask, so
+ * its commitment stands.
+ */
+function deterred(w: World, o: number, e: number): boolean {
+  const g = w.geo, s = w.state, O = g.owners.length;
+  const power = (b: number) => s.setting[b * SETTINGS + SETTING.militaryBudget];
+  let theirs = 0;
+  for (let b = 0; b < O; b++) {
+    const backs = b === e || ((s.stance[e * O + b] === STANCE.ally || g.partners[b * O + e]) && s.stance[o * O + b] !== STANCE.ally
+      && (g.owners[b].depth === 'thin' || warSupport(w, b) >= CONSENT_WAR));
+    if (backs) theirs += power(b);
+  }
+  return power(o) < WAR_ODDS * theirs;
+}
+
+/** What o can bring against the defenders of the place it aims at, against them, as o has seen it; 0 where it has never looked. */
+function odds(w: World, P: Params, o: number, at: number): number {
+  const d = obstacles(w, P, o, { verb: 'take', at }).find((x) => x.key === 'defenders');
+  if (!d || d.key !== 'defenders' || d.age < 0) return 0;
+  return d.value > 0 ? d.against / d.value : Infinity;
+}
+
+/**
+ * A nation at peace holding an aim to take a rival's land prepares, then starts the war itself, rarely.
+ * On the first review after it sets the aim it gathers the reserves around its staging ground there,
+ * where the rival can see them. Once it has held the aim through PREP_DAYS, its people would back a war,
+ * it is still not deterred, and what it has seen gives it the attacker's odds, the sea if it must cross
+ * and an open crossing window, it moves on START_CHANCE of its weekly reviews with a take from the
+ * staging ground; the war's campaigns follow from there.
+ */
+function startWar(w: World, P: Params, o: number): Order[] {
+  const g = w.geo, s = w.state, O = g.owners.length;
+  const at = s.aimAt[o], e = at >= 0 ? s.holder[at] : -1;
+  if (s.aim[o] !== AIM.take || e < 0 || s.stance[o * O + e] !== STANCE.peace || atWarWithAnyone(s, O, o)) return [];
+  const from = staging(w, P, o, at);
+  if (from < 0) return [];
+  const arm = linkBetween(g, from, at) >= 0 ? 'army' : 'all';
+  if (s.day - s.aimDay[o] < REVIEW_DAYS) {
+    return reservesFor(g, s, o, from).map((r) => ({ owner: o, origin: 'habit', act: { verb: 'move', from: r, to: from, share: BUILDUP_SHARE, arm: 'army' } }));
+  }
+  if (s.day - s.aimDay[o] < PREP_DAYS || warSupport(w, o) < CONSENT_WAR || odds(w, P, o, at) < ATTACK_ODDS || deterred(w, o, e)) return [];
+  for (const x of obstacles(w, P, o, { verb: 'take', at })) {
+    if (x.key === 'warships' && x.against < x.value) return [];
+    if (x.key === 'weather' && !x.open) return [];
+  }
+  if (((Math.imul(o * 7919 + s.day, 2654435761) >>> 0) % 1000) / 1000 >= START_CHANCE) return [];
+  return [{ owner: o, origin: 'habit', act: { verb: 'take', from, to: at, share: 1, arm } }];
+}
+
+/** Where o would strike `at` from: its strongest ground next to it, else the port in reach with the most lift; -1 if none. */
+function staging(w: World, P: Params, o: number, at: number): number {
+  const g = w.geo, s = w.state;
+  let from = -1, most = 0;
+  for (let r = 0; r < g.regions.length; r++) {
+    if (g.regions[r].kind !== 'land' || s.holder[r] !== o) continue;
+    const next = linkBetween(g, r, at) >= 0;
+    if (!next && (!g.regions[r].ports || distanceKm(g, r, at) > LANDING_KM)) continue;
+    const troops = s.amount[forceCell(g, r, o, FORCE.troops)];
+    const can = next ? troops : Math.min(troops, s.amount[forceCell(g, r, o, FORCE.ships)] * P.liftPerShip);
+    if (can > most) { most = can; from = r; }
+  }
+  return from;
+}
+/** Odds, as a nation has seen them, at which a claimant starts preparing to take its rival's land. A guess. */
+const PREPARE_ODDS = 1.5;
+/** Days a claimant holds its aim, preparing, before it may strike: enough for the rival and others to see it coming. A guess. */
+const PREP_DAYS = 60;
+/** Military spending a nation wants over its rival and the rival's backers together before it starts a war of choice. A guess. */
+const WAR_ODDS = 1.5;
+/** Share of the troops beside its staging ground a preparing nation gathers there. A guess. */
+const BUILDUP_SHARE = 0.5;
+/** Chance, at each weekly review with everything in its favour, that it moves now: wars of choice are rare. A guess. */
+const START_CHANCE = 0.1;
+
 function aimAgainst(w: World, o: number, e: number): Aim {
   const g = w.geo, O = g.owners.length;
-  if (CLAIMS[g.owners[o].iso]?.includes(g.owners[e].iso)) return 'take';
+  if (claims(g, o, e)) return 'take';
   return w.state.started[o * O + e] ? 'punish' : 'defend';
 }
 

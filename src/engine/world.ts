@@ -367,6 +367,8 @@ export interface State {
   /** Per owner: what its will aims at (aims.ts AIM, 0 for none), and the region it aims at, -1 for none. */
   readonly aim: Int8Array;
   readonly aimAt: Int32Array;
+  /** Per owner: the day it set its aim, -1 with none. */
+  readonly aimDay: Int32Array;
   /** Per owner: the kind of heavy equipment its arms works make (EquipKind), or -1 for whichever its army is furthest short of. */
   readonly makes: Int8Array;
 }
@@ -446,6 +448,7 @@ export function cloneState(s: State): State {
     embargo: s.embargo.slice(),
     aim: s.aim.slice(),
     aimAt: s.aimAt.slice(),
+    aimDay: s.aimDay.slice(),
     makes: s.makes.slice(),
     commit: s.commit.slice(),
     front: s.front.slice(),
@@ -488,6 +491,7 @@ export function fingerprint(s: State): string {
   mix(s.embargo);
   mix(s.aim);
   mix(s.aimAt);
+  mix(s.aimDay);
   mix(s.makes);
   mix(s.commit);
   mix(s.front);

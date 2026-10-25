@@ -8,6 +8,7 @@ import { distanceKm } from './laws/shared';
 import { national } from './beliefs';
 import { EQUIP, FORCE, FORCE_KINDS, KIND, STANCE, equipCell, forceCell, type World } from './world';
 import type { Params } from './rules';
+import type { Geography } from './world';
 
 export const AIM = { none: 0, take: 1, protect: 2 } as const;
 export type AimVerb = Exclude<keyof typeof AIM, 'none'>;
@@ -131,3 +132,56 @@ function weather(w: World, seas: readonly number[]): Obstacle {
   while (d < WEATHER_DAYS && share(day + d) >= LANDING_SEASON === open) d++;
   return { key: 'weather', value: d, open };
 }
+
+/** How sure a nation can be of another's aim, from how fresh and how close its looks are. */
+export type Confidence = 'high' | 'moderate' | 'low';
+
+/** What one nation can read of another's aim from the forces it has seen gathered around the target; null when it has seen no sign. */
+export interface AimSeen {
+  readonly aim: Aim;
+  readonly troops: number;
+  readonly sailors: number;
+  /** Days since the freshest look at those forces. */
+  readonly age: number;
+  readonly confidence: Confidence;
+}
+
+/** guess: looks this fresh, by patrol, radar or better, make a nation sure; up to a month, fairly sure. */
+const SURE_DAYS = 7, FAIR_DAYS = 30;
+
+/**
+ * Another nation's aim as `watcher` can read it: only through the troops and warships of that nation
+ * it has seen in and around the target, and for a take in the ports in reach of it. A nation whose aim leaves no forces in sight shows no sign.
+ */
+export function aimSeen(w: World, watcher: number, o: number): AimSeen | null {
+  const aim = aimOf(w, o);
+  if (!aim) return null;
+  const g = w.geo, s = w.state;
+  // For a take, the ports in reach of it where a landing would gather count too.
+  const staging = aim.verb === 'take' ? g.regions.filter((r) => r.kind === 'land' && s.holder[r.id] === o && r.ports && distanceKm(g, r.id, aim.at) <= LANDING_KM).map((r) => r.id) : [];
+  let troops = 0, sailors = 0, age = Infinity, how: number = LOOK.none;
+  for (const r of new Set([aim.at, ...around(w, aim.at), ...staging])) {
+    const t = believed(w, watcher, r, o, FORCE.troops), sh = believed(w, watcher, r, o, FORCE.ships);
+    if (t + sh <= 0) continue;
+    troops += t;
+    sailors += sh;
+    const look = lastLook(w, watcher, r);
+    if (s.day - look.day < age) { age = s.day - look.day; how = look.how; }
+  }
+  if (troops + sailors <= 0) return null;
+  const confidence: Confidence = age <= SURE_DAYS && how >= LOOK.watched ? 'high' : age <= FAIR_DAYS ? 'moderate' : 'low';
+  return { aim, troops, sailors, age, confidence };
+}
+
+/**
+ * Land a nation's constitution claims from another, which it fights to take once at war: the PRC
+ * constitution's preamble claims Taiwan, and the ROK (Article 3) and DPRK constitutions each claim the
+ * whole peninsula. Sourced.
+ */
+const CLAIMS: Readonly<Record<string, readonly string[]>> = { CHN: ['TWN'], KOR: ['PRK'], PRK: ['KOR'] };
+
+/** Whether o's constitution claims land e holds as its own. */
+export const claims = (g: Geography, o: number, e: number) => CLAIMS[g.owners[o].iso]?.includes(g.owners[e].iso) ?? false;
+
+/** Whether o claims another's land or another claims o's: both sides of a claim watch each other in peace as well as war. */
+export const inClaim = (g: Geography, o: number) => g.owners.some((_, e) => claims(g, o, e) || claims(g, e, o));
