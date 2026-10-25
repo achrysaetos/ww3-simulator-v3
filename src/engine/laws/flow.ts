@@ -45,12 +45,15 @@ export function flowLaws(g: Geography, s: State, P: Params, sup: ArmySupply, rep
   }
   // Imports: each nation buys what it does not make, plus enough to rebuild its stocks, and the
   // cargo lands at its ports along whichever sea lanes are open.
-  const stockFood = new Float64Array(O), stockEnergy = new Float64Array(O), laneOpenSum = new Float64Array(O), laneCount = new Float64Array(O);
+  const stockFood = new Float64Array(O), stockEnergy = new Float64Array(O), needFood = new Float64Array(O), needEnergy = new Float64Array(O), laneOpenSum = new Float64Array(O), laneCount = new Float64Array(O);
   for (let r = 0; r < g.regions.length; r++) {
     const o = s.holder[r];
     if (o < 0 || g.regions[r].kind !== 'land') continue;
     stockFood[o] += s.amount[cell(r, KIND.food)];
     stockEnergy[o] += s.amount[cell(r, KIND.energy)];
+    // Today's needs, so imports grow with the economy instead of staying at the snapshot's.
+    needFood[o] += people(s, r) + sup.foodAt[r];
+    needEnergy[o] += s.amount[cell(r, KIND.capacity)] * g.energyPerDollar[o] + people(s, r) * g.energyPerPerson[o] + sup.fuelAt[r];
   }
   for (const lane of g.lanes) {
     if (lane.purpose !== 'import') continue;
@@ -65,13 +68,13 @@ export function flowLaws(g: Geography, s: State, P: Params, sup: ArmySupply, rep
     if (o < 0 || g.owners[o].depth !== 'deep' || laneCount[o] === 0) continue;
     const open = report.laneOpen[lane.id];
     const wanted = (k: Kind) => {
-      const need = k === KIND.food ? g.needFood[o] : g.needEnergy[o];
+      const need = k === KIND.food ? needFood[o] : needEnergy[o];
       const home = k === KIND.food ? g.homeFood[o] : g.homeEnergy[o];
       const stock = k === KIND.food ? stockFood[o] : stockEnergy[o];
       const target = need * (k === KIND.food ? g.foodTargetDays[o] : g.energyTargetDays[o]);
       return Math.max(0, need - home + (target - stock) / P.restockDays);
     };
-    const normal = (k: Kind) => Math.max(0, (k === KIND.food ? g.needFood[o] - g.homeFood[o] : g.needEnergy[o] - g.homeEnergy[o])) / laneCount[o];
+    const normal = (k: Kind) => Math.max(0, (k === KIND.food ? needFood[o] - g.homeFood[o] : needEnergy[o] - g.homeEnergy[o])) / laneCount[o];
     for (const k of [KIND.food, KIND.energy] as const) {
       const perLane = laneOpenSum[o] > 0 ? wanted(k) / laneOpenSum[o] : 0;
       // Shippers and their insurers shun a contested lane, so what it can carry shrinks with how open it is.

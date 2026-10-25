@@ -155,8 +155,6 @@ export interface Geography {
   /** Per owner: food and energy produced at home, per day, nationally. */
   readonly homeFood: Float64Array;
   readonly homeEnergy: Float64Array;
-  readonly needFood: Float64Array;
-  readonly needEnergy: Float64Array;
 }
 
 /** Everything that changes. Plain typed arrays so a save, a fork or a fingerprint is a copy. */

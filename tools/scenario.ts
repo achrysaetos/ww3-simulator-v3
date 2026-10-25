@@ -123,7 +123,8 @@ function summary(sim: Sim, iso: string, rep: DayReport, day: number) {
   const foodMet = mine.reduce((a, r) => a + rep.foodMet[r.id] * r.people0, 0) / p0;
   const energyMet = mine.reduce((a, r) => a + rep.energyMet[r.id] * r.output0, 0) / out0;
   const held = mine.filter((r) => s.holder[r.id] === o).length;
-  const needE = g.needEnergy[o], needF = g.needFood[o];
+  // Days of stock at today's needs.
+  const needE = mine.reduce((a, r) => a + s.amount[cell(r.id, KIND.capacity)] * g.energyPerDollar[o] + peopleIn(s, r.id) * g.energyPerPerson[o], 0), needF = people;
   const pad = (x: string | number, n = 9) => String(x).padStart(n);
   return [day, (out / out0).toFixed(2), rep.exportAccess[o].toFixed(2), (energy / needE).toFixed(1), (food / needF).toFixed(1),
     energyMet.toFixed(2), foodMet.toFixed(2), mood.toFixed(3), ((people / p0 - 1) * 100).toFixed(2) + '%', `${held}/${mine.length}`,
