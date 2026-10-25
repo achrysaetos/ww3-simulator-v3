@@ -1,3 +1,4 @@
+import { exportLoss } from '../statecraft';
 import { type Params } from '../rules';
 import { FORCE, FORCE_KINDS, forceCell, type Geography, type State } from '../world';
 import type { DayReport } from '../report';
@@ -54,7 +55,7 @@ export function lanesOpen(g: Geography, s: State, denial: Float64Array, report: 
   for (let o = 0; o < O; o++) {
     let lost = 0;
     for (let b = 0; b < O; b++) if (b !== o && tradeCut(s, O, o, b)) lost += g.tradeShare[o * O + b];
-    report.marketsLost[o] = lost;
+    report.marketsLost[o] = lost = Math.min(1, lost + exportLoss(g, s, o));
     report.exportAccess[o] = (cnt[o] > 0 ? sum[o] / cnt[o] : 1) * (1 - lost);
   }
 }

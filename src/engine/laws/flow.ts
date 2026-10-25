@@ -1,3 +1,4 @@
+import { importCut } from '../statecraft';
 import { type Params } from '../rules';
 import { GOOD, GOODS, KIND, cell, goodKind, peopleIn, seatHolder, type Geography, type State } from '../world';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
@@ -107,9 +108,10 @@ export function flowLaws(g: Geography, s: State, P: Params, sup: ArmySupply, day
         if (share <= 0 || openSum[i] <= 0 || want[i] === 0) continue;
         const landing = k === GOOD.gas ? terminals[l] : 1, through = open * landing;
         const dir = want[i] > 0 ? 1 : -1;
-        const rate = through * Math.min((Math.abs(want[i]) * share) / openSum[i], gd.lane0[i] * share * P.laneHeadroom * through) * (dir < 0 ? 1 - report.marketsLost[o] : 1);
+        const banned = dir > 0 ? importCut(g, s, o, k) : 0;
+        const rate = through * Math.min((Math.abs(want[i]) * share) / openSum[i], gd.lane0[i] * share * P.laneHeadroom * through) * (dir < 0 ? 1 - report.marketsLost[o] : 1 - banned);
         if (!(rate > 0)) continue;
-        const limit = landing < Math.min(open, 0.999) ? packLimit(LIMIT.site, worstIn(g, s, lane.to, 'terminal'))
+        const limit = banned > 0.001 ? packLimit(LIMIT.ban, i) : landing < Math.min(open, 0.999) ? packLimit(LIMIT.site, worstIn(g, s, lane.to, 'terminal'))
           : open < 0.999 ? packLimit(LIMIT.lane, l) : packLimit(LIMIT.stock, o);
         planned.push(l, k, dir, rate, limit);
         if (dir < 0) exportDraw[lane.to * G + k] += rate;

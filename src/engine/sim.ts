@@ -1,5 +1,6 @@
 // The public face of the engine. The map, the harness and tests use this and nothing deeper.
 
+import { BANS } from './statecraft';
 import { defaultParams, type Params } from './rules';
 import { parseWorld, type RawSites, type RawWorld } from './snapshot';
 import { createCauses, type Causes } from './reactions';
@@ -124,6 +125,8 @@ function malformed(w: World, order: Order): string | null {
     case 'blockade': return place(act.from) && place(act.coast) ? (act.share === undefined || Number.isFinite(act.share) ? null : 'no share given') : 'no such place';
     case 'hold': return place(act.at) ? null : 'no such place';
     case 'peace': case 'trade': return nation(act.with) ? null : 'no such nation';
+    case 'ban': return nation(act.with) ? (Number.isInteger(act.good) && act.good >= 0 && act.good < BANS ? null : 'no such good') : 'no such nation';
+    case 'aid': return nation(act.to) ? (Number.isFinite(act.usd) && act.usd > 0 ? null : 'not a usable amount') : 'no such nation';
     case 'enter':
       if (!nation(act.against) || (act.beside !== undefined && !nation(act.beside))) return 'no such nation';
       return act.level === COMMIT.limited || act.level === COMMIT.full ? null : 'no such commitment';
