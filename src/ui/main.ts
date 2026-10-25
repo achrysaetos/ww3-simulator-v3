@@ -32,6 +32,8 @@ import { downloadSave, pickSave, readAutosave, writeAutosave } from './saves';
 
 /** Kilometres per world unit: the projection keeps a degree of latitude as one unit. */
 const KM_PER_UNIT = 111;
+/** Milliseconds of each frame the clock may spend running days; at least one day runs when one is due. */
+const SIM_BUDGET_MS = 8;
 
 async function boot() {
   const [world, goods, geo, listed, pop] = await Promise.all([
@@ -608,12 +610,18 @@ class Game {
     this.t += dt * motionRate(this.speed);
     this.real += dt;
     if (this.speed > 0) {
-      this.carry += dt * this.speed;
-      let n = Math.floor(this.carry);
-      if (n > 0) {
-        this.carry -= n;
-        n = Math.min(n, 5);
-        for (const rep of this.sim.advance(n)) this.notice(rep);
+      // Days run one at a time while they fit the frame's budget, so a slow day lowers the clock's
+      // pace instead of the frame rate. Days left over wait for the next frame, a quarter second at most.
+      const speed = this.speed;
+      this.carry = Math.min(this.carry + dt * speed, Math.max(1, speed * 0.25));
+      let ran = 0;
+      while (this.carry >= 1 && this.speed === speed && (ran === 0 || performance.now() - t0 < SIM_BUDGET_MS)) {
+        this.carry -= 1;
+        ran++;
+        for (const rep of this.sim.advance(1)) this.notice(rep);
+      }
+      if (this.speed !== speed) this.carry %= 1;
+      if (ran > 0) {
         this.advanced();
         this.seen = sight(this.sim.world, this.sim.player);
         this.dirty = true;
@@ -820,7 +828,7 @@ class Game {
     const [x0, y0, x1, y1] = this.viewBox();
     this.syncWorks();
     this.shown = placesShown(this.places, { k: this.k, tx: this.tx, ty: this.ty, w: innerWidth, h: innerHeight });
-    this.convoys = this.trips.update(this.sim, this.seen, this.carry, 1 / this.k);
+    this.convoys = this.trips.update(this.sim, this.seen, this.carry % 1, 1 / this.k);
     this.groups = groupForces(w, this.sim.player, this.seen, this.shapes.centre, { k: this.k, tx: this.tx, ty: this.ty }, this.anchors, this.convoys);
     const u = this.pickUnit;
     const selGroup = u ? this.groups.find((gr) => gr.owner === u.owner && gr.arm === u.arm && gr.regions.some((r) => u.regions.includes(r))) : null;
