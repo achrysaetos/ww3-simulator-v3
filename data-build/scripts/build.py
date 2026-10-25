@@ -19,6 +19,8 @@ from shapely.geometry import LineString, box, mapping
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
+import sites
+
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / "cache"
 OUT = ROOT / "out"
@@ -757,6 +759,7 @@ def main() -> None:
         for i in idx:
             pop[i] = pop_raw[i] / ps * pop_total
             gdp[i] = gdp_raw[i] / gs * gdp_total if gs > 0 else pop[i] / pop_total * gdp_total
+    sites.build(wgs)
     port_counts = ports(regions)
     link_rows = links(regions)
     energy = energy_facts()
