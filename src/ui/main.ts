@@ -64,6 +64,9 @@ class Game {
   /** The slow layers (land, people, rail), redrawn only when the view or the world changes. */
   private readonly base = document.createElement('canvas');
   private readonly bctx = this.base.getContext('2d')!;
+  /** The sea and the soft coastline, which change only with the view: stroking every coast was most of a frame zoomed out. */
+  private readonly coast = document.createElement('canvas');
+  private coastView = '';
   /** Seconds of motion: ships sail and columns march with the clock, a little faster as it runs faster, and stand still while it is paused. */
   private t = 0;
   /** Real seconds, for what answers the pointer (the drag line) whatever the clock does. */
@@ -711,16 +714,10 @@ class Game {
     seasonEl.textContent = season.text;
     seasonEl.title = season.title;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.fillStyle = SEA;
-    ctx.fillRect(0, 0, this.base.width, this.base.height);
+    ctx.drawImage(this.coastLayer(), 0, 0);
     ctx.setTransform(this.k * dpr, 0, 0, this.k * dpr, this.tx * dpr, this.ty * dpr);
     const px = 1 / this.k;
     const rep = this.sim.report();
-    // A soft coastline: every land outline stroked wide in shallow-water blue, then the land filled over it.
-    ctx.lineJoin = 'round';
-    ctx.lineWidth = 4 * px;
-    ctx.strokeStyle = COAST;
-    for (const r of g.regions) if (r.kind !== 'sea') ctx.stroke(this.shapes.paths[r.id]);
     for (const r of g.regions) {
       if (r.kind === 'sea') continue;
       ctx.fillStyle = regionFill(w, rep, this.sim.player, r.id);
@@ -748,6 +745,25 @@ class Game {
       ctx.strokeStyle = 'rgba(29,111,224,0.8)';
       ctx.stroke(this.shapes.paths[this.selected]);
     }
+  }
+
+  /** The sea with a soft coastline, every land outline stroked wide in shallow-water blue for the land to be filled over. */
+  private coastLayer(): HTMLCanvasElement {
+    const dpr = devicePixelRatio, c = this.coast;
+    const view = `${this.base.width}x${this.base.height} ${dpr} ${this.k} ${this.tx} ${this.ty}`;
+    if (view === this.coastView) return c;
+    this.coastView = view;
+    c.width = this.base.width;
+    c.height = this.base.height;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = SEA;
+    ctx.fillRect(0, 0, c.width, c.height);
+    ctx.setTransform(this.k * dpr, 0, 0, this.k * dpr, this.tx * dpr, this.ty * dpr);
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 4 / this.k;
+    ctx.strokeStyle = COAST;
+    for (const r of this.sim.world.geo.regions) if (r.kind !== 'sea') ctx.stroke(this.shapes.paths[r.id]);
+    return c;
   }
 
   /** What the selection lets you do, drawn on the map: an air wing's reach, an army's next day of march. */
