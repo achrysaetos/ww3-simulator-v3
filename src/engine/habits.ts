@@ -1,11 +1,12 @@
-// How nations carry on by themselves where no player steps in. Habits read only what the nation
-// can see, estimate what it cannot count, and return the same orders the player gives. They keep
-// the peace: nothing here starts a war. At war, a nation pulls reserves toward threatened ground,
-// retakes its own land when the odds are good, sends its fleet against a blockade it can beat, and
-// puts its budget on a war footing. It offers or accepts peace on current lines when the war can
-// gain it nothing or is going badly. Peace is never made on the player's behalf, but a government
-// that has just fallen offers every enemy peace, the player's included: the will outlives its
-// governments, not their first acts. At peace, a nation arms a partner that is at war.
+// How nations carry on by themselves where no player steps in. Habits read foreign forces only
+// from the nation's picture (knowledge.ts), as last seen and rounded, and return the same orders
+// the player gives. They keep the peace: nothing here starts a war. At war, a nation pulls reserves
+// toward threatened ground, retakes its own land when the odds are good, sends its fleet against a
+// blockade it can beat, and puts its budget on a war footing. It offers or accepts peace on current
+// lines when the war can gain it nothing or is going badly. Peace is never made on the player's
+// behalf, but a government that has just fallen offers every enemy peace, the player's included:
+// the will outlives its governments, not their first acts. At peace, a nation arms a partner that
+// is at war.
 //
 // Entering someone else's war starts none, so habits may do it, and every AI nation decides it by
 // the same rule (enterWars). Treaty allies are already in: an attack on a nation is war with its

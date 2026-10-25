@@ -23,14 +23,14 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const foreign = await game(() => window.game.panelText());
   log('foreign panel:', foreign.replace(/\n/g, ' | '));
   assert(/Taipei|Taiwan/.test(foreign) && !/back the government/.test(foreign), 'foreign place hides inner state');
-  assert(!/Equipment/.test(foreign), 'foreign forces show no equipment');
+  assert(!/Equipment\s*\|?\s*\d/.test(foreign), 'foreign equipment shows only as a rough count');
   await shot('foreign');
   // Clicking Taipei lands on Taiwan's army chip: its panel gives the count China can see.
   const rough = foreign.match(/(?:Taiwan forces\s+about |~)([\d.]+)(k|m)\s*\|?\s*troops/);
   assert(rough && /^[1-9]0*$/.test(rough[1]), 'China sees Taiwan\'s troops from orbit, to one significant figure');
   await page.selectOption('#who', { label: 'Play Taiwan' });
   await game(() => window.game.select('Chengdu'));
-  const blind = await game(() => window.game.panelText());
-  log('Taiwan on Chengdu:', blind.replace(/\n/g, ' | '));
-  assert(/Chengdu/.test(blind) && !/China forces/.test(blind), 'Taiwan, with no imaging satellites, cannot see the forces inland in China');
+  const shared = await game(() => window.game.panelText());
+  log('Taiwan on Chengdu:', shared.replace(/\n/g, ' | '));
+  assert(/China forces\s+about/.test(shared) && /Last look\s+seen .* from orbit/.test(shared), 'Taiwan, with no satellites of its own, sees inland China roughly through US imagery');
 };
