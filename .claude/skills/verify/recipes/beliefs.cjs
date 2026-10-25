@@ -5,7 +5,9 @@
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   const openTaipei = async () => {
-    await game(() => window.game.zoomTo('Taipei', 60));
+    // Pause first: columns sailing past would otherwise cross the open ground before the click lands.
+    await page.click('#bar button[data-speed="0"]');
+    await game(() => window.game.zoomTo('Taipei', 120));
     await page.waitForTimeout(100);
     await mouse.click(await game(() => window.game.groundPoint('Taipei')));
     return game(() => window.game.panelText());
