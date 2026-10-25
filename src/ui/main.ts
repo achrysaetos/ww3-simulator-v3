@@ -7,7 +7,7 @@ import sitesUrl from '../../data-build/out/sites.json?url';
 import popgridUrl from '../../data-build/out/popgrid.json?url';
 import { createSim, type Sim } from '../engine/sim';
 import type { RawWorld } from '../engine/snapshot';
-import { FORCE, SETTING, STANCE, forceCell, type World } from '../engine/world';
+import { COMMIT, FORCE, SETTING, STANCE, forceCell, type World } from '../engine/world';
 import { condition } from '../engine/sites';
 import { SIGHT, sight } from '../engine/knowledge';
 import type { DayReport } from '../engine/report';
@@ -80,6 +80,8 @@ class Game {
   private offersSeen = new Uint8Array(0);
   /** The player's stance toward each nation, and whether each trades with the player, as last told. */
   private stanceSeen = new Int8Array(0);
+  /** How far each nation at war with the player has committed to it, as last told. */
+  private commitSeen = new Int8Array(0);
   private cutSeen = new Uint8Array(0);
 
   constructor(private readonly sim: Sim, geometry: Geometry, private readonly raw: RawWorld, private readonly sites: RawSites, pop: PopGrid) {
@@ -266,6 +268,7 @@ class Game {
   private syncRelations() {
     const s = this.sim.world.state, p = this.sim.player, O = this.sim.world.geo.owners.length;
     this.stanceSeen = p < 0 ? new Int8Array(0) : s.stance.slice(p * O, p * O + O);
+    this.commitSeen = p < 0 ? new Int8Array(0) : Int8Array.from({ length: O }, (_, b) => s.commit[b * O + p]);
     this.cutSeen = p < 0 ? new Uint8Array(0) : Uint8Array.from({ length: O }, (_, b) => s.embargo[b * O + p]);
     this.offersSeen = p < 0 ? new Uint8Array(0) : Uint8Array.from({ length: O }, (_, b) => s.offers[b * O + p]);
   }
@@ -506,9 +509,17 @@ class Game {
           if (this.speed > 1) this.setSpeed(1);
         }
         const name = g.owners[b].name, stance = s.stance[p * O + b], cut = s.embargo[b * O + p];
+        const commit = s.commit[b * O + p];
         if (b !== p && stance !== this.stanceSeen[b]) {
-          if (stance === STANCE.war) this.toast(`${name} is at war with you.`);
+          // A nation that entered a war already under way started neither side of it.
+          const entered = !s.started[b * O + p] && !s.started[p * O + b];
+          if (stance === STANCE.war && entered) this.toast(`${name} enters the war against you${commit === COMMIT.limited ? ', with air strikes from its bases' : ''}.`);
+          else if (stance === STANCE.war) this.toast(`${name} is at war with you.`);
+          else if (stance === STANCE.ally && this.stanceSeen[b] === STANCE.peace) this.toast(`${name} enters the war beside you, as your ally.`);
           else if (this.stanceSeen[b] === STANCE.war) this.toast(`Peace with ${name}.`);
+          if (this.speed > 1) this.setSpeed(1);
+        } else if (b !== p && stance === STANCE.war && commit > this.commitSeen[b]) {
+          this.toast(`${name} now fights you in full.`);
           if (this.speed > 1) this.setSpeed(1);
         }
         if (b !== p && cut !== this.cutSeen[b]) {
