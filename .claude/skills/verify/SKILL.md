@@ -49,6 +49,7 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/region-panel.cjs`
 - `recipes/drag-order.cjs`
 - `recipes/clock.cjs`
+- `recipes/season.cjs`
 - `recipes/peace.cjs`
 - `recipes/trade.cjs`
 - `recipes/entry.cjs`

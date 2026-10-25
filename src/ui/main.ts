@@ -18,7 +18,7 @@ import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { ARMS, ARM_FORCE, anchorsFor, drawBadges, groupForces, type Anchors, type BadgeArm, type Group } from './badges';
 import { buildDots, drawDots, type Dots } from './dots';
 import { COAST, OWNER_INK, SEA, pointAt, buildRail, buildShipping, drawLabels, drawOrders, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
-import { baseMilitary, dateOf, lanesAt, panelHtml, placeHtml, unitHtml, type UnitPick } from './panel';
+import { baseMilitary, dateOf, lanesAt, panelHtml, placeHtml, seasonOf, unitHtml, type UnitPick } from './panel';
 import { buildPlaces, placesShown, type Place } from './places';
 import { loadPopGrid, loadSites, type PopGrid, type RawSites } from './sites';
 import { Flashes, Trips, motionRate, type Convoy } from './motion';
@@ -603,6 +603,9 @@ class Game {
     const ctx = this.bctx, w = this.sim.world, g = w.geo, s = w.state;
     const dpr = devicePixelRatio;
     document.getElementById('date')!.textContent = dateOf(this.sim.world.state.day);
+    const season = seasonOf(this.sim.world.state.day, g.owners[this.sim.player]?.iso ?? ''), seasonEl = document.getElementById('season')!;
+    seasonEl.textContent = season.text;
+    seasonEl.title = season.title;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = SEA;
     ctx.fillRect(0, 0, this.base.width, this.base.height);

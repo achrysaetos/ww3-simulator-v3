@@ -29,6 +29,7 @@ This directory is the maintained source for verifying what a player can do on th
 - [People dots](./people-dots.md) covers the dots that show where civilians live, and how they thin out where people die, flee or are called up.
 - [Drag orders](./drag-order.md) covers dragging forces to move or take, the verb ring for momentous takes, toasts, and the order playing out.
 - [Clock](./clock.md) covers the speed buttons, the space key and pausing.
+- [Season](./season.md) covers the season at sea beside the date: heavy seas, typhoons, summer rains or a crossing window.
 - [Blockade](./blockade.md) covers dragging a fleet onto a foreign coast and the closing of its sea lanes.
 - [Goods](./goods.md) covers goods as days left and prices in the region panel, munitions in the nation section, LNG terminals, and a blockade running a nation's gas dry.
 - [Air strikes](./strike.md) covers air wings striking forces or industry every day, and AI air support.
