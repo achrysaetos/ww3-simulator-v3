@@ -10,6 +10,8 @@ export interface Geometry { features: Feature[]; borders: Border[] }
 export interface Shapes {
   readonly paths: Path2D[];
   readonly centre: [number, number][];
+  /** Per region: its bounding box in world coordinates, [x0, y0, x1, y1]. */
+  readonly bounds: [number, number, number, number][];
   readonly borders: { link: number; path: Path2D }[];
 }
 
@@ -18,18 +20,21 @@ export const project = (lon: number, lat: number): [number, number] => [(lon - L
 
 export function buildShapes(g: Geography, geometry: Geometry): Shapes {
   const paths: Path2D[] = [], centre: [number, number][] = [], borders: Shapes['borders'] = [];
+  const bounds: Shapes['bounds'] = [];
   for (const r of g.regions) {
     paths[r.id] = new Path2D();
     centre[r.id] = project(r.lon, r.lat);
+    bounds[r.id] = [Infinity, Infinity, -Infinity, -Infinity];
   }
-  const trace = (p: Path2D, line: number[][]) => line.forEach(([lon, lat], i) => {
+  const trace = (p: Path2D, line: number[][], box?: [number, number, number, number]) => line.forEach(([lon, lat], i) => {
     const [x, y] = project(lon, lat);
+    if (box) { box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y); }
     if (i === 0) p.moveTo(x, y); else p.lineTo(x, y);
   });
   for (const f of geometry.features) {
     const polys = (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates) as number[][][][];
     for (const poly of polys) for (const ring of poly) {
-      trace(paths[f.id], ring);
+      trace(paths[f.id], ring, bounds[f.id]);
       paths[f.id].closePath();
     }
   }
@@ -38,7 +43,7 @@ export function buildShapes(g: Geography, geometry: Geometry): Shapes {
     for (const line of lineStrings(b.geometry)) trace(p, line);
     borders.push({ link: b.link, path: p });
   }
-  return { paths, centre, borders };
+  return { paths, centre, bounds, borders };
 }
 
 function lineStrings(geom: { type: string; coordinates: unknown }): number[][][] {

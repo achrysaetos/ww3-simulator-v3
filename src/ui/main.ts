@@ -11,6 +11,7 @@ import type { DayReport } from '../engine/report';
 import type { Act, Arm, Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { ARMS, ARM_FORCE, drawBadges, groupForces, type Group } from './badges';
+import { buildDots, drawDots, type Dots } from './dots';
 import { SEA, drawIntents, drawLabels, drawWar, regionFill } from './paint';
 import { baseMilitary, dateOf, panelHtml } from './panel';
 
@@ -30,7 +31,10 @@ class Game {
   private readonly canvas = document.getElementById('map') as HTMLCanvasElement;
   private readonly ctx = this.canvas.getContext('2d')!;
   private readonly shapes: Shapes;
+  private readonly dots: Dots;
   private k = 1;
+  /** The scale that frames the whole map, the yardstick for zoom. */
+  private fitK = 1;
   private tx = 0;
   private ty = 0;
   private speed = 0;
@@ -51,6 +55,7 @@ class Game {
 
   constructor(private readonly sim: Sim, geometry: Geometry, private readonly raw: RawWorld) {
     this.shapes = buildShapes(sim.world.geo, geometry);
+    this.dots = buildDots(sim.world, this.shapes);
     this.seen = sight(sim.world, sim.player);
     this.fit();
     this.wire();
@@ -66,7 +71,7 @@ class Game {
     this.canvas.height = h * devicePixelRatio;
     // Frame East Asia: about 100E to 146E, 18N to 48N.
     const [x0, y0] = project(100, 48), [x1, y1] = project(146, 18);
-    this.k = Math.min(w / (x1 - x0), h / (y1 - y0));
+    this.k = this.fitK = Math.min(w / (x1 - x0), h / (y1 - y0));
     this.tx = (w - (x1 - x0) * this.k) / 2 - x0 * this.k;
     this.ty = (h - (y1 - y0) * this.k) / 2 - y0 * this.k;
     this.dirty = true;
@@ -433,6 +438,8 @@ class Game {
       if (s.holder[l.a] !== s.holder[l.b]) ctx.stroke(b.path);
     }
 
+    // About one dot per few screen pixels of land: a quarter of a million people each at the starting view.
+    drawDots(ctx, w, this.dots, 2 * px, 250_000 * (this.fitK / this.k) ** 2);
     drawWar(ctx, this.sim, rep, this.seen, this.shapes.centre, px);
     drawIntents(ctx, this.sim, this.seen, this.shapes.centre, px);
     this.groups = groupForces(w, this.sim.player, this.seen, this.shapes.centre, { k: this.k, tx: this.tx, ty: this.ty });
