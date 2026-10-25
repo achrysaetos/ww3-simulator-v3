@@ -2,6 +2,7 @@ import { type Params } from '../rules';
 import { FORCE, forceCell, type Geography, type State } from '../world';
 import type { DayReport } from '../report';
 import { atWar, friendly, tradeCut } from './shared';
+import { regionShare } from '../sites';
 
 /**
  * Per (sea zone, owner): the share of shipping to that owner a hostile navy denies there.
@@ -34,15 +35,16 @@ export function navalDenial(g: Geography, s: State, P: Params): Float64Array {
 }
 
 /**
- * Destination owner of a lane's cargo is the holder of the port it ends at. A nation's exports
- * reach market along its open lanes, less what nations it no longer trades with used to buy.
+ * Destination owner of a lane's cargo is the holder of the port it ends at. A lane carries what
+ * hostile navies along it and damage to the ports at its ends leave open. A nation's exports reach
+ * market along its open lanes, less what nations it no longer trades with used to buy.
  */
 export function lanesOpen(g: Geography, s: State, denial: Float64Array, report: DayReport) {
-  const O = g.owners.length;
+  const O = g.owners.length, R = g.regions.length;
   const sum = new Float64Array(O), cnt = new Float64Array(O);
   for (const lane of g.lanes) {
     const o = s.holder[lane.to];
-    let open = 1;
+    let open = regionShare(g, s, lane.to, 'port') * (lane.from < R ? regionShare(g, s, lane.from, 'port') : 1);
     if (o >= 0) for (const z of lane.via) open *= 1 - denial[z * O + o];
     report.laneOpen[lane.id] = open;
     if (lane.purpose === 'import' && o >= 0) { sum[o] += open; cnt[o]++; }

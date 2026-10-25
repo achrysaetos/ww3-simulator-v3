@@ -105,6 +105,15 @@ export const PARAM_DEFS = {
   strikeKill: p(0.01, 'guess', 'share of a place\'s people killed for each whole of its normal capacity strikes wreck; below the firebombing of Tokyo in March 1945 (about 1.4% killed for 40% burnt), since modern strikes are aimed and cities warned'),
   strikeFloor: p(0.3, 'guess', 'share of a region\'s normal output capacity too dispersed for air strikes to reach'),
   airDefence: p(0.03, 'guess', 'share of the smaller air force lost per day where one strikes and the other defends'),
+
+  // Infrastructure (sites.ts)
+  powerDependence: p(0.8, 'guess', 'share of output lost for each share of its supply network\'s generating capacity lost; standby generators and rationing to essential users carry the rest'),
+  oilShare: p(0.3, 'guess', 'share of every nation\'s energy that is oil and must pass through a refinery, home-made or imported; near 40% for Japan, Korea and Taiwan and under 20% for China in IEA balances'),
+  sortieBase: p(1, 'guess', 'share of an air wing\'s sorties that need its region\'s air bases: a wing whose bases are wrecked does not fly from that region'),
+  planesOnGround: p(0.15, 'guess', 'share of the planes at an air base destroyed on the ground for each whole of the base wrecked; Israel caught most of Egypt\'s air force on the ground in 1967, hardened shelters now protect most'),
+  navalBaseNeed: p(0.5, 'guess', 'share of its readiness a navy loses when all its naval bases are wrecked: docks, fuel, munitions and crew rest are there'),
+  siteHardness: p(1000, 'guess', 'strike damage that wrecks a whole site: every Chinese air wing in range wrecks Taiwan\'s largest power plant in about three days through Taiwan\'s air defence, one large wing in about six weeks'),
+  repairPerDay: p(0.006, 'guess', 'share of a wrecked site restored per day while its nation holds it; about five months from wrecked to whole, as Ukraine\'s grid repairs took'),
 } satisfies Record<string, ParamDef>;
 
 export type ParamName = keyof typeof PARAM_DEFS;

@@ -8,6 +8,7 @@ import { createScratch, step, type StepScratch } from './step';
 import { issue, type Intent, type Issued, type Order } from './orders';
 import { decide } from './habits';
 import { distanceKm } from './laws/shared';
+import { kmToPoint } from './sites';
 import { SETTINGS, cellCount, cloneState, fingerprint, type World } from './world';
 
 export interface Sim {
@@ -72,7 +73,10 @@ export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {})
 /** A strike beyond the air wings' range is refused before it can declare a war it could not wage. */
 function outOfReach(w: World, P: Params, order: Order): string | null {
   const act = order.act;
-  return act.verb === 'strike' && distanceKm(w.geo, act.from, act.to) > P.airRangeKm ? 'the target is out of range of that air base' : null;
+  if (act.verb !== 'strike') return null;
+  const site = act.site === undefined ? null : w.geo.sites[act.site];
+  const km = site ? kmToPoint(w.geo, act.from, site.lon, site.lat) : distanceKm(w.geo, act.from, act.to);
+  return km > P.airRangeKm ? 'the target is out of range of that air base' : null;
 }
 
 /** Orders come from outside the engine; below this point their places, nations and amounts are trusted. */
@@ -84,7 +88,10 @@ function malformed(w: World, order: Order): string | null {
   switch (act.verb) {
     case 'move': case 'take': case 'give':
       return place(act.from) && place(act.to) ? (Number.isFinite(act.share) ? null : 'no share given') : 'no such place';
-    case 'strike': return place(act.from) && place(act.to) ? null : 'no such place';
+    case 'strike':
+      if (!place(act.from) || !place(act.to)) return 'no such place';
+      if (act.site === undefined) return null;
+      return Number.isInteger(act.site) && act.site >= 0 && act.site < w.geo.sites.length ? (w.geo.sites[act.site].region === act.to ? null : 'that site is not in that place') : 'no such site';
     case 'blockade': return place(act.from) && place(act.coast) ? null : 'no such place';
     case 'hold': return place(act.at) ? null : 'no such place';
     case 'peace': case 'trade': return nation(act.with) ? null : 'no such nation';

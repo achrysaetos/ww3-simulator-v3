@@ -3,6 +3,7 @@ import { FORCE, KIND, cell, equipCell, forceCell, type Geography, type State } f
 import { EQUIP_LIST, KIT } from '../kit';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import { enemyForcesAt, friendly } from './shared';
+import { effectivePorts } from '../sites';
 
 /**
  * Where each nation's forces in each region get their food and fuel today, and how much of it they got.
@@ -43,7 +44,7 @@ function sourceOf(g: Geography, s: State, r: number, o: number): number {
     const link = g.links[g.adjLink[k]];
     const x = link.a === r ? link.b : link.a;
     // Over land from the friendly region behind the front; from the sea, only into a port.
-    const reach = g.regions[r].kind === 'sea' ? link.kind === 'coast' && g.regions[x].ports > 0 : link.kind === 'land';
+    const reach = g.regions[r].kind === 'sea' ? link.kind === 'coast' && effectivePorts(g, s, x) > 0 : link.kind === 'land';
     if (!reach || !ours(x)) continue;
     const fuel = s.amount[cell(x, KIND.energy)];
     if (fuel > most) { most = fuel; best = x; }

@@ -26,6 +26,8 @@ export const LIMIT = {
   reserves: 20, // index: owner calling up its reservists as fast as it can
   army: 21, // index: owner whose forces draw their food and fuel here
   arms: 22, // index: owner whose arms works are making all they can
+  site: 23, // index: site whose damage binds
+  crews: 24, // index: owner repairing a site as fast as its crews can
 } as const;
 export type LimitKind = (typeof LIMIT)[keyof typeof LIMIT];
 export const packLimit = (kind: LimitKind, index: number) => {
@@ -39,13 +41,13 @@ export const LAW = {
   market: 5, homes: 6, import: 7,
   people: 8, trend: 9, mood: 10,
   move: 11, battle: 12, strike: 13,
-  uprising: 14, flight: 15, rebuild: 16, build: 17, interest: 18, callUp: 19, supply: 20, equip: 21,
+  uprising: 14, flight: 15, rebuild: 16, build: 17, interest: 18, callUp: 19, supply: 20, equip: 21, repair: 22,
 } as const;
 export type Law = (typeof LAW)[keyof typeof LAW];
 export const LAW_NAMES = ['production', 'farming', 'energy production', 'eating', 'government spending',
   'supply network', 'household use', 'imports', 'births, deaths and growing older', 'growth trend', 'public mood',
   'movement', 'battle', 'air strikes', 'uprising', 'people fleeing', 'rebuilding',
-  'raising forces', 'interest on debt', 'calling up reservists', 'army supply', 'making equipment'] as const;
+  'raising forces', 'interest on debt', 'calling up reservists', 'army supply', 'making equipment', 'repairs'] as const;
 
 /** Cells that may go negative: a treasury below zero is debt. */
 const mayGoNegative = (g: Geography, c: number) => c < g.regions.length * KINDS + g.owners.length * KINDS && c % KINDS === KIND.money;
