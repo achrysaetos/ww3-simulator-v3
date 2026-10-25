@@ -79,7 +79,7 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
     }
     for (let k = 0; k < G; k++) {
       const c = CARRIER_OF[k], met = prev.met[r * G + k];
-      const f = 1 - DEPENDENCE[k] * (1 - (c ? servedOutput(c, met * needShare(c, exportsLost), met, exportsLost, goodRationed(g, prev, r, k)) : met));
+      const f = c ? servedOutput(c, met * needShare(c, exportsLost), met, exportsLost, goodRationed(g, prev, r, k)) : 1 - DEPENDENCE[k] * (1 - met);
       if (f >= supply) continue;
       supply = f;
       if (f < worst) { worst = f; limit = packLimit(LIMIT.input, cell(r, goodKind(k))); }

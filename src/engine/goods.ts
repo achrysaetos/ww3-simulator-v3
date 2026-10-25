@@ -15,7 +15,7 @@
 import {
   GOOD, GOODS, MUNITIONS, type Fact, type GoodsGeo, type Label, type Lane, type Owner, type Site,
 } from './world';
-import { homeUse } from './users';
+import { dependence, homeUse } from './users';
 
 const fact = (value: number, unit: string, label: Label, source: string): Fact => ({ value, unit, label, source });
 
@@ -52,21 +52,21 @@ export const GOOD_DEFS: readonly GoodDef[] = [
   },
   {
     key: 'refinedFuel', name: 'Fuel', priceUnit: 'US$/bbl',
-    dependence: fact(0.5, 'share', 'guess', 'road freight, farm machinery, fishing, aviation and petrochemicals stop without it; the 1973 embargo cut Japan\'s oil supply about 15% and its industrial output fell about 20% within a year'),
+    dependence: dependence('fuel'),
     homeShare: homeUse('fuel'),
     powerShare: fact(0.03, 'share', 'guess', 'little oil is burnt for power outside Japan\'s peaking plants'), plantFuels: ['oil'],
     basket: fact(0.3, 'weight', 'guess', 'petrol and heating fuel in household budgets, weighted up for how loudly a fuel price shock is felt'),
   },
   {
     key: 'gas', name: 'Gas', priceUnit: 'US$/t',
-    dependence: fact(0.2, 'share', 'guess', 'industrial heat and chemical feedstock, beyond what gas plants supply to the grid'),
+    dependence: dependence('gas'),
     homeShare: homeUse('gas'),
     powerShare: fact(0.5, 'share', 'guess', 'Taiwan burns about 80% of its gas for power, Japan about 65%, Korea about 45% and China about 20% (IEA balances)'), plantFuels: ['gas'],
     basket: fact(0.15, 'weight', 'guess', 'household gas bills'),
   },
   {
     key: 'coal', name: 'Coal', priceUnit: 'US$/t',
-    dependence: fact(0.2, 'share', 'guess', 'steel, cement and chemicals use the coal power plants do not'),
+    dependence: dependence('coal'),
     homeShare: homeUse('coal'),
     powerShare: fact(0.6, 'share', 'guess', 'China and Japan burn about 55 to 60% of their coal for power, Taiwan and Korea more (IEA balances)'), plantFuels: ['coal'],
     basket: fact(0, 'weight', 'guess', 'households feel coal through electricity, whose price is not modelled'),
