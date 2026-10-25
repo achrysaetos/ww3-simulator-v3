@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
 import { throughput } from '../src/engine/laws/contest';
-import { SITE_KINDS, kmToPoint } from '../src/engine/sites';
+import { SITE_KINDS, kmToPoint, restOf, siteOf, sizeIn } from '../src/engine/sites';
+import { allSites } from '../src/engine/snapshot';
 import { why, whyOutput } from '../src/engine/why';
 import { FORCE, GOOD, GOODS, KIND, cell, forceCell, seatHolder, siteCell, type SiteKind } from '../src/engine/world';
 import type { Params } from '../src/engine/rules';
@@ -21,6 +22,27 @@ function world(params: Partial<Params> = {}) {
     condition: (id: number) => s.amount[siteCell(g, id)],
   };
 }
+
+describe('the real sites', () => {
+  it('name the biggest of each kind in each province and fold the rest into their region, keeping its capacity', () => {
+    const { g, s } = world();
+    const whole = new Map<string, number>();
+    let real = 0;
+    for (const x of allSites(sites, raw.goods).sites) {
+      const what = siteOf(x);
+      if (!what || g.regions[x.region]?.kind !== 'land' || !(what.size > 0)) continue;
+      real++;
+      whole.set(`${x.region} ${what.kind}`, (whole.get(`${x.region} ${what.kind}`) ?? 0) + what.size);
+    }
+    const named = g.sites.filter((x) => x.index >= 0).length;
+    expect(named).toBeLessThan(real / 4);
+    expect(g.sites.some((x) => x.name === 'Kadena Air Base')).toBe(true);
+    for (const [key, size] of whole) {
+      const [r, kind] = key.split(' ');
+      expect(sizeIn(g, s, Number(r), kind as SiteKind)).toBeCloseTo(size, 6);
+    }
+  });
+});
 
 /** Every Chinese air base within range of a site strikes it. */
 function strikeFromEverywhere(w: ReturnType<typeof world>, siteId: number) {
@@ -100,7 +122,7 @@ describe('air bases', () => {
   it('launch the sorties: a wing whose bases are wrecked does no damage', () => {
     const hit = world(), control = world();
     const target = hit.region('Taichung');
-    const base = hit.g.regions.filter((r) => hit.s.holder[r.id] === hit.chn && kmToPoint(hit.g, r.id, r.lon, r.lat) >= 0 && hit.g.siteStart[r.id + 1] > hit.g.siteStart[r.id])
+    const base = hit.g.regions.filter((r) => hit.s.holder[r.id] === hit.chn && restOf(hit.g, r.id, 'airbase') === 0 && hit.s.amount[forceCell(hit.g, r.id, hit.chn, FORCE.planes)] > 0 && hit.g.sites.some((x) => x.region === r.id && x.kind === 'airbase'))
       .filter((r) => kmToPoint(hit.g, r.id, hit.g.regions[target].lon, hit.g.regions[target].lat) <= hit.sim.params.airRangeKm)
       .sort((a, b) => hit.s.amount[forceCell(hit.g, b.id, hit.chn, FORCE.planes)] - hit.s.amount[forceCell(hit.g, a.id, hit.chn, FORCE.planes)])[0].id;
     for (const id of hit.g.sites.filter((x) => x.region === base && x.kind === 'airbase').map((x) => x.id)) hit.wreck(id);
@@ -145,7 +167,7 @@ describe('a strike order on a site', () => {
     const order = (act: { from: number; to: number; site: number }, owner = w.chn) => w.sim.order({ owner, origin: 'will', act: { verb: 'strike', ...act } });
     expect(order({ from: quanzhou, to: plant.region, site: 99_999 })).toEqual({ ok: false, reason: 'no such site' });
     expect(order({ from: quanzhou, to: quanzhou, site: plant.id })).toEqual({ ok: false, reason: 'that site is not in that place' });
-    const mine = w.sitesOf('CHN', 'power').find((x) => x.region === quanzhou)!;
+    const mine = w.sitesOf('CHN', 'power').filter((x) => x.index >= 0).sort((a, b) => kmToPoint(w.g, quanzhou, a.lon, a.lat) - kmToPoint(w.g, quanzhou, b.lon, b.lat))[0];
     expect(order({ from: quanzhou, to: mine.region, site: mine.id })).toEqual({ ok: false, reason: 'it is your own' });
     expect(order({ from: harbin, to: plant.region, site: plant.id })).toEqual({ ok: false, reason: 'the target is out of range of that air base' });
   });

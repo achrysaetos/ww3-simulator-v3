@@ -11,7 +11,7 @@ export type PlaceKind = 'city' | 'port' | 'power' | 'refinery' | 'terminal' | 'a
 
 export interface Place {
   readonly site: Site;
-  /** The engine's site for it (Geography.sites), or -1 for what the engine keeps as regional totals. */
+  /** The engine's site for it (Geography.sites), or -1 for a city or civil airport. Real sites the engine folds into their region are not drawn. */
   readonly siteId: number;
   readonly kind: PlaceKind;
   /** World position. */
@@ -50,6 +50,7 @@ function minKOf(s: Site): number {
 
 export const cityRadius = (pop: number) => 2.2 + 1.5 * Math.sqrt(Math.min(pop, 20e6) / 2e6);
 
+/** The places to draw: cities, civil airports, and the real sites the engine names (the biggest of each kind in each province). */
 export function buildPlaces(sites: readonly Site[], g: Geography): Place[] {
   const engineId = new Map(g.sites.filter((s) => s.index >= 0).map((s) => [s.index, s.id]));
   return sites
@@ -58,6 +59,7 @@ export function buildPlaces(sites: readonly Site[], g: Geography): Place[] {
       const minK = kind === 'city' ? minKOf(site) : Math.max(INFRA_MIN_K, minKOf(site));
       return { site, siteId: engineId.get(i) ?? -1, kind, x, y, minK, radius: site.kind === 'city' ? cityRadius(site.population) : INFRA_R };
     })
+    .filter((p) => p.siteId >= 0 || p.kind === 'city' || p.kind === 'airport')
     .sort(byShowing);
 }
 

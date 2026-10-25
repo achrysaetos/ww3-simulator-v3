@@ -1,6 +1,6 @@
 # Infrastructure: striking and repairing sites
 
-Ports, power plants, refineries, military air bases and naval bases from `data-build/out/sites.json`, and LNG terminals from `data-build/out/goods.json`, are things in the engine (`geo.sites`). Each has a condition, 1 whole to 0 wrecked, kept as a cell of the world, and carries a share of something the engine models, by its size among the sites it works with:
+Ports, power plants, refineries, military air bases and naval bases from `data-build/out/sites.json`, and LNG terminals from `data-build/out/goods.json`, are things in the engine (`geo.sites`) when they are the biggest of their kind in their province, about 380 of 2,470; the smaller ones fold into their district's capacity (`geo.rest`), which counts as whole and cannot be struck. Each named site has a condition, 1 whole to 0 wrecked, kept as a cell of the world, and carries a share of something the engine models, by its size among the sites it works with:
 
 - A port carries its share of its district's port capacity (troops landed, fleets supplied) and of the sea lanes that end there. A wrecked port closes those lanes like a blockade.
 - A power plant gives its share of its supply network's generating capacity, as far as it gets the coal, gas or fuel it burns. Output across the network falls by 0.8 (guess) times the share lost, so wrecking Taizhong Taichung (5.5 of Taiwan's 37 GW) costs every Taiwanese district about 12% of its output. A plant whose fuel has run out counts as lost the same way.

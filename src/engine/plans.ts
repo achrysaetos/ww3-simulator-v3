@@ -7,7 +7,7 @@
 import { buildRefusal, type Order } from './orders';
 import type { Params } from './rules';
 import type { DayReport } from './report';
-import { condition, siteSize, slotOf, standing } from './sites';
+import { condition, restOf, siteSize, slotOf, standing } from './sites';
 import { BUILD, BUILDS, COMMIT, GOOD, GOODS, SETTING, SETTINGS, commitment, debtYears, type BuildKind, type SiteKind, type World } from './world';
 
 /** Share of its power plants or refineries a nation can lose before it builds anew. */
@@ -50,6 +50,7 @@ function rebuild(w: World, o: number, kind: 'power' | 'refinery'): number {
     whole += site.size;
     have += siteSize(g, s, site) * condition(g, s, site.id);
   }
+  for (const r of g.regions) if (s.holder[r.id] === o) { whole += restOf(g, r.id, kind); have += restOf(g, r.id, kind); }
   if (!(whole > 0) || have > (1 - LOST_SHARE) * whole) return -1;
   return mostLost(w, o, kind, (r) => !buildRefusal(g, s, o, r, kind));
 }

@@ -58,6 +58,6 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await mouse.click(await game((n) => window.game.groundPoint(n), setup.from));
   const fresh = await game(() => window.game.panelText());
   log(`after ${more} more days (advance), the fleet's look:`, fresh.replace(/\n/g, ' | '));
-  assert(!/South Korea forces/.test(fresh), 'the fleet\'s look shows the district empty');
+  assert(/Last look\s+seen today/.test(fresh) && !/South Korea forces\s+about [\d.,]+k? troops/.test(fresh), 'the fleet\'s look shows the army gone');
   await shot('seen-again');
 };

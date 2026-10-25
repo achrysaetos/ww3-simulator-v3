@@ -22,7 +22,7 @@ Preconditions:
 - `doctor.sh` passes. The page is at `?play=PRK`.
 
 - **Stale.** Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/fog.cjs play=PRK`. The recipe picks a coastal South Korean district North Korea knows only from open sources, moves the army out through the engine shortcut, and advances until it has gone. It clicks the district and asserts the panel still reads `South Korea forces about Nk troops` with `Last look open sources, N days ago`, and that `badges()` has a South Korean army there with `age` of 1 or more.
-- **Fresh.** It then sails a North Korean fleet off that coast (the `order` shortcut), advances until the fleet's look is fresh, clicks again and asserts no South Korean forces row.
+- **Fresh.** It then sails a North Korean fleet off that coast (the `order` shortcut), advances until the fleet's look is fresh, clicks again and asserts `Last look seen today` with no South Korean troops (a port district keeps its navy).
 - **Proof.** `01-stale.png` shows the panel and the faded badge; `02-seen-again.png` shows the district empty. `log.txt` logs the real troops there (`truth`) beside what the panel says.
 
 ## Gotchas

@@ -261,6 +261,8 @@ export interface Geography {
    */
   readonly sites: readonly Site[];
   readonly siteStart: Int32Array;
+  /** Per region x REST (sites.ts): the size of its sites too small to name, which no strike reaches. */
+  readonly rest: Float64Array;
   /** Per region x site build kind (BUILD below SITE_BUILDS): the site that can be built there, or -1. */
   readonly slots: Int32Array;
   readonly owners: readonly Owner[];

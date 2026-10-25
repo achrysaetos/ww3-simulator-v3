@@ -10,7 +10,7 @@ import type { DayReport } from '../report';
 import { people, setting, willingToServe, workFactor, type GoodsDay } from './shared';
 import { carryBeliefs } from '../beliefs';
 import { CARRIER_OF, economyNeedShare, needShare, servedOutput } from '../users';
-import { condition, exportOutputLost, gridShares, powerLoss, isBuilt, regionShare, siteSize, sizeIn, slotOf, standing, worstIn } from '../sites';
+import { condition, exportOutputLost, gridShares, powerLoss, isBuilt, regionShare, restOf, restPower, siteSize, sizeIn, slotOf, standing, worstIn } from '../sites';
 
 /**
  * Production and use. Each region makes output from its capacity, as far as its people, protests,
@@ -226,7 +226,7 @@ function lift(g: Geography, s: State, o: number, rx: Reactions) {
 
 /** MW of a region's plants burning a good that stand, by their condition, a plant built there among them. */
 function plantsStanding(g: Geography, s: State, r: number, k: number): number {
-  let mw = 0;
+  let mw = restPower(g, r, k);
   for (let i = g.siteStart[r]; i < g.siteStart[r + 1]; i++) {
     const site = g.sites[i];
     if (site.kind === 'power' && site.good === k) mw += site.size * condition(g, s, i);
@@ -249,6 +249,10 @@ function refineLoad(g: Geography, s: State): Float64Array {
     if (n < 0) continue;
     base[n] += site.size;
     now[n] += siteSize(g, s, site) * condition(g, s, site.id);
+  }
+  for (let r = 0; r < g.regions.length; r++) {
+    const rest = restOf(g, r, 'refinery'), n = g.homeOwner[r] >= 0 ? g.homeOwner[r] : s.holder[r];
+    if (rest > 0 && n >= 0) { base[n] += rest; now[n] += rest; }
   }
   for (let o = 0; o < O; o++) now[o] = now[o] > base[o] && base[o] > 0 ? base[o] / now[o] : 1;
   return now;

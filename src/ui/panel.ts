@@ -15,7 +15,7 @@ import { ARM_FORCE, type BadgeArm } from './badges';
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
 import { goodDays, why, whyBelief, whyGood, whyOutput, type WhyStep } from '../engine/why';
-import { DONE, SITE_KINDS, exportOutputLost, gridShares, powerLoss, nationShares, regionShare, siteSize, siteWord } from '../engine/sites';
+import { DONE, SITE_KINDS, exportOutputLost, gridShares, powerLoss, nationShares, regionShare, restOf, siteSize, siteWord } from '../engine/sites';
 import { BUILD_DEFS, aBuild, buildTerms } from '../engine/build';
 import { buildRefusal } from '../engine/orders';
 import { reservistsLeft } from '../engine/laws/convert';
@@ -508,7 +508,8 @@ function carries(sim: Sim, id: number): [string, string] {
   const w = sim.world, g = w.geo, s = w.state, P = sim.params, rep = sim.report(), site = g.sites[id], r = site.region;
   const pct = (x: number) => `${Math.round(x * 100)}%`;
   const place = g.regions[r].name, home = g.homeOwner[r], nation = home >= 0 ? g.owners[home].name : place;
-  const sameKind = (test: (i: number) => boolean) => g.sites.reduce((a, x) => a + (x.kind === site.kind && test(x.region) ? siteSize(g, s, x) : 0), 0);
+  const sameKind = (test: (i: number) => boolean) => g.sites.reduce((a, x) => a + (x.kind === site.kind && test(x.region) ? siteSize(g, s, x) : 0), 0)
+    + g.regions.reduce((a, x) => a + (test(x.id) ? restOf(g, x.id, site.kind) : 0), 0);
   const size = siteSize(g, s, site);
   switch (site.kind) {
     case 'power': {
