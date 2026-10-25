@@ -52,6 +52,7 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/peace.cjs`
 - `recipes/trade.cjs`
 - `recipes/blockade.cjs`
+- `recipes/goods.cjs` (run with `play=TWN`)
 - `recipes/strike.cjs`
 - `recipes/strike-site.cjs`
 - `recipes/give.cjs`
@@ -67,7 +68,7 @@ Shipped recipes, one per feature in `features/`:
 - `screenPoint(name)` returns `[x, y]`, the region's screen point at the current view. Formation chips and place icons often sit on it, so a press there picks them.
 - `groundPoint(name)` returns `[x, y]` on the region's open ground, clear of chips and icons, so a click there opens the district panel. Zoom in first when the district is small on screen.
 - `zoomTo(name, k)` centres the view on the region at scale `k`, which is required. `zoomToPoint(lon, lat, k)` does the same for a point. The opening view frames the Taiwan Strait, about 136 at 1400x900; the whole of East Asia is about 28. District names show at 40 and above, except where they would cover a badge or a louder name.
-- `places()` returns the places as last drawn: `{ name, kind, region, x, y }`, with `kind` one of `city`, `port`, `power`, `refinery`, `airbase`, `airport` or `navalbase`. Which places show depends on the zoom: each real site shows from a scale set by its size, and a mark that would cover an earlier one is left out. Press a place at its `x, y` to open its panel. Each also has `siteId`, the engine site (`geo.sites`) for ports, power plants, refineries, air bases and naval bases or -1 for cities and civil airports, and `condition`, that site's condition from 0 to 1 or null.
+- `places()` returns the places as last drawn: `{ name, kind, region, x, y }`, with `kind` one of `city`, `port`, `power`, `refinery`, `terminal` (an LNG terminal), `airbase`, `airport` or `navalbase`. Which places show depends on the zoom: each real site shows from a scale set by its size, and a mark that would cover an earlier one is left out. Press a place at its `x, y` to open its panel. Each also has `siteId`, the engine site (`geo.sites`) for ports, power plants, refineries, LNG terminals, air bases and naval bases or -1 for cities and civil airports, and `condition`, that site's condition from 0 to 1 or null.
 - `ships()` returns the merchant ships drawn on screen in the last frame, `{ total, byNation }`, keyed by the nation holding each lane's port. Ships follow the engine's lanes, so a blockade thins the blockaded nation's count.
 - `frames(reset?)` returns the milliseconds of work in each recent frame; `frames(true)` starts a fresh count.
 - `badges()` returns the force badges as last drawn: `{ owner, arm, total, regions, x, y }`, with `regions` the names of the regions it covers. `arm` is `army` (a disc, troops), `fleet` (a diamond, ships) or `air` (a triangle, planes). `total` is exact even where the drawn label is a fogged estimate, so it cannot prove what the player sees. Forces of one owner and arm within 46 px on screen share a badge, so one badge can cover several regions, and overlapping badges are pushed apart, so a badge can sit a little off its regions.

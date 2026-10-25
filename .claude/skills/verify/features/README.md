@@ -28,8 +28,9 @@ This directory is the maintained source for verifying what a player can do on th
 - [Drag orders](./drag-order.md) covers dragging forces to move or take, the verb ring for momentous takes, toasts, and the order playing out.
 - [Clock](./clock.md) covers the speed buttons, the space key and pausing.
 - [Blockade](./blockade.md) covers dragging a fleet onto a foreign coast and the closing of its sea lanes.
+- [Goods](./goods.md) covers goods as days left and prices in the region panel, munitions in the nation section, LNG terminals, and a blockade running a nation's gas dry.
 - [Air strikes](./strike.md) covers air wings striking forces or industry every day, and AI air support.
-- [Infrastructure](./strike-site.md) covers striking a port, power plant, refinery, air base or naval base by dragging onto its icon, what each supplies, damage on the map and repairs.
+- [Infrastructure](./strike-site.md) covers striking a port, power plant, refinery, LNG terminal, air base or naval base by dragging onto its icon, what each supplies, damage on the map and repairs.
 - [Gifts of forces](./give.md) covers giving forces to a nation at peace through the ring, and AI aid to partners at war.
 - [Peace](./peace.md) covers offering and accepting peace on current lines from the panel, and AI offers.
 - [Trade](./trade.md) covers trade stopping in war or by choice from the panel, what it costs each side, and AI sanctions.
