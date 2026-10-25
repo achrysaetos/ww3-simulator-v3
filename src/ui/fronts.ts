@@ -22,7 +22,8 @@ export class Fronts {
   private washes: { region: number; ink: string; age: number }[] = [];
   private readonly borderOf = new Map<number, Path2D>();
   private readonly hatch = new Map<string, CanvasPattern>();
-  private day = -1;
+  /** The day and the player the fronts were last read for. */
+  private read = '';
   private first = true;
 
   constructor(private readonly shapes: Shapes) {
@@ -40,9 +41,10 @@ export class Fronts {
   /** Re-reads the fronts once per day; eases each segment toward showing or not over real time. */
   update(sim: Sim, rep: DayReport, seen: Uint8Array, dt: number) {
     const w = sim.world, g = w.geo, s = w.state, O = g.owners.length, p = sim.player;
-    if (s.day !== this.day) {
-      this.day = s.day;
-      const fought = new Set(rep.battles.map((b) => b.region));
+    if (`${s.day},${p}` !== this.read) {
+      this.read = `${s.day},${p}`;
+      // Per region fought over today, a side in the battle other than the holder.
+      const fought = new Map(rep.battles.map((b) => [b.region, b.sides.find((x) => x !== s.holder[b.region]) ?? -1]));
       for (const v of this.links.values()) v.on = false;
       for (const b of this.shapes.borders) {
         const l = g.links[b.link], ha = s.holder[l.a], hb = s.holder[l.b];
@@ -54,18 +56,20 @@ export class Fronts {
         this.links.set(b.link, v);
       }
       this.first = false;
+      // Contested: land fought over today, or where troops at war with its holder stand. It is drawn in
+      // the ink of the hostile side with the most troops there, else of a side in the battle. Sea zones
+      // are not hatched: their outlines are drawn lines on open water, and the fleets show the fight.
       this.contested = [];
       for (const r of g.regions) {
-        if (!seen[r.id]) continue;
+        if (!seen[r.id] || r.kind !== 'land') continue;
         const h = s.holder[r.id];
         let attacker = -1, most = 0;
         for (let b = 0; b < O; b++) {
-          if (b === h) continue;
           const troops = s.amount[forceCell(g, r.id, b, FORCE.troops)];
-          const hostile = h >= 0 ? s.stance[h * O + b] === STANCE.war : fought.has(r.id);
-          if (hostile && troops > most) { most = troops; attacker = b; }
+          if (b !== h && h >= 0 && s.stance[h * O + b] === STANCE.war && troops > most) { most = troops; attacker = b; }
         }
-        if (attacker >= 0 && (fought.has(r.id) || r.kind === 'land')) this.contested.push({ region: r.id, ink: OWNER_INK[g.owners[attacker].iso] ?? '#555' });
+        if (attacker < 0) attacker = fought.get(r.id) ?? -1;
+        if (attacker >= 0) this.contested.push({ region: r.id, ink: OWNER_INK[g.owners[attacker].iso] ?? '#555' });
       }
     }
     for (const [id, v] of this.links) {
@@ -76,8 +80,8 @@ export class Fronts {
     this.washes = this.washes.filter((wsh) => wsh.age < 1);
   }
 
-  /** How many front segments and contested districts were drawn. */
-  draw(ctx: CanvasRenderingContext2D, k: number, t: number): { fronts: number; contested: number } {
+  /** How many front segments were drawn, and which regions were drawn contested. */
+  draw(ctx: CanvasRenderingContext2D, k: number, t: number): { fronts: number; contested: number[] } {
     const px = 1 / k, near = detail(k);
     for (const wsh of this.washes) {
       ctx.globalAlpha = 0.4 * (1 - wsh.age) ** 2;
@@ -106,7 +110,7 @@ export class Fronts {
       ctx.lineWidth = (1.4 + 0.8 * near) * px;
       ctx.stroke(path);
     }
-    return { fronts, contested: this.contested.length };
+    return { fronts, contested: this.contested.map((c) => c.region) };
   }
 
   /** Thin diagonal strokes in the attacker's ink: ground fought over, without a box around it. */

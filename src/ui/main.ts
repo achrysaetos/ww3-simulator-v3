@@ -54,7 +54,7 @@ class Game {
   private readonly flashes = new Flashes();
   private readonly fronts: Fronts;
   private readonly flows: Flows;
-  private frontsDrawn = { fronts: 0, contested: 0 };
+  private frontsDrawn: { fronts: number; contested: number[] } = { fronts: 0, contested: [] };
   /** Groups on the move as last drawn. */
   private convoys: Convoy[] = [];
   private flashesDrawn = 0;
@@ -868,8 +868,8 @@ class Game {
         });
         return { cargo, byNation, supply: this.flows.drawnSupply, stops };
       },
-      /** Front segments and contested districts drawn in the last frame. */
-      fronts: () => ({ ...this.frontsDrawn }),
+      /** Front segments drawn in the last frame, and the names of the regions drawn contested. */
+      fronts: () => ({ fronts: this.frontsDrawn.fronts, contested: this.frontsDrawn.contested.map((r) => g.regions[r].name) }),
       /** Strike flashes drawn in the last frame. */
       flashes: () => this.flashesDrawn,
       /** Groups on the move as last drawn, at their screen points along their paths. */

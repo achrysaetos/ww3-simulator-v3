@@ -57,7 +57,8 @@ export class Flows {
   private readonly stretches: Stretch[] = [];
   /** Per owner: food and energy imports on the first day it imported, the measure of normal. */
   private readonly normal: Float64Array;
-  private day = -1;
+  /** The day and the player the flows were last read for. */
+  private read = '';
   /** Particles drawn in the last frame, per lane and on land. */
   drawnCargo: Uint16Array;
   drawnSupply = 0;
@@ -88,10 +89,10 @@ export class Flows {
 
   /** Re-read once per day. */
   update(sim: Sim, rep: DayReport, seen: Uint8Array, centre: readonly [number, number][]) {
-    const s = sim.world.state;
-    if (s.day === this.day) return;
-    this.day = s.day;
-    const g = this.g, O = g.owners.length, p = sim.player;
+    const s = sim.world.state, p = sim.player;
+    if (`${s.day},${p}` === this.read) return;
+    this.read = `${s.day},${p}`;
+    const g = this.g, O = g.owners.length;
     const ratio = new Float64Array(O).fill(1);
     for (let o = 0; o < O; o++) {
       let sum = 0, n = 0;
