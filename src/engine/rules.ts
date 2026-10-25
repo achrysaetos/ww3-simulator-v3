@@ -63,6 +63,7 @@ export const PARAM_DEFS = {
   urbanDensity: p(300, 'guess', 'people per km2 above which ground counts as built up'),
   pinShare: p(0.2, 'guess', 'a moving group stops to fight where it stands only while enemies there have at least this share of its own strength'),
   retreatLoss: p(0.1, 'guess', 'share of a beaten force lost as it falls back: the wounded, stragglers and abandoned kit (the first day of the Somme cost the British 57k of about 120k who attacked)'),
+  pursuitMax: p(3, 'guess', 'most a pursuit can multiply retreatLoss: a beaten side loses retreatLoss times 1 plus the fresh enemy reserves beyond the front for each of its own men, up to this; withdrawing past a pursuing enemy costs up to a third (the US 2nd Infantry Division lost about a third of its men running the gauntlet south of Kunu-ri in November 1950, recalled), falling back from an enemy with nothing in hand costs a tenth'),
   breakReadiness: p(0.4, 'guess', 'readiness below which an outmatched side falls back, or surrenders if it cannot; with shock, a unit breaks after losing roughly a fifth of its strength'),
   shock: p(3, 'guess', 'readiness lost per share of a force lost in a day: losing 10% in a day costs 0.3'),
   captureRatio: p(0.08, 'guess', 'a region falls when its defenders drop below this share of the attackers'),

@@ -5,7 +5,7 @@ import type { Intent } from '../orders';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { condition, effectivePorts, kmToPoint, nationShares, regionShare } from '../sites';
-import { ammoOf, atWar, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, forceTotal, friendly, linkBetween, strengthOf, type GoodsDay } from './shared';
+import { ammoOf, atWar, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, forceTotal, friendly, linkBetween, strengthOf, type GoodsDay } from './shared';
 
 /**
  * A move intent carries committed forces along its path one region at a time. It advances at
@@ -166,24 +166,30 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
       const total = forceTotal(g, s, r, o);
       // A side worn down by its losses and still outmatched does not fight to the last man: it
       // falls back, losing some of its forces on the way, and with nowhere to go it surrenders.
+      // Fresh enemy reserves behind the enemy's front counter-attack and pursue, so a beaten side
+      // loses more falling back from a deep enemy than from one with nothing left to send.
       const ready = r * O + o;
       if (s.readiness[ready] < P.breakReadiness && str[o] < hostile) {
         const to = fallBack(g, s, r, o);
+        let fresh = 0;
+        for (let b = 0; b < O; b++) if (b !== o && str[b] > 0 && atWar(s, O, o, b)) fresh += depthOf(g, s, P, r, b);
+        const c0 = forceCell(g, r, o, 0), beaten = fightingWeight(g, P, r, s.amount[c0], s.amount[c0 + 1], s.amount[c0 + 2]);
+        const retreatLoss = P.retreatLoss * Math.min(P.pursuitMax, 1 + fresh / Math.max(beaten, 1));
         rx.begin(LAW.battle, r, 1, packLimit(LIMIT.enemy, worstEnemy));
         for (let f = 0; f < FORCE_KINDS; f++) {
           const c = forceCell(g, r, o, f as 0 | 1 | 2);
           if (s.amount[c] <= 0) continue;
           rx.term(c, -s.amount[c]);
-          if (to >= 0) rx.term(forceCell(g, to, o, f as 0 | 1 | 2), (1 - P.retreatLoss) * s.amount[c]);
+          if (to >= 0) rx.term(forceCell(g, to, o, f as 0 | 1 | 2), (1 - retreatLoss) * s.amount[c]);
         }
         // Kit falls back with its crews and is abandoned at the same rate; a surrender gives it all up.
         for (const e of EQUIP_LIST) {
           const c = equipCell(g, r, o, e);
           if (s.amount[c] <= 0) continue;
           rx.term(c, -s.amount[c]);
-          if (to >= 0) rx.term(equipCell(g, to, o, e), (1 - P.retreatLoss) * s.amount[c]);
+          if (to >= 0) rx.term(equipCell(g, to, o, e), (1 - retreatLoss) * s.amount[c]);
         }
-        losses += to < 0 ? total : P.retreatLoss * total;
+        losses += to < 0 ? total : retreatLoss * total;
         continue;
       }
       const loss = Math.min(total, P.attrition * hostile);

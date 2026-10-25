@@ -54,6 +54,17 @@ Three candidate designs were sketched in parallel (`docs/arena/`). The cross-jud
 
 **People adapt to dear food:** they waste less of it, down to `1 - foodWaste` of the peacetime supply once its price has doubled. Farms keep working whatever the public's mood.
 
+## Battles in depth
+
+**Only the front fights; the depth sustains it.** A region's front is `frontDensity` men per km across it (`frontKm`, the square root of its area). Men beyond that are the depth, and the depth works in four ways:
+
+- It keeps the front full. Losses are spread over the whole stack, so the front stays at its width until the depth is spent, and capture needs the whole stack ground down.
+- It absorbs shock. Readiness falls with the share of the whole stack lost, so a deep side breaks later than a shallow one taking the same losses.
+- It holds the kit. The front fields the kit first, as far as its men can crew it, so reservists added behind the front never thin out the tanks and guns that fight.
+- It pursues. A side that breaks loses `retreatLoss` times `1 + fresh enemy depth / its own men`, up to `pursuitMax` times, as fresh reserves counter-attack it on the way out.
+
+So a mobilised defender costs an attacker more: the same North Korean assault on Suwon loses 76k on day 0 and 113k after 90 days of South Korean call-up (accept `timing`). As a check against the 3:1 rule, with equal quality and no kit, an attack takes open farmland from 2:1, high mountains from 2.5:1, and a dense city held at its full width not at all within 30 days, even at 4:1.
+
 ## What it deliberately does not do
 
 No per-topic modules. No unit smaller than a region. No scores or meters. No random number generator with state.
