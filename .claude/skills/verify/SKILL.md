@@ -58,6 +58,10 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/build.cjs` (run with `play=TWN`)
 - `recipes/strike.cjs`
 - `recipes/strike-site.cjs`
+- `recipes/strike-two.cjs`
+- `recipes/landing.cjs`
+- `recipes/give-part.cjs` (run with `play=KOR`)
+- `recipes/settings.cjs`
 - `recipes/give.cjs`
 - `recipes/politics.cjs`
 - `recipes/beliefs.cjs`
@@ -88,6 +92,7 @@ Shipped recipes, one per feature in `features/`:
 - `frames(reset?)` returns the milliseconds of work in each recent frame; `frames(true)` starts a fresh count.
 - `badges()` returns the force badges as last drawn: `{ owner, arm, total, age, regions, x, y, moving }`, with `moving` the intent id of a group on the move (-1 for a standing one) and `regions` the names of the regions it covers. `arm` is `army` (a chip with a tank, troops), `fleet` (a ship, ships) or `air` (a jet, planes). For a foreign owner `total` is what the player's nation believes, the sum of its last looks, and `age` is the days since the oldest of them (0 for its own and allies' forces and in watch mode). Forces of one owner and arm within 90 px on screen share a badge (a group on the move never does), so one badge can cover several regions, and overlapping badges are pushed apart, so a badge can sit a little off its regions.
 - `panelText()` returns the panel's text.
+- `tag()` returns the drag tag beside the pointer as last drawn, or `''` when no drag of the player's forces is under way. Read it between `mouse.down()` and `mouse.up()`.
 - `look(name)` returns the player's nation's latest look at a region: `{ age, how }`, with `how` 0 never, 1 open sources, 2 orbit, 3 a strike, 4 patrols, 5 its own ground.
 - `truth(name, iso, kind?)` returns the real number of a nation's troops (kind 0), ships (1) or planes (2) in a region, to log beside what the player is shown.
 - `select(name)` opens the panel without clicking. It is a shortcut and not a user path.
@@ -124,6 +129,6 @@ It kills only the process group this skill started on that port and removes `.ve
 - A drag starts only on the player's own badge or on a region holding the player's forces. Anywhere else, a drag pans the map.
 - A drag onto a nation at peace opens the ring, which pauses the clock and offers the act of war, a gift, or Cancel. A drag onto a nation already at war, or an air wing onto enemy forces at sea, orders at once. A drag onto an ally's ground is always a move.
 - The player's nation runs its own war habits (reserves, retakes, air support, sorties) wherever the player has not ordered. Only peace and aid wait for the player. Expect habit columns and strikes beside yours; habits draw no arrow.
-- Toasts keep the last 4 for 7 seconds. Read `#toasts` right after the action.
+- Toasts keep the last 4 for 7 seconds. Read `#toasts` right after the action. Toasts about the player's own orders are pushed out only after the world's news.
 - The page loads IBM Plex from Google Fonts. With no network that is a console error, and the run fails.
 - Armies, fleets and air wings are separate badges. Filter `badges()` by `arm` before dragging. Below scale 40, an air wing tucks small and unlabelled against its own army's disc; press it on the triangle, and a press picks the badge whose centre is nearest relative to its size.
