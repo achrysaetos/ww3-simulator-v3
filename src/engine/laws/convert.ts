@@ -9,7 +9,7 @@ import { LAW, LIMIT, packLimit, type Law, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { people, setting, willingToServe, workFactor, type GoodsDay } from './shared';
 import { carryBeliefs } from '../beliefs';
-import { condition, gridShares, isBuilt, regionShare, siteSize, sizeIn, slotOf, standing, worstIn } from '../sites';
+import { condition, exportOutputLost, gridShares, powerLoss, isBuilt, regionShare, siteSize, sizeIn, slotOf, standing, worstIn } from '../sites';
 
 /**
  * Production and use. Each region makes output from its capacity, as far as its people, protests,
@@ -57,11 +57,11 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
     // Workers on building sites are not at their usual jobs.
     const atWork = reg.working0 > 0 ? Math.min(1.2, Math.max(0, s.amount[cell(r, KIND.working)] - prev.builders[r]) / reg.working0) : 0;
     const strikes = workFactor(g, s, P, r);
-    const exportFactor = 1 - g.exportShare[o] * (1 - report.exportAccess[o]);
+    const exportsLost = exportOutputLost(g, P, report, o), exportFactor = 1 - exportsLost;
     const occupied = reg.people0 > 0 && g.owners[o].depth === 'deep' ? 1 : 0.5; // a foreign holder runs it at half
     const cap = s.amount[cell(r, KIND.capacity)];
     const net = prev.network[r] >= 0 ? prev.network[r] : r;
-    const power = 1 - P.powerDependence * (1 - grid[net]);
+    const power = 1 - powerLoss(P, grid[net], exportsLost, s.rationed[net]);
 
     let limit = packLimit(LIMIT.capacity, r), worst = 1;
     if (atWork < worst) { worst = atWork; limit = packLimit(LIMIT.labour, r); }

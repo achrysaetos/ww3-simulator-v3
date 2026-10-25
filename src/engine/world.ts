@@ -349,6 +349,8 @@ export interface State {
   readonly building: Int32Array;
   /** Per region: share of its spare farmland turned over to staple crops since food grew dear, 0 to 1. */
   readonly sown: Float64Array;
+  /** Per region heading a supply network: how far its grid has moved from rolling blackouts to rationing by output per kWh, 0 to 1 (sites.ts gridOutput). */
+  readonly rationed: Float64Array;
   /** Per owner: the day its government last fell, while the crisis that brought it down lasts; -1 otherwise. */
   readonly fellDay: Int32Array;
   /** owners x owners: the share of the row nation's people favourable to the column nation (statecraft.ts). */
@@ -447,6 +449,7 @@ export function cloneState(s: State): State {
     picture: { day: s.picture.day.slice(), how: s.picture.how.slice(), who: s.picture.who.slice(), amount: s.picture.amount.slice(), site: s.picture.site.slice(), work: s.picture.work.slice(), stock: s.picture.stock.slice(), stockDay: s.picture.stockDay.slice(), watching: s.picture.watching.slice() },
     building: s.building.slice(),
     sown: s.sown.slice(),
+    rationed: s.rationed.slice(),
     fellDay: s.fellDay.slice(),
     favour: s.favour.slice(),
     ban: s.ban.slice(),
@@ -488,6 +491,7 @@ export function fingerprint(s: State): string {
   mix(s.picture.amount);
   mix(s.building);
   mix(s.sown);
+  mix(s.rationed);
   mix(s.fellDay);
   mix(s.favour);
   mix(s.ban);

@@ -15,7 +15,7 @@ import { ARM_FORCE, type BadgeArm } from './badges';
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
 import { goodDays, why, whyBelief, whyGood, whyOutput, type WhyStep } from '../engine/why';
-import { DONE, SITE_KINDS, gridShares, nationShares, regionShare, siteSize, siteWord } from '../engine/sites';
+import { DONE, SITE_KINDS, exportOutputLost, gridShares, powerLoss, nationShares, regionShare, siteSize, siteWord } from '../engine/sites';
 import { BUILD_DEFS, aBuild, buildTerms } from '../engine/build';
 import { buildRefusal } from '../engine/orders';
 import { reservistsLeft } from '../engine/laws/convert';
@@ -518,7 +518,7 @@ function carries(sim: Sim, id: number): [string, string] {
       gridShares(g, s, rep.network, rep.burnMet, grid, worst);
       const districts = g.regions.filter((x) => inNet(x.id)).length;
       const gw = (mw: number) => (mw >= 1000 ? `${(mw / 1000).toFixed(1)} GW` : `${Math.round(mw)} MW`);
-      const total = sameKind(inNet), loss = P.powerDependence * (1 - grid[net]);
+      const total = sameKind(inNet), loss = powerLoss(P, grid[net], exportOutputLost(g, P, rep, Math.max(0, s.holder[r])), s.rationed[net]);
       return [`Gives ${pct(site.size / total)} of the generating capacity (${gw(site.size)} of ${gw(total)}) of the ${districts} district${districts === 1 ? '' : 's'} on its grid.`,
         `That grid has ${pct(grid[net])} of its capacity now${loss > 0.005 ? `, which costs them ${pct(loss)} of their output` : ''}.`];
     }
