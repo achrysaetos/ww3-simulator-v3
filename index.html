@@ -54,6 +54,11 @@
   #panel .why p { margin: 2px 0; }
   #panel input[type=range] { width: 100%; accent-color: var(--ink); }
   #panel label { display: block; margin-top: 6px; font-size: 12px; color: #4a515c; }
+  #panel .build { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 12px; color: #4a515c; }
+  #panel .build span { margin-right: 4px; }
+  #panel button.buildchip { border: 0; padding: 0; background: none; cursor: grab; touch-action: none; }
+  #panel button.buildchip .chip { width: 26px; height: 26px; box-shadow: 0 0 0 2px #fff, 0 1px 4px rgba(20,30,45,0.25); }
+  body.ordering, body.ordering * { cursor: grabbing !important; }
   #panel button.act { font: inherit; margin-top: 8px; border: 0; color: #fff; background: var(--ink); border-radius: 9px; padding: 6px 12px; cursor: pointer; }
   #toasts { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
   .toast { background: rgba(31,36,44,0.92); color: #fff; border-radius: 12px; padding: 8px 14px; max-width: 460px; box-shadow: 0 4px 16px rgba(20,30,45,0.2); }
@@ -98,6 +103,7 @@
   <ul>
     <li><b>Drag</b> your forces onto the map. Tanks take ground, ships blockade coasts, jets strike. A tag by the pointer says what letting go will do. Generals fight the battles.</li>
     <li><b>Click</b> a city, port, plant, base or formation to see what it is and what it can do; the map shows its reach.</li>
+    <li><b>Build</b> on your own land: press a chip on the Build line of a district's panel, or drag it onto another of your districts.</li>
     <li><b>Click</b> another nation's land to trade with it, stop trading, or make peace on current lines.</li>
     <li><b>Space</b> runs and pauses the clock.</li>
   </ul>

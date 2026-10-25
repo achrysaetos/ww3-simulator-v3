@@ -22,6 +22,7 @@ import { distanceKm, fightingWeight } from './laws/shared';
 import type { Params } from './rules';
 import type { DayReport } from './report';
 import { findSafePath, type Intent, type Order } from './orders';
+import { plan } from './plans';
 import { COMMIT, FORCE, KIND, SETTING, SETTINGS, STANCE, cell, commitment, debtYears, forceCell, seatHolder, type Commit, type Geography, type State, type World, peopleIn } from './world';
 
 // Every constant below is a guess: judgement about how governments behave, not data.
@@ -80,7 +81,7 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
   for (const ev of report.politics) if (ev.kind === 'lost' || ev.kind === 'toppled' || ev.kind === 'coup') newGovernment(w, ev.owner, player, orders);
   for (let o = 0; o < O; o++) {
     if ((s.day + o) % REVIEW_DAYS !== 0) continue;
-    if (o !== player) orders.push(...sanctions(w, o), ...enterWars(w, o, intents, P));
+    if (o !== player) orders.push(...sanctions(w, o), ...enterWars(w, o, intents, P), ...plan(w, o, report, P));
     if (!atWarWithAnyone(s, O, o)) {
       if (o !== player) orders.push(...aid(w, o, intents).slice(0, MAX_ORDERS));
       continue;

@@ -3,7 +3,12 @@
 // as long as the world allows. Limits are consequences: an order the world cannot carry out stalls
 // and says why, it is not refused.
 
-import { COMMIT, EQUIP_KINDS, FORCE, STANCE, SETTINGS, equipCell, forceCell, type Commit, type EquipKind, type Geography, type State, type World } from './world';
+import {
+  BUILD, BUILDS, COMMIT, EQUIP_KINDS, FORCE, GOOD, GOODS, SITE_BUILDS, STANCE, SETTINGS, equipCell, forceCell,
+  type BuildKind, type Commit, type EquipKind, type Geography, type SiteBuildKind, type State, type World,
+} from './world';
+import { buildTerms } from './build';
+import { isBuilt, progress, siteWord, slotOf } from './sites';
 
 export type Verb = 'take' | 'hold' | 'strike' | 'give' | 'move' | 'change' | 'watch';
 
@@ -33,7 +38,9 @@ export type Act =
    * at war with; or, already at war, commit further. Full commitment makes `beside` an ally. Entering
    * someone else's war starts none, so habits may do it.
    */
-  | { readonly verb: 'enter'; readonly against: number; readonly level: Exclude<Commit, 0>; readonly beside?: number };
+  | { readonly verb: 'enter'; readonly against: number; readonly level: Exclude<Commit, 0>; readonly beside?: number }
+  /** Build something in a region the owner holds, paid from its treasury over the build time (build.ts). */
+  | { readonly verb: 'build'; readonly at: number; readonly what: BuildKind };
 
 export interface Order {
   readonly owner: number;
@@ -251,6 +258,7 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       const planes = s.amount[forceCell(g, act.from, order.owner, FORCE.planes)];
       if (planes <= 0) return { ok: false, reason: 'no air wing there' };
       const target = s.holder[act.to];
+      if (act.site !== undefined && progress(g, s, g.sites[act.site]) <= 0) return { ok: false, reason: 'nothing has been built there yet' };
       if (act.site !== undefined && (target === order.owner || (target >= 0 && s.stance[order.owner * O + target] === STANCE.ally))) {
         return { ok: false, reason: target === order.owner ? 'it is your own' : `it belongs to ${g.owners[target].name}, an ally` };
       }
@@ -327,6 +335,13 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       const how = act.level === COMMIT.full ? `in full${allied ? `, as ${name(b)}'s ally` : ''}` : 'with air strikes from its bases';
       return { ok: true, note: `${entering ? 'war' : 'more war'} with ${name(e)}, ${how}` };
     }
+    case 'build': {
+      const why = buildRefusal(g, s, order.owner, act.at, act.what);
+      if (why) return { ok: false, reason: why };
+      s.building[act.at * BUILDS + BUILD[act.what]] = order.owner;
+      const { cost, time } = buildTerms(act.what);
+      return { ok: true, note: `${cost} from the treasury over ${time}` };
+    }
     case 'trade': {
       // Stopping trade cuts both ways: neither buys from the other until it is resumed.
       const a = order.owner, b = act.with;
@@ -345,6 +360,19 @@ function wouldStartWar(g: Geography, s: State, order: Order): boolean {
   const target = act.verb === 'take' || act.verb === 'strike' ? s.holder[act.to] : act.verb === 'blockade' ? s.holder[act.coast] : -1;
   const operator = act.verb === 'strike' && act.site !== undefined ? g.sites[act.site].operator : -1;
   return [target, operator].some((x) => x >= 0 && x !== order.owner && s.stance[order.owner * O + x] === STANCE.peace);
+}
+
+/** Why an owner cannot build this here, or null when it can. */
+export function buildRefusal(g: Geography, s: State, owner: number, at: number, what: BuildKind): string | null {
+  if (g.regions[at].kind !== 'land' || s.holder[at] !== owner) return 'you can only build on ground you hold';
+  if (g.owners[owner].depth !== 'deep') return 'this nation keeps no books to pay for it';
+  if (s.building[at * BUILDS + BUILD[what]] >= 0) return 'one is already being built here';
+  if (BUILD[what] >= SITE_BUILDS) return null;
+  const slot = slotOf(g, at, what as SiteBuildKind);
+  if (slot < 0) return what === 'port' ? 'there is no coast here' : what === 'terminal' ? 'no sea lane lands here' : 'nothing of that kind can be built here';
+  if (isBuilt(g, s, g.sites[slot])) return `a new ${siteWord(what as SiteBuildKind)} already stands here`;
+  if (what === 'terminal' && g.goods.lane0[owner * GOODS + GOOD.gas] <= 0) return 'your nation buys no LNG';
+  return null;
 }
 
 /** guess: how far along a coast one blockade order reaches, so a whole small nation or a stretch of a large one. */

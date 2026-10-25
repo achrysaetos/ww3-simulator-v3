@@ -33,11 +33,6 @@ export function changeLaws(g: Geography, s: State, P: Params, prev: DayReport, r
     });
     carryBeliefs(rx, s, r, -net);
 
-    const cap = s.amount[cell(r, KIND.capacity)];
-    if (nation >= 0 && cap > 0) {
-      rx.begin(LAW.trend, r, cap * g.outputTrend[nation], packLimit(LIMIT.trend, nation));
-      rx.term(cell(r, KIND.capacity), 1);
-    }
     beliefLaws(g, s, P, prev, lived, r, pp, rx);
   }
 }
@@ -56,8 +51,6 @@ interface NationTerms {
   /** Per owner: backing lost to taxes above the snapshot rate and to prices once it prints money. */
   readonly tax: Float64Array;
   readonly prices: Float64Array;
-  /** Per owner: its trend output against the snapshot's, to tell wrecked capacity from growth. */
-  readonly grown: Float64Array;
 }
 
 function nationTerms(g: Geography, s: State, P: Params): NationTerms {
@@ -75,10 +68,9 @@ function nationTerms(g: Geography, s: State, P: Params): NationTerms {
   }
   const t: NationTerms = {
     rally: new Float64Array(O), casualties: new Float64Array(O), lost, won, capitalLost: new Uint8Array(O),
-    tax: new Float64Array(O), prices: new Float64Array(O), grown: new Float64Array(O),
+    tax: new Float64Array(O), prices: new Float64Array(O),
   };
   for (let o = 0; o < O; o++) {
-    t.grown[o] = g.owners[o].depth === 'deep' ? Math.exp(g.outputTrend[o] * s.day) : 1;
     t.tax[o] = g.revenueShare[o] > 0 ? P.costTax * Math.max(0, setting(s, o, SETTING.taxRate) / g.revenueShare[o] - 1) : 0;
     t.prices[o] = P.costDebt * Math.max(0, debtYears(g, s, o) - P.debtTolerance);
     const cap = g.capital[o];
@@ -114,7 +106,8 @@ function beliefLaws(g: Geography, s: State, P: Params, prev: DayReport, lived: N
   pick.reset();
   if (deep) {
     const hunger = 1 - prev.foodMet[r];
-    const wrecked = Math.max(0, 1 - s.amount[cell(r, KIND.capacity)] / Math.max(reg.output0 * lived.grown[h], 1) - P.rebuildMinGap);
+    const struck = s.amount[cell(r, KIND.wrecked)];
+    const wrecked = Math.max(0, struck / Math.max(struck + s.amount[cell(r, KIND.capacity)], 1) - P.rebuildMinGap);
     target += pick.pull(P.rally * lived.rally[h], packLimit(LIMIT.rally, h))
       + pick.pull(-lived.casualties[h], packLimit(LIMIT.casualties, h))
       + pick.pull(-P.hungerWar * hunger, packLimit(LIMIT.hunger, r))

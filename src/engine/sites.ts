@@ -13,7 +13,8 @@
 // Where a region or nation has no site of a kind, nothing it does depends on that kind.
 
 import type { RawSite } from './snapshot';
-import { GOODS, siteCell, type Fact, type Geography, type Site, type SiteKind, type State } from './world';
+import { BUILD, GOODS, SITE_BUILDS, buildCell, siteCell, type Fact, type Geography, type Site, type SiteBuildKind, type SiteKind, type State } from './world';
+import { BUILD_DEFS } from './build';
 
 const fact = (value: number, unit: string, label: Fact['label'], source: string): Fact => ({ value, unit, label, source });
 
@@ -56,8 +57,66 @@ export function siteOf(raw: RawSite): { kind: SiteKind; size: number } | null {
 
 export const condition = (g: Geography, s: State, site: number) => s.amount[siteCell(g, site)];
 
+/** A site a nation can build rather than one in the snapshot (Geography.slots). */
+export const isSlot = (site: Site) => site.index < 0;
+
+/** How far the work on a buildable site has got, 0 to 1; 1 for a real site. */
+export const progress = (g: Geography, s: State, site: Site) => (isSlot(site) ? s.amount[buildCell(g, site.region, BUILD[site.kind as SiteBuildKind])] : 1);
+
+/** Construction counts as done at this share of the work, so rounding cannot leave it a hair short. */
+export const DONE = 1 - 1e-9;
+
+/** Whether a site stands: every real site does, a buildable one once its construction is done. */
+export const isBuilt = (g: Geography, s: State, site: Site) => !isSlot(site) || progress(g, s, site) >= DONE;
+
+/** A site's size now: its snapshot size, or for a buildable site its built size once finished and 0 before. */
+export function siteSize(g: Geography, s: State, site: Site): number {
+  if (!isSlot(site)) return site.size;
+  return progress(g, s, site) >= DONE ? BUILD_DEFS[site.kind as SiteBuildKind].size : 0;
+}
+
+/** The buildable site of a kind in region r, or -1. */
+export const slotOf = (g: Geography, r: number, kind: SiteBuildKind) => g.slots[r * SITE_BUILDS + BUILD[kind]];
+
 /** Size lost to damage, the measure of which site matters most when several are hit. */
-const lost = (g: Geography, s: State, site: Site) => site.size * (1 - condition(g, s, site.id));
+const lost = (g: Geography, s: State, site: Site) => siteSize(g, s, site) * (1 - condition(g, s, site.id));
+
+interface KindIndex {
+  /** The real sites of the kind. */
+  readonly real: Int32Array;
+  /** The buildable sites of the kind and, beside each, its construction cell. */
+  readonly slots: Int32Array;
+  readonly cells: Int32Array;
+}
+const kindIndex = new WeakMap<Geography, Map<SiteKind | 'all', KindIndex>>();
+
+function indexOf(g: Geography, kind: SiteKind | 'all'): KindIndex {
+  let byKind = kindIndex.get(g);
+  if (!byKind) kindIndex.set(g, (byKind = new Map()));
+  let ix = byKind.get(kind);
+  if (!ix) {
+    const of = (x: Site) => kind === 'all' || x.kind === kind;
+    const n = g.siteStart[g.regions.length], slots = g.sites.slice(n).filter(of);
+    ix = {
+      real: Int32Array.from(g.sites.slice(0, n).filter(of).map((x) => x.id)),
+      slots: Int32Array.from(slots.map((x) => x.id)),
+      cells: Int32Array.from(slots.map((x) => buildCell(g, x.region, BUILD[x.kind as SiteBuildKind]))),
+    };
+    byKind.set(kind, ix);
+  }
+  return ix;
+}
+
+/** Ids of the sites that stand, of one kind or of every kind: the real ones, then those built since. */
+export function standing(g: Geography, s: State, kind: SiteKind | 'all'): Iterable<number> {
+  const { real, slots, cells } = indexOf(g, kind);
+  let built: number[] | null = null;
+  for (let i = 0; i < slots.length; i++) if (s.amount[cells[i]] >= DONE) (built ??= []).push(slots[i]);
+  return built ? [...real, ...built] : real;
+}
+
+/** The buildable site of a kind in region r as a site id, or -1 (none for naval bases). */
+const slotIn = (g: Geography, r: number, kind: SiteKind) => (kind === 'navalbase' ? -1 : g.slots[r * SITE_BUILDS + BUILD[kind]]);
 
 /** The share of region r's capacity of a kind its sites still give: 1 where it has none of that kind. */
 export function regionShare(g: Geography, s: State, r: number, kind: SiteKind): number {
@@ -68,22 +127,37 @@ export function regionShare(g: Geography, s: State, r: number, kind: SiteKind): 
     whole += site.size;
     now += site.size * condition(g, s, i);
   }
+  const b = slotIn(g, r, kind), size = b >= 0 ? siteSize(g, s, g.sites[b]) : 0;
+  if (size > 0) { whole += size; now += size * condition(g, s, b); }
   return whole > 0 ? now / whole : 1;
+}
+
+/** The size of all standing sites of a kind in region r, damaged or not. */
+export function sizeIn(g: Geography, s: State, r: number, kind: SiteKind): number {
+  let size = 0;
+  for (let i = g.siteStart[r]; i < g.siteStart[r + 1]; i++) if (g.sites[i].kind === kind) size += g.sites[i].size;
+  const b = slotIn(g, r, kind);
+  return b >= 0 ? size + siteSize(g, s, g.sites[b]) : size;
 }
 
 /** The site of a kind in region r that has lost the most, or -1. */
 export function worstIn(g: Geography, s: State, r: number, kind: SiteKind): number {
   let best = -1, most = 0;
+  const b = slotIn(g, r, kind);
   for (let i = g.siteStart[r]; i < g.siteStart[r + 1]; i++) {
     if (g.sites[i].kind !== kind) continue;
     const l = lost(g, s, g.sites[i]);
     if (l > most) { most = l; best = i; }
   }
+  if (b >= 0 && lost(g, s, g.sites[b]) > most) best = b;
   return best;
 }
 
-/** Region r's ports, scaled by the condition of the port sites that make them up. */
-export const effectivePorts = (g: Geography, s: State, r: number) => g.regions[r].ports * regionShare(g, s, r, 'port');
+/** Region r's ports, a built port among them, scaled by the condition of the port sites that make them up. */
+export function effectivePorts(g: Geography, s: State, r: number): number {
+  const b = slotOf(g, r, 'port');
+  return (g.regions[r].ports + (b >= 0 && isBuilt(g, s, g.sites[b]) ? 1 : 0)) * regionShare(g, s, r, 'port');
+}
 
 /** How much of a power plant is working: its condition, times the share of its fuel its region's plants got (burnMet, per region x good). */
 export const plantShare = (g: Geography, s: State, burnMet: Float32Array, site: Site) =>
@@ -93,23 +167,31 @@ export const plantShare = (g: Geography, s: State, burnMet: Float32Array, site: 
  * Per supply network (indexed by its lowest region id, as DayReport.network labels it): the share
  * of its generating capacity working, wrecked plants and plants short of fuel both counting as
  * lost, and the plant that has lost the most. A region outside every network counts its own
- * plants. Fills `share` (1 where there are no plants) and `worst` (-1).
+ * plants. Fills `share` (1 where there are no plants) and `worst` (-1). Plants built since the
+ * snapshot make up for lost ones but add nothing above whole; `load`, when given, gets the share of
+ * its capacity each standing plant runs at, below 1 where built plants share the snapshot's demand.
  */
-export function gridShares(g: Geography, s: State, network: Int32Array, burnMet: Float32Array, share: Float64Array, worst: Int32Array) {
+export function gridShares(g: Geography, s: State, network: Int32Array, burnMet: Float32Array, share: Float64Array, worst: Int32Array, load?: Float64Array) {
   const R = g.regions.length;
   const whole = new Float64Array(R), most = new Float64Array(R);
   share.fill(0);
   worst.fill(-1);
-  for (const site of g.sites) {
-    if (site.kind !== 'power') continue;
+  load?.fill(0);
+  for (const id of standing(g, s, 'power')) {
+    const site = g.sites[id], size = siteSize(g, s, site);
     const net = network[site.region] >= 0 ? network[site.region] : site.region;
     const working = plantShare(g, s, burnMet, site);
     whole[net] += site.size;
-    share[net] += site.size * working;
-    const l = site.size * (1 - working);
+    share[net] += size * working;
+    const l = size * (1 - working);
     if (l > most[net]) { most[net] = l; worst[net] = site.id; }
+    if (load) load[net] += size * condition(g, s, site.id);
   }
-  for (let r = 0; r < R; r++) share[r] = whole[r] > 0 ? share[r] / whole[r] : 1;
+  // Demand on a grid is what its snapshot plants carried; plants built since are spare until others fail.
+  for (let r = 0; r < R; r++) {
+    if (load) load[r] = load[r] > whole[r] && whole[r] > 0 ? whole[r] / load[r] : 1;
+    share[r] = whole[r] > 0 ? Math.min(1, share[r] / whole[r]) : 1;
+  }
 }
 
 /**
@@ -122,14 +204,14 @@ export function nationShares(g: Geography, s: State, kind: SiteKind, share: Floa
   const home = new Float64Array(O), most = new Float64Array(O);
   share.fill(0);
   worst.fill(-1);
-  for (const site of g.sites) {
-    if (site.kind !== kind) continue;
+  for (const id of standing(g, s, kind)) {
+    const site = g.sites[id], size = siteSize(g, s, site);
     const h = g.homeOwner[site.region], o = s.holder[site.region];
-    if (o >= 0) share[o] += site.size * condition(g, s, site.id);
+    if (o >= 0) share[o] += size * condition(g, s, site.id);
     if (h < 0) continue;
-    home[h] += site.size;
+    home[h] += size;
     // A site lost to an enemy is lost whole to its home nation.
-    const l = h === o ? lost(g, s, site) : site.size;
+    const l = h === o ? lost(g, s, site) : size;
     if (l > most[h]) { most[h] = l; worst[h] = site.id; }
   }
   for (let o = 0; o < O; o++) share[o] = home[o] > 0 ? Math.min(1, share[o] / home[o]) : 1;

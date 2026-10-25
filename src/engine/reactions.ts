@@ -40,6 +40,8 @@ export const LIMIT = {
   draft: 34, // index: owner whose people do not answer the call-up because few back the war
   idle: 35, // index: region producing less than its people could
   weather: 36, // index: order id whose landing or sea lift the season's seas cut
+  invest: 37, // index: owner whose savings build new capacity
+  build: 38, // index: region * BUILDS + build kind under construction
 } as const;
 export type LimitKind = (typeof LIMIT)[keyof typeof LIMIT];
 export const packLimit = (kind: LimitKind, index: number) => {
@@ -51,17 +53,17 @@ export const unpackLimit = (l: number) => ({ kind: Math.floor(l / 0x1000000) as 
 export const LAW = {
   produce: 0, farm: 1, mine: 2, eat: 3, spend: 4,
   market: 5, use: 6, import: 7,
-  people: 8, trend: 9, opinion: 10,
+  people: 8, invest: 9, opinion: 10,
   move: 11, battle: 12, strike: 13,
   uprising: 14, flight: 15, rebuild: 16, build: 17, interest: 18, callUp: 19, supply: 20, equip: 21, repair: 22,
-  refine: 23, burn: 24, fab: 25, export: 26, world: 27, otherTrade: 28, arms: 29, fire: 30, lift: 31, desertion: 32,
+  refine: 23, burn: 24, fab: 25, export: 26, world: 27, otherTrade: 28, arms: 29, fire: 30, lift: 31, desertion: 32, construct: 33,
 } as const;
 export type Law = (typeof LAW)[keyof typeof LAW];
 export const LAW_NAMES = ['production', 'farming', 'oil, gas and coal extraction', 'eating', 'government spending',
-  'supply network', 'use by industry and homes', 'imports', 'births, deaths and growing older', 'growth trend', 'public opinion',
+  'supply network', 'use by industry and homes', 'imports', 'births, deaths and growing older', 'investment', 'public opinion',
   'movement', 'battle', 'air strikes', 'uprising', 'people fleeing', 'rebuilding',
   'raising forces', 'interest on debt', 'calling up reservists', 'army supply', 'making equipment', 'repairs',
-  'refining', 'power plants', 'chip making', 'exports', 'the rest of the world', 'other trade', 'making munitions', 'firing munitions', 'sea and air lift', 'desertion'] as const;
+  'refining', 'power plants', 'chip making', 'exports', 'the rest of the world', 'other trade', 'making munitions', 'firing munitions', 'sea and air lift', 'desertion', 'construction'] as const;
 
 /** Cells that may go negative: a treasury below zero is debt. */
 const mayGoNegative = (g: Geography, c: number) => c < g.regions.length * KINDS + g.owners.length * KINDS && c % KINDS === KIND.money;

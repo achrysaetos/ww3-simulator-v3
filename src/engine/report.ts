@@ -1,4 +1,4 @@
-import { GOOD, GOODS, type Geography } from './world';
+import { GOOD, GOODS, type BuildKind, type Geography } from './world';
 import type { Intent, IntentStatus } from './orders';
 
 /** What the day produced, per region and per owner, for the map and the harness. */
@@ -37,6 +37,18 @@ export interface DayReport {
   /** Intents that stopped being live today: arrived, or ended with a reason. */
   readonly ended: EndedOrder[];
   readonly politics: PoliticalEvent[];
+  /** Per region: workers building there today, who are not at their usual work. */
+  readonly builders: Float64Array;
+  /** Construction finished today, or stopped because the region changed hands. */
+  readonly builds: BuildEvent[];
+}
+
+/** A building that finished, or stopped when its region passed to another holder. */
+export interface BuildEvent {
+  readonly region: number;
+  readonly kind: BuildKind;
+  readonly owner: number;
+  readonly done: boolean;
 }
 
 /**
@@ -116,5 +128,7 @@ export function emptyReport(g: Geography): DayReport {
     strikes: [],
     ended: [],
     politics: [],
+    builders: new Float64Array(R),
+    builds: [],
   };
 }

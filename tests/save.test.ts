@@ -3,7 +3,7 @@ import { createSim, type Sim } from '../src/engine/sim';
 import { SAVE_FORMAT } from '../src/engine/save';
 import { raw, sites } from '../tools/data';
 
-/** China at war with Taiwan, with orders still on the move at day 100. */
+/** China at war with Taiwan, with orders still on the move and building under way at day 100. */
 function war(): Sim {
   const sim = createSim(raw, sites);
   const g = sim.world.geo, id = (name: string) => g.regions.find((r) => r.name === name)!.id;
@@ -11,6 +11,9 @@ function war(): Sim {
   sim.player = chn;
   for (const port of ['Quanzhou', 'Shanghai']) sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id(port), coast: id('Kaohsiung') } });
   sim.order({ owner: chn, origin: 'will', act: { verb: 'take', from: id('Quanzhou'), to: id('Kaohsiung'), share: 0.5 } });
+  const twn = g.owners.findIndex((o) => o.iso === 'TWN');
+  sim.order({ owner: twn, origin: 'will', act: { verb: 'build', at: id('New Taipei'), what: 'terminal' } });
+  sim.order({ owner: chn, origin: 'will', act: { verb: 'build', at: id('Shanghai'), what: 'factory' } });
   return sim;
 }
 
@@ -48,6 +51,8 @@ describe('a saved game', () => {
     resume(resumed, file);
     expect(resumed.world.state.day).toBe(100);
     expect(resumed.player).toBe(first.player);
+    expect([...resumed.world.state.building].filter((o) => o >= 0).length).toBeGreaterThanOrEqual(2);
+    expect(Array.from(resumed.world.state.building)).toEqual(Array.from(first.world.state.building));
     run(resumed, 100);
 
     expect(resumed.fingerprint()).toBe(straight.fingerprint());
