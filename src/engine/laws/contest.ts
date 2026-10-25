@@ -291,6 +291,7 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
         hit = true;
         rx.begin(LAW.strike, target, lost, why);
         rx.term(cell(target, KIND.capacity), -exposed);
+        rx.term(cell(target, KIND.wrecked), exposed);
         // Arms works are wrecked in the same proportion as the rest of the place's capacity.
         const cap = s.amount[cell(target, KIND.capacity)];
         rx.term(cell(target, KIND.arms), (-s.amount[cell(target, KIND.arms)] * exposed) / cap);

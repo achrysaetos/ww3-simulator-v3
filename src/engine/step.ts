@@ -7,7 +7,8 @@
 //   laws/flow      supply networks, prices, trade with the world market, the rest of the world
 //   laws/supply    forces eat and burn fuel where they are supplied from
 //   laws/contest   battles on land and at sea, captures   (Lanchester, linear)
-//   laws/change    people, capacity trend, mood           (growth and relaxation)
+//   laws/change    people, mood                           (growth and relaxation)
+//   laws/build     investment, wear, rebuilding
 //   laws/sea       sea control and which lanes are open
 //   laws/politics  elections and governments falling
 //
@@ -22,6 +23,7 @@ import { lanesOpen, navalDenial } from './laws/sea';
 import { convertLaws } from './laws/convert';
 import { changeLaws } from './laws/change';
 import { peopleLaws, repairLaws } from './laws/people';
+import { investLaws } from './laws/build';
 import { flowLaws } from './laws/flow';
 import { battleLaws, captures, moveLaws, readinessDrift, strikeLaws } from './laws/contest';
 import { politics } from './laws/politics';
@@ -68,6 +70,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   convertLaws(g, s, P, prev, report, rx, sc.goods);
   changeLaws(g, s, P, prev, rx);
   peopleLaws(g, s, P, prev, rx);
+  investLaws(g, s, P, prev, rx);
   repairLaws(g, s, P, prev, rx);
   planSupply(g, s, P, sc.supply);
   flowLaws(g, s, P, sc.supply, sc.goods, report, rx);

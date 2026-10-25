@@ -33,6 +33,7 @@ import {
   type World,
 } from './world';
 import { siteOf } from './sites';
+import { DEFAULT_SAVINGS, SAVINGS } from './build';
 import { GOOD_DEFS, buildGoods, type RawGoods } from './goods';
 
 interface RawRegion {
@@ -201,7 +202,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
 
   const fact = (o: number, key: string, fallback: number) => owners[o].facts[key]?.value ?? fallback;
   const perOwner = () => new Float64Array(O);
-  const revenueShare = perOwner(), spend0 = perOwner(), outputTrend = perOwner();
+  const revenueShare = perOwner(), spend0 = perOwner(), outputTrend = perOwner(), savings = perOwner();
   const birthRate = perOwner(), deathRate = new Float64Array(O * COHORTS.length);
   const exportShare = perOwner(), quality = perOwner(), foodHome = perOwner();
   const satellites = new Uint8Array(raw.owners.length), electionTerm = perOwner(), capital = new Int32Array(O).fill(-1);
@@ -220,6 +221,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     // Output per worker grows at the nation's real growth minus the growth of its working-age
     // people at the snapshot, so that output grows at the sourced rate while people age on their own.
     outputTrend[i] = (fact(i, 'gdpGrowthPct', 0) / 100 - workingGrowth(shares, deathRate[i * COHORTS.length + 1])) / 365;
+    savings[i] = (SAVINGS[o.iso] ?? DEFAULT_SAVINGS).value;
     exportShare[i] = gdp > 0 && owners[i].facts.exportsUsd ? Math.min(0.8, fact(i, 'exportsUsd', 0) / gdp) : DEFAULT_EXPORT_SHARE;
     quality[i] = fact(i, 'quality', 0.8);
     satellites[i] = fact(i, 'imagingSatellites', 0) > 0 ? 1 : 0;
@@ -255,7 +257,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
 
   const geo: Geography = {
     date: raw.date, regions, links, lanes, sites, siteStart, owners, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
-    goods: goods.geo, revenueShare, spend0, outputTrend, birthRate, deathRate, exportShare, quality, satellites, electionTerm, capital,
+    goods: goods.geo, revenueShare, spend0, outputTrend, savings, birthRate, deathRate, exportShare, quality, satellites, electionTerm, capital,
   };
 
   const state: State = {

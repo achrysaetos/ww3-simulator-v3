@@ -291,7 +291,9 @@ describe('the treasury', () => {
   it('pays to rebuild what was destroyed', () => {
     const calm = china(), struck = china();
     const g = struck.sim.world.geo, taipei = struck.id('Taipei');
-    struck.sim.world.state.amount[cell(taipei, KIND.capacity)] *= 0.5;
+    const half = 0.5 * struck.sim.world.state.amount[cell(taipei, KIND.capacity)];
+    struck.sim.world.state.amount[cell(taipei, KIND.capacity)] -= half;
+    struck.sim.world.state.amount[cell(taipei, KIND.wrecked)] += half;
     calm.sim.advance(10);
     struck.sim.advance(10);
     const lostRevenue = 10 * 0.5 * g.regions[taipei].output0 * g.revenueShare[struck.twn];

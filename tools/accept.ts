@@ -862,16 +862,16 @@ export const SCENARIOS: Record<string, Scenario> = {
       const { run, target, cap60, cap150, peace, capAfter } = bombing();
       const base = (d: number) => read.capacity(untouched(d).w, target);
       const dmg60 = cap60 / base(60), dmg150 = cap150 / base(150), dmg240 = read.capacity(run.w, target) / base(240);
-      const capOther = [...Array(LAWS).keys()].filter((l) => l !== LAW.rebuild && l !== LAW.trend && capAfter[l] > 1).map((l) => `${LAW_NAMES[l]} ${k(capAfter[l])}`);
+      const capOther = [...Array(LAWS).keys()].filter((l) => l !== LAW.rebuild && l !== LAW.invest && capAfter[l] > 1).map((l) => `${LAW_NAMES[l]} ${k(capAfter[l])}`);
       return {
         facts: [
           `peace: ${peace.ok ? peace.note : peace.reason}`,
           `Taichung capacity vs untouched: day 60 ${pct(dmg60)}, day 150 ${pct(dmg150)}, day 240 ${pct(dmg240)}`,
-          `after peace, Taiwan's capacity rose by rebuilding ${k(capAfter[LAW.rebuild])} and trend ${k(capAfter[LAW.trend])} US$/day of output`,
+          `after peace, Taiwan's capacity rose by rebuilding ${k(capAfter[LAW.rebuild])} and investment ${k(capAfter[LAW.invest])} US$/day of output`,
         ],
         bands: [
           band('Wrecked capacity is still visible 3 months after the bombing stops: Taichung below 95% of an untouched world on day 150', dmg60 < 0.95 && dmg150 < 0.95, `day 60 ${pct(dmg60)}, day 150 ${pct(dmg150)}`),
-          band('Capacity comes back, and only through rebuilding and its trend', capOther.length === 0 && dmg240 > dmg60, capOther.length ? capOther.join(', ') : `day 240 ${pct(dmg240)}`),
+          band('Capacity comes back, and only through rebuilding and investment', capOther.length === 0 && dmg240 > dmg60, capOther.length ? capOther.join(', ') : `day 240 ${pct(dmg240)}`),
         ],
       };
     },

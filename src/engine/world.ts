@@ -21,22 +21,23 @@ export const KIND = {
   young: 0, working: 1, old: 2, mood: 3,
   food: 4, crude: 5, fuel: 6, gas: 7, coal: 8, chips: 9,
   capacity: 10, money: 11, reservists: 12, arms: 13,
-  missiles: 14, interceptors: 15, shells: 16,
+  missiles: 14, interceptors: 15, shells: 16, wrecked: 17,
 } as const;
-export const KINDS = 17;
+export const KINDS = 18;
 export type Kind = (typeof KIND)[keyof typeof KIND];
 export const KIND_NAMES = ['children', 'working-age people', 'elderly', 'mood', 'food', 'crude oil', 'fuel', 'gas', 'coal', 'chips',
-  'capacity', 'money', 'reservists', 'arms industry', 'missiles', 'interceptors', 'shells'] as const;
+  'capacity', 'money', 'reservists', 'arms industry', 'missiles', 'interceptors', 'shells', 'wrecked capacity'] as const;
 /**
  * Units of each kind. Mood is stored as a total over people (mood mass), so moving people moves their mood.
  * Goods (food to chips) are held in every region and in the world market's seat; munitions (missiles,
  * interceptors, shells) only in a nation's seat. Reservists sit at a nation's seat; an overseas power's
  * seat also holds the forces it can send from outside the map (its 'reinforcements' fact), which arrive
- * by lift (laws/convert).
+ * by lift (laws/convert). Wrecked capacity is output capacity strikes destroyed that the region has not yet
+ * rebuilt (laws/build).
  */
 export const KIND_UNITS = ['persons aged 0-14', 'persons aged 15-64', 'persons aged 65+', 'person-mood', 'person-days of food',
   'barrels of crude oil', 'barrels of refined fuel', 'tonnes of LNG equivalent', 'tonnes of coal (6,000 kcal)', 'US$ of chips at 2024 prices',
-  'US$ per day of output', 'US$', 'persons', 'US$ per day of military equipment', 'missiles', 'interceptors', 'shells'] as const;
+  'US$ per day of output', 'US$', 'persons', 'US$ per day of military equipment', 'missiles', 'interceptors', 'shells', 'US$ per day of output'] as const;
 /** The goods, in kind order: index g holds kind KIND.food + g. */
 export const GOOD = { food: 0, crude: 1, fuel: 2, gas: 3, coal: 4, chips: 5 } as const;
 export const GOODS = 6;
@@ -234,8 +235,13 @@ export interface Geography {
   /** Per owner: the tax share and baseline daily spending. */
   readonly revenueShare: Float64Array;
   readonly spend0: Float64Array;
-  /** Per owner: growth of output per person per day, and births minus deaths per person per day. */
+  /**
+   * Per owner: the sourced growth of output per worker per day. Capacity grows only by investment
+   * (laws/build); this sets how fast capacity wears out, so that an untouched year grows at the real rate.
+   */
   readonly outputTrend: Float64Array;
+  /** Per owner: the share of its output its people and firms save and invest. */
+  readonly savings: Float64Array;
   /** Per owner: births per civilian per day; per owner x age group: deaths per person per day. */
   readonly birthRate: Float64Array;
   readonly deathRate: Float64Array;

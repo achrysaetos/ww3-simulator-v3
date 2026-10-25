@@ -33,12 +33,6 @@ export function changeLaws(g: Geography, s: State, P: Params, prev: DayReport, r
     });
     rx.term(cell(r, KIND.mood), net * m);
 
-    const cap = s.amount[cell(r, KIND.capacity)];
-    if (nation >= 0 && cap > 0) {
-      rx.begin(LAW.trend, r, cap * g.outputTrend[nation], packLimit(LIMIT.trend, nation));
-      rx.term(cell(r, KIND.capacity), 1);
-    }
-
     const out0 = s.amount[cell(r, KIND.capacity)];
     // Work lost to disruption, not to an ageing workforce: output against what its people could make.
     const able = out0 * Math.min(1.2, reg.working0 > 0 ? s.amount[cell(r, KIND.working)] / reg.working0 : 1);

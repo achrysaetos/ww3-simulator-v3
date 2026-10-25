@@ -23,21 +23,25 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
   // Output needs electricity from the plants of its supply network, as yesterday drew and fuelled them.
   const grid = day.grid, gridWorst = new Int32Array(R);
   gridShares(g, s, prev.network, prev.burnMet, grid, gridWorst);
-  // A nation's trend output against the snapshot's: output per worker times the working-age people it
-  // still holds. Its spending, wells, mines, refineries and plants keep pace with it.
+  // A nation's trend output against the snapshot's: its capacity as it would stand undamaged (what
+  // investment has built, counting what strikes wrecked) times the working-age people it still holds.
+  // Its spending, wells, mines, refineries and plants keep pace with it.
   // Refineries run to the nation's use of fuel yesterday against 2024's, so its fuel exports keep their
   // share; refining grows with use, as Asia's has (guess).
   const working = new Float64Array(O), working0 = new Float64Array(O), fuelUse = new Float64Array(O);
+  const built = new Float64Array(O), built0 = new Float64Array(O);
   for (let r = 0; r < R; r++) {
     if (s.holder[r] >= 0) fuelUse[s.holder[r]] += prev.need[r * G + GOOD.fuel];
     const o = g.homeOwner[r];
     if (o < 0) continue;
     working0[o] += g.regions[r].working0;
+    built0[o] += g.regions[r].output0;
+    built[o] += s.amount[cell(r, KIND.capacity)] + s.amount[cell(r, KIND.wrecked)];
     if (s.holder[r] === o) working[o] += s.amount[cell(r, KIND.working)];
   }
   for (let o = 0; o < O; o++) fuelUse[o] = gd.use0[o * G + GOOD.fuel] > 0 ? fuelUse[o] / gd.use0[o * G + GOOD.fuel] : 1;
   const labourOf = (o: number) => (working0[o] > 0 ? working[o] / working0[o] : 1);
-  for (let o = 0; o < O; o++) day.trend[o] = Math.exp(g.outputTrend[o] * s.day) * labourOf(o);
+  for (let o = 0; o < O; o++) day.trend[o] = (built0[o] > 0 ? built[o] / built0[o] : 1) * labourOf(o);
   const armsLive = new Float64Array(O);
   for (let r = 0; r < R; r++) {
     const reg = g.regions[r];

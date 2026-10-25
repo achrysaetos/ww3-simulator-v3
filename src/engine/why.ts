@@ -165,6 +165,9 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
     case LIMIT.trend:
       steps.push({ text: `This follows ${g.owners[lim.index]?.name ?? 'the nation'}'s real trend (sourced).` });
       break;
+    case LIMIT.invest:
+      steps.push({ text: `${g.owners[lim.index].name}'s people and firms invest ${Math.round(g.savings[lim.index] * 100)}% of what they make (sourced); new capacity costs about ${P.rebuildCostYears} years of the output it adds, and old capacity wears out.` });
+      break;
     case LIMIT.budget:
       steps.push({ text: `${g.owners[lim.index].name} has raised its military budget above peacetime.` });
       break;
