@@ -1,7 +1,7 @@
 import { type Params } from '../rules';
-import { KIND, SETTINGS, STANCE, cell, forceCell, type Geography, type State } from '../world';
+import { KIND, SETTINGS, STANCE, cell, forceCell, peopleIn, type Geography, type State } from '../world';
 
-export const people = (s: State, r: number) => s.amount[cell(r, KIND.people)];
+export const people = peopleIn;
 export const moodPer = (s: State, r: number) => {
   const pp = people(s, r);
   return pp > 0 ? s.amount[cell(r, KIND.mood)] / pp : 0;

@@ -1,5 +1,5 @@
 import { type Params } from '../rules';
-import { KIND, SETTING, cell, debtYears, type Geography, type State } from '../world';
+import { COHORTS, COHORT_YEARS, KIND, SETTING, cell, debtYears, type Geography, type State } from '../world';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { inNationAtWar, isOccupied, moodPer, people, setting } from './shared';
@@ -15,11 +15,22 @@ export function changeLaws(g: Geography, s: State, P: Params, prev: DayReport, r
     const nation = g.owners[o].depth === 'deep' ? o : -1;
     const m = moodPer(s, r);
     const hunger = 1 - prev.foodMet[r];
-    const trend = nation >= 0 ? g.popTrend[nation] : 0;
-    const dPeople = pp * trend - pp * P.famine * hunger ** P.famineCurve;
-    rx.begin(LAW.people, r, dPeople, hunger > 0.01 ? packLimit(LIMIT.hunger, r) : packLimit(LIMIT.trend, o));
-    rx.term(cell(r, KIND.people), 1);
-    rx.term(cell(r, KIND.mood), m);
+    const starving = P.famine * hunger ** P.famineCurve;
+    const why = hunger > 0.01 ? packLimit(LIMIT.hunger, r) : packLimit(LIMIT.trend, o);
+    // Births, deaths and growing older as one reaction: each age group gains those growing into it
+    // and loses its dead and those growing out of it.
+    rx.begin(LAW.people, r, 1, why);
+    let net = 0;
+    COHORTS.forEach((k, c) => {
+      const n = s.amount[cell(r, k)];
+      const born = c === 0 && nation >= 0 ? pp * g.birthRate[nation] : 0;
+      const died = n * ((nation >= 0 ? g.deathRate[nation * COHORTS.length + c] : 0) + starving);
+      const grownIn = c > 0 ? s.amount[cell(r, COHORTS[c - 1])] / (365 * COHORT_YEARS[c - 1]) : 0;
+      const grownOut = c + 1 < COHORTS.length ? n / (365 * COHORT_YEARS[c]) : 0;
+      rx.term(cell(r, k), born - died + grownIn - grownOut);
+      net += born - died;
+    });
+    rx.term(cell(r, KIND.mood), net * m);
 
     const cap = s.amount[cell(r, KIND.capacity)];
     if (nation >= 0 && cap > 0) {

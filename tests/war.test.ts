@@ -4,7 +4,7 @@ import { createSim, type Sim } from '../src/engine/sim';
 import { declareWar, findPath, findSafePath } from '../src/engine/orders';
 import type { RawWorld } from '../src/engine/snapshot';
 import { reservistsLeft } from '../src/engine/laws/convert';
-import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, forceCell, gdp0, moodOf, seatHolder } from '../src/engine/world';
+import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, forceCell, gdp0, moodOf, seatHolder, peopleIn } from '../src/engine/world';
 
 const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 
@@ -86,7 +86,7 @@ describe('occupation', () => {
     s.stance[chn * gg.owners.length + twn] = s.stance[twn * gg.owners.length + chn] = STANCE.war;
     for (let o = 0; o < gg.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(gg, r, o, f)] = 0;
     s.holder[r] = chn;
-    s.amount[cell(r, KIND.mood)] = 0.2 * s.amount[cell(r, KIND.people)];
+    s.amount[cell(r, KIND.mood)] = 0.2 * peopleIn(s, r);
     sim.advance(1);
     expect(s.amount[forceCell(gg, r, twn, FORCE.troops)]).toBeGreaterThan(0);
   });
@@ -97,7 +97,7 @@ describe('occupation', () => {
     s.stance[chn * gg.owners.length + twn] = s.stance[twn * gg.owners.length + chn] = STANCE.war;
     for (let o = 0; o < gg.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(gg, r, o, f)] = 0;
     s.holder[r] = chn;
-    s.amount[cell(r, KIND.mood)] = 0.2 * s.amount[cell(r, KIND.people)];
+    s.amount[cell(r, KIND.mood)] = 0.2 * peopleIn(s, r);
     sim.advance(2);
     expect(s.holder[r]).toBe(twn);
   });
@@ -141,7 +141,7 @@ describe('people under fire', () => {
     declareWar(s, gg.owners.length, chn, twn);
     s.amount[forceCell(gg, r, chn, FORCE.troops)] = 3 * s.amount[forceCell(gg, r, twn, FORCE.troops)];
     sim.advance(120);
-    const left = s.amount[cell(r, KIND.people)] / gg.regions[r].people0;
+    const left = peopleIn(s, r) / gg.regions[r].people0;
     expect(left).toBeLessThan(0.9);
     expect(left).toBeGreaterThan(0.39);
   }, 30_000);
@@ -436,5 +436,28 @@ describe('supply', () => {
     expect(reports[59].supplied[away * O + twn]).toBe(sim.params.forage);
     expect(s.readiness[away * O + twn]).toBeLessThan(0.4);
     expect(s.readiness[home * O + twn]).toBeGreaterThan(0.8);
+  }, 30_000);
+});
+
+describe('people in uniform', () => {
+  it('come out of the working-age civilians of the regions they join in, so a call-up leaves the nation\'s people unchanged', () => {
+    const count = (raise: boolean) => {
+      const sim = createSim(raw, { habits: false });
+      const g = sim.world.geo, s = sim.world.state, O = g.owners.length;
+      const twn = g.owners.findIndex((o) => o.iso === 'TWN'), chn = g.owners.findIndex((o) => o.iso === 'CHN');
+      declareWar(s, O, chn, twn);
+      if (raise) s.setting[twn * SETTINGS + SETTING.militaryBudget] *= 4;
+      sim.advance(30);
+      let working = 0, forces = 0;
+      for (const r of g.regions) {
+        if (g.homeOwner[r.id] === twn) working += s.amount[cell(r.id, KIND.working)];
+        for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) forces += s.amount[forceCell(g, r.id, twn, f)];
+      }
+      return { working, forces };
+    };
+    const calm = count(false), raised = count(true);
+    const joined = raised.forces - calm.forces;
+    expect(joined).toBeGreaterThan(10_000);
+    expect(calm.working - raised.working).toBeCloseTo(joined, -3);
   }, 30_000);
 });

@@ -2,7 +2,7 @@
 
 import type { Sim } from './sim';
 import type { DayReport } from './report';
-import { KIND, cell, gdp0, moodOf, seatHolder } from './world';
+import { KIND, cell, gdp0, moodOf, seatHolder, peopleIn } from './world';
 import { START_TREASURY_DAYS } from './snapshot';
 
 export interface YearRun {
@@ -41,7 +41,7 @@ export function checkYear(run: YearRun): { checks: Check[] } {
     checks.push({ owner: o.iso, name: 'output growth, % a year', got: growth, want: `${wantGrowth.toFixed(2)} +-1.0`, pass: Math.abs(growth - wantGrowth) <= 1.0 });
 
     const p0 = regions.reduce((s, r) => s + r.people0, 0);
-    const pEnd = regions.reduce((s, r) => s + w.state.amount[cell(r.id, KIND.people)], 0);
+    const pEnd = regions.reduce((s, r) => s + peopleIn(w.state, r.id), 0);
     const popGrowth = (Math.pow(pEnd / p0, 1 / years) - 1) * 100;
     const wantPop = (fact('birthsPer1000') - fact('deathsPer1000')) / 10;
     checks.push({ owner: o.iso, name: 'population change, % a year', got: popGrowth, want: `${wantPop.toFixed(2)} +-0.15`, pass: Math.abs(popGrowth - wantPop) <= 0.15 });
@@ -54,7 +54,7 @@ export function checkYear(run: YearRun): { checks: Check[] } {
     checks.push({ owner: o.iso, name: 'worst food need met, any day', got: worstFood, want: '>= 0.98', pass: worstFood >= 0.98 });
     checks.push({ owner: o.iso, name: 'worst energy need met, any day', got: worstEnergy, want: '>= 0.98', pass: worstEnergy >= 0.98 });
 
-    const pw = (f: (r: number) => number) => regions.reduce((s, r) => s + f(r.id) * w.state.amount[cell(r.id, KIND.people)], 0) / pEnd;
+    const pw = (f: (r: number) => number) => regions.reduce((s, r) => s + f(r.id) * peopleIn(w.state, r.id), 0) / pEnd;
     const mood = pw((r) => moodOf(w, r));
     checks.push({ owner: o.iso, name: 'mean mood at year end', got: mood, want: '0.6 +-0.05', pass: Math.abs(mood - 0.6) <= 0.05 });
 

@@ -1,5 +1,5 @@
 import { type Params } from '../rules';
-import { KIND, cell, type Geography, type Kind, type State } from '../world';
+import { KIND, cell, type Geography, type Kind, type State, peopleIn } from '../world';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { people } from './shared';
@@ -101,7 +101,7 @@ function supplyNetworks(g: Geography, s: State, report: DayReport, net: Int32Arr
     const ra = find(a), rb = find(b);
     if (ra < rb) parent[rb] = ra; else if (rb < ra) parent[ra] = rb;
   };
-  const supplied = (r: number) => g.regions[r].kind === 'land' && s.holder[r] >= 0 && s.amount[cell(r, KIND.people)] > 0;
+  const supplied = (r: number) => g.regions[r].kind === 'land' && s.holder[r] >= 0 && peopleIn(s, r) > 0;
   for (const l of g.links) {
     if (l.kind === 'land' && supplied(l.a) && supplied(l.b) && s.holder[l.a] === s.holder[l.b]) join(l.a, l.b);
   }

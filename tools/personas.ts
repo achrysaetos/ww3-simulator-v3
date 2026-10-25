@@ -11,7 +11,7 @@ import { createSim, type Sim } from '../src/engine/sim';
 import type { RawWorld } from '../src/engine/snapshot';
 import type { DayReport } from '../src/engine/report';
 import type { Act } from '../src/engine/orders';
-import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, forceCell, moodOf, seatHolder } from '../src/engine/world';
+import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, forceCell, moodOf, seatHolder, peopleIn } from '../src/engine/world';
 
 const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 
@@ -40,10 +40,15 @@ export class Game {
   force(r: number, o: number, f: number) { return this.s.amount[forceCell(this.g, r, o, f as 0 | 1 | 2)]; }
   forces(o: number, f: number) { let t = 0; for (const r of this.g.regions) t += this.force(r.id, o, f); return t; }
   held(o: number) { return this.g.regions.filter((r) => r.kind === 'land' && this.s.holder[r.id] === o).map((r) => r.id); }
-  homePeople(o: number) { let p = 0; for (const r of this.g.regions) if (r.kind === 'land' && this.g.homeOwner[r.id] === o) p += this.s.amount[cell(r.id, KIND.people)]; return p; }
+  /** A nation's people: civilians at home plus everyone in its forces, who were civilians once. */
+  homePeople(o: number) {
+    let p = 0;
+    for (const r of this.g.regions) if (r.kind === 'land' && this.g.homeOwner[r.id] === o) p += peopleIn(this.s, r.id);
+    return p + this.forces(o, FORCE.troops) + this.forces(o, FORCE.ships) + this.forces(o, FORCE.planes);
+  }
   mood(o: number) {
     let p = 0, m = 0;
-    for (const r of this.g.regions) if (r.kind === 'land' && this.g.homeOwner[r.id] === o && this.s.holder[r.id] === o) { const pp = this.s.amount[cell(r.id, KIND.people)]; p += pp; m += moodOf(this.sim.world, r.id) * pp; }
+    for (const r of this.g.regions) if (r.kind === 'land' && this.g.homeOwner[r.id] === o && this.s.holder[r.id] === o) { const pp = peopleIn(this.s, r.id); p += pp; m += moodOf(this.sim.world, r.id) * pp; }
     return p ? m / p : 0;
   }
   output(o: number) { const rep = this.reports.at(-1)!; let x = 0; for (const r of this.g.regions) if (this.g.homeOwner[r.id] === o) x += rep.output[r.id]; return x; }
@@ -214,7 +219,7 @@ const PERSONAS: Record<string, Persona> = {
     plan: 'China never lands a soldier and bombs Taiwan\'s cities from every base in range for a year',
     play() {
       const g = new Game('CHN'), twn = g.o('TWN');
-      const cities = g.held(twn).sort((a, b) => g.s.amount[cell(b, KIND.people)] - g.s.amount[cell(a, KIND.people)]);
+      const cities = g.held(twn).sort((a, b) => peopleIn(g.s, b) - peopleIn(g.s, a));
       g.bases(FORCE.planes, g.r('Taichung'), 1150).forEach((r, i) => g.order({ verb: 'strike', from: r, to: cities[i % cities.length] }));
       const p0 = g.homePeople(twn), out0 = untouched(1).output(twn);
       g.step(365);
@@ -222,7 +227,7 @@ const PERSONAS: Record<string, Persona> = {
       const toppled = g.notes.filter((n) => n.includes('TWN government toppled')).length;
       return {
         game: g,
-        facts: [`civilian deaths beyond peacetime ${k(killed)} (${pct(killed / p0)})`, `output ${pct(g.output(twn) / out0)} of normal, mood ${g.mood(twn).toFixed(2)}, governments toppled ${toppled}`, `Taiwan offers peace: ${g.s.offers[twn * g.g.owners.length + g.me] ? 'yes' : 'no'}`],
+        facts: [`deaths beyond peacetime, civilian and military, ${k(killed)} (${pct(killed / p0)})`, `output ${pct(g.output(twn) / out0)} of normal, mood ${g.mood(twn).toFixed(2)}, governments toppled ${toppled}`, `Taiwan offers peace: ${g.s.offers[twn * g.g.owners.length + g.me] ? 'yes' : 'no'}`],
         bands: [
           band('A year of bombing kills between 0.05% and 2% of the people (the Blitz killed 0.1% of Britain; strategic bombing killed about 1% of Germany over 5 years)', killed / p0 > 0.0005 && killed / p0 < 0.02, pct(killed / p0)),
           band('Bombing alone does not topple the government in the first 3 months (Britain 1940, Germany 1943-45, Ukraine 2022-: none broke)', !g.notes.some((n) => n.includes('TWN government toppled') && Number(n.slice(4, n.indexOf(':'))) < 90), toppled ? g.notes.find((n) => n.includes('TWN government toppled')) ?? '' : 'no'),
@@ -268,7 +273,7 @@ const PERSONAS: Record<string, Persona> = {
     plan: 'China seizes one small Taiwanese region, then offers peace every day to freeze the gain',
     play() {
       const g = new Game('CHN'), twn = g.o('TWN');
-      const small = g.held(twn).sort((a, b) => g.s.amount[cell(a, KIND.people)] - g.s.amount[cell(b, KIND.people)]).find((r) => g.g.regions[r].ports > 0 || true)!;
+      const small = g.held(twn).sort((a, b) => peopleIn(g.s, a) - peopleIn(g.s, b)).find((r) => g.g.regions[r].ports > 0 || true)!;
       for (const r of straitPorts(g).slice(0, 4)) g.order({ verb: 'take', from: r, to: small, share: 1 });
       let frozen = -1;
       for (let d = 0; d < 180 && frozen < 0; d++) {

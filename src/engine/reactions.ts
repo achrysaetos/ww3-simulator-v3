@@ -42,7 +42,7 @@ export const LAW = {
 } as const;
 export type Law = (typeof LAW)[keyof typeof LAW];
 export const LAW_NAMES = ['production', 'farming', 'energy production', 'eating', 'government spending',
-  'supply network', 'household use', 'imports', 'births and deaths', 'growth trend', 'public mood',
+  'supply network', 'household use', 'imports', 'births, deaths and growing older', 'growth trend', 'public mood',
   'movement', 'battle', 'air strikes', 'uprising', 'people fleeing', 'rebuilding',
   'raising forces', 'interest on debt', 'calling up reservists', 'army supply'] as const;
 

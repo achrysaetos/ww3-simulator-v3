@@ -5,7 +5,7 @@ import { LAW_NAMES, LIMIT, unpackLimit, type Causes } from './reactions';
 import type { DayReport } from './report';
 import { navalDenial, worstZone } from './laws/sea';
 import type { Params } from './rules';
-import { FORCE_KINDS, FORCE_NAMES, KINDS, KIND_NAMES, forceBase, type World } from './world';
+import { EQUIP_KINDS, EQUIP_NAMES, FORCE_KINDS, FORCE_NAMES, KIND, KINDS, KIND_NAMES, cell, equipBase, forceBase, type World } from './world';
 import type { Intent } from './orders';
 
 export interface WhyStep {
@@ -45,7 +45,7 @@ export function why(w: World, P: Params, causes: Causes, report: DayReport, inte
         break;
       case LIMIT.labour:
         steps.push({ text: `Fewer people are left in ${g.regions[lim.index].name} to work.`, region: lim.index });
-        next = lim.index * KINDS;
+        next = cell(lim.index, KIND.working);
         break;
       case LIMIT.exports: {
         const o = lim.index, lost = report.marketsLost[o];
@@ -60,11 +60,11 @@ export function why(w: World, P: Params, causes: Causes, report: DayReport, inte
         break;
       case LIMIT.mood:
         steps.push({ text: `People in ${g.regions[lim.index].name} are unhappy and work less.`, region: lim.index });
-        next = lim.index * KINDS + 1;
+        next = cell(lim.index, KIND.mood);
         break;
       case LIMIT.hunger:
         steps.push({ text: `${g.regions[lim.index].name} is short of food.`, region: lim.index });
-        next = lim.index * KINDS + 2;
+        next = cell(lim.index, KIND.food);
         break;
       case LIMIT.occupied:
         steps.push({ text: `${g.regions[lim.index].name} is held by a foreign power.`, region: lim.index });
@@ -149,7 +149,13 @@ function mainNetwork(w: World, report: DayReport, owner: number): number {
 
 export function describeCell(w: World, c: number): string {
   const g = w.geo;
-  const fb = forceBase(g);
+  const fb = forceBase(g), eb = equipBase(g);
+  if (c >= eb) {
+    const k = c - eb;
+    const e = k % EQUIP_KINDS, ro = Math.floor(k / EQUIP_KINDS);
+    const r = Math.floor(ro / g.owners.length), o = ro % g.owners.length;
+    return `${g.owners[o].name}'s ${EQUIP_NAMES[e]} in ${g.regions[r].name}`;
+  }
   if (c >= fb) {
     const k = c - fb;
     const f = k % FORCE_KINDS, ro = Math.floor(k / FORCE_KINDS);
@@ -158,7 +164,7 @@ export function describeCell(w: World, c: number): string {
   }
   const holder = Math.floor(c / KINDS), kind = c % KINDS;
   const where = holder < g.regions.length ? g.regions[holder].name : `${g.owners[holder - g.regions.length].name}'s treasury`;
-  const label = kind === 1 ? 'public mood' : KIND_NAMES[kind];
+  const label = kind === KIND.mood ? 'public mood' : KIND_NAMES[kind];
   return `${label} in ${where}`;
 }
 

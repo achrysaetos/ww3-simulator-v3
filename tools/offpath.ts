@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { createSim, type Sim } from '../src/engine/sim';
 import type { RawWorld } from '../src/engine/snapshot';
-import { FORCE, KIND, cell, forceCell, seatHolder, STANCE } from '../src/engine/world';
+import { FORCE, KIND, cell, forceCell, seatHolder, STANCE, peopleIn } from '../src/engine/world';
 
 const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 const O = (sim: Sim, iso: string) => sim.world.geo.owners.findIndex((o) => o.iso === iso);
@@ -22,7 +22,7 @@ function forces(sim: Sim, o: number) {
 }
 function people(sim: Sim, o: number) {
   const g = sim.world.geo, s = sim.world.state; let p = 0, h = 0, n = 0;
-  for (const r of g.regions) if (g.homeOwner[r.id] === o && r.kind === 'land') { p += s.amount[cell(r.id, KIND.people)]; n++; if (s.holder[r.id] === o) h++; }
+  for (const r of g.regions) if (g.homeOwner[r.id] === o && r.kind === 'land') { p += peopleIn(s, r.id); n++; if (s.holder[r.id] === o) h++; }
   return `${(p / 1e6).toFixed(1)}M held ${h}/${n}`;
 }
 function wars(sim: Sim) {

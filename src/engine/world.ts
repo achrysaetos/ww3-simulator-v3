@@ -4,19 +4,37 @@
 // (a region with no area that holds what belongs to the nation as a whole: its treasury and
 // its trained reservists not yet called up).
 // Forces get their own cells after the holder cells because several owners can stand in
-// one region: force cell = (region * owners + owner) * FORCE_KINDS + forceKind.
+// one region: force cell = (region * owners + owner) * FORCE_KINDS + forceKind. Equipment follows
+// the forces in the same layout: equipment cell = (region * owners + owner) * EQUIP_KINDS + kind.
+//
+// A region's people are its civilians, in three age groups. Soldiers, sailors and airmen are people
+// too: they are counted in the force cells, taken out of the working-age group when they join, so a
+// nation's population is its civilians plus its forces.
 
-export const KIND = { people: 0, mood: 1, food: 2, energy: 3, capacity: 4, money: 5, reservists: 6 } as const;
-export const KINDS = 7;
+export const KIND = { young: 0, working: 1, old: 2, mood: 3, food: 4, energy: 5, capacity: 6, money: 7, reservists: 8, arms: 9 } as const;
+export const KINDS = 10;
 export type Kind = (typeof KIND)[keyof typeof KIND];
-export const KIND_NAMES = ['people', 'mood', 'food', 'energy', 'capacity', 'money', 'reservists'] as const;
+export const KIND_NAMES = ['children', 'working-age people', 'elderly', 'mood', 'food', 'energy', 'capacity', 'money', 'reservists', 'arms industry'] as const;
 /** Units of each kind. Mood is stored as a total over people (mood mass), so moving people moves their mood. */
-export const KIND_UNITS = ['persons', 'person-mood', 'person-days of food', 'TWh', 'US$ per day of output', 'US$', 'persons'] as const;
+export const KIND_UNITS = ['persons aged 0-14', 'persons aged 15-64', 'persons aged 65+', 'person-mood', 'person-days of food', 'TWh', 'US$ per day of output', 'US$', 'persons', 'US$ per day of military equipment'] as const;
+/** The age groups, youngest first; people grow from one into the next. */
+export const COHORTS = [KIND.young, KIND.working, KIND.old] as const;
+/**
+ * Years spent in each age group before growing into the next (0-14, then 15-64). Ages are taken as
+ * evenly spread within a group, so a fifteenth of children reach working age each year.
+ */
+export const COHORT_YEARS = [15, 50] as const;
 
 export const FORCE = { troops: 0, ships: 1, planes: 2 } as const;
 export const FORCE_KINDS = 3;
 export const FORCE_NAMES = ['troops', 'ships', 'planes'] as const;
 export type ForceKind = (typeof FORCE)[keyof typeof FORCE];
+
+/** Heavy equipment that ground forces field, counted in systems. */
+export const EQUIP = { armour: 0, artillery: 1, airDefence: 2 } as const;
+export const EQUIP_KINDS = 3;
+export const EQUIP_NAMES = ['armour', 'artillery', 'air defence'] as const;
+export type EquipKind = (typeof EQUIP)[keyof typeof EQUIP];
 
 export type Label = 'measured' | 'sourced' | 'guess';
 export interface Fact {
@@ -39,7 +57,11 @@ export interface Region {
   readonly ports: number;
   /** Snapshot values, the baseline that labour and losses are measured against. */
   readonly people0: number;
+  /** Working-age civilians at the snapshot, the measure of a full workforce. */
+  readonly working0: number;
   readonly output0: number;
+  /** 0 for flat plain to 1 for high mountains. */
+  readonly rugged: number;
 }
 
 export type LinkKind = 'land' | 'sea' | 'coast';
@@ -116,6 +138,9 @@ export interface Geography {
   /** Per owner: growth of output per person per day, and births minus deaths per person per day. */
   readonly outputTrend: Float64Array;
   readonly popTrend: Float64Array;
+  /** Per owner: births per civilian per day; per owner x age group: deaths per person per day. */
+  readonly birthRate: Float64Array;
+  readonly deathRate: Float64Array;
   /** Per owner: share of output that depends on export lanes. */
   readonly exportShare: Float64Array;
   readonly quality: Float64Array;
@@ -183,7 +208,16 @@ export function debtYears(g: Geography, s: State, o: number): number {
 export const forceBase = (g: Geography) => holderCount(g) * KINDS;
 export const forceCell = (g: Geography, region: number, owner: number, f: ForceKind) =>
   forceBase(g) + (region * g.owners.length + owner) * FORCE_KINDS + f;
-export const cellCount = (g: Geography) => forceBase(g) + g.regions.length * g.owners.length * FORCE_KINDS;
+export const equipBase = (g: Geography) => forceBase(g) + g.regions.length * g.owners.length * FORCE_KINDS;
+export const equipCell = (g: Geography, region: number, owner: number, e: EquipKind) =>
+  equipBase(g) + (region * g.owners.length + owner) * EQUIP_KINDS + e;
+export const cellCount = (g: Geography) => equipBase(g) + g.regions.length * g.owners.length * EQUIP_KINDS;
+
+/** Civilians in a region, all ages. */
+export function peopleIn(s: State, region: number): number {
+  const c = region * KINDS;
+  return s.amount[c + KIND.young] + s.amount[c + KIND.working] + s.amount[c + KIND.old];
+}
 
 export function forcesOf(w: World, region: number, owner: number): number {
   const base = forceCell(w.geo, region, owner, 0);
@@ -192,9 +226,8 @@ export function forcesOf(w: World, region: number, owner: number): number {
 }
 
 export function moodOf(w: World, region: number): number {
-  const a = w.state.amount;
-  const p = a[cell(region, KIND.people)];
-  return p > 0 ? a[cell(region, KIND.mood)] / p : 0;
+  const p = peopleIn(w.state, region);
+  return p > 0 ? w.state.amount[cell(region, KIND.mood)] / p : 0;
 }
 
 export function stanceOf(s: State, owners: number, a: number, b: number): Stance {

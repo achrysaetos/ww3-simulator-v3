@@ -1,5 +1,5 @@
 import { type Params } from '../rules';
-import { FORCE, FORCE_KINDS, KIND, cell, forceCell, type Geography, type State } from '../world';
+import { COHORTS, FORCE, FORCE_KINDS, KIND, cell, forceCell, type Geography, type State} from '../world';
 import type { Intent } from '../orders';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
@@ -242,7 +242,7 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
         rx.term(cell(target, KIND.energy), -s.amount[cell(target, KIND.energy)]);
         // The dead are counted against the share of the whole place wrecked, so rebuilt ground bombed again kills again.
         const wrecked = exposed / Math.max(g.regions[target].output0, 1);
-        rx.term(cell(target, KIND.people), -P.strikeKill * wrecked * s.amount[cell(target, KIND.people)]);
+        for (const k of COHORTS) rx.term(cell(target, k), -P.strikeKill * wrecked * s.amount[cell(target, k)]);
         rx.term(cell(target, KIND.mood), -P.strikeKill * wrecked * s.amount[cell(target, KIND.mood)]);
       }
     }

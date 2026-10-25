@@ -1,5 +1,5 @@
 import { type Params } from '../rules';
-import { KIND, cell, type Geography, type State } from '../world';
+import { KIND, cell, type Geography, type State, peopleIn } from '../world';
 import type { DayReport, PoliticalEvent } from '../report';
 import { atWar } from './shared';
 
@@ -19,7 +19,7 @@ export function politics(g: Geography, s: State, P: Params, report: DayReport) {
     for (let r = 0; r < g.regions.length; r++) {
       if (g.homeOwner[r] !== o || s.holder[r] !== o) continue;
       const m = cell(r, KIND.mood);
-      s.amount[m] = Math.max(0, s.amount[m] - P.moodCapital * s.amount[cell(r, KIND.people)]);
+      s.amount[m] = Math.max(0, s.amount[m] - P.moodCapital * peopleIn(s, r));
     }
     report.politics.push({ owner: o, kind: 'capital' });
   }
@@ -30,7 +30,7 @@ export function politics(g: Geography, s: State, P: Params, report: DayReport) {
       if (g.homeOwner[r] !== o || g.regions[r].kind !== 'land') continue;
       const h = s.holder[r];
       if (h !== o) { occupied ||= h >= 0 && atWar(s, O, o, h); continue; }
-      people += s.amount[cell(r, KIND.people)];
+      people += peopleIn(s, r);
       mood += s.amount[cell(r, KIND.mood)];
     }
     if (people <= 0) continue;
@@ -59,7 +59,7 @@ export function politics(g: Geography, s: State, P: Params, report: DayReport) {
     s.unrest[o] = -P.graceDays;
     for (let r = 0; r < g.regions.length; r++) {
       if (g.homeOwner[r] !== o || s.holder[r] !== o) continue;
-      const pp = s.amount[cell(r, KIND.people)], c = cell(r, KIND.mood);
+      const pp = peopleIn(s, r), c = cell(r, KIND.mood);
       s.amount[c] = Math.min(pp, s.amount[c] + P.honeymoon * pp);
     }
   }

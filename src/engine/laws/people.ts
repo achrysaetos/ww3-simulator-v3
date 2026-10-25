@@ -1,5 +1,5 @@
 import { type Params } from '../rules';
-import { FORCE, KIND, cell, forceCell, seatHolder, type Geography, type State } from '../world';
+import { COHORTS, FORCE, KIND, cell, forceCell, seatHolder, type Geography, type State } from '../world';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { atWar, forceTotal, isOccupied, moodPer, people } from './shared';
@@ -29,7 +29,7 @@ export function peopleLaws(g: Geography, s: State, P: Params, prev: DayReport, r
       if (s.amount[fighters] < P.uprisingCap * pp) {
         rx.begin(LAW.uprising, r, P.uprising * pp * (P.moodBase - m) / P.moodBase, packLimit(LIMIT.occupied, r));
         rx.term(fighters, 1);
-        rx.term(cell(r, KIND.people), -1);
+        rx.term(cell(r, KIND.working), -1);
         rx.term(cell(r, KIND.mood), -m);
       }
     }
@@ -46,9 +46,13 @@ export function peopleLaws(g: Geography, s: State, P: Params, prev: DayReport, r
       }
       if (to >= 0) {
         rx.begin(LAW.flight, r, P.flight * pp, fought[r] ? packLimit(LIMIT.enemy, enemyOf(g, s, r, o)) : packLimit(LIMIT.hunger, r));
-        rx.term(cell(r, KIND.people), -1);
+        // Whole families leave: each age group in its share of those who go.
+        for (const k of COHORTS) {
+          const share = s.amount[cell(r, k)] / pp;
+          rx.term(cell(r, k), -share);
+          rx.term(cell(to, k), share);
+        }
         rx.term(cell(r, KIND.mood), -m);
-        rx.term(cell(to, KIND.people), 1);
         rx.term(cell(to, KIND.mood), m);
       }
     }

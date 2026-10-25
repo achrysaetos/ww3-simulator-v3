@@ -6,7 +6,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { createSim } from '../src/engine/sim';
 import type { RawWorld } from '../src/engine/snapshot';
-import { KIND, cell, moodOf } from '../src/engine/world';
+import { KIND, cell, moodOf, peopleIn } from '../src/engine/world';
 import { checkYear, type YearRun } from '../src/engine/harness';
 
 const days = Number(process.argv[2] ?? 365);
@@ -39,7 +39,7 @@ const failed = result.checks.filter((c) => !c.pass).length;
 console.log(`\n${result.checks.length - failed}/${result.checks.length} checks pass, ${days} days in ${ms.toFixed(0)} ms`);
 if (jsonOut) {
   const sample = w.geo.regions.filter((r) => r.kind === 'land').slice(0, 5).map((r) => ({
-    name: r.name, people: w.state.amount[cell(r.id, KIND.people)], mood: moodOf(w, r.id),
+    name: r.name, people: peopleIn(w.state, r.id), mood: moodOf(w, r.id),
     food: w.state.amount[cell(r.id, KIND.food)], energy: w.state.amount[cell(r.id, KIND.energy)],
   }));
   writeFileSync(jsonOut, JSON.stringify({ checks: result.checks, sample }, null, 1));

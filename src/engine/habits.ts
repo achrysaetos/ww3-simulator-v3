@@ -12,7 +12,7 @@ import { distanceKm, fightingWeight } from './laws/shared';
 import type { Params } from './rules';
 import type { DayReport } from './report';
 import { findSafePath, type Intent, type Order } from './orders';
-import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, forceCell, type Geography, type State, type World } from './world';
+import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, forceCell, type Geography, type State, type World, peopleIn } from './world';
 
 // Every constant below is a guess: judgement about how governments behave, not data.
 
@@ -330,7 +330,7 @@ function peace(w: World, o: number, intents: readonly Intent[], out: Order[]) {
   let home = 0, lost = 0, mood = 0;
   for (let r = 0; r < g.regions.length; r++) {
     if (g.homeOwner[r] !== o) continue;
-    const people = s.amount[cell(r, KIND.people)];
+    const people = peopleIn(s, r);
     home += people;
     if (s.holder[r] !== o) lost += people;
     else mood += s.amount[cell(r, KIND.mood)];

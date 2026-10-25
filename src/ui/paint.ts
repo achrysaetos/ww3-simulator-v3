@@ -5,7 +5,7 @@ import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';
 import type { Group } from './badges';
 import { SIGHT } from '../engine/knowledge';
-import { KIND, cell, moodOf, type Geography, type World } from '../engine/world';
+import { KIND, cell, moodOf, type Geography, type World, peopleIn } from '../engine/world';
 
 export const OWNER_COLOURS: Record<string, string> = {
   CHN: '#dba08e', TWN: '#8fb4dc', JPN: '#e3bfcc', KOR: '#9fcab3', PRK: '#bfaedd', RUS: '#cfc6ad', USA: '#5f7fa6',
@@ -24,7 +24,7 @@ function condition(w: World, rep: DayReport, r: number): number {
   const o = w.state.holder[r];
   if (o < 0) return 1;
   const g = w.geo;
-  const people = w.state.amount[cell(r, KIND.people)];
+  const people = peopleIn(w.state, r);
   const foodDays = people > 0 ? w.state.amount[cell(r, KIND.food)] / people / g.foodTargetDays[o] : 1;
   const cap = w.state.amount[cell(r, KIND.capacity)];
   const out = cap > 0 ? rep.output[r] / cap : 1;

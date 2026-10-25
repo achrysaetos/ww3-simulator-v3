@@ -7,7 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { createSim, type Sim } from '../src/engine/sim';
 import type { RawWorld } from '../src/engine/snapshot';
-import { FORCE, KIND, cell, forceCell, moodOf } from '../src/engine/world';
+import { FORCE, KIND, cell, forceCell, moodOf, peopleIn } from '../src/engine/world';
 import { declareWar } from '../src/engine/orders';
 import type { DayReport } from '../src/engine/report';
 
@@ -115,11 +115,11 @@ function summary(sim: Sim, iso: string, rep: DayReport, day: number) {
   });
   const out0 = mine.reduce((a, r) => a + r.output0, 0);
   const out = mine.reduce((a, r) => a + rep.output[r.id], 0);
-  const people = mine.reduce((a, r) => a + s.amount[cell(r.id, KIND.people)], 0);
+  const people = mine.reduce((a, r) => a + peopleIn(s, r.id), 0);
   const p0 = mine.reduce((a, r) => a + r.people0, 0);
   const energy = mine.reduce((a, r) => a + s.amount[cell(r.id, KIND.energy)], 0);
   const food = mine.reduce((a, r) => a + s.amount[cell(r.id, KIND.food)], 0);
-  const mood = mine.reduce((a, r) => a + moodOf(sim.world, r.id) * s.amount[cell(r.id, KIND.people)], 0) / people;
+  const mood = mine.reduce((a, r) => a + moodOf(sim.world, r.id) * peopleIn(s, r.id), 0) / people;
   const foodMet = mine.reduce((a, r) => a + rep.foodMet[r.id] * r.people0, 0) / p0;
   const energyMet = mine.reduce((a, r) => a + rep.energyMet[r.id] * r.output0, 0) / out0;
   const held = mine.filter((r) => s.holder[r.id] === o).length;

@@ -8,7 +8,7 @@ import { readFileSync } from 'node:fs';
 import { createSim, type Sim } from '../src/engine/sim';
 import type { RawWorld } from '../src/engine/snapshot';
 import type { Act, Order } from '../src/engine/orders';
-import { FORCE, KIND, SETTINGS, STANCE, cell, forceCell, seatHolder } from '../src/engine/world';
+import { FORCE, KIND, SETTINGS, STANCE, cell, forceCell, seatHolder, peopleIn } from '../src/engine/world';
 
 const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 
@@ -82,7 +82,11 @@ function broken(sim: Sim, prev: { stance: Int8Array }, ordered: boolean, capture
 
 function peopleOf(sim: Sim): Float64Array {
   const g = sim.world.geo, s = sim.world.state, p = new Float64Array(g.owners.length);
-  for (const r of g.regions) if (r.kind === 'land' && g.homeOwner[r.id] >= 0) p[g.homeOwner[r.id]] += s.amount[cell(r.id, KIND.people)];
+  for (const r of g.regions) {
+    if (r.kind === 'land' && g.homeOwner[r.id] >= 0) p[g.homeOwner[r.id]] += peopleIn(s, r.id);
+    // A whole nation's forces are its people too: a call-up moves them out of the civilians, not out of the nation.
+    for (let o = 0; o < g.owners.length; o++) if (g.owners[o].depth === 'deep') for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) p[o] += s.amount[forceCell(g, r.id, o, f)];
+  }
   return p;
 }
 

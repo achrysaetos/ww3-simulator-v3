@@ -2,6 +2,9 @@
 // Everything inside the engine trusts the shapes built here.
 
 import {
+  COHORTS,
+  COHORT_YEARS,
+  EQUIP,
   FORCE,
   type Label,
   KIND,
@@ -10,6 +13,7 @@ import {
   STANCE,
   cell,
   cellCount,
+  equipCell,
   forceCell,
   seatHolder,
   type Fact,
@@ -25,10 +29,12 @@ import {
 interface RawRegion {
   id: number; name: string; province: string; owner: string; kind: 'land' | 'sea' | 'outside';
   areaKm2: number; lon: number; lat: number; people: number; gdpUsd: number; ports: number;
+  /** US$ per day of military equipment the region can make, and terrain from 0 (plain) to 1 (mountains). */
+  arms?: number; rugged?: number;
 }
 interface RawLink { a: number; b: number; kind: 'land' | 'sea' | 'coast'; borderKm: number; roads: number; rails: number }
 interface RawOwner { id: string; name: string; depth: 'deep' | 'thin'; facts: Record<string, Fact> }
-interface RawForce { owner: string; region: number; troops: number; ships: number; planes: number }
+interface RawForce { owner: string; region: number; troops: number; ships: number; planes: number; armour?: number; artillery?: number; airDefence?: number }
 export interface RawWorld {
   date: string;
   owners: RawOwner[];
@@ -70,6 +76,20 @@ const COASTAL_NEIGHBOURS = 2;
 /** guess: share of a nation's energy used by households and private transport (IEA balances put it near 25-35%). */
 const HOUSEHOLD_ENERGY_SHARE = 0.3;
 
+/** guess: age shares for a nation with no sourced figures, near the East Asian average. */
+const DEFAULT_YOUNG_SHARE = 0.17;
+const DEFAULT_OLD_SHARE = 0.13;
+/**
+ * guess: relative risk of dying in a year for children, working-age people and the elderly. Typical
+ * age-specific rates in East Asia are near 0.5, 2.5 and 40 per 1,000.
+ */
+const DEATH_RISK = [1, 5, 80];
+
+/** Yearly growth of the working-age group from ageing and deaths alone, at the given age shares. */
+function workingGrowth(shares: readonly number[], workingDeathsPerDay: number): number {
+  return (shares[0] / COHORT_YEARS[0] - shares[1] / COHORT_YEARS[1]) / shares[1] - workingDeathsPerDay * 365;
+}
+
 export function parseWorld(raw: RawWorld): World {
   const problems: string[] = [];
   if (!Array.isArray(raw.regions) || !Array.isArray(raw.links) || !Array.isArray(raw.owners)) {
@@ -85,15 +105,30 @@ export function parseWorld(raw: RawWorld): World {
   const O = owners.length;
   const R = raw.regions.length;
 
+  // Census counts include people in uniform; those serving at home come out of the working-age civilians.
+  const inUniform = new Float64Array(R);
+  for (const f of raw.forces) if (raw.regions[f.region]?.owner === f.owner) inUniform[f.region] += f.troops + f.ships + f.planes;
+  const ownerFacts = new Map(raw.owners.map((o) => [o.id, o.facts]));
+  const ageShares = (iso: string): [number, number, number] => {
+    const facts = ownerFacts.get(iso);
+    const young = facts?.youngShare?.value ?? DEFAULT_YOUNG_SHARE, old = facts?.oldShare?.value ?? DEFAULT_OLD_SHARE;
+    return [young, 1 - young - old, old];
+  };
+  const cohorts0 = raw.regions.map((r) => {
+    const [y, w, o] = ageShares(r.owner);
+    return [r.people * y, Math.max(0, r.people * w - inUniform[r.id]), r.people * o];
+  });
   const regions: Region[] = raw.regions.map((r) => ({
-    id: r.id, name: r.name, province: r.province, kind: r.kind, areaKm2: r.areaKm2,
-    lon: r.lon, lat: r.lat, ports: r.ports, people0: r.people, output0: r.gdpUsd / 365,
+    id: r.id, name: r.name, province: r.province, kind: r.kind, areaKm2: r.areaKm2, lon: r.lon, lat: r.lat, ports: r.ports,
+    people0: cohorts0[r.id][0] + cohorts0[r.id][1] + cohorts0[r.id][2], working0: cohorts0[r.id][1],
+    output0: r.gdpUsd / 365, rugged: r.rugged ?? 0,
   }));
   const links: Link[] = raw.links.map((l) => ({ ...l, km: distanceKm(regions[l.a], regions[l.b]) }));
 
   const fact = (o: number, key: string, fallback: number) => owners[o].facts[key]?.value ?? fallback;
   const perOwner = () => new Float64Array(O);
   const energyPerDollar = perOwner(), energyPerPerson = perOwner(), revenueShare = perOwner(), spend0 = perOwner(), outputTrend = perOwner();
+  const birthRate = perOwner(), deathRate = new Float64Array(O * COHORTS.length);
   const popTrend = perOwner(), exportShare = perOwner(), quality = perOwner(), foodTargetDays = perOwner();
   const satellites = new Uint8Array(raw.owners.length), electionTerm = perOwner(), capital = new Int32Array(O).fill(-1);
   const energyTargetDays = perOwner(), homeFood = perOwner(), homeEnergy = perOwner(), needFood = perOwner(), needEnergy = perOwner();
@@ -108,9 +143,16 @@ export function parseWorld(raw: RawWorld): World {
     spend0[i] = (revenueShare[i] * gdp) / 365;
     const popGrowth = (fact(i, 'birthsPer1000', 0) - fact(i, 'deathsPer1000', 0)) / 1000;
     popTrend[i] = popGrowth / 365;
-    // Output per person grows at the nation's real growth minus its population growth, so that
-    // output grows at the sourced rate while people change on their own.
-    outputTrend[i] = (fact(i, 'gdpGrowthPct', 0) / 100 - popGrowth) / 365;
+    birthRate[i] = fact(i, 'birthsPer1000', 0) / 1000 / 365;
+    // Deaths fall mostly on the old: spread the nation's crude death rate over the age groups by
+    // relative risk, so that at the snapshot's age structure the total matches the sourced rate.
+    const shares = ageShares(o.iso);
+    const crude = fact(i, 'deathsPer1000', 0) / 1000 / 365;
+    const k = crude / shares.reduce((sum, x, c) => sum + x * DEATH_RISK[c], 0);
+    for (let c = 0; c < COHORTS.length; c++) deathRate[i * COHORTS.length + c] = k * DEATH_RISK[c];
+    // Output per worker grows at the nation's real growth minus the growth of its working-age
+    // people at the snapshot, so that output grows at the sourced rate while people age on their own.
+    outputTrend[i] = (fact(i, 'gdpGrowthPct', 0) / 100 - workingGrowth(shares, deathRate[i * COHORTS.length + 1])) / 365;
     exportShare[i] = gdp > 0 && owners[i].facts.exportsUsd ? Math.min(0.8, fact(i, 'exportsUsd', 0) / gdp) : DEFAULT_EXPORT_SHARE;
     quality[i] = fact(i, 'quality', 0.8);
     satellites[i] = fact(i, 'imagingSatellites', 0) > 0 ? 1 : 0;
@@ -159,7 +201,7 @@ export function parseWorld(raw: RawWorld): World {
 
   const geo: Geography = {
     date: raw.date, regions, links, lanes, owners, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
-    farm, mine, energyPerDollar, energyPerPerson, revenueShare, spend0, outputTrend, popTrend, exportShare, quality, satellites, electionTerm, capital,
+    farm, mine, energyPerDollar, energyPerPerson, revenueShare, spend0, outputTrend, popTrend, birthRate, deathRate, exportShare, quality, satellites, electionTerm, capital,
     foodTargetDays, energyTargetDays, homeFood, homeEnergy, needFood, needEnergy,
   };
 
@@ -181,8 +223,9 @@ export function parseWorld(raw: RawWorld): World {
     state.holder[r.id] = homeOwner[r.id];
     const o = state.holder[r.id];
     if (r.kind !== 'land' || o < 0) continue;
-    a[cell(r.id, KIND.people)] = r.people;
-    a[cell(r.id, KIND.mood)] = r.people * 0.6; // guess: a settled, middling public mood everywhere
+    COHORTS.forEach((k, c) => { a[cell(r.id, k)] = cohorts0[r.id][c]; });
+    a[cell(r.id, KIND.mood)] = regions[r.id].people0 * 0.6; // guess: a settled, middling public mood everywhere
+    a[cell(r.id, KIND.arms)] = r.arms ?? 0;
     a[cell(r.id, KIND.capacity)] = r.gdpUsd / 365;
     a[cell(r.id, KIND.food)] = r.people * foodTargetDays[o];
     a[cell(r.id, KIND.energy)] = ((r.gdpUsd / 365) * energyPerDollar[o] + r.people * energyPerPerson[o]) * energyTargetDays[o];
@@ -199,6 +242,9 @@ export function parseWorld(raw: RawWorld): World {
     a[forceCell(geo, f.region, o, FORCE.troops)] += f.troops;
     a[forceCell(geo, f.region, o, FORCE.ships)] += f.ships;
     a[forceCell(geo, f.region, o, FORCE.planes)] += f.planes;
+    a[equipCell(geo, f.region, o, EQUIP.armour)] += f.armour ?? 0;
+    a[equipCell(geo, f.region, o, EQUIP.artillery)] += f.artillery ?? 0;
+    a[equipCell(geo, f.region, o, EQUIP.airDefence)] += f.airDefence ?? 0;
     planes0[o] += f.planes;
     personnel0[o] += f.troops + f.ships + f.planes;
   }

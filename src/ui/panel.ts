@@ -2,7 +2,7 @@
 // that has one, and the nation-level controls that belong there (settings at home, peace abroad).
 
 import type { Sim } from '../engine/sim';
-import { KIND, SETTING, SETTINGS, STANCE, cell, debtYears, forceCell, moodOf, seatHolder } from '../engine/world';
+import { KIND, SETTING, SETTINGS, STANCE, cell, debtYears, forceCell, moodOf, seatHolder, peopleIn } from '../engine/world';
 import { estimate } from '../engine/knowledge';
 import { why } from '../engine/why';
 import { reservistsLeft } from '../engine/laws/convert';
@@ -22,8 +22,8 @@ export function panelHtml(sim: Sim, seen: Uint8Array, r: number, whyFor: number)
   const fmt = (x: number) => x >= 1e9 ? `${(x / 1e9).toFixed(1)}bn` : x >= 1e6 ? `${(x / 1e6).toFixed(1)}m` : x >= 1e3 ? `${Math.round(x / 1e3)}k` : `${Math.round(x)}`;
   const grade = (x: number) => (x >= 0.9 ? 'ok' : x >= 0.6 ? 'warn' : 'bad');
   if (reg.kind === 'land' && holder >= 0) {
-    const people = s.amount[cell(r, KIND.people)];
-    rows.push({ label: 'People', value: fmt(people), cell: cell(r, KIND.people) });
+    const people = peopleIn(s, r);
+    rows.push({ label: 'People', value: fmt(people), cell: cell(r, KIND.working) });
     if (own) {
       const mood = moodOf(w, r);
       rows.push({ label: 'Public mood', value: `${Math.round(mood * 100)}%`, cell: cell(r, KIND.mood), cls: grade(mood / 0.6) });

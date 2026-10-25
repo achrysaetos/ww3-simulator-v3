@@ -6,13 +6,12 @@ import { moodPer, people, setting } from './shared';
 
 export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, report: DayReport, rx: Reactions) {
   const R = g.regions.length;
-  const drafted = draftShare(g, s, P);
   for (let r = 0; r < R; r++) {
     const reg = g.regions[r];
     const o = s.holder[r];
     if (reg.kind !== 'land' || o < 0 || g.owners[o].depth !== 'deep' && reg.people0 === 0) continue;
     const pp = people(s, r);
-    const labour = reg.people0 > 0 ? Math.min(1.2, pp / reg.people0) * (g.homeOwner[r] === o ? 1 - drafted[o] : 1) : 0;
+    const labour = reg.working0 > 0 ? Math.min(1.2, s.amount[cell(r, KIND.working)] / reg.working0) : 0;
     const mood = moodPer(s, r);
     const moodFactor = Math.max(0.2, Math.min(1.1, 1 - P.moodWork * (P.moodBase - mood) / P.moodBase));
     const exportFactor = 1 - g.exportShare[o] * (1 - report.exportAccess[o]);
@@ -71,17 +70,6 @@ export function reservistsLeft(g: Geography, s: State, P: Params, o: number): nu
   return Math.max(0, s.amount[cell(seatHolder(g, o), KIND.reservists)] - (1 - P.reserveKit) * paper);
 }
 
-/** Per owner: the share of its workers in uniform beyond its peacetime strength, wherever they serve. */
-function draftShare(g: Geography, s: State, P: Params): Float64Array {
-  const O = g.owners.length, forces = new Float64Array(O), home = new Float64Array(O);
-  for (let r = 0; r < g.regions.length; r++) {
-    if (g.homeOwner[r] >= 0) home[g.homeOwner[r]] += people(s, r);
-    for (let o = 0; o < O; o++) for (let f = 0; f < FORCE_KINDS; f++) forces[o] += s.amount[forceCell(g, r, o, f as 0 | 1 | 2)];
-  }
-  for (let o = 0; o < O; o++) forces[o] = home[o] > 0 ? Math.min(0.9, Math.max(0, forces[o] - g.personnel0[o]) / (home[o] * P.workforceShare)) : 0;
-  return forces;
-}
-
 /**
  * Military spending above the snapshot's budget raises forces. It calls up trained reservists
  * first, which is fast and cheap, then pays for new recruits in the services' current proportions.
@@ -121,19 +109,25 @@ function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number
 
 /**
  * Terms adding `perUnit[f]` of each service per unit of the reaction, spread over home regions in
- * proportion to where that service stands. The newcomers pull each region's readiness down.
+ * proportion to where that service stands. The newcomers are working-age civilians of the region
+ * they join in, and they pull its forces' readiness down.
  */
 function join(g: Geography, s: State, o: number, perUnit: number[], total: number[], rate: number, readiness: number, rx: Reactions) {
   for (let r = 0; r < g.regions.length; r++) {
     if (s.holder[r] !== o || g.homeOwner[r] !== o) continue;
-    let here = 0, added = 0;
+    let here = 0, added = 0, joining = 0;
     for (let f = 0; f < FORCE_KINDS; f++) {
       const c = forceCell(g, r, o, f as 0 | 1 | 2), x = s.amount[c];
       here += x;
       if (x <= 0 || total[f] <= 0) continue;
       const share = (x / total[f]) * perUnit[f];
       rx.term(c, share);
+      joining += share;
       added += rate * share;
+    }
+    if (joining > 0) {
+      rx.term(cell(r, KIND.working), -joining);
+      rx.term(cell(r, KIND.mood), -joining * moodPer(s, r));
     }
     const i = r * g.owners.length + o;
     if (here + added > 0) s.readiness[i] = (s.readiness[i] * here + readiness * added) / (here + added);

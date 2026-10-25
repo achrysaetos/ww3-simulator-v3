@@ -62,7 +62,7 @@ export const PARAM_DEFS = {
   liftPerShip: p(0.1, 'guess', 'troops one naval crew member can carry across a sea zone in one wave; China\'s amphibious fleet is usually put at one or two divisions, about 20 to 40 thousand troops, per wave'),
 
   // Supply
-  foodPerMember: p(1, 'guess', 'person-days of food each soldier, sailor or airman eats a day, drawn where they are supplied; those at home are also counted among the people, a double count under 0.2%'),
+  foodPerMember: p(1, 'guess', 'person-days of food each soldier, sailor or airman eats a day, drawn where they are supplied'),
   fuelPerSoldier: p(4e-7, 'guess', 'TWh of fuel a soldier burns a day in combat; US forces in Iraq used some 15 to 22 gallons per soldier per day, aviation included'),
   fuelPerSailor: p(2.4e-6, 'guess', 'TWh a naval crew member burns a day at sea; a destroyer of about 300 crew burns some 60 t of fuel a day under way'),
   fuelPerAirman: p(1.2e-6, 'guess', 'TWh an air force member burns a day in combat, at about one sortie a day per 60 to 100 personnel'),
@@ -95,7 +95,6 @@ export const PARAM_DEFS = {
   recruitReadiness: p(0.3, 'guess', 'readiness of newly raised forces, which then trains up like any other'),
   mobilisePerDay: p(0.001, 'guess', 'most a nation can add to its forces per day, as a share of its peacetime strength, however much it spends: training camps and factories set the pace, about a third more in a year'),
   reserveKit: p(0.25, 'guess', 'share of the reserve on paper a nation can arm and field; reportedly Taiwan plans a first wave of about 260k of its 1.66M'),
-  workforceShare: p(0.5, 'guess', 'share of a nation\'s people in work; each person in uniform beyond peacetime strength is a worker gone'),
   rebuildPerDay: p(0.004, 'guess', 'share of lost output capacity rebuilt each day where the nation still rules'),
   rebuildMinGap: p(0.01, 'guess', 'share of trend capacity lost before rebuilding starts'),
   fleeFoodMet: p(0.8, 'guess', 'share of food need met below which people start to flee'),
