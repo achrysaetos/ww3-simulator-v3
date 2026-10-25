@@ -3,8 +3,8 @@
 // thins and empties, and a front cut off from home goes quiet.
 //
 // The engine reports imports per nation and how open each lane is, not cargo per lane, so a lane's
-// flow is its nation's imports against their first day, times the share of the lane left open, the
-// rule the engine splits imports by. Supply on land is drawn from the forces' needs at the front
+// flow is its nation's imports against their first day, times the share of the lane left open, close
+// to how the engine shares a nation's imports among its lanes. Supply on land is drawn from the forces' needs at the front
 // (troops there, times the share of their food and fuel they got) back along their own network.
 
 import type { Sim } from '../engine/sim';

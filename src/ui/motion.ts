@@ -1,8 +1,8 @@
 // What the map draws between the engine's days. The engine steps whole days; the map carries each
 // moving group along its path through the day, flies sorties out and back, and flashes what was
 // struck. Two clocks drive it: the day's phase (the share of the current day the clock has run)
-// for anything tied to engine progress, and `tau`, seconds of motion that run faster with the
-// clock and stop while it is paused.
+// for anything tied to engine progress, and the motion clock, seconds that run faster with the game
+// clock and stop while it is paused (`motionRate`).
 
 import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';

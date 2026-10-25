@@ -64,7 +64,12 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
   const g = w.geo, s = w.state, O = g.owners.length;
   // Forces on the move are drawn where they travel, so they leave the badge of the region they are counted in.
   const away = new Map<string, number>();
-  for (const c of moving) ARMS.forEach((arm) => { if (c.carry[ARM_FORCE[arm]] > 0) away.set(`${c.here},${c.owner},${arm}`, (away.get(`${c.here},${c.owner},${arm}`) ?? 0) + c.carry[ARM_FORCE[arm]]); });
+  for (const c of moving) {
+    for (const arm of ARMS) {
+      const key = `${c.here},${c.owner},${arm}`;
+      away.set(key, (away.get(key) ?? 0) + c.carry[ARM_FORCE[arm]]);
+    }
+  }
   // Biggest forces seed badges first; a smaller one joins the nearest seed of its owner and arm in
   // reach, so badges never split along an arbitrary grid line.
   const parts: { r: number; o: number; arm: BadgeArm; total: number; sx: number; sy: number; seen: number }[] = [];
