@@ -21,9 +21,10 @@ import { SITE_KINDS, kmToPoint } from '../src/engine/sites';
 import { distanceKm } from '../src/engine/laws/shared';
 import {
   COHORTS, COMMIT, EQUIP, FORCE, FORCE_KINDS, KIND, KINDS, KIND_NAMES, SETTING, SETTINGS, STANCE, cell, cellCount, cloneState, equipBase, equipCell, fingerprint, forceBase, forceCell, gdp0, peopleIn,
-  seatHolder, seedOf, siteCell, type EquipKind, type Geography, type World,
+  seatHolder, seedOf, siteCell, type Belief, type EquipKind, type Geography, type World,
 } from '../src/engine/world';
 import { EQUIP_LIST, KIT } from '../src/engine/kit';
+import { POLLS, national } from '../src/engine/beliefs';
 import { raw, sites } from './data';
 import { SCENARIOS as SHOCKS } from './scenario';
 
@@ -94,6 +95,8 @@ const read = {
     }
     return p ? m / p : 0;
   },
+  /** Share of a nation's people, over the home land it holds, holding a belief. */
+  share(w: World, o: number, b: Belief): number { return national(w.geo, w.state, o, b); },
   money(w: World, o: number): number { return w.state.amount[cell(seatHolder(w.geo, o), KIND.money)]; },
   capacity(w: World, r: number): number { return w.state.amount[cell(r, KIND.capacity)]; },
   people(w: World, r: number): number { return peopleIn(w.state, r); },
@@ -980,6 +983,66 @@ export const SCENARIOS: Record<string, Scenario> = {
           band('Japan lets US bases be used, and becomes a belligerent, within two weeks of the US fighting in full off its shores; South Korea, out of range of the fight, stays out',
             invasion.usIn >= 0 && invasion.japanIn > invasion.usIn && invasion.japanIn - invasion.usIn <= 14 && invasion.koreaIn < 0, `Japan ${invasion.japanIn < 0 ? 'never' : `${invasion.japanIn - invasion.usIn} days after the US`}, Korea ${day(invasion.koreaIn)}`),
           band('Striking a US-run base brings the United States in at once, in full; the same wings striking a Taiwanese base do not', atKadena.usa === COMMIT.full && atTaiwan.usa === COMMIT.none, `${atKadena.usa} vs ${atTaiwan.usa}`),
+        ],
+      };
+    },
+  },
+
+  'war-weariness': {
+    criterion: 6,
+    plan: 'Twin worlds: China invades Taiwan (150 days, every nation on its habits), once as written and once with no casualty aversion (mueller 0)',
+    play() {
+      const game = (params: Partial<Params>) => {
+        const run = new Run('CHN', true, params);
+        SHOCKS['invade-taiwan'].setup(run.sim);
+        const war: number[] = [];
+        run.step(150, () => war.push(read.share(run.w, run.o('TWN'), KIND.war)));
+        return { run, war, chn: read.share(run.w, run.o('CHN'), KIND.war) };
+      };
+      const real = game({}), twin = game({ mueller: 0 });
+      const twn = real.run.o('TWN'), perMillion = (real.run.s.casualties[twn] / read.civilians(real.run.w, twn)) * 1e6;
+      return {
+        facts: [
+          `Taiwan: ${k(real.run.s.casualties[twn])} killed or wounded (${perMillion.toFixed(0)} per million); backing for the war ${pct(real.war[29])} on day 30, ${pct(real.war[149])} on day 150; twin with no casualty aversion ${pct(twin.war[149])}`,
+          `China, whose controlled media slow every shift: ${pct(real.chn)} back the war on day 150, twin ${pct(twin.chn)}`,
+        ],
+        bands: [
+          band('Heavy casualties wear down backing for the war over months: down at least 5 points from day 30 to day 150 (Korea and Vietnam lost about 15 points per tenfold rise in casualties, Mueller 1973)', real.war[149] < real.war[29] - 0.05, `${pct(real.war[29])} -> ${pct(real.war[149])}`),
+          band('The casualties, not the war alone, do it: a twin with no casualty aversion keeps at least 5 points more', real.war[149] < twin.war[149] - 0.05, `${pct(real.war[149])} vs ${pct(twin.war[149])}`),
+          band('The attacker\'s public feels its losses too, more slowly under controlled media', real.chn < twin.chn - 0.03, `${pct(real.chn)} vs ${pct(twin.chn)}`),
+        ],
+      };
+    },
+  },
+  'besieged-public': {
+    criterion: 6,
+    plan: 'Twin worlds: China blockades Taiwan for 260 days, as written, with no rally, and with people who do not blame their government for hardship',
+    play() {
+      const game = (params: Partial<Params>) => {
+        const run = new Run('CHN', true, params), twn = run.o('TWN');
+        SHOCKS['blockade-taiwan'].setup(run.sim);
+        const war: number[] = [], backing: number[] = [], events: string[] = [];
+        run.step(260, () => {
+          war.push(read.share(run.w, twn, KIND.war));
+          backing.push(read.share(run.w, twn, KIND.backing));
+          for (const e of run.rep.politics) if (e.owner === twn) events.push(`${e.kind} day ${run.day}`);
+        });
+        return { war, backing, events };
+      };
+      const real = game({}), flat = game({ rally: 0 }), stoic = game({ costHunger: 0, costEnergy: 0, costWork: 0, hungerWar: 0 });
+      const seed = POLLS.TWN.war.value, peak = Math.max(...real.war.slice(0, 30)), flatPeak = Math.max(...flat.war.slice(0, 30));
+      const fell = (x: typeof real) => x.events.some((e) => e.startsWith('toppled'));
+      return {
+        facts: [
+          `backing for the war: poll ${pct(seed)}, peak in the first month ${pct(peak)} (no rally ${pct(flatPeak)}), day 90 ${pct(real.war[89])}, day 220 ${pct(real.war[219])}`,
+          `backing for the government: day 90 ${pct(real.backing[89])}, day 220 ${pct(real.backing[219])}; with no blame for hardship ${pct(stoic.backing[219])}`,
+          `Taiwan's political turns: ${real.events.join(', ') || 'none'}; with no blame for hardship: ${stoic.events.join(', ') || 'none'}`,
+        ],
+        bands: [
+          band('An attacked public rallies: backing for the war rises above its poll in the first month, and does not without the rally (Mueller 1970)', peak > seed + 0.02 && flatPeak < peak - 0.02, `${pct(seed)} -> ${pct(peak)}, no rally ${pct(flatPeak)}`),
+          band('It holds while food lasts: within 10 points of its poll after three months of blockade (London 1940, Leningrad 1941)', real.war[89] > seed - 0.1, pct(real.war[89])),
+          band('Hunger then wears it down: at least 10 points lower by day 220 than on day 90', real.war[219] < real.war[89] - 0.1, `${pct(real.war[89])} -> ${pct(real.war[219])}`),
+          band('Protests spread and the government falls under siege; people who did not blame it for hardship would have kept it', real.events.some((e) => e.startsWith('protests')) && fell(real) && !fell(stoic), `${fell(real) ? 'fell' : 'stood'} vs ${fell(stoic) ? 'fell' : 'stood'}`),
         ],
       };
     },
