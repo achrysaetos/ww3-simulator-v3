@@ -300,7 +300,7 @@ function lossesToDefence(g: Geography, P: Params, base: number, o: number, sorti
  * A strike aimed at one site wrecks it in proportion to the damage that gets through, out of what
  * today's earlier strikes on it left (`wrecking` counts those). At an air base it also catches planes
  * of the base's holder on the ground, in the base's share of the region's airfields. Returns whether
- * anything was left to hit.
+ * anything was left to hit. A base another nation runs (a US base in Japan) holds that nation's planes.
  */
 function siteStrike(g: Geography, s: State, P: Params, aim: number, damage: number, why: number, wrecking: Map<number, number>, rx: Reactions): boolean {
   const site = g.sites[aim], left = condition(g, s, aim) - (wrecking.get(aim) ?? 0);
@@ -309,11 +309,11 @@ function siteStrike(g: Geography, s: State, P: Params, aim: number, damage: numb
   wrecking.set(aim, (wrecking.get(aim) ?? 0) + wrecked);
   rx.begin(LAW.strike, site.region, wrecked, why);
   rx.term(siteCell(g, aim), -1);
-  const holder = s.holder[site.region];
-  if (site.kind === 'airbase' && holder >= 0) {
+  const owner = site.operator >= 0 ? site.operator : s.holder[site.region];
+  if (site.kind === 'airbase' && owner >= 0) {
     let fields = 0;
     for (let i = g.siteStart[site.region]; i < g.siteStart[site.region + 1]; i++) if (g.sites[i].kind === 'airbase') fields += g.sites[i].size;
-    const planes = forceCell(g, site.region, holder, FORCE.planes);
+    const planes = forceCell(g, site.region, owner, FORCE.planes);
     if (s.amount[planes] > 0) rx.term(planes, -P.planesOnGround * (site.size / fields) * s.amount[planes]);
   }
   return true;

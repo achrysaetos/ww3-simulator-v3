@@ -3,7 +3,7 @@
 // as long as the world allows. Limits are consequences: an order the world cannot carry out stalls
 // and says why, it is not refused.
 
-import { EQUIP_KINDS, FORCE, STANCE, SETTINGS, equipCell, forceCell, type EquipKind, type Geography, type State, type World } from './world';
+import { COMMIT, EQUIP_KINDS, FORCE, STANCE, SETTINGS, equipCell, forceCell, type Commit, type EquipKind, type Geography, type State, type World } from './world';
 
 export type Verb = 'take' | 'hold' | 'strike' | 'give' | 'move' | 'change' | 'watch';
 
@@ -27,7 +27,13 @@ export type Act =
   | { readonly verb: 'hold'; readonly at: number }
   | { readonly verb: 'change'; readonly setting: number; readonly value: number }
   | { readonly verb: 'peace'; readonly with: number }
-  | { readonly verb: 'trade'; readonly with: number; readonly open: boolean };
+  | { readonly verb: 'trade'; readonly with: number; readonly open: boolean }
+  /**
+   * Enter a war already under way against `against`, fighting beside `beside`, which `against` must be
+   * at war with; or, already at war, commit further. Full commitment makes `beside` an ally. Entering
+   * someone else's war starts none, so habits may do it.
+   */
+  | { readonly verb: 'enter'; readonly against: number; readonly level: Exclude<Commit, 0>; readonly beside?: number };
 
 export interface Order {
   readonly owner: number;
@@ -151,7 +157,7 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
   const O = g.owners.length;
   const act = order.act;
   // Habits keep the peace: only the player's will starts a war.
-  if (order.origin === 'habit' && wouldStartWar(s, O, order)) return { ok: false, reason: 'habits never start a war' };
+  if (order.origin === 'habit' && wouldStartWar(g, s, order)) return { ok: false, reason: 'habits never start a war' };
   switch (act.verb) {
     case 'move':
     case 'take':
@@ -246,11 +252,22 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       if (act.site !== undefined && (target === order.owner || (target >= 0 && s.stance[order.owner * O + target] === STANCE.ally))) {
         return { ok: false, reason: target === order.owner ? 'it is your own' : `it belongs to ${g.owners[target].name}, an ally` };
       }
-      let note = '';
+      // A base another nation runs is that nation's too: striking it is an attack on both.
+      const operator = act.site === undefined ? -1 : g.sites[act.site].operator;
+      if (operator >= 0 && (operator === order.owner || s.stance[order.owner * O + operator] === STANCE.ally)) {
+        return { ok: false, reason: operator === order.owner ? 'you run it' : `${g.owners[operator].name}, an ally, runs it` };
+      }
+      const wars: string[] = [];
       if (target >= 0 && target !== order.owner && s.stance[order.owner * O + target] === STANCE.peace) {
         declareWar(s, O, order.owner, target);
-        note = `war with ${g.owners[target].name}`;
+        wars.push(g.owners[target].name);
       }
+      // The base stands on the holder's land, so the operator's own allies are not attacked by it.
+      if (operator >= 0 && s.stance[order.owner * O + operator] === STANCE.peace) {
+        setWar(s, O, order.owner, operator);
+        wars.push(g.owners[operator].name);
+      }
+      const note = wars.length ? `war with ${wars.join(' and ')}` : '';
       for (const it of intents) {
         if (it.owner === order.owner && it.verb === 'strike' && it.status === 'striking' && it.path[0] === act.from) {
           it.status = 'cancelled';
@@ -289,6 +306,25 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       makePeace(s, O, intents, a, b);
       return { ok: true, note: `peace with ${g.owners[b].name}` };
     }
+    case 'enter': {
+      const me = order.owner, e = act.against, b = act.beside ?? -1, name = (x: number) => g.owners[x].name;
+      if (e === me || b === me) return { ok: false, reason: 'a nation cannot fight itself' };
+      if (s.stance[me * O + e] === STANCE.ally) return { ok: false, reason: `${name(e)} is an ally` };
+      if (b >= 0 && s.stance[me * O + b] === STANCE.war) return { ok: false, reason: `at war with ${name(b)}` };
+      const entering = s.stance[me * O + e] !== STANCE.war;
+      if (entering && (b < 0 || s.stance[e * O + b] !== STANCE.war)) return { ok: false, reason: b < 0 ? 'no war to enter' : `${name(e)} is not at war with ${name(b)}` };
+      if (!entering && s.commit[me * O + e] >= act.level) return { ok: false, reason: 'already committed that far' };
+      if (entering) {
+        s.stance[me * O + e] = s.stance[e * O + me] = STANCE.war;
+        s.offers[me * O + e] = s.offers[e * O + me] = 0;
+      }
+      s.commit[me * O + e] = act.level;
+      s.commit[e * O + me] = COMMIT.full;
+      const allied = act.level === COMMIT.full && b >= 0 && s.stance[me * O + b] === STANCE.peace;
+      if (allied) s.stance[me * O + b] = s.stance[b * O + me] = STANCE.ally;
+      const how = act.level === COMMIT.full ? `in full${allied ? `, as ${name(b)}'s ally` : ''}` : 'with air strikes from its bases';
+      return { ok: true, note: `${entering ? 'war' : 'more war'} with ${name(e)}, ${how}` };
+    }
     case 'trade': {
       // Stopping trade cuts both ways: neither buys from the other until it is resumed.
       const a = order.owner, b = act.with;
@@ -301,11 +337,12 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
   }
 }
 
-/** Whether an order is an attack on a nation its owner is at peace with. */
-function wouldStartWar(s: State, O: number, order: Order): boolean {
-  const act = order.act;
+/** Whether an order is an attack on a nation its owner is at peace with, counting the nation that runs a struck base. */
+function wouldStartWar(g: Geography, s: State, order: Order): boolean {
+  const act = order.act, O = g.owners.length;
   const target = act.verb === 'take' || act.verb === 'strike' ? s.holder[act.to] : act.verb === 'blockade' ? s.holder[act.coast] : -1;
-  return target >= 0 && target !== order.owner && s.stance[order.owner * O + target] === STANCE.peace;
+  const operator = act.verb === 'strike' && act.site !== undefined ? g.sites[act.site].operator : -1;
+  return [target, operator].some((x) => x >= 0 && x !== order.owner && s.stance[order.owner * O + x] === STANCE.peace);
 }
 
 /** guess: how far along a coast one blockade order reaches, so a whole small nation or a stretch of a large one. */
@@ -329,6 +366,7 @@ function makePeace(s: State, O: number, intents: Intent[], a: number, b: number)
   s.stance[a * O + b] = s.stance[b * O + a] = STANCE.peace;
   s.offers[a * O + b] = s.offers[b * O + a] = 0;
   s.started[a * O + b] = s.started[b * O + a] = 0;
+  s.commit[a * O + b] = s.commit[b * O + a] = COMMIT.none;
   for (const it of intents) {
     if ((it.status !== 'moving' && it.status !== 'striking') || it.verb === 'move' || it.verb === 'give' || (it.owner !== a && it.owner !== b)) continue;
     const target = s.holder[it.path[it.path.length - 1]];
@@ -341,13 +379,16 @@ function makePeace(s: State, O: number, intents: Intent[], a: number, b: number)
 
 /** War between two owners, and every formal ally of the defender joins against the attacker. */
 export function declareWar(s: State, O: number, attacker: number, defender: number) {
-  const set = (a: number, b: number) => {
-    if (a === b) return;
-    if (s.stance[a * O + b] !== STANCE.war) s.started[a * O + b] = 1;
-    s.stance[a * O + b] = STANCE.war;
-    s.stance[b * O + a] = STANCE.war;
-    s.offers[a * O + b] = s.offers[b * O + a] = 0;
-  };
-  set(attacker, defender);
-  for (let o = 0; o < O; o++) if (s.stance[defender * O + o] === STANCE.ally && o !== attacker) set(attacker, o);
+  setWar(s, O, attacker, defender);
+  for (let o = 0; o < O; o++) if (s.stance[defender * O + o] === STANCE.ally && o !== attacker) setWar(s, O, attacker, o);
+}
+
+/** War between two owners, started by the first, fought in full by both; nobody else joins. */
+function setWar(s: State, O: number, a: number, b: number) {
+  if (a === b) return;
+  if (s.stance[a * O + b] !== STANCE.war) s.started[a * O + b] = 1;
+  s.stance[a * O + b] = STANCE.war;
+  s.stance[b * O + a] = STANCE.war;
+  s.offers[a * O + b] = s.offers[b * O + a] = 0;
+  s.commit[a * O + b] = s.commit[b * O + a] = COMMIT.full;
 }

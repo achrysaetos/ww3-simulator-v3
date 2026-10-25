@@ -22,6 +22,7 @@ from shapely.strtree import STRtree
 
 import formations
 import sites
+import us_forces
 from formations import PROVINCIAL_GARRISON
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -499,22 +500,6 @@ QUALITY = {  # guess: combat value per person relative to China, from training, 
     "CHN": 1.0, "TWN": 1.0, "JPN": 1.3, "KOR": 1.2, "PRK": 0.4, "USA": 1.6, "RUS": 0.8,
 }
 
-US_BASES = [  # sourced: US Department of Defense personnel reports, 2024, rounded
-    {"name": "Okinawa", "lon": 127.7, "lat": 26.3, "troops": 18000, "ships": 2000, "planes": 9000},
-    {"name": "Yokosuka and Kanto", "lon": 139.6, "lat": 35.4, "troops": 2000, "ships": 12000, "planes": 7000},
-    {"name": "Iwakuni and Sasebo", "lon": 130.0, "lat": 33.5, "troops": 1000, "ships": 3000, "planes": 3000},
-    {"name": "Pyeongtaek and Osan", "lon": 127.0, "lat": 37.0, "troops": 20000, "ships": 500, "planes": 8000},
-]
-# guess: equipment at the US bases and with the Russian group, as recalled, not checked. Okinawa: the
-# Marines' amphibious vehicles and artillery, and the Army's Patriot battalion at Kadena (4 batteries).
-# Korea: one rotational armoured brigade (about 87 tanks and 150 Bradleys plus carriers), its Paladins
-# and the 210th Field Artillery's rocket launchers, and the 35th Air Defense Artillery's Patriot and THAAD.
-US_EQUIPMENT = {
-    "Okinawa": {"armour": 60, "artillery": 24, "airDefence": 24},
-    "Yokosuka and Kanto": {"armour": 0, "artillery": 0, "airDefence": 0},
-    "Iwakuni and Sasebo": {"armour": 0, "artillery": 0, "airDefence": 0},
-    "Pyeongtaek and Osan": {"armour": 300, "artillery": 50, "airDefence": 54},
-}
 # guess: the Eastern Military District's forces in the box after losses in Ukraine, about half their 2021 kit.
 RUS_EQUIPMENT = {"armour": 1500, "artillery": 800, "airDefence": 150}
 
@@ -611,17 +596,21 @@ def force_rows(regions: gpd.GeoDataFrame, wgs: gpd.GeoDataFrame, owner_rows: lis
         }
         for n, i in enumerate(where):
             rows.append({"owner": iso, "region": i, **{k: c[n] for k, c in counts.items()}})
-    for base in US_BASES:
-        pt = gpd.GeoSeries.from_xy([base["lon"]], [base["lat"]], crs="EPSG:4326").iloc[0]
-        land_idx = [i for i in range(len(wgs)) if regions.iloc[i]["kind"] == "land"]
-        i = min(land_idx, key=lambda k: wgs.geometry.iloc[k].distance(pt))
-        rows.append({"owner": "USA", "region": i, "troops": base["troops"], "ships": base["ships"], "planes": base["planes"],
-                     **US_EQUIPMENT[base["name"]], "base": base["name"]})
+    rows += us_forces.rows(locator(regions, wgs))
     rus = [i for i in range(len(regions)) if regions.iloc[i]["owner"] == "RUS"]
     if rus:
         rows.append({"owner": "RUS", "region": rus[0], "troops": 80000, "ships": 15000, "planes": 20000, **RUS_EQUIPMENT,
                      "base": "Eastern Military District in the box (guess)"})
     return rows, placed_units
+
+
+def locator(regions: gpd.GeoDataFrame, wgs: gpd.GeoDataFrame):
+    """The land (or sea) region nearest a point, for forces placed by their coordinates."""
+    def locate(lon: float, lat: float, sea: bool) -> int:
+        pt = gpd.GeoSeries.from_xy([lon], [lat], crs="EPSG:4326").iloc[0]
+        idx = [i for i in range(len(wgs)) if regions.iloc[i]["kind"] == ("sea" if sea else "land")]
+        return min(idx, key=lambda k: wgs.geometry.iloc[k].distance(pt))
+    return locate
 
 
 RUGGED_FULL_M = 400.0  # guess: a mean local relief of 400 m over 18 km is high mountain country, rugged 1
@@ -732,6 +721,7 @@ def main() -> None:
     for iso, city in CAPITALS.items():
         i = next(i for i in range(len(regions)) if regions.iloc[i]["name"] == city and regions.iloc[i]["owner"] == iso)
         by_owner[iso]["facts"]["capitalRegion"] = fact(i, "region id", "sourced", f"{city}, seat of government")
+    by_owner["USA"]["facts"].update(us_forces.facts(locator(regions, wgs)))
     forces, units = force_rows(regions, wgs, owner_rows, site_rows)
     arms = arms_per_day(regions, gdp)
     on_land = [i for i in range(len(regions)) if regions.iloc[i]["kind"] != "sea"]
@@ -755,7 +745,7 @@ def main() -> None:
         "gdpUsd": "measured: Kummu et al. 2026 gridded GDP 2024 shares per region, scaled to each nation's 2024 GDP in current US$ (sourced)",
         "links": "measured: shared borders of 3 km grown outlines; roads and rails are Natural Earth 10m lines crossing the border",
         "ports": "measured: Natural Earth 10m ports within 5 km",
-        "forces": "each nation's active personnel (sourced), split army, navy and air force (guess); troops at the named formations where open sources place them (world.formations: group army HQs and brigades, Korean corps, Japanese divisions and brigades, Taiwan's corps and brigades; each with its label and source, strengths a guess), China's 15,000 at each provincial seat (guess), the rest as garrisons in provincial seats and cities of a million (guess); air wings shared equally among each nation's military air bases and fleets among its naval bases by weight (sites.json); US bases sourced from DoD reports; armour, artillery and air defence split in proportion to troops from each nation's totals (see owner facts)",
+        "forces": "each nation's active personnel (sourced), split army, navy and air force (guess); troops at the named formations where open sources place them (world.formations: group army HQs and brigades, Korean corps, Japanese divisions and brigades, Taiwan's corps and brigades; each with its label and source, strengths a guess), China's 15,000 at each provincial seat (guess), the rest as garrisons in provincial seats and cities of a million (guess); air wings shared equally among each nation's military air bases and fleets among its naval bases by weight (sites.json); US bases, Guam and a deployed carrier group as data-build/scripts/us_forces.py lists them; armour, artillery and air defence split in proportion to troops from each nation's totals (see owner facts)",
         "arms": "measured: SIPRI Top 100 2023 arms revenue per nation (sourced; North Korea a guess) per day, split by GDP among the regions holding the top 80% of national GDP (guess); others 0",
         "rugged": "measured: ETOPO1 elevation at 2 arc-minutes (NOAA, via ERDDAP), standard deviation in an 18 km window, averaged per region, 400 m of relief = 1 (guess)",
     }

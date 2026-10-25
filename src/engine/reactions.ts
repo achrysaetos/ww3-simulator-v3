@@ -41,13 +41,13 @@ export const LAW = {
   market: 5, homes: 6, import: 7,
   people: 8, trend: 9, mood: 10,
   move: 11, battle: 12, strike: 13,
-  uprising: 14, flight: 15, rebuild: 16, build: 17, interest: 18, callUp: 19, supply: 20, equip: 21, repair: 22,
+  uprising: 14, flight: 15, rebuild: 16, build: 17, interest: 18, callUp: 19, supply: 20, equip: 21, repair: 22, lift: 23,
 } as const;
 export type Law = (typeof LAW)[keyof typeof LAW];
 export const LAW_NAMES = ['production', 'farming', 'energy production', 'eating', 'government spending',
   'supply network', 'household use', 'imports', 'births, deaths and growing older', 'growth trend', 'public mood',
   'movement', 'battle', 'air strikes', 'uprising', 'people fleeing', 'rebuilding',
-  'raising forces', 'interest on debt', 'calling up reservists', 'army supply', 'making equipment', 'repairs'] as const;
+  'raising forces', 'interest on debt', 'calling up reservists', 'army supply', 'making equipment', 'repairs', 'sea and air lift'] as const;
 
 /** Cells that may go negative: a treasury below zero is debt. */
 const mayGoNegative = (g: Geography, c: number) => c < g.regions.length * KINDS + g.owners.length * KINDS && c % KINDS === KIND.money;

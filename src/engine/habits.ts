@@ -6,13 +6,22 @@
 // gain it nothing or is going badly. Peace is never made on the player's behalf, but a government
 // that has just fallen offers every enemy peace, the player's included: the will outlives its
 // governments, not their first acts. At peace, a nation arms a partner that is at war.
+//
+// Entering someone else's war starts none, so habits may do it, and every AI nation decides it by
+// the same rule (enterWars). Treaty allies are already in: an attack on a nation is war with its
+// allies at once (orders.declareWar). Beyond that, a nation enters a partner's war with air strikes
+// when the attacker bombs the partner in earnest, and in full once the attacker lands troops on the
+// partner's land, if its own forces can reach the fight; it lets an ally fighting in full use its
+// bases, which makes it a belligerent, when the enemy fights close to its shores and its public is
+// not against it; and it commits in full once its own land is struck or invaded. A blockade alone
+// never brings a partner in. A nation in a limited war only strikes, from where it may fly.
 
 import { estimate, sight } from './knowledge';
 import { distanceKm, fightingWeight } from './laws/shared';
 import type { Params } from './rules';
 import type { DayReport } from './report';
 import { findSafePath, type Intent, type Order } from './orders';
-import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, forceCell, type Geography, type State, type World, peopleIn } from './world';
+import { COMMIT, FORCE, KIND, SETTING, SETTINGS, STANCE, cell, commitment, debtYears, forceCell, seatHolder, type Commit, type Geography, type State, type World, peopleIn } from './world';
 
 // Every constant below is a guess: judgement about how governments behave, not data.
 
@@ -44,6 +53,25 @@ const AID_KEEP = 0.7;
 const SUE_LOST = 0.25;
 /** National mood below which a nation sues for peace. */
 const SUE_MOOD = 0.35;
+/**
+ * Share of the forces it has in the region that a nation fighting far from home (one with no people
+ * on the map, whose public the engine does not model) can lose before it makes peace or refuses to
+ * enter another war. Support for distant wars falls as casualties mount (Mueller, 1973); the level is a guess.
+ */
+const SUE_FORCES = 0.4;
+/** National mood at or above which a public lets its government stand with an ally at war. A settled public is at 0.6. */
+const CONSENT_MOOD = 0.45;
+/**
+ * How close the enemy must fight to a nation's land for it to let an ally fight from its bases: about
+ * the distance from Taiwan to Okinawa. Japan's 2015 security laws allow it to fight beside the US when
+ * an attack on it threatens Japan's survival; how near that is, is a guess.
+ */
+const THREAT_KM = 500;
+/**
+ * Air wings bombing a partner's land at once that make an air campaign rather than strikes traded
+ * over a blockade line: China's opening strikes in published wargames come from dozens of bases. A guess.
+ */
+const CAMPAIGN_WINGS = 5;
 
 export function decide(w: World, intents: readonly Intent[], report: DayReport, P: Params, player: number): Order[] {
   const g = w.geo, s = w.state, O = g.owners.length;
@@ -51,20 +79,23 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
   for (const ev of report.politics) if (ev.kind === 'lost' || ev.kind === 'toppled') newGovernment(w, ev.owner, player, orders);
   for (let o = 0; o < O; o++) {
     if ((s.day + o) % REVIEW_DAYS !== 0) continue;
-    if (o !== player) orders.push(...sanctions(w, o));
+    if (o !== player) orders.push(...sanctions(w, o), ...enterWars(w, o, intents, P));
     if (!atWarWithAnyone(s, O, o)) {
       if (o !== player) orders.push(...aid(w, o, intents).slice(0, MAX_ORDERS));
       continue;
     }
     const view = new View(w, o, intents, P);
+    const full = commitment(s, O, o) === COMMIT.full;
     // A counter-attack goes out whole, so it does not count against the review's other orders.
     const attacks: Order[] = [];
-    retake(view, attacks);
+    if (full) retake(view, attacks);
     const mine: Order[] = [];
-    if (o !== player) warBudget(w, o, P, mine);
-    defend(view, mine);
-    breakBlockade(view, report, mine);
-    airSupport(view, intents, mine);
+    if (full) {
+      if (o !== player) warBudget(w, o, P, mine);
+      defend(view, mine);
+      breakBlockade(view, report, mine);
+    }
+    airSupport(view, intents, mine, full);
     if (o !== player) peace(w, o, intents, mine);
     orders.push(...attacks, ...mine.slice(0, MAX_ORDERS));
   }
@@ -88,6 +119,8 @@ class View {
   readonly committed = new Set<number>();
   /** Strength already on its way to each region under a habit order. */
   readonly incoming = new Map<number, number>();
+  /** Per owner: 1 for this nation, its allies, and nations at peace with it fighting one of its enemies. */
+  readonly cause: Uint8Array;
 
   constructor(w: World, readonly owner: number, intents: readonly Intent[], readonly P: Params) {
     this.g = w.geo;
@@ -98,6 +131,12 @@ class View {
     this.enemies = new Float64Array(R);
     this.friendTroops = new Float64Array(R);
     this.enemyTroops = new Float64Array(R);
+    this.cause = new Uint8Array(O);
+    for (let b = 0; b < O; b++) {
+      const st = this.s.stance[owner * O + b];
+      if (b === owner || st === STANCE.ally) this.cause[b] = 1;
+      else if (st === STANCE.peace) for (let e = 0; e < O && !this.cause[b]; e++) this.cause[b] = this.s.stance[owner * O + e] === STANCE.war && this.s.stance[b * O + e] === STANCE.war ? 1 : 0;
+    }
     for (let r = 0; r < R; r++) {
       for (let b = 0; b < O; b++) {
         const raw = this.raw(r, b);
@@ -138,6 +177,25 @@ class View {
   friendlyGround(r: number): boolean {
     const h = this.s.holder[r], O = this.g.owners.length;
     return this.g.regions[r].kind === 'land' && h >= 0 && (h === this.owner || this.s.stance[this.owner * O + h] === STANCE.ally);
+  }
+
+  /** Land held by a nation on its side: friendly ground, or a nation fighting the same enemy. */
+  coverGround(r: number): boolean {
+    const h = this.s.holder[r];
+    return this.g.regions[r].kind === 'land' && h >= 0 && this.cause[h] === 1;
+  }
+
+  /**
+   * Where its air wings may fly from: its own land, the sea (a carrier, or Guam's wing), and an ally's
+   * land once that ally is at war with one of its enemies too. An ally at peace has not let its bases
+   * be used: the US flies combat missions from Japan only after consultation (1960 exchange of notes).
+   */
+  canFlyFrom(r: number): boolean {
+    const h = this.s.holder[r], O = this.g.owners.length;
+    if (this.g.regions[r].kind === 'sea' || h === this.owner) return true;
+    if (h < 0 || this.s.stance[this.owner * O + h] !== STANCE.ally) return false;
+    for (let e = 0; e < O; e++) if (this.s.stance[this.owner * O + e] === STANCE.war && this.s.stance[h * O + e] === STANCE.war) return true;
+    return false;
   }
 
   /** Enemy planes (estimated) that would meet a strike on this region: there, and half of those next to it. */
@@ -257,12 +315,12 @@ function defend(v: View, out: Order[]) {
   }
 }
 
-/** If a lane to its own ports is closed by an enemy navy it can match, the nation's fleets sail there. */
+/** If a lane to its own or an ally's ports is closed by an enemy navy it can match, the nation's fleets sail there. */
 function breakBlockade(v: View, report: DayReport, out: Order[]) {
   const { g, s } = v;
   let worst = -1, worstEnemy = 0;
   for (const lane of g.lanes) {
-    if (s.holder[lane.to] !== v.owner || report.laneOpen[lane.id] > 0.8) continue;
+    if (!side(s, g.owners.length, v.owner, s.holder[lane.to]) || report.laneOpen[lane.id] > 0.8) continue;
     for (const z of lane.via) {
       if (v.enemies[z] > worstEnemy && !v.incoming.has(z)) { worstEnemy = v.enemies[z]; worst = z; }
     }
@@ -276,27 +334,31 @@ function breakBlockade(v: View, report: DayReport, out: Order[]) {
 
 /**
  * Idle air wings strike the biggest enemy force they can see within range that stands on friendly
- * ground or in the seas next to it, such as invaders or a blockading fleet.
+ * ground or in the seas next to it, such as invaders or a blockading fleet, or on or off the land of
+ * a nation fighting the same enemy. They never strike land held by a nation at peace with theirs.
  */
-function airSupport(v: View, intents: readonly Intent[], out: Order[]) {
+function airSupport(v: View, intents: readonly Intent[], out: Order[], full: boolean) {
   const { g, s } = v;
   const striking = new Set(intents.filter((i) => i.owner === v.owner && i.status === 'striking').map((i) => i.path[0]));
   // Its own attacks, where its troops are fighting for the ground, get the same cover as its own land.
   const attacking = new Set(intents.filter((i) => i.owner === v.owner && i.verb === 'take' && i.status === 'moving').map((i) => i.path[i.at]));
-  // So do the enemy air bases striking its ground or its allies'.
+  // So do the enemy air bases striking its side's ground or its own forces.
   const O = g.owners.length;
-  const bombing = new Set(intents.filter((i) => i.status === 'striking' && s.stance[v.owner * O + i.owner] === STANCE.war && v.friendlyGround(i.path[1])).map((i) => i.path[0]));
+  const bombing = new Set(intents.filter((i) => i.status === 'striking' && s.stance[v.owner * O + i.owner] === STANCE.war &&
+    (v.coverGround(i.path[1]) || forceTotal(g, s, i.path[1], v.owner) > 0)).map((i) => i.path[0]));
   const targets: number[] = [];
   for (let r = 0; r < g.regions.length; r++) {
     if (v.enemies[r] <= 0) continue;
-    let near = v.friendlyGround(r) || attacking.has(r) || bombing.has(r);
-    if (!near && g.regions[r].kind === 'sea') v.eachNeighbour(r, (n) => { if (v.friendlyGround(n)) near = true; });
+    const h = s.holder[r];
+    if (g.regions[r].kind === 'land' && h >= 0 && h !== v.owner && s.stance[v.owner * O + h] === STANCE.peace) continue;
+    let near = v.coverGround(r) || attacking.has(r) || bombing.has(r);
+    if (!near && g.regions[r].kind === 'sea') v.eachNeighbour(r, (n) => { if (v.coverGround(n)) near = true; });
     if (near) targets.push(r);
   }
   if (!targets.length) return;
   for (let r = 0; r < g.regions.length; r++) {
     const planes = v.own(r, FORCE.planes);
-    if (planes * v.P.planeWeight < MIN_SEND || striking.has(r) || v.busy.has(r) || s.holder[r] !== v.owner) continue;
+    if (planes * v.P.planeWeight < MIN_SEND || striking.has(r) || v.busy.has(r) || !v.canFlyFrom(r)) continue;
     // A wing does not fly into air defences stronger than itself.
     let best = -1;
     for (const t of targets) {
@@ -305,7 +367,30 @@ function airSupport(v: View, intents: readonly Intent[], out: Order[]) {
     }
     if (best >= 0) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'strike', from: r, to: best } });
   }
+  if (full) forward(v, targets, striking, out);
 }
+
+/**
+ * Air wings that have just arrived at an overseas power's hub (Guam), with nothing in range there, fly
+ * on to the air base nearest the hub from which they may fly and can reach the fight.
+ */
+function forward(v: View, targets: readonly number[], striking: ReadonlySet<number>, out: Order[]) {
+  const { g } = v, hub = g.owners[v.owner].facts.arrivalRegion?.value ?? -1;
+  if (hub < 0 || striking.has(hub) || v.busy.has(hub) || v.own(hub, FORCE.planes) * v.P.planeWeight < MIN_SEND) return;
+  const reaches = (r: number) => targets.some((t) => distanceKm(g, r, t) <= v.P.airRangeKm);
+  if (reaches(hub)) return;
+  let best = -1;
+  for (let r = 0; r < g.regions.length; r++) {
+    if (g.regions[r].kind !== 'land' || !v.canFlyFrom(r) || v.enemies[r] > 0 || !reaches(r) || !hasAirBase(g, r)) continue;
+    if (best < 0 || distanceKm(g, hub, r) < distanceKm(g, hub, best)) best = r;
+  }
+  if (best >= 0) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', from: hub, to: best, share: 1, arm: 'air' } });
+}
+
+const hasAirBase = (g: Geography, r: number) => {
+  for (let i = g.siteStart[r]; i < g.siteStart[r + 1]; i++) if (g.sites[i].kind === 'airbase') return true;
+  return false;
+};
 
 /**
  * A new government offers every enemy peace on current lines. An AI nation's offer also accepts one
@@ -336,17 +421,19 @@ function peace(w: World, o: number, intents: readonly Intent[], out: Order[]) {
     else mood += s.amount[cell(r, KIND.mood)];
   }
   const held = home - lost;
-  const suing = home > 0 && (lost / home > SUE_LOST || (held > 0 && mood / held < SUE_MOOD));
+  const suing = home > 0 ? lost / home > SUE_LOST || (held > 0 && mood / held < SUE_MOOD) : forcesLost(w, o) > SUE_FORCES;
   for (let b = 0; b < O; b++) {
     if (s.stance[o * O + b] !== STANCE.war || s.offers[o * O + b]) continue;
     // The war is over in all but name when neither side holds the other's land, no enemy stands on
-    // ground of this nation or its allies or in the seas off it, and no attack between them is under way.
-    let quiet = lost === 0 && !intents.some((it) => attacking(w, it, o, b) || attacking(w, it, b, o));
+    // ground of this nation, its allies or the nations it fights beside, or in the seas off it, and no
+    // attack between them is under way.
+    const beside = (x: number) => side(s, O, o, x) || (x >= 0 && s.stance[o * O + x] === STANCE.peace && s.stance[x * O + b] === STANCE.war);
+    let quiet = lost === 0 && !intents.some((it) => attacking(w, it, o, (x) => side(s, O, b, x)) || attacking(w, it, b, beside));
     for (let r = 0; r < g.regions.length && quiet; r++) {
       const h = s.holder[r], home = g.homeOwner[r];
       if (home === b && h === o) quiet = false;
-      else if (side(s, O, o, home) && (h !== home || forceTotal(g, s, r, b) > 0)) quiet = false;
-      else if (g.regions[r].kind === 'sea' && forceTotal(g, s, r, b) > 0 && offCoast(g, s, r, o)) quiet = false;
+      else if (beside(home) && (h !== home || forceTotal(g, s, r, b) > 0)) quiet = false;
+      else if (g.regions[r].kind === 'sea' && forceTotal(g, s, r, b) > 0 && offCoast(g, s, r, beside)) quiet = false;
     }
     if (suing || quiet) out.push({ owner: o, origin: 'habit', act: { verb: 'peace', with: b } });
   }
@@ -375,9 +462,11 @@ function aid(w: World, o: number, intents: readonly Intent[]): Order[] {
       if (!hostile && (field < 0 || planes(r, b) > planes(field, b))) field = r;
     }
     if (field < 0) continue;
+    // Gifts come from air bases ashore, not from a carrier's deck.
     let base = -1;
     for (let r = 0; r < R; r++) {
-      if (planes(r, o) >= MIN_GIFT && (base < 0 || distanceKm(g, r, field) < distanceKm(g, base, field))) base = r;
+      if (g.regions[r].kind !== 'land' || planes(r, o) < MIN_GIFT) continue;
+      if (base < 0 || distanceKm(g, r, field) < distanceKm(g, base, field)) base = r;
     }
     if (base >= 0) out.push({ owner: o, origin: 'habit', act: { verb: 'give', from: base, to: field, share: AID_SHARE, arm: 'air' } });
   }
@@ -409,22 +498,22 @@ function side(s: State, O: number, o: number, x: number): boolean {
   return x >= 0 && (x === o || s.stance[o * O + x] === STANCE.ally);
 }
 
-/** Whether a sea zone touches land held by this nation or its allies. */
-function offCoast(g: Geography, s: State, sea: number, o: number): boolean {
+/** Whether a sea zone touches land held by a nation on the given side. */
+function offCoast(g: Geography, s: State, sea: number, onSide: (x: number) => boolean): boolean {
   for (let k = g.adjStart[sea]; k < g.adjStart[sea + 1]; k++) {
     const l = g.links[g.adjLink[k]], n = l.a === sea ? l.b : l.a;
-    if (g.regions[n].kind === 'land' && side(s, g.owners.length, o, s.holder[n])) return true;
+    if (g.regions[n].kind === 'land' && onSide(s.holder[n])) return true;
   }
   return false;
 }
 
-/** Whether a live intent of one nation is an attack on another's side: a take, a strike, or a fleet bound for its seas. */
-function attacking(w: World, it: Intent, by: number, on: number): boolean {
+/** Whether a live intent of one nation is an attack on a side: a take, a strike, or a fleet bound for its seas. */
+function attacking(w: World, it: Intent, by: number, onSide: (x: number) => boolean): boolean {
   const { geo: g, state: s } = w;
   if (it.owner !== by || (it.status !== 'moving' && it.status !== 'striking') || it.verb === 'give') return false;
   const to = it.path[it.path.length - 1];
-  if (it.verb === 'move') return g.regions[to].kind === 'sea' && offCoast(g, s, to, on);
-  return side(s, g.owners.length, on, s.holder[to]);
+  if (it.verb === 'move') return g.regions[to].kind === 'sea' && offCoast(g, s, to, onSide);
+  return onSide(s.holder[to]);
 }
 
 function forceTotal(g: Geography, s: State, r: number, o: number): number {
@@ -435,4 +524,133 @@ function forceTotal(g: Geography, s: State, r: number, o: number): number {
 function atWarWithAnyone(s: State, O: number, o: number): boolean {
   for (let b = 0; b < O; b++) if (s.stance[o * O + b] === STANCE.war) return true;
   return false;
+}
+
+/**
+ * Share of the forces a nation has had in the region that it has lost: its forces on the map against
+ * those at the snapshot plus the reinforcements that have arrived since.
+ */
+function forcesLost(w: World, o: number): number {
+  const g = w.geo, s = w.state;
+  let now = 0;
+  for (let r = 0; r < g.regions.length; r++) now += forceTotal(g, s, r, o);
+  const sent = Math.max(0, (g.owners[o].facts.reinforcements?.value ?? 0) - s.amount[cell(seatHolder(g, o), KIND.reservists)]);
+  const had = g.personnel0[o] + sent;
+  return had > 0 ? Math.max(0, 1 - now / had) : 0;
+}
+
+/** National mood over the home land a nation still holds, or -1 where it has no people on the map. */
+function nationalMood(w: World, o: number): number {
+  const g = w.geo, s = w.state;
+  let people = 0, mood = 0;
+  for (let r = 0; r < g.regions.length; r++) {
+    if (g.homeOwner[r] !== o || s.holder[r] !== o) continue;
+    people += peopleIn(s, r);
+    mood += s.amount[cell(r, KIND.mood)];
+  }
+  return people > 0 ? mood / people : -1;
+}
+
+/** The strikes a's air wings are flying at v's land or at bases v runs. */
+function strikesOn(w: World, intents: readonly Intent[], a: number, v: number): Intent[] {
+  const g = w.geo, s = w.state;
+  return intents.filter((it) => it.owner === a && it.status === 'striking' && (s.holder[it.path[1]] === v || (it.site >= 0 && g.sites[it.site].operator === v)));
+}
+
+/**
+ * How many of a's air wings are bombing v. Strikes back at the bases v's own wings are striking from
+ * do not count: that is an air war over a blockade line, not a campaign on v.
+ */
+function wingsBombing(w: World, intents: readonly Intent[], a: number, v: number): number {
+  const firing = new Set(intents.filter((it) => it.owner === v && it.status === 'striking').map((it) => it.path[0]));
+  return strikesOn(w, intents, a, v).filter((it) => !firing.has(it.path[1])).length;
+}
+
+/** Whether a has troops on v's home land, or holds some of it, as the watcher sees. A blockade alone does not count. */
+function invades(w: World, seen: Uint8Array, a: number, v: number): boolean {
+  const g = w.geo, s = w.state;
+  for (let r = 0; r < g.regions.length; r++) {
+    if (g.homeOwner[r] !== v || g.regions[r].kind !== 'land') continue;
+    if (s.holder[r] === a) return true;
+    if (s.holder[r] === v && seen[r] && s.amount[forceCell(g, r, a, FORCE.troops)] > 0) return true;
+  }
+  return false;
+}
+
+/** Whether the nation has ships or air wings within strike range of a place: its forces could reach the fight. */
+function canReach(w: World, P: Params, o: number, place: number): boolean {
+  const g = w.geo, s = w.state;
+  for (let r = 0; r < g.regions.length; r++) {
+    const c = forceCell(g, r, o, FORCE.troops);
+    if (s.amount[c + FORCE.ships] + s.amount[c + FORCE.planes] > 0 && distanceKm(g, r, place) <= P.airRangeKm) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether the enemy fights within THREAT_KM of the nation's land: forces of `a` it can see at sea or
+ * on land `a` does not hold. Garrisons on `a`'s own land do not count; only forces sent out do.
+ */
+function fightsNear(w: World, seen: Uint8Array, a: number, o: number): boolean {
+  const g = w.geo, s = w.state, R = g.regions.length;
+  const home: number[] = [];
+  for (let r = 0; r < R; r++) if (g.homeOwner[r] === o && g.regions[r].kind === 'land') home.push(r);
+  for (let r = 0; r < R; r++) {
+    if (!seen[r] || s.holder[r] === a || forceTotal(g, s, r, a) <= 0) continue;
+    if (home.some((h) => distanceKm(g, h, r) <= THREAT_KM)) return true;
+  }
+  return false;
+}
+
+/** Whether a nation has forces standing on another's home land. */
+function stationedIn(w: World, o: number, host: number): boolean {
+  const g = w.geo, s = w.state;
+  for (let r = 0; r < g.regions.length; r++) if (g.homeOwner[r] === host && s.holder[r] === host && forceTotal(g, s, r, o) > 0) return true;
+  return false;
+}
+
+/**
+ * The entry rule, the same for every AI nation. For each enemy it could fight it takes the highest
+ * commitment any reason gives, and enters (or commits further) when that is above where it stands:
+ *
+ *   its own land or bases struck, or its land invaded                full
+ *   a partner invaded (troops ashore or land held), forces in reach  full, beside it, as its ally
+ *   a partner bombed by CAMPAIGN_WINGS wings, forces in reach       limited, beside it
+ *   an ally fighting in full from bases on its land, the enemy
+ *   fighting near its shores, and a public not turned against war    limited, beside that ally
+ *
+ * A nation that has lost much of what it sent to a distant war enters no new one.
+ */
+function enterWars(w: World, o: number, intents: readonly Intent[], P: Params): Order[] {
+  const g = w.geo, s = w.state, O = g.owners.length;
+  const want = new Int8Array(O), beside = new Int32Array(O).fill(-1);
+  const consider = (e: number, level: Commit, b: number) => {
+    if (level > want[e]) { want[e] = level; beside[e] = b; }
+  };
+  let seen: Uint8Array | null = null;
+  const sees = () => (seen ??= sight(w, o));
+  const weary = nationalMood(w, o) < 0 && forcesLost(w, o) > SUE_FORCES;
+  for (let a = 0; a < O; a++) {
+    if (a === o || s.stance[o * O + a] === STANCE.ally) continue;
+    if (s.stance[o * O + a] === STANCE.war && (strikesOn(w, intents, a, o).length > 0 || invades(w, sees(), a, o))) consider(a, COMMIT.full, -1);
+    if (weary) continue;
+    for (let v = 0; v < O; v++) {
+      if (v === o || v === a || s.stance[a * O + v] !== STANCE.war || s.stance[o * O + v] === STANCE.war) continue;
+      if (s.started[a * O + v] && g.partners[o * O + v] && g.capital[v] >= 0 && canReach(w, P, o, g.capital[v])) {
+        if (invades(w, sees(), a, v)) consider(a, COMMIT.full, v);
+        else if (wingsBombing(w, intents, a, v) >= CAMPAIGN_WINGS) consider(a, COMMIT.limited, v);
+      }
+      if (s.stance[o * O + v] === STANCE.ally && !s.started[v * O + a] && s.commit[v * O + a] === COMMIT.full && stationedIn(w, v, o) && nationalMood(w, o) >= CONSENT_MOOD && fightsNear(w, sees(), a, o)) {
+        consider(a, COMMIT.limited, v);
+      }
+    }
+  }
+  const out: Order[] = [];
+  for (let e = 0; e < O; e++) {
+    const now = s.stance[o * O + e] === STANCE.war ? s.commit[o * O + e] : COMMIT.none;
+    if (want[e] <= now) continue;
+    const level = want[e] as Exclude<Commit, 0>;
+    out.push({ owner: o, origin: 'habit', act: beside[e] >= 0 ? { verb: 'enter', against: e, level, beside: beside[e] } : { verb: 'enter', against: e, level } });
+  }
+  return out;
 }

@@ -247,7 +247,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     if (i !== undefined && j !== undefined) tradeShare[i * O + j] = t.share;
   }
 
-  const { sites, siteStart } = buildSites(rawSites, regions);
+  const { sites, siteStart } = buildSites(rawSites, regions, ownerIndex);
 
   const geo: Geography = {
     date: raw.date, regions, links, lanes, sites, siteStart, owners, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
@@ -264,6 +264,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     offers: new Uint8Array(O * O),
     started: new Uint8Array(O * O),
     embargo: new Uint8Array(O * O),
+    commit: new Int8Array(O * O),
     setting: new Float64Array(O * SETTINGS),
     nextElection: Int32Array.from(owners, (o) => (o.facts.nextElectionDay && electionTerm[o.id] > 0 ? Math.round(o.facts.nextElectionDay.value) : -1)),
     unrest: new Int32Array(O),
@@ -282,7 +283,8 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
   }
   for (const o of owners) {
     a[cell(seatHolder(geo, o.id), KIND.money)] = spend0[o.id] * START_TREASURY_DAYS;
-    a[cell(seatHolder(geo, o.id), KIND.reservists)] = fact(o.id, 'reservists', 0);
+    // An overseas power's seat also holds the forces it can send from outside the map (see laws/convert lift).
+    a[cell(seatHolder(geo, o.id), KIND.reservists)] = fact(o.id, 'reservists', 0) + fact(o.id, 'reinforcements', 0);
     state.setting[o.id * SETTINGS + SETTING.taxRate] = revenueShare[o.id];
     state.setting[o.id * SETTINGS + SETTING.militaryBudget] = fact(o.id, 'militaryUsd', 0) / 365;
   }
@@ -304,12 +306,13 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
 }
 
 /** The infrastructure on land regions, ordered by region so each region's sites are one run of ids. */
-function buildSites(raw: RawSites, regions: readonly Region[]): { sites: Site[]; siteStart: Int32Array } {
+function buildSites(raw: RawSites, regions: readonly Region[], ownerIndex: ReadonlyMap<string, number>): { sites: Site[]; siteStart: Int32Array } {
   if (!raw || !Array.isArray(raw.sites)) throw new Error('sites.json: sites must be an array');
   const kept = raw.sites.flatMap((s, index) => {
     const what = siteOf(s);
     if (!what || regions[s.region]?.kind !== 'land' || !(what.size > 0)) return [];
-    return [{ ...what, name: s.name, region: s.region, lon: s.lon, lat: s.lat, index }];
+    const operator = s.operator === undefined ? -1 : ownerIndex.get(s.operator) ?? -1;
+    return [{ ...what, name: s.name, region: s.region, lon: s.lon, lat: s.lat, index, operator }];
   }).sort((x, y) => x.region - y.region || x.index - y.index);
   const sites: Site[] = kept.map((s, id) => ({ id, ...s }));
   const siteStart = new Int32Array(regions.length + 1);

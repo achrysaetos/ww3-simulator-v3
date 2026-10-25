@@ -18,7 +18,11 @@ export const KIND = { young: 0, working: 1, old: 2, mood: 3, food: 4, energy: 5,
 export const KINDS = 10;
 export type Kind = (typeof KIND)[keyof typeof KIND];
 export const KIND_NAMES = ['children', 'working-age people', 'elderly', 'mood', 'food', 'energy', 'capacity', 'money', 'reservists', 'arms industry'] as const;
-/** Units of each kind. Mood is stored as a total over people (mood mass), so moving people moves their mood. */
+/**
+ * Units of each kind. Mood is stored as a total over people (mood mass), so moving people moves their mood.
+ * Reservists sit at a nation's seat; an overseas power's seat also holds the forces it can send from
+ * outside the map (its 'reinforcements' fact), which arrive by lift (laws/convert).
+ */
 export const KIND_UNITS = ['persons aged 0-14', 'persons aged 15-64', 'persons aged 65+', 'person-mood', 'person-days of food', 'TWh', 'US$ per day of output', 'US$', 'persons', 'US$ per day of military equipment'] as const;
 /** The age groups, youngest first; people grow from one into the next. */
 export const COHORTS = [KIND.young, KIND.working, KIND.old] as const;
@@ -81,6 +85,8 @@ export interface Site {
   readonly size: number;
   /** Its position in sites.json's list, so the map can find it. */
   readonly index: number;
+  /** The nation that runs it where that is not the nation whose land it stands on (US bases in Japan and Korea), or -1. */
+  readonly operator: number;
 }
 
 export type LinkKind = 'land' | 'sea' | 'coast';
@@ -119,6 +125,14 @@ export interface Owner {
 
 export const STANCE = { peace: 0, war: 1, ally: 2 } as const;
 export type Stance = (typeof STANCE)[keyof typeof STANCE];
+
+/**
+ * How far a nation at war has committed to it. A nation attacked, or attacking, fights in full. One
+ * that enters another's war may hold back: limited is air strikes at the enemy's forces and bases from
+ * where it is allowed to fly, with no fleet sent and nothing sent from home.
+ */
+export const COMMIT = { none: 0, limited: 1, full: 2 } as const;
+export type Commit = (typeof COMMIT)[keyof typeof COMMIT];
 
 /** Owner-level settings: laws and policies. Changed with the `change` verb. */
 export const SETTING = { taxRate: 0, militaryBudget: 1 } as const;
@@ -194,6 +208,8 @@ export interface State {
   readonly started: Uint8Array;
   /** owners x owners: 1 where the row owner has stopped trading with the column owner. */
   readonly embargo: Uint8Array;
+  /** owners x owners: how far the row owner has committed to its war with the column owner (COMMIT); none at peace. */
+  readonly commit: Int8Array;
   /** owners x SETTINGS. */
   readonly setting: Float64Array;
   /** Per owner: the day of its next election, or -1 where none are held. */
@@ -255,6 +271,13 @@ export function stanceOf(s: State, owners: number, a: number, b: number): Stance
   return s.stance[a * owners + b] as Stance;
 }
 
+/** The furthest a nation has committed to any war it is fighting. */
+export function commitment(s: State, owners: number, o: number): Commit {
+  let most: Commit = COMMIT.none;
+  for (let b = 0; b < owners; b++) if (s.stance[o * owners + b] === STANCE.war && s.commit[o * owners + b] > most) most = s.commit[o * owners + b] as Commit;
+  return most;
+}
+
 export function cloneState(s: State): State {
   return {
     day: s.day,
@@ -265,6 +288,7 @@ export function cloneState(s: State): State {
     offers: s.offers.slice(),
     started: s.started.slice(),
     embargo: s.embargo.slice(),
+    commit: s.commit.slice(),
     setting: s.setting.slice(),
     nextElection: s.nextElection.slice(),
     unrest: s.unrest.slice(),
@@ -287,6 +311,7 @@ export function fingerprint(s: State): string {
   mix(s.offers);
   mix(s.started);
   mix(s.embargo);
+  mix(s.commit);
   mix(s.readiness);
   mix(s.holder);
   mix(s.setting);

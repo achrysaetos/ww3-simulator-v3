@@ -51,6 +51,7 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/clock.cjs`
 - `recipes/peace.cjs`
 - `recipes/trade.cjs`
+- `recipes/entry.cjs`
 - `recipes/blockade.cjs`
 - `recipes/strike.cjs`
 - `recipes/strike-site.cjs`

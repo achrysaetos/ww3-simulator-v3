@@ -9,7 +9,7 @@ import { issue, type Intent, type Issued, type Order } from './orders';
 import { decide } from './habits';
 import { distanceKm } from './laws/shared';
 import { kmToPoint } from './sites';
-import { SETTINGS, cellCount, cloneState, fingerprint, type World } from './world';
+import { COMMIT, SETTINGS, cellCount, cloneState, fingerprint, type World } from './world';
 
 export interface Sim {
   readonly world: World;
@@ -95,6 +95,9 @@ function malformed(w: World, order: Order): string | null {
     case 'blockade': return place(act.from) && place(act.coast) ? null : 'no such place';
     case 'hold': return place(act.at) ? null : 'no such place';
     case 'peace': case 'trade': return nation(act.with) ? null : 'no such nation';
+    case 'enter':
+      if (!nation(act.against) || (act.beside !== undefined && !nation(act.beside))) return 'no such nation';
+      return act.level === COMMIT.limited || act.level === COMMIT.full ? null : 'no such commitment';
     case 'change':
       return Number.isInteger(act.setting) && act.setting >= 0 && act.setting < SETTINGS ? (Number.isFinite(act.value) && act.value >= 0 ? null : 'not a usable value') : 'no such setting';
   }
