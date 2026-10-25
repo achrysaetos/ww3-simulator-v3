@@ -8,6 +8,7 @@
 //
 // Every constant is a guess unless its note says otherwise.
 
+import { AIM } from './aims';
 import { isSlot, progress } from './sites';
 import { EQUIP_KINDS, FORCE_KINDS, KIND, SITE_BUILDS, STANCE, buildCell, equipBase, forceBase, cell, seatHolder, siteBase, type Geography, type State, type World } from './world';
 import type { Intent } from './orders';
@@ -274,12 +275,12 @@ function anyWatching(s: State, sc: Scratch, o: number, O: number): boolean {
 }
 
 /**
- * Whether a nation keeps its picture day by day: the player's nation, and any nation at war or whose
+ * Whether a nation keeps its picture day by day: the player's nation, any nation holding an aim, and any nation at war or whose
  * ally or partner is. The others' pictures decide nothing, so they are left to the peacetime refresh.
  */
 function involved(g: Geography, s: State, o: number, player: number): boolean {
   const O = g.owners.length;
-  if (o === player) return true;
+  if (o === player || s.aim[o] !== AIM.none) return true;
   for (let b = 0; b < O; b++) {
     if (s.stance[o * O + b] === STANCE.war) return true;
     if (b === o || (s.stance[o * O + b] !== STANCE.ally && !g.partners[o * O + b])) continue;

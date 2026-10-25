@@ -1,5 +1,6 @@
 // The public face of the engine. The map, the harness and tests use this and nothing deeper.
 
+import { AIM_VERBS } from './aims';
 import { BANS } from './statecraft';
 import { defaultParams, type Params } from './rules';
 import { parseWorld, type RawSites, type RawWorld } from './snapshot';
@@ -124,6 +125,7 @@ function malformed(w: World, order: Order): string | null {
       return Number.isInteger(act.site) && act.site >= 0 && act.site < w.geo.sites.length ? (w.geo.sites[act.site].region === act.to ? null : 'that site is not in that place') : 'no such site';
     case 'blockade': return place(act.from) && place(act.coast) ? (act.share === undefined || Number.isFinite(act.share) ? null : 'no share given') : 'no such place';
     case 'hold': return place(act.at) ? null : 'no such place';
+    case 'aim': return act.aim === null || AIM_VERBS.includes(act.aim) ? (act.aim === null || place(act.at) ? null : 'no such place') : 'no such aim';
     case 'peace': case 'trade': return nation(act.with) ? null : 'no such nation';
     case 'ban': return nation(act.with) ? (Number.isInteger(act.good) && act.good >= 0 && act.good < BANS ? null : 'no such good') : 'no such nation';
     case 'aid': return nation(act.to) ? (Number.isFinite(act.usd) && act.usd > 0 ? null : 'not a usable amount') : 'no such nation';

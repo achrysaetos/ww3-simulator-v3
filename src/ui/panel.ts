@@ -13,6 +13,7 @@ import { LOOK, believed, lastLook, siteSeen, workSeen, type Look } from '../engi
 import { BUILD_STYLE, drawGlyph, PLACE_STYLE, type Glyph } from './icons';
 import { ARM_FORCE, type BadgeArm } from './badges';
 import { kitSvg, type Kit } from './kit';
+import { obstacles, type Aim, type AimVerb } from '../engine/aims';
 import { formationName, formationParent } from '../engine/formations';
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
@@ -625,4 +626,27 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
       : u.arm === 'fleet' ? 'Drag the token onto a sea zone to sail, or onto an enemy coast to blockade it.'
         : 'The ring is its reach. Drag the token onto a target inside it to strike every day.';
   return card + facts(list) + kit + parts + hint(u.command ? `${text} Zoom in to see its formations.` : text);
+}
+
+/** A small pennant in a nation's ink: the player's will, dragged onto the map to set an aim. */
+export const flagSvg = (ink: string) => `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M3.5 14.5V1.8" stroke="${ink}" stroke-width="1.3" fill="none"/><path d="M4 2h9l-2.4 3.2L13 8.4H4z" fill="${ink}"/></svg>`;
+
+const AIM_WORD: Record<AimVerb, string> = { take: 'Take', protect: 'Protect' };
+
+/** The aim strip: what the nation aims at, then each obstacle as a number and the plain words for it. */
+export function aimHtml(sim: Sim, aim: Aim): string {
+  const g = sim.world.geo, s = sim.world.state, place = g.regions[aim.at].name, holder = s.holder[aim.at];
+  const seen = (age: number) => (age < 0 ? ', never seen' : age > 1 ? `, seen ${age} days ago` : '');
+  const ob = (n: string, w: string) => `<div class="ob"><span class="n">${n}</span><span class="w">${w}</span></div>`;
+  const parts = obstacles(sim.world, sim.params, sim.player, aim).map((o) => {
+    switch (o.key) {
+      case 'defenders': return ob(o.age < 0 ? '?' : fmt(o.value), `${holder >= 0 ? g.owners[holder].name : 'Enemy'} troops in and around ${place}${seen(o.age)}. ${o.overland ? `Yours next to it: ${fmt(o.against)}` : `Your ships in reach land ${fmt(o.against)} at a time`}`);
+      case 'warships': return ob(o.age < 0 ? '?' : fmt(o.value), `sailors on their warships off it${seen(o.age)}. Yours there: ${fmt(o.against)}`);
+      case 'airDefence': return ob(o.age < 0 ? '?' : fmt(o.value), aim.verb === 'take' ? `air defence launchers guard it${seen(o.age)}` : 'of your air defence launchers cover it');
+      case 'threat': return ob(o.age < 0 ? '?' : fmt(o.value), `foreign troops within a crossing of it${seen(o.age)}. Yours there: ${fmt(o.against)}`);
+      case 'weather': return ob(`${o.value >= 366 ? '365+' : o.value} days`, o.open ? 'until the crossing window closes' : 'until the crossing window opens');
+      case 'backing': return ob(`${Math.round(o.value * 100)}%`, 'of your people back the government');
+    }
+  });
+  return `<button class="close" aria-label="Drop the aim">×</button><div class="lead"><span class="k">Your aim</span><span class="v">${AIM_WORD[aim.verb]} ${place}</span></div>${parts.join('')}`;
 }

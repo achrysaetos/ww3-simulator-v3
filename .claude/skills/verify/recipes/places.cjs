@@ -34,7 +34,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const lanes = Number((/(\d+)\s*\n\s*sea lanes in/.exec(portText) ?? [])[1]);
   assert(/Port ·/.test(portText) && lanes > 0, `the port panel counts the lanes that serve it (${lanes})`);
   await shot('port-panel');
-  // Air wings sit on their bases; a press on the base's own mark picks the base, not the wing beside it.
+  // Air wings sit on their bases; a base's mark is drawn over the wing's token, so pressing it picks the base.
   await page.keyboard.press('Escape');
   await game(() => window.game.zoomToPoint(120.5, 23.2, 600));
   await page.waitForTimeout(200);

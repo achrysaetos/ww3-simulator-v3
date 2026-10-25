@@ -291,6 +291,8 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     offers: new Uint8Array(O * O),
     started: new Uint8Array(O * O),
     embargo: new Uint8Array(O * O),
+    aim: new Int8Array(O),
+    aimAt: new Int32Array(O).fill(-1),
     commit: new Int8Array(O * O),
     front: new Int32Array(O * O),
     setting: new Float64Array(O * SETTINGS),

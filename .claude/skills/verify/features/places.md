@@ -19,7 +19,7 @@ Open the map and zoom with the wheel. Press a place's mark to open its panel.
 
 ## Driving it with drive.cjs
 
-Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/places.cjs`. It counts places and ships at the strait overview, Taiwan's west coast (scale 330), all of East Asia (scale 28) and Kaohsiung (scale 300), presses the Kaohsiung port and reads its panel, then presses an air base in southern Taiwan (a press on a place's own mark picks the place, not a token beside it) and checks its `reach` equals the engine's `airRangeKm`.
+Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/places.cjs`. It counts places and ships at the strait overview, Taiwan's west coast (scale 330), all of East Asia (scale 28) and Kaohsiung (scale 300), presses the Kaohsiung port and reads its panel, then presses an air base in southern Taiwan (ports, plants and bases are drawn over the tokens, so pressing a base under its air wing picks the base) and checks its `reach` equals the engine's `airRangeKm`.
 
 On 2026-10-25 it showed 40 places at the strait overview, 65 on Taiwan's west coast and 30 cities across East Asia; the strait view had 49 ships.
 

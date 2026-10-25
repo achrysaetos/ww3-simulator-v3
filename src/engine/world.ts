@@ -357,6 +357,9 @@ export interface State {
   readonly ledger: Float64Array;
   /** The formations every force belongs to (formations.ts). */
   readonly forms: Formations;
+  /** Per owner: what its will aims at (aims.ts AIM, 0 for none), and the region it aims at, -1 for none. */
+  readonly aim: Int8Array;
+  readonly aimAt: Int32Array;
 }
 
 export interface World {
@@ -432,6 +435,8 @@ export function cloneState(s: State): State {
     offers: s.offers.slice(),
     started: s.started.slice(),
     embargo: s.embargo.slice(),
+    aim: s.aim.slice(),
+    aimAt: s.aimAt.slice(),
     commit: s.commit.slice(),
     front: s.front.slice(),
     setting: s.setting.slice(),
@@ -470,6 +475,8 @@ export function fingerprint(s: State): string {
   mix(s.offers);
   mix(s.started);
   mix(s.embargo);
+  mix(s.aim);
+  mix(s.aimAt);
   mix(s.commit);
   mix(s.front);
   mix(s.readiness);

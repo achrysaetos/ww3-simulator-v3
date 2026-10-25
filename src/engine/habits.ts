@@ -22,6 +22,7 @@
 
 import { believed, believedForces, siteSeen, strikeUnseen } from './knowledge';
 import { seaStateIn } from './season';
+import { AIM, LANDING_KM, LANDING_SEASON, type AimVerb } from './aims';
 import { kmToPoint, progress, restOf } from './sites';
 import { national } from './beliefs';
 import { counterMeasures } from './statecraft';
@@ -128,12 +129,8 @@ const SIEGE_BITES = 0.1;
 const CLAIMS: Readonly<Record<string, readonly string[]>> = { CHN: ['TWN'], KOR: ['PRK'], PRK: ['KOR'] };
 /** Local odds a nation wants before it attacks enemy land: the 3:1 rule of thumb for an attack on a prepared defence. */
 const ATTACK_ODDS = 3;
-/** Farthest a landing sails from its port, about the Taiwan Strait and its approaches. A guess. */
-const LANDING_KM = 450;
 /** Days a column may take to cross into the ground it attacks: a column slower than that is no attack. A guess. */
 const ATTACK_DAYS = 30;
-/** The season's share of a calm day's sea lift at or above which a nation sails a landing: the crossing window (season.ts). */
-const LANDING_SEASON = 0.85;
 /** Odds of its fleet against the enemy's navy, as last seen, at which a nation blockades. A guess. */
 const BLOCKADE_ODDS = 2;
 /** Days over which a nation spreads the munitions it holds above its reserve on a strike campaign. A guess. */
@@ -157,6 +154,7 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
     // war budget, attacks and strikes nothing, and only holds its ground while it sues. For the
     // player's nation this stops only the habits; every order the player gives still goes out.
     const suing = s.fellDay[o] >= 0;
+    if (o !== player) orders.push(...declareAim(w, o));
     if (o !== player) orders.push(...sanctions(w, o), ...counterMeasures(w, o), ...(suing ? [] : enterWars(w, o, intents, P, report)), ...plan(w, o, report, P));
     if (!atWarWithAnyone(s, O, o)) {
       if (o !== player) orders.push(...aid(w, o, intents).slice(0, MAX_ORDERS));
@@ -521,6 +519,23 @@ const hasAirBase = (g: Geography, r: number) => {
  * fights to hold its own, which retake, defend and air support already do.
  */
 type Aim = 'take' | 'punish' | 'defend';
+
+/**
+ * The aim a nation's habits hold, in the shape the player's will sets: at war in full, to take the
+ * capital of the first enemy whose land it claims, else to protect its own capital; at peace, none.
+ * Only a change is ordered.
+ */
+function declareAim(w: World, o: number): Order[] {
+  const g = w.geo, s = w.state, O = g.owners.length;
+  let verb: AimVerb | null = null, at = -1;
+  for (let e = 0; e < O && verb !== 'take'; e++) {
+    if (s.stance[o * O + e] !== STANCE.war || s.commit[o * O + e] !== COMMIT.full) continue;
+    if (aimAgainst(w, o, e) === 'take' && g.capital[e] >= 0 && s.holder[g.capital[e]] === e) { verb = 'take'; at = g.capital[e]; }
+    else if (g.capital[o] >= 0 && s.holder[g.capital[o]] === o) { verb = 'protect'; at = g.capital[o]; }
+  }
+  if ((verb ? AIM[verb] : AIM.none) === s.aim[o] && (verb === null || s.aimAt[o] === at)) return [];
+  return [{ owner: o, origin: 'habit', act: { verb: 'aim', aim: verb, at } }];
+}
 
 function aimAgainst(w: World, o: number, e: number): Aim {
   const g = w.geo, O = g.owners.length;

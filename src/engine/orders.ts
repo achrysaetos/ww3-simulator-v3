@@ -4,6 +4,7 @@
 // stalls and says why. One it could never start, such as a landing with no ships to lift it, is
 // refused with the reason, and nothing happens.
 
+import { AIM, aimRefusal, type AimVerb } from './aims';
 import {
   BUILD, BUILDS, COMMIT, EQUIP_KINDS, FORCE, GOOD, GOODS, SITE_BUILDS, STANCE, SETTINGS, forceCell,
   type BuildKind, type Commit, type Geography, type SiteBuildKind, type State, type World,
@@ -37,6 +38,8 @@ export type Act =
   /** A strike on a place, or with `site` on one site in it (`to` is then the site's region), by `share` of the planes (all when left out). */
   | { readonly verb: 'strike'; readonly from: number; readonly to: number; readonly site?: number; readonly share?: number }
   | { readonly verb: 'hold'; readonly at: number }
+  /** Set what the nation's will aims at, or with no aim drop it. */
+  | { readonly verb: 'aim'; readonly aim: AimVerb | null; readonly at: number }
   | { readonly verb: 'change'; readonly setting: number; readonly value: number }
   | { readonly verb: 'peace'; readonly with: number }
   | { readonly verb: 'trade'; readonly with: number; readonly open: boolean }
@@ -415,6 +418,20 @@ export function issue(w: World, P: Params, intents: Intent[], order: Order, next
       if (!(act.usd > 0)) return { ok: false, reason: 'nothing to give' };
       const warmer = giveMoney(g, s, a, b, act.usd);
       return { ok: true, note: `${Math.round(s.favour[b * O + a] * 100)}% of its people now view you favourably, ${(warmer * 100).toFixed(1)} points more` };
+    }
+    case 'aim': {
+      if (!act.aim) {
+        s.aim[order.owner] = AIM.none;
+        s.aimAt[order.owner] = -1;
+        return { ok: true, note: 'aim dropped' };
+      }
+      const refusal = aimRefusal(w, order.owner, act.aim, act.at);
+      if (refusal) return { ok: false, reason: refusal };
+      // A nation that aims at something keeps its picture of the world from now on.
+      watch(w, order.owner);
+      s.aim[order.owner] = AIM[act.aim];
+      s.aimAt[order.owner] = act.at;
+      return { ok: true, note: `aim: ${act.aim} ${g.regions[act.at].name}` };
     }
     case 'trade': {
       // Stopping trade cuts both ways: neither buys from the other until it is resumed.

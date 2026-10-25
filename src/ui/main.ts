@@ -20,10 +20,11 @@ import { buildRefusal, noLift, planRoute, seaLift, type Act, type Arm, type Issu
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { commandsFor, type Commands } from './commands';
 import { formationName, formationsAt } from '../engine/formations';
+import { aimOf, aimRefusal } from '../engine/aims';
 import { ARMS, ARM_FORCE, THEATRE_K, TOKEN_H, TOKEN_W, anchorsFor, drawBadges, echelonOf, groupForces, type Anchors, type BadgeArm, type Group } from './badges';
 import { buildDots, drawDots, type Dots } from './dots';
-import { COAST, OWNER_INK, SEA, pointAt, buildRail, buildShipping, drawLabels, drawOrders, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
-import { ARM_WORD, baseMilitary, chip, dateOf, fmt, lanesAt, panelHtml, placeHtml, seasonOf, settingLabel, unitHtml, worksAdd, type UnitPick } from './panel';
+import { COAST, INK, OWNER_INK, SEA, pointAt, buildRail, buildShipping, drawLabels, drawOrders, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
+import { ARM_WORD, aimHtml, baseMilitary, flagSvg, chip, dateOf, fmt, lanesAt, panelHtml, placeHtml, seasonOf, settingLabel, unitHtml, worksAdd, type UnitPick } from './panel';
 import { BANS, BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
 import { GOOD_DEFS } from '../engine/goods';
 import { INFRA_R, buildPlaces, builtPlace, byShowing, placesShown, type Place } from './places';
@@ -114,6 +115,7 @@ class Game {
   private shown: Place[] = [];
   private pickPlace: Place | null = null;
   private pickUnit: UnitPick | null = null;
+  private aimShown = '';
   /** Hill shading and sea depth from ETOPO1, multiplied over the map (data-build/scripts/relief.py). */
   private readonly relief = new Image();
   private readonly anchors: Anchors;
@@ -222,13 +224,13 @@ class Game {
     return hit;
   }
 
-  /** The formation token under the pointer, of any nation: inside its frame or within 3 px of it, nearest centre first. */
-  private groupAt(px: number, py: number, owner = -2): Group | null {
+  /** The formation token under the pointer, of any nation: inside its frame or within `slack` px of it, nearest centre first. */
+  private groupAt(px: number, py: number, owner = -2, slack = 3): Group | null {
     let hit: Group | null = null, best = Infinity;
     for (const gr of this.groups) {
       if (owner !== -2 && gr.owner !== owner) continue;
       const dx = Math.abs(px - gr.sx), dy = Math.abs(py - gr.sy);
-      if (dx > gr.radius + 3 || dy > gr.radius * TOKEN_H / TOKEN_W + 3) continue;
+      if (dx > gr.radius + slack || dy > gr.radius * TOKEN_H / TOKEN_W + slack) continue;
       const d = Math.hypot(dx, dy) / gr.radius;
       if (d < best) { best = d; hit = gr; }
     }
@@ -305,6 +307,13 @@ class Game {
       this.hover = -1;
       this.hoverSite = null;
       this.dirty = true;
+    });
+    const flag = document.getElementById('flag')!;
+    flag.addEventListener('pointerdown', (e) => {
+      if (this.sim.player < 0) return;
+      e.preventDefault();
+      this.buildDrag = { what: 'aim', from: -1, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, moved: false };
+      document.body.classList.add('ordering');
     });
     for (const b of document.querySelectorAll<HTMLButtonElement>('#bar button[data-speed]')) {
       b.addEventListener('click', () => this.setSpeed(Number(b.dataset.speed)));
@@ -397,6 +406,13 @@ class Game {
   private setSpeed(days: number) {
     if (days === 0 && this.speed > 0) writeAutosave(this.sim.save());
     this.speed = days;
+    const flag = document.getElementById('flag')!;
+    flag.addEventListener('pointerdown', (e) => {
+      if (this.sim.player < 0) return;
+      e.preventDefault();
+      this.buildDrag = { what: 'aim', from: -1, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, moved: false };
+      document.body.classList.add('ordering');
+    });
     for (const b of document.querySelectorAll<HTMLButtonElement>('#bar button[data-speed]')) {
       b.classList.toggle('on', Number(b.dataset.speed) === days);
     }
@@ -454,8 +470,10 @@ class Game {
 
   /** A click picks, in order, a formation, a real place, or the district under the pointer. */
   private pickAt(px: number, py: number) {
-    // A place's own mark wins over a token beside it; a token wins over the ground around a place.
-    const onMark = this.placeAt(px, py, 1);
+    // A port, plant or base's mark is drawn over the tokens and wins; inside a token's frame the token
+    // wins over a city beneath it; then whatever is near.
+    const works = this.placeAt(px, py, 1);
+    const onMark = works && (works.kind !== 'city' || !this.groupAt(px, py, -2, 0)) ? works : null;
     if (onMark) return this.selectPlace(onMark);
     const gr = this.groupAt(px, py);
     if (gr) {
@@ -639,6 +657,15 @@ class Game {
    */
   private craftDrop(at: number, what: Craft): { tag: string; ok: boolean; run: () => void } {
     const g = this.sim.world.geo, s = this.sim.world.state, p = this.sim.player, O = g.owners.length, b = s.holder[at];
+    if (what === 'aim') {
+      const verb = b === p ? 'protect' : 'take', place = g.regions[at].name;
+      const refusal = aimRefusal(this.sim.world, p, verb, at);
+      if (refusal) return { tag: `No aim here: ${refusal}`, ok: false, run: () => {} };
+      return {
+        tag: `Aim to ${verb} ${place}`, ok: true,
+        run: () => { const res = this.will({ verb: 'aim', aim: verb, at }); if (!res.ok) this.toast(`Cannot aim at ${place}: ${res.reason}.`); this.dirty = true; },
+      };
+    }
     if (b < 0 || b === p) return { tag: 'Drop on another nation', ok: false, run: () => {} };
     const name = g.owners[b].name;
     if (what === 'aid') {
@@ -832,6 +859,7 @@ class Game {
     const season = seasonOf(this.sim.world.state.day, g.owners[this.sim.player]?.iso ?? ''), seasonEl = document.getElementById('season')!;
     seasonEl.textContent = season.text;
     seasonEl.title = season.title;
+    this.renderAim();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(this.coastLayer(), 0, 0);
     ctx.setTransform(this.k * dpr, 0, 0, this.k * dpr, this.tx * dpr, this.ty * dpr);
@@ -908,6 +936,31 @@ class Game {
     return c;
   }
 
+  /** The player's aim on the map: its district ruled round in ink, with the player's pennant planted at its centre. */
+  private drawAim(ctx: CanvasRenderingContext2D, px: number) {
+    const p = this.sim.player, aim = p >= 0 ? aimOf(this.sim.world, p) : null;
+    if (!aim) return;
+    const ink = OWNER_INK[this.sim.world.geo.owners[p].iso] ?? INK.ink2, [x, y] = this.shapes.centre[aim.at];
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 1.6 * px;
+    ctx.setLineDash([5 * px, 3 * px]);
+    ctx.stroke(this.shapes.paths[aim.at]);
+    ctx.setLineDash([]);
+    ctx.lineWidth = 1.3 * px;
+    ctx.beginPath();
+    ctx.moveTo(x, y);
+    ctx.lineTo(x, y - 16 * px);
+    ctx.stroke();
+    ctx.fillStyle = ink;
+    ctx.beginPath();
+    ctx.moveTo(x, y - 16 * px);
+    ctx.lineTo(x + 11 * px, y - 16 * px);
+    ctx.lineTo(x + 8 * px, y - 12.5 * px);
+    ctx.lineTo(x + 11 * px, y - 9 * px);
+    ctx.lineTo(x, y - 9 * px);
+    ctx.fill();
+  }
+
   /** What the selection lets you do, drawn on the map: an air wing's reach, an army's next day of march. */
   private drawReach(ctx: CanvasRenderingContext2D, px: number, sel: Group | null | undefined) {
     const g = this.sim.world.geo;
@@ -967,13 +1020,18 @@ class Game {
     const u = this.pickUnit;
     const selGroup = u ? this.groups.find((gr) => gr.owner === u.owner && gr.arm === u.arm && gr.regions.some((r) => u.regions.includes(r))) : null;
     this.drawReach(ctx, px, selGroup);
+    this.drawAim(ctx, px);
     this.frontsDrawn = this.fronts.draw(ctx, this.k, this.t);
     this.flows.draw(ctx, this.t, this.k, { x0, y0, x1, y1 });
     ({ sailing: this.shipsDrawn, waiting: this.shipsWaiting } = drawShipping(ctx, this.shipping, rep.laneOpen, this.flows.block, this.t, px, { x0, y0, x1, y1 }, lit));
     const lanes = drawWar(ctx, this.sim, rep, this.seen, this.shipping, this.flows.block, px);
     const orders = drawOrders(ctx, this.sim, this.shapes.centre, px, this.t, new Map(this.convoys.map((c) => [c.id, [c.x, c.y] as const])));
     const building = (p: Place) => p.siteId >= 0 && workSeen(w, this.sim.player, p.siteId) < DONE;
-    drawPlaces(ctx, this.shown.filter((p) => !building(p)), px, (id) => siteSeen(w, this.sim.player, id), pl);
+    // Cities lie under the tokens; ports, plants and bases sit on top of them, so a base under its own
+    // air wing still shows and can be pressed.
+    const condition = (id: number) => siteSeen(w, this.sim.player, id);
+    const standing = this.shown.filter((p) => !building(p));
+    drawPlaces(ctx, standing.filter((p) => p.kind === 'city'), px, condition, pl?.kind === 'city' ? pl : null);
     this.drawWorks(ctx, this.shown.filter(building), px);
     // A raid's arcs show for its selected target, or for a selected formation it flies from or strikes.
     const sel = this.selected, raids = gatherRaids(this.sim, this.seen, this.shapes.centre);
@@ -983,6 +1041,7 @@ class Game {
     this.raidMarks = markRaids(raids, this.k, picked);
     drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, this.shown, this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty)));
     drawBadges(ctx, w, this.groups, px, selGroup);
+    drawPlaces(ctx, standing.filter((p) => p.kind !== 'city'), px, condition, pl?.kind === 'city' ? null : pl);
     drawRaidMarks(ctx, this.raidMarks);
     if (this.drag?.from && this.drag.moved) {
       const { x: fx, y: fy } = this.drag.from;
@@ -1132,6 +1191,19 @@ class Game {
     this.select(-1);
     this.pickUnit = u;
     this.renderPanel();
+  }
+
+  /** The strip along the top: the player's aim and what stands in its way; and the flag in its nation's ink. */
+  private renderAim() {
+    const el = document.getElementById('aim')!, p = this.sim.player, g = this.sim.world.geo;
+    document.getElementById('flag')!.innerHTML = p < 0 ? '' : flagSvg(OWNER_INK[g.owners[p].iso] ?? '#485866');
+    const aim = p >= 0 ? aimOf(this.sim.world, p) : null;
+    const html = aim ? aimHtml(this.sim, aim) : '';
+    if (html === this.aimShown) return;
+    this.aimShown = html;
+    el.hidden = !aim;
+    el.innerHTML = html;
+    el.querySelector('.close')?.addEventListener('click', () => { this.will({ verb: 'aim', aim: null, at: -1 }); this.dirty = true; });
   }
 
   private renderPanel() {
@@ -1325,5 +1397,5 @@ const capitalise = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 boot();
 
 /** A statecraft chip being dragged: the treasury as a gift, or a good (BOYCOTT: the other nation's goods) to withhold. */
-type Craft = 'aid' | `ban:${number}`;
-const isCraft = (x: BuildKind | Craft): x is Craft => x === 'aid' || x.startsWith('ban:');
+type Craft = 'aid' | 'aim' | `ban:${number}`;
+const isCraft = (x: BuildKind | Craft): x is Craft => x === 'aid' || x === 'aim' || x.startsWith('ban:');
