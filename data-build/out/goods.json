@@ -1,0 +1,6905 @@
+{
+ "date": "2024-01-01",
+ "year": 2024,
+ "labels": {
+  "measured": "computed here from a fetched source",
+  "sourced": "copied from a fetched source",
+  "sourced (recalled)": "a well-known published figure written from memory, not fetched",
+  "guess": "a judgement; the source text says what it rests on"
+ },
+ "goods": {
+  "grain": {
+   "name": "Grain (wheat, maize, rice and other cereals)",
+   "unit": "t",
+   "price": {
+    "value": 299,
+    "unit": "US$/t",
+    "label": "measured",
+    "source": "World Bank Pink Sheet annual 2024: wheat US HRW, maize, rice Thai 5%, weighted by world output (USDA PSD)"
+   }
+  },
+  "crudeOil": {
+   "name": "Crude oil",
+   "unit": "bbl",
+   "price": {
+    "value": 78.73,
+    "unit": "US$/bbl",
+    "label": "sourced",
+    "source": "World Bank Pink Sheet annual 2024, crude oil average"
+   }
+  },
+  "refinedFuel": {
+   "name": "Refined fuel (diesel, petrol, jet, fuel oil)",
+   "unit": "bbl",
+   "price": {
+    "value": 89.41,
+    "unit": "US$/bbl",
+    "label": "measured",
+    "source": "UN Comtrade 2024 HS 2710 import unit value across CHN, JPN, KOR, TWN, USA, EUU, IND, at 7.6 bbl/t"
+   }
+  },
+  "gas": {
+   "name": "Natural gas (LNG and pipeline), tonnes of LNG equivalent",
+   "unit": "t",
+   "price": {
+    "value": 668,
+    "unit": "US$/t",
+    "label": "measured",
+    "source": "World Bank Pink Sheet annual 2024, LNG Japan $12.85/MMBtu at 52.0 MMBtu/t"
+   }
+  },
+  "coal": {
+   "name": "Coal, tonnes of 6,000 kcal/kg",
+   "unit": "t",
+   "price": {
+    "value": 136.15,
+    "unit": "US$/t",
+    "label": "sourced",
+    "source": "World Bank Pink Sheet annual 2024, coal Australian (Newcastle 6,000 kcal)"
+   }
+  },
+  "steel": {
+   "name": "Steel",
+   "unit": "t",
+   "price": {
+    "value": 714,
+    "unit": "US$/t",
+    "label": "measured",
+    "source": "UN Comtrade 2024 HS 7208 (hot-rolled flat, the benchmark product) import unit value across CHN, JPN, KOR, TWN, USA, EUU, IND"
+   }
+  },
+  "chips": {
+   "name": "Semiconductors (integrated circuits)",
+   "unit": "US$",
+   "price": {
+    "value": 1.0,
+    "unit": "US$/US$",
+    "label": "measured",
+    "source": "counted in US$ at 2024 prices"
+   }
+  }
+ },
+ "nations": {
+  "CHN": {
+   "crudeOil": {
+    "production": {
+     "value": 1560000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, oil_production 2476 TWh at 1.59 MWh per bbl"
+    },
+    "consumption": {
+     "value": 5600000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "apparent use (refinery runs plus stock change): production + imports - exports"
+    },
+    "imports": {
+     "value": 4060000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2709, CHN's own report, at 7.33 bbl/t"
+    },
+    "exports": {
+     "value": 15300000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2709, CHN's own report, at 7.33 bbl/t"
+    },
+    "stock": {
+     "value": 1080000000.0,
+     "unit": "bbl",
+     "label": "guess",
+     "source": "100 days (guess: government and commercial crude stocks estimated at 1.0 to 1.4 billion barrels by satellite trackers 2024; no official figure) of consumption, 70% held as crude (guess)"
+    },
+    "balanceGap": {
+     "value": 4700000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "refinedFuel": {
+    "production": {
+     "value": 5600000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "taken equal to crude use (refinery runs; processing gain ignored)"
+    },
+    "consumption": {
+     "value": 5640000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, oil_consumption 8964 TWh at 1.59 MWh per bbl"
+    },
+    "imports": {
+     "value": 367000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2710, CHN's own report, at 7.6 bbl/t"
+    },
+    "exports": {
+     "value": 442000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2710, CHN's own report, at 7.6 bbl/t"
+    },
+    "stock": {
+     "value": 464000000.0,
+     "unit": "bbl",
+     "label": "guess",
+     "source": "100 days (guess: government and commercial crude stocks estimated at 1.0 to 1.4 billion barrels by satellite trackers 2024; no official figure) of consumption, 30% held as products (guess)"
+    },
+    "balanceGap": {
+     "value": -115000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "gas": {
+    "production": {
+     "value": 183000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, gas_production 2484 TWh at 13.6 MWh per t"
+    },
+    "consumption": {
+     "value": 319000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, gas_consumption 4344 TWh at 13.6 MWh per t"
+    },
+    "imports": {
+     "value": 119000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 271111-271121, CHN's own report, LNG and pipeline gas by weight"
+    },
+    "exports": {
+     "value": 4500000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 271111-271121, CHN's own report, LNG and pipeline gas by weight"
+    },
+    "stock": {
+     "value": 21800000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "25 days (guess: underground storage about 6% of yearly use plus LNG tanks; domestic output and pipelines cover most of the rest) of consumption"
+    },
+    "balanceGap": {
+     "value": -21500000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "coal": {
+    "production": {
+     "value": 3760000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, coal_production 26245 TWh at 6.978 MWh per t"
+    },
+    "consumption": {
+     "value": 3670000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, coal_consumption 25599 TWh at 6.978 MWh per t"
+    },
+    "imports": {
+     "value": 299000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2701, CHN's own report, physical tonnes x 0.85 (guess) to 6,000 kcal"
+    },
+    "exports": {
+     "value": 7890000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2701, CHN's own report, physical tonnes x 0.85 (guess) to 6,000 kcal"
+    },
+    "stock": {
+     "value": 251000000.0,
+     "unit": "t",
+     "label": "sourced (recalled)",
+     "source": "25 days (sourced (recalled): China Electricity Council 2024: stocks at major power plants above 20 days) of consumption"
+    },
+    "balanceGap": {
+     "value": 381000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "steel": {
+    "production": {
+     "value": 1005100000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "worldsteel crude steel 2024, as tabled on Wikipedia's List of countries by steel production (read 2026-10-25)"
+    },
+    "consumption": {
+     "value": 912000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "apparent steel use: production + imports - exports"
+    },
+    "imports": {
+     "value": 8400000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 7206-7229, CHN's own report"
+    },
+    "exports": {
+     "value": 102000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 7206-7229, CHN's own report"
+    },
+    "stock": {
+     "value": 150000000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "60 days (guess: mill, service-centre and user inventories of about two months) of consumption"
+    },
+    "balanceGap": {
+     "value": -500000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "chips": {
+    "production": {
+     "value": 151000000000.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "24% of world wafer capacity (sourced (recalled): SIA/BCG 'Emerging Resilience' 2024, share of world wafer capacity in 2022) times world sales (SIA / WSTS, world semiconductor sales 2024)"
+    },
+    "consumption": {
+     "value": 377000000000.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "apparent chip use: production + imports - exports"
+    },
+    "imports": {
+     "value": 386000000000.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 8542, CHN's own report"
+    },
+    "exports": {
+     "value": 160000000000.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 8542, CHN's own report"
+    },
+    "stock": {
+     "value": 62000000000.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "60 days (guess: supply-chain inventories of about two months (chip makers reported 90 to 130 days at the 2023 glut)) of consumption"
+    },
+    "advancedShare": {
+     "value": 0.0,
+     "unit": "share of world sub-10 nm logic",
+     "label": "sourced (recalled)",
+     "source": "SIA/BCG 2021: Taiwan 92%, South Korea 8% of sub-10 nm logic capacity in 2019"
+    },
+    "balanceGap": {
+     "value": 0.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "grain": {
+    "production": {
+     "value": 589000000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Millet, Oats, Rice, Milled, Sorghum, Wheat"
+    },
+    "consumption": {
+     "value": 637000000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Millet, Oats, Rice, Milled, Sorghum, Wheat"
+    },
+    "imports": {
+     "value": 24700000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Millet, Oats, Rice, Milled, Sorghum, Wheat"
+    },
+    "exports": {
+     "value": 2180000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Millet, Oats, Rice, Milled, Sorghum, Wheat"
+    },
+    "stock": {
+     "value": 425000000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Millet, Oats, Rice, Milled, Sorghum, Wheat, ending stocks"
+    },
+    "balanceGap": {
+     "value": -25500000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   }
+  },
+  "TWN": {
+   "crudeOil": {
+    "production": {
+     "value": 0,
+     "unit": "bbl",
+     "label": "guess",
+     "source": "Our World in Data lists no oil production for 2024; taken as about zero"
+    },
+    "consumption": {
+     "value": 332000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "apparent use (refinery runs plus stock change): production + imports - exports"
+    },
+    "imports": {
+     "value": 332000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2709, TWN's own report, at 7.33 bbl/t"
+    },
+    "exports": {
+     "value": 0.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2709, TWN's own report, at 7.33 bbl/t"
+    },
+    "stock": {
+     "value": 64900000.0,
+     "unit": "bbl",
+     "label": "guess",
+     "source": "120 days (guess: legal floor 90 days (60 private, 30 government); MOEA has cited stocks near 140 to 150 days) of consumption, 70% held as crude (guess)"
+    },
+    "balanceGap": {
+     "value": 0.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "refinedFuel": {
+    "production": {
+     "value": 332000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "taken equal to crude use (refinery runs; processing gain ignored)"
+    },
+    "consumption": {
+     "value": 282000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, oil_consumption 448 TWh at 1.59 MWh per bbl"
+    },
+    "imports": {
+     "value": 104000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2710, TWN's own report, at 7.6 bbl/t"
+    },
+    "exports": {
+     "value": 158000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2710, TWN's own report, at 7.6 bbl/t"
+    },
+    "stock": {
+     "value": 27800000.0,
+     "unit": "bbl",
+     "label": "guess",
+     "source": "120 days (guess: legal floor 90 days (60 private, 30 government); MOEA has cited stocks near 140 to 150 days) of consumption, 30% held as products (guess)"
+    },
+    "balanceGap": {
+     "value": -4000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "gas": {
+    "production": {
+     "value": 0,
+     "unit": "t",
+     "label": "guess",
+     "source": "Our World in Data lists no gas production for 2024; taken as about zero"
+    },
+    "consumption": {
+     "value": 21800000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, gas_consumption 296 TWh at 13.6 MWh per t"
+    },
+    "imports": {
+     "value": 19900000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 271111-271121, TWN's own report, LNG and pipeline gas by weight"
+    },
+    "exports": {
+     "value": 0.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 271111-271121, TWN's own report, LNG and pipeline gas by weight"
+    },
+    "stock": {
+     "value": 657000.0,
+     "unit": "t",
+     "label": "sourced (recalled)",
+     "source": "11 days (sourced (recalled): MOEA: LNG safety stock about 11 days (legal floor 8 days), tanks at Yong-An and Taichung) of consumption"
+    },
+    "balanceGap": {
+     "value": -1900000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "coal": {
+    "production": {
+     "value": 0,
+     "unit": "t",
+     "label": "guess",
+     "source": "Our World in Data lists no coal production for 2024; taken as about zero"
+    },
+    "consumption": {
+     "value": 56800000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, coal_consumption 396 TWh at 6.978 MWh per t"
+    },
+    "imports": {
+     "value": 42900000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2701, TWN's own report, physical tonnes x 0.85 (guess) to 6,000 kcal"
+    },
+    "exports": {
+     "value": 1530.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2701, TWN's own report, physical tonnes x 0.85 (guess) to 6,000 kcal"
+    },
+    "stock": {
+     "value": 4670000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "30 days (guess: Taipower keeps about a month at Taichung and Hsinta) of consumption"
+    },
+    "balanceGap": {
+     "value": -13900000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "steel": {
+    "production": {
+     "value": 19200000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "worldsteel crude steel 2024, as tabled on Wikipedia's List of countries by steel production (read 2026-10-25)"
+    },
+    "consumption": {
+     "value": 17400000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "apparent steel use: production + imports - exports"
+    },
+    "imports": {
+     "value": 5930000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 7206-7229, TWN's own report"
+    },
+    "exports": {
+     "value": 7740000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 7206-7229, TWN's own report"
+    },
+    "stock": {
+     "value": 2860000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "60 days (guess: mill, service-centre and user inventories of about two months) of consumption"
+    },
+    "balanceGap": {
+     "value": -10000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "chips": {
+    "production": {
+     "value": 113000000000.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "18% of world wafer capacity (sourced (recalled): SIA/BCG 'Emerging Resilience' 2024, share of world wafer capacity in 2022) times world sales (SIA / WSTS, world semiconductor sales 2024)"
+    },
+    "consumption": {
+     "value": 42300000000.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "apparent chip use: production + imports - exports"
+    },
+    "imports": {
+     "value": 94300000000.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 8542, TWN's own report"
+    },
+    "exports": {
+     "value": 165000000000.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 8542, TWN's own report"
+    },
+    "stock": {
+     "value": 6950000000.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "60 days (guess: supply-chain inventories of about two months (chip makers reported 90 to 130 days at the 2023 glut)) of consumption"
+    },
+    "advancedShare": {
+     "value": 0.92,
+     "unit": "share of world sub-10 nm logic",
+     "label": "sourced (recalled)",
+     "source": "SIA/BCG 2021: Taiwan 92%, South Korea 8% of sub-10 nm logic capacity in 2019"
+    },
+    "balanceGap": {
+     "value": 0.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "grain": {
+    "production": {
+     "value": 1190000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Rice, Milled, Sorghum, Wheat"
+    },
+    "consumption": {
+     "value": 7000000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Rice, Milled, Sorghum, Wheat"
+    },
+    "imports": {
+     "value": 5910000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Rice, Milled, Sorghum, Wheat"
+    },
+    "exports": {
+     "value": 193000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Rice, Milled, Sorghum, Wheat"
+    },
+    "stock": {
+     "value": 940000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Rice, Milled, Sorghum, Wheat, ending stocks"
+    },
+    "balanceGap": {
+     "value": -93000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   }
+  },
+  "JPN": {
+   "crudeOil": {
+    "production": {
+     "value": 0,
+     "unit": "bbl",
+     "label": "guess",
+     "source": "Our World in Data lists no oil production for 2024; taken as about zero"
+    },
+    "consumption": {
+     "value": 843000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "apparent use (refinery runs plus stock change): production + imports - exports"
+    },
+    "imports": {
+     "value": 843000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2709, JPN's own report, at 7.33 bbl/t"
+    },
+    "exports": {
+     "value": 0.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2709, JPN's own report, at 7.33 bbl/t"
+    },
+    "stock": {
+     "value": 494000000.0,
+     "unit": "bbl",
+     "label": "sourced (recalled)",
+     "source": "230 days (sourced (recalled): METI petroleum stockpile reports 2024: national about 146, private about 80, producer-joint about 6 days) of consumption, 70% held as crude (guess)"
+    },
+    "balanceGap": {
+     "value": 0.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "refinedFuel": {
+    "production": {
+     "value": 843000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "taken equal to crude use (refinery runs; processing gain ignored)"
+    },
+    "consumption": {
+     "value": 1120000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, oil_consumption 1783 TWh at 1.59 MWh per bbl"
+    },
+    "imports": {
+     "value": 185000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2710, JPN's own report, at 7.6 bbl/t"
+    },
+    "exports": {
+     "value": 83700000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2710, JPN's own report, at 7.6 bbl/t"
+    },
+    "stock": {
+     "value": 212000000.0,
+     "unit": "bbl",
+     "label": "sourced (recalled)",
+     "source": "230 days (sourced (recalled): METI petroleum stockpile reports 2024: national about 146, private about 80, producer-joint about 6 days) of consumption, 30% held as products (guess)"
+    },
+    "balanceGap": {
+     "value": -176000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "gas": {
+    "production": {
+     "value": 0,
+     "unit": "t",
+     "label": "guess",
+     "source": "Our World in Data lists no gas production for 2024; taken as about zero"
+    },
+    "consumption": {
+     "value": 66900000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, gas_consumption 909 TWh at 13.6 MWh per t"
+    },
+    "imports": {
+     "value": 65900000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 271111-271121, JPN's own report, LNG and pipeline gas by weight"
+    },
+    "exports": {
+     "value": 511.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 271111-271121, JPN's own report, LNG and pipeline gas by weight"
+    },
+    "stock": {
+     "value": 2570000.0,
+     "unit": "t",
+     "label": "sourced (recalled)",
+     "source": "14 days (sourced (recalled): METI: utilities hold about 2.2 to 2.5 million tonnes of LNG, about two weeks of use) of consumption"
+    },
+    "balanceGap": {
+     "value": -1000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "coal": {
+    "production": {
+     "value": 523000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, coal_production 4 TWh at 6.978 MWh per t"
+    },
+    "consumption": {
+     "value": 180000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, coal_consumption 1259 TWh at 6.978 MWh per t"
+    },
+    "imports": {
+     "value": 141000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2701, JPN's own report, physical tonnes x 0.85 (guess) to 6,000 kcal"
+    },
+    "exports": {
+     "value": 2090.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2701, JPN's own report, physical tonnes x 0.85 (guess) to 6,000 kcal"
+    },
+    "stock": {
+     "value": 14800000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "30 days (guess: power-plant yards hold about a month) of consumption"
+    },
+    "balanceGap": {
+     "value": -38500000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "steel": {
+    "production": {
+     "value": 84000000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "worldsteel crude steel 2024, as tabled on Wikipedia's List of countries by steel production (read 2026-10-25)"
+    },
+    "consumption": {
+     "value": 60000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "apparent steel use: production + imports - exports"
+    },
+    "imports": {
+     "value": 5790000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 7206-7229, JPN's own report"
+    },
+    "exports": {
+     "value": 29800000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 7206-7229, JPN's own report"
+    },
+    "stock": {
+     "value": 9860000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "60 days (guess: mill, service-centre and user inventories of about two months) of consumption"
+    },
+    "balanceGap": {
+     "value": -10000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "chips": {
+    "production": {
+     "value": 81600000000.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "13% of world wafer capacity (sourced (recalled): SIA/BCG 'Emerging Resilience' 2024, share of world wafer capacity in 2022) times world sales (SIA / WSTS, world semiconductor sales 2024)"
+    },
+    "consumption": {
+     "value": 72300000000.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "apparent chip use: production + imports - exports"
+    },
+    "imports": {
+     "value": 23200000000.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 8542, JPN's own report"
+    },
+    "exports": {
+     "value": 32500000000.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 8542, JPN's own report"
+    },
+    "stock": {
+     "value": 11900000000.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "60 days (guess: supply-chain inventories of about two months (chip makers reported 90 to 130 days at the 2023 glut)) of consumption"
+    },
+    "advancedShare": {
+     "value": 0.0,
+     "unit": "share of world sub-10 nm logic",
+     "label": "sourced (recalled)",
+     "source": "SIA/BCG 2021: Taiwan 92%, South Korea 8% of sub-10 nm logic capacity in 2019"
+    },
+    "balanceGap": {
+     "value": 0.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "grain": {
+    "production": {
+     "value": 8390000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Oats, Rice, Milled, Rye, Sorghum, Wheat"
+    },
+    "consumption": {
+     "value": 31300000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Oats, Rice, Milled, Rye, Sorghum, Wheat"
+    },
+    "imports": {
+     "value": 23100000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Oats, Rice, Milled, Rye, Sorghum, Wheat"
+    },
+    "exports": {
+     "value": 407000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Oats, Rice, Milled, Rye, Sorghum, Wheat"
+    },
+    "stock": {
+     "value": 4570000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Oats, Rice, Milled, Rye, Sorghum, Wheat, ending stocks"
+    },
+    "balanceGap": {
+     "value": -217000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   }
+  },
+  "KOR": {
+   "crudeOil": {
+    "production": {
+     "value": 0,
+     "unit": "bbl",
+     "label": "guess",
+     "source": "Our World in Data lists no oil production for 2024; taken as about zero"
+    },
+    "consumption": {
+     "value": 1010000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "apparent use (refinery runs plus stock change): production + imports - exports"
+    },
+    "imports": {
+     "value": 1010000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2709, KOR's own report, at 7.33 bbl/t"
+    },
+    "exports": {
+     "value": 0.0498,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2709, KOR's own report, at 7.33 bbl/t"
+    },
+    "stock": {
+     "value": 372000000.0,
+     "unit": "bbl",
+     "label": "sourced (recalled)",
+     "source": "200 days (sourced (recalled): Korea MOTIE and KNOC 2023-24: government and private stocks about 200 days; IEA net-import basis over 200) of consumption, 70% held as crude (guess)"
+    },
+    "balanceGap": {
+     "value": -0.0498,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "refinedFuel": {
+    "production": {
+     "value": 1010000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "taken equal to crude use (refinery runs; processing gain ignored)"
+    },
+    "consumption": {
+     "value": 969000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, oil_consumption 1540 TWh at 1.59 MWh per bbl"
+    },
+    "imports": {
+     "value": 279000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2710, KOR's own report, at 7.6 bbl/t"
+    },
+    "exports": {
+     "value": 495000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2710, KOR's own report, at 7.6 bbl/t"
+    },
+    "stock": {
+     "value": 159000000.0,
+     "unit": "bbl",
+     "label": "sourced (recalled)",
+     "source": "200 days (sourced (recalled): Korea MOTIE and KNOC 2023-24: government and private stocks about 200 days; IEA net-import basis over 200) of consumption, 30% held as products (guess)"
+    },
+    "balanceGap": {
+     "value": -175000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "gas": {
+    "production": {
+     "value": 0,
+     "unit": "t",
+     "label": "guess",
+     "source": "Our World in Data lists no gas production for 2024; taken as about zero"
+    },
+    "consumption": {
+     "value": 46800000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, gas_consumption 636 TWh at 13.6 MWh per t"
+    },
+    "imports": {
+     "value": 46300000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 271111-271121, KOR's own report, LNG and pipeline gas by weight"
+    },
+    "exports": {
+     "value": 15400.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 271111-271121, KOR's own report, LNG and pipeline gas by weight"
+    },
+    "stock": {
+     "value": 1800000.0,
+     "unit": "t",
+     "label": "sourced (recalled)",
+     "source": "14 days (sourced (recalled): KOGAS: legal minimum 9 days; tanks of about 11.5 million m3 hold about two to three weeks in winter) of consumption"
+    },
+    "balanceGap": {
+     "value": -515000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "coal": {
+    "production": {
+     "value": 427000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, coal_production 3 TWh at 6.978 MWh per t"
+    },
+    "consumption": {
+     "value": 114000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, coal_consumption 792 TWh at 6.978 MWh per t"
+    },
+    "imports": {
+     "value": 98200000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2701, KOR's own report, physical tonnes x 0.85 (guess) to 6,000 kcal"
+    },
+    "exports": {
+     "value": 268.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2701, KOR's own report, physical tonnes x 0.85 (guess) to 6,000 kcal"
+    },
+    "stock": {
+     "value": 9370000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "30 days (guess: power-plant yards hold about a month) of consumption"
+    },
+    "balanceGap": {
+     "value": -15400000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "steel": {
+    "production": {
+     "value": 63600000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "worldsteel crude steel 2024, as tabled on Wikipedia's List of countries by steel production (read 2026-10-25)"
+    },
+    "consumption": {
+     "value": 50900000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "apparent steel use: production + imports - exports"
+    },
+    "imports": {
+     "value": 13300000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 7206-7229, KOR's own report"
+    },
+    "exports": {
+     "value": 26000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 7206-7229, KOR's own report"
+    },
+    "stock": {
+     "value": 8370000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "60 days (guess: mill, service-centre and user inventories of about two months) of consumption"
+    },
+    "balanceGap": {
+     "value": 0.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "chips": {
+    "production": {
+     "value": 119000000000.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "19% of world wafer capacity (sourced (recalled): SIA/BCG 'Emerging Resilience' 2024, share of world wafer capacity in 2022) times world sales (SIA / WSTS, world semiconductor sales 2024)"
+    },
+    "consumption": {
+     "value": 59500000000.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "apparent chip use: production + imports - exports"
+    },
+    "imports": {
+     "value": 60500000000.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 8542, KOR's own report"
+    },
+    "exports": {
+     "value": 120000000000.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 8542, KOR's own report"
+    },
+    "stock": {
+     "value": 9780000000.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "60 days (guess: supply-chain inventories of about two months (chip makers reported 90 to 130 days at the 2023 glut)) of consumption"
+    },
+    "advancedShare": {
+     "value": 0.08,
+     "unit": "share of world sub-10 nm logic",
+     "label": "sourced (recalled)",
+     "source": "SIA/BCG 2021: Taiwan 92%, South Korea 8% of sub-10 nm logic capacity in 2019"
+    },
+    "balanceGap": {
+     "value": 0.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "grain": {
+    "production": {
+     "value": 3780000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Oats, Rice, Milled, Rye, Sorghum, Wheat"
+    },
+    "consumption": {
+     "value": 20000000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Oats, Rice, Milled, Rye, Sorghum, Wheat"
+    },
+    "imports": {
+     "value": 16500000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Oats, Rice, Milled, Rye, Sorghum, Wheat"
+    },
+    "exports": {
+     "value": 782000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Oats, Rice, Milled, Rye, Sorghum, Wheat"
+    },
+    "stock": {
+     "value": 4500000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Oats, Rice, Milled, Rye, Sorghum, Wheat, ending stocks"
+    },
+    "balanceGap": {
+     "value": -502000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   }
+  },
+  "PRK": {
+   "crudeOil": {
+    "production": {
+     "value": 0,
+     "unit": "bbl",
+     "label": "guess",
+     "source": "no oil fields in production"
+    },
+    "consumption": {
+     "value": 3800000.0,
+     "unit": "bbl",
+     "label": "sourced (recalled)",
+     "source": "apparent use (refinery runs plus stock change): production + imports - exports"
+    },
+    "imports": {
+     "value": 3800000.0,
+     "unit": "bbl",
+     "label": "sourced (recalled)",
+     "source": "Dandong-Sinuiju pipeline about 520,000 tonnes a year (UN Panel of Experts reports)"
+    },
+    "exports": {
+     "value": 0.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2709, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with PRK (a lower bound), at 7.33 bbl/t"
+    },
+    "stock": {
+     "value": 391000.0,
+     "unit": "bbl",
+     "label": "guess",
+     "source": "30 days (guess: thin reserves; consumption tiny and rationed) of consumption, 70% held as crude (guess)"
+    },
+    "balanceGap": {
+     "value": 0.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "refinedFuel": {
+    "production": {
+     "value": 3800000.0,
+     "unit": "bbl",
+     "label": "sourced (recalled)",
+     "source": "taken equal to crude use (refinery runs; processing gain ignored)"
+    },
+    "consumption": {
+     "value": 6800000.0,
+     "unit": "bbl",
+     "label": "guess",
+     "source": "pipeline crude plus refined imports; little else"
+    },
+    "imports": {
+     "value": 3000000.0,
+     "unit": "bbl",
+     "label": "guess",
+     "source": "UN cap 500,000 barrels a year (UNSC 2397); Panel of Experts reports several times that through ship-to-ship transfers",
+     "low": 1000000.0,
+     "high": 6000000.0
+    },
+    "exports": {
+     "value": 0.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2710, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with PRK (a lower bound), at 7.6 bbl/t"
+    },
+    "stock": {
+     "value": 168000.0,
+     "unit": "bbl",
+     "label": "guess",
+     "source": "30 days (guess: thin reserves; consumption tiny and rationed) of consumption, 30% held as products (guess)"
+    },
+    "balanceGap": {
+     "value": 0.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "gas": {
+    "production": {
+     "value": 0,
+     "unit": "t",
+     "label": "guess",
+     "source": "no gas fields in production"
+    },
+    "consumption": {
+     "value": 0,
+     "unit": "t",
+     "label": "guess",
+     "source": "no natural gas use"
+    },
+    "imports": {
+     "value": 0.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 271111-271121, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with PRK (a lower bound), LNG and pipeline gas by weight"
+    },
+    "exports": {
+     "value": 0.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 271111-271121, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with PRK (a lower bound), LNG and pipeline gas by weight"
+    },
+    "stock": {
+     "value": 0.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "0 days (guess: uses no natural gas) of consumption"
+    },
+    "balanceGap": {
+     "value": 0.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "coal": {
+    "production": {
+     "value": 18000000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "Bank of Korea estimates about 18 to 20 million tonnes of raw coal a year, about the same in 6,000 kcal terms after export bans"
+    },
+    "consumption": {
+     "value": 16000000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "domestic production less smuggled exports"
+    },
+    "imports": {
+     "value": 0.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2701, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with PRK (a lower bound), physical tonnes x 0.85 (guess) to 6,000 kcal"
+    },
+    "exports": {
+     "value": 0.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2701, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with PRK (a lower bound), physical tonnes x 0.85 (guess) to 6,000 kcal"
+    },
+    "stock": {
+     "value": 1320000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "30 days (guess: power-plant yards hold about a month) of consumption"
+    },
+    "balanceGap": {
+     "value": 2000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "steel": {
+    "production": {
+     "value": 1200000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "Wikipedia's older worldsteel table lists about 1.25 million tonnes"
+    },
+    "consumption": {
+     "value": 1200000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "apparent steel use: production + imports - exports"
+    },
+    "imports": {
+     "value": 12.5,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 7206-7229, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with PRK (a lower bound)"
+    },
+    "exports": {
+     "value": 1170.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 7206-7229, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with PRK (a lower bound)"
+    },
+    "stock": {
+     "value": 197000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "60 days (guess: mill, service-centre and user inventories of about two months) of consumption"
+    },
+    "balanceGap": {
+     "value": -1160.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "chips": {
+    "production": {
+     "value": 0.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "0% of world wafer capacity (sourced (recalled): SIA/BCG 'Emerging Resilience' 2024, share of world wafer capacity in 2022) times world sales (SIA / WSTS, world semiconductor sales 2024)"
+    },
+    "consumption": {
+     "value": 0.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "apparent chip use: production + imports - exports (negative, floored at 0)"
+    },
+    "imports": {
+     "value": 0.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 8542, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with PRK (a lower bound)"
+    },
+    "exports": {
+     "value": 33600.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 8542, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with PRK (a lower bound)"
+    },
+    "stock": {
+     "value": 0.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "60 days (guess: supply-chain inventories of about two months (chip makers reported 90 to 130 days at the 2023 glut)) of consumption"
+    },
+    "advancedShare": {
+     "value": 0.0,
+     "unit": "share of world sub-10 nm logic",
+     "label": "sourced (recalled)",
+     "source": "SIA/BCG 2021: Taiwan 92%, South Korea 8% of sub-10 nm logic capacity in 2019"
+    },
+    "balanceGap": {
+     "value": -33600.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "grain": {
+    "production": {
+     "value": 3840000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Corn, Rice, Milled, Wheat"
+    },
+    "consumption": {
+     "value": 3930000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Corn, Rice, Milled, Wheat"
+    },
+    "imports": {
+     "value": 88000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Corn, Rice, Milled, Wheat"
+    },
+    "exports": {
+     "value": 0.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Corn, Rice, Milled, Wheat"
+    },
+    "stock": {
+     "value": 0.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Corn, Rice, Milled, Wheat, ending stocks"
+    },
+    "balanceGap": {
+     "value": -2000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   }
+  },
+  "USA": {
+   "crudeOil": {
+    "production": {
+     "value": 6280000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, oil_production 9977 TWh at 1.59 MWh per bbl"
+    },
+    "consumption": {
+     "value": 7280000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "apparent use (refinery runs plus stock change): production + imports - exports"
+    },
+    "imports": {
+     "value": 2750000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2709, USA's own report, at 7.33 bbl/t"
+    },
+    "exports": {
+     "value": 1750000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2709, USA's own report, at 7.33 bbl/t"
+    },
+    "stock": {
+     "value": 540000000.0,
+     "unit": "bbl",
+     "label": "sourced (recalled)",
+     "source": "45 days (sourced (recalled): EIA 2024: Strategic Petroleum Reserve about 395 million barrels plus about 440 million commercial crude, against about 20 million b/d of consumption) of consumption, 70% held as crude (guess)"
+    },
+    "balanceGap": {
+     "value": 0.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "refinedFuel": {
+    "production": {
+     "value": 7280000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "taken equal to crude use (refinery runs; processing gain ignored)"
+    },
+    "consumption": {
+     "value": 6260000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, oil_consumption 9949 TWh at 1.59 MWh per bbl"
+    },
+    "imports": {
+     "value": 704000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2710, USA's own report, at 7.6 bbl/t"
+    },
+    "exports": {
+     "value": 1430000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2710, USA's own report, at 7.6 bbl/t"
+    },
+    "stock": {
+     "value": 232000000.0,
+     "unit": "bbl",
+     "label": "sourced (recalled)",
+     "source": "45 days (sourced (recalled): EIA 2024: Strategic Petroleum Reserve about 395 million barrels plus about 440 million commercial crude, against about 20 million b/d of consumption) of consumption, 30% held as products (guess)"
+    },
+    "balanceGap": {
+     "value": 294000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "gas": {
+    "production": {
+     "value": 760000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, gas_production 10330 TWh at 13.6 MWh per t"
+    },
+    "consumption": {
+     "value": 663000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, gas_consumption 9022 TWh at 13.6 MWh per t"
+    },
+    "imports": {
+     "value": 14200000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 271111-271121, USA's own report, LNG and pipeline gas by weight"
+    },
+    "exports": {
+     "value": 59500000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 271111-271121, USA's own report, LNG and pipeline gas by weight"
+    },
+    "stock": {
+     "value": 163000000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "90 days (guess: large underground storage; a net exporter) of consumption"
+    },
+    "balanceGap": {
+     "value": 51700000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "coal": {
+    "production": {
+     "value": 422000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, coal_production 2948 TWh at 6.978 MWh per t"
+    },
+    "consumption": {
+     "value": 315000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, coal_consumption 2196 TWh at 6.978 MWh per t"
+    },
+    "imports": {
+     "value": 1490000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2701, USA's own report, physical tonnes x 0.85 (guess) to 6,000 kcal"
+    },
+    "exports": {
+     "value": 85800000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2701, USA's own report, physical tonnes x 0.85 (guess) to 6,000 kcal"
+    },
+    "stock": {
+     "value": 25900000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "30 days (guess: power-plant yards hold about a month) of consumption"
+    },
+    "balanceGap": {
+     "value": 22700000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "steel": {
+    "production": {
+     "value": 79500000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "worldsteel crude steel 2024, as tabled on Wikipedia's List of countries by steel production (read 2026-10-25)"
+    },
+    "consumption": {
+     "value": 93400000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "apparent steel use: production + imports - exports"
+    },
+    "imports": {
+     "value": 21600000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 7206-7229, USA's own report"
+    },
+    "exports": {
+     "value": 7660000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 7206-7229, USA's own report"
+    },
+    "stock": {
+     "value": 15400000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "60 days (guess: mill, service-centre and user inventories of about two months) of consumption"
+    },
+    "balanceGap": {
+     "value": 40000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "chips": {
+    "production": {
+     "value": 62800000000.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "10% of world wafer capacity (sourced (recalled): SIA/BCG 'Emerging Resilience' 2024, share of world wafer capacity in 2022) times world sales (SIA / WSTS, world semiconductor sales 2024)"
+    },
+    "consumption": {
+     "value": 52600000000.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "apparent chip use: production + imports - exports"
+    },
+    "imports": {
+     "value": 40400000000.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 8542, USA's own report"
+    },
+    "exports": {
+     "value": 50600000000.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 8542, USA's own report"
+    },
+    "stock": {
+     "value": 8650000000.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "60 days (guess: supply-chain inventories of about two months (chip makers reported 90 to 130 days at the 2023 glut)) of consumption"
+    },
+    "advancedShare": {
+     "value": 0.0,
+     "unit": "share of world sub-10 nm logic",
+     "label": "sourced (recalled)",
+     "source": "SIA/BCG 2021: Taiwan 92%, South Korea 8% of sub-10 nm logic capacity in 2019"
+    },
+    "balanceGap": {
+     "value": 0.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "grain": {
+    "production": {
+     "value": 452000000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Oats, Rice, Milled, Rye, Sorghum, Wheat"
+    },
+    "consumption": {
+     "value": 360000000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Oats, Rice, Milled, Rye, Sorghum, Wheat"
+    },
+    "imports": {
+     "value": 7830000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Oats, Rice, Milled, Rye, Sorghum, Wheat"
+    },
+    "exports": {
+     "value": 101000000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Oats, Rice, Milled, Rye, Sorghum, Wheat"
+    },
+    "stock": {
+     "value": 67300000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Oats, Rice, Milled, Rye, Sorghum, Wheat, ending stocks"
+    },
+    "balanceGap": {
+     "value": -1170000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   }
+  },
+  "RUS": {
+   "crudeOil": {
+    "production": {
+     "value": 3850000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, oil_production 6122 TWh at 1.59 MWh per bbl"
+    },
+    "consumption": {
+     "value": 2290000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "apparent use (refinery runs plus stock change): production + imports - exports"
+    },
+    "imports": {
+     "value": 0.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2709, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with RUS (a lower bound), at 7.33 bbl/t"
+    },
+    "exports": {
+     "value": 1560000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2709, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with RUS (a lower bound), at 7.33 bbl/t"
+    },
+    "stock": {
+     "value": 77100000.0,
+     "unit": "bbl",
+     "label": "guess",
+     "source": "30 days (guess: a producer; stocks are working inventory) of consumption, 70% held as crude (guess)"
+    },
+    "balanceGap": {
+     "value": 0.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "refinedFuel": {
+    "production": {
+     "value": 2290000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "taken equal to crude use (refinery runs; processing gain ignored)"
+    },
+    "consumption": {
+     "value": 1340000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, oil_consumption 2129 TWh at 1.59 MWh per bbl"
+    },
+    "imports": {
+     "value": 1300000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2710, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with RUS (a lower bound), at 7.6 bbl/t"
+    },
+    "exports": {
+     "value": 188000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2710, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with RUS (a lower bound), at 7.6 bbl/t"
+    },
+    "stock": {
+     "value": 33000000.0,
+     "unit": "bbl",
+     "label": "guess",
+     "source": "30 days (guess: a producer; stocks are working inventory) of consumption, 30% held as products (guess)"
+    },
+    "balanceGap": {
+     "value": 763000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "gas": {
+    "production": {
+     "value": 463000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, gas_production 6299 TWh at 13.6 MWh per t"
+    },
+    "consumption": {
+     "value": 351000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, gas_consumption 4770 TWh at 13.6 MWh per t"
+    },
+    "imports": {
+     "value": 0.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 271111-271121, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with RUS (a lower bound), LNG and pipeline gas by weight"
+    },
+    "exports": {
+     "value": 62400000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 271111-271121, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with RUS (a lower bound), LNG and pipeline gas by weight"
+    },
+    "stock": {
+     "value": 57700000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "60 days (guess: a producer with large underground storage) of consumption"
+    },
+    "balanceGap": {
+     "value": 49600000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "coal": {
+    "production": {
+     "value": 363000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, coal_production 2533 TWh at 6.978 MWh per t"
+    },
+    "consumption": {
+     "value": 149000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, coal_consumption 1041 TWh at 6.978 MWh per t"
+    },
+    "imports": {
+     "value": 200.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2701, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with RUS (a lower bound), physical tonnes x 0.85 (guess) to 6,000 kcal"
+    },
+    "exports": {
+     "value": 119000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2701, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with RUS (a lower bound), physical tonnes x 0.85 (guess) to 6,000 kcal"
+    },
+    "stock": {
+     "value": 12200000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "30 days (guess: power-plant yards hold about a month) of consumption"
+    },
+    "balanceGap": {
+     "value": 95000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "steel": {
+    "production": {
+     "value": 71000000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "worldsteel crude steel 2024, as tabled on Wikipedia's List of countries by steel production (read 2026-10-25)"
+    },
+    "consumption": {
+     "value": 67200000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "apparent steel use: production + imports - exports"
+    },
+    "imports": {
+     "value": 1040000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 7206-7229, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with RUS (a lower bound)"
+    },
+    "exports": {
+     "value": 4810000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 7206-7229, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with RUS (a lower bound)"
+    },
+    "stock": {
+     "value": 11000000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "60 days (guess: mill, service-centre and user inventories of about two months) of consumption"
+    },
+    "balanceGap": {
+     "value": 30000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "chips": {
+    "production": {
+     "value": 0.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "0% of world wafer capacity (sourced (recalled): SIA/BCG 'Emerging Resilience' 2024, share of world wafer capacity in 2022) times world sales (SIA / WSTS, world semiconductor sales 2024)"
+    },
+    "consumption": {
+     "value": 99000000.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "apparent chip use: production + imports - exports"
+    },
+    "imports": {
+     "value": 109000000.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 8542, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with RUS (a lower bound)"
+    },
+    "exports": {
+     "value": 9970000.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 8542, mirror: what CHN, JPN, KOR, TWN, USA, EUU, IND record with RUS (a lower bound)"
+    },
+    "stock": {
+     "value": 16300000.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "60 days (guess: supply-chain inventories of about two months (chip makers reported 90 to 130 days at the 2023 glut)) of consumption"
+    },
+    "advancedShare": {
+     "value": 0.0,
+     "unit": "share of world sub-10 nm logic",
+     "label": "sourced (recalled)",
+     "source": "SIA/BCG 2021: Taiwan 92%, South Korea 8% of sub-10 nm logic capacity in 2019"
+    },
+    "balanceGap": {
+     "value": 30000.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "grain": {
+    "production": {
+     "value": 117000000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Millet, Oats, Rice, Milled, Rye, Wheat"
+    },
+    "consumption": {
+     "value": 69300000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Millet, Oats, Rice, Milled, Rye, Wheat"
+    },
+    "imports": {
+     "value": 638000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Millet, Oats, Rice, Milled, Rye, Wheat"
+    },
+    "exports": {
+     "value": 49800000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Millet, Oats, Rice, Milled, Rye, Wheat"
+    },
+    "stock": {
+     "value": 12200000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Millet, Oats, Rice, Milled, Rye, Wheat, ending stocks"
+    },
+    "balanceGap": {
+     "value": -1460000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   }
+  },
+  "EUU": {
+   "crudeOil": {
+    "production": {
+     "value": 117000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, oil_production 187 TWh at 1.59 MWh per bbl"
+    },
+    "consumption": {
+     "value": 3820000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "apparent use (refinery runs plus stock change): production + imports - exports"
+    },
+    "imports": {
+     "value": 3710000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2709, EUU's own report, at 7.33 bbl/t"
+    },
+    "exports": {
+     "value": 5170000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2709, EUU's own report, at 7.33 bbl/t"
+    },
+    "stock": {
+     "value": 659000000.0,
+     "unit": "bbl",
+     "label": "sourced (recalled)",
+     "source": "90 days (sourced (recalled): EU Directive 2009/119/EC: 90 days of net imports or 61 days of consumption, whichever is greater) of consumption, 70% held as crude (guess)"
+    },
+    "balanceGap": {
+     "value": 1830000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "refinedFuel": {
+    "production": {
+     "value": 3820000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "taken equal to crude use (refinery runs; processing gain ignored)"
+    },
+    "consumption": {
+     "value": 3820000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, oil_consumption 6073 TWh at 1.59 MWh per bbl"
+    },
+    "imports": {
+     "value": 741000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2710, EUU's own report, at 7.6 bbl/t"
+    },
+    "exports": {
+     "value": 941000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2710, EUU's own report, at 7.6 bbl/t"
+    },
+    "stock": {
+     "value": 283000000.0,
+     "unit": "bbl",
+     "label": "sourced (recalled)",
+     "source": "90 days (sourced (recalled): EU Directive 2009/119/EC: 90 days of net imports or 61 days of consumption, whichever is greater) of consumption, 30% held as products (guess)"
+    },
+    "balanceGap": {
+     "value": -200000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "gas": {
+    "production": {
+     "value": 24300000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, gas_production 330 TWh at 13.6 MWh per t"
+    },
+    "consumption": {
+     "value": 238000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, gas_consumption 3230 TWh at 13.6 MWh per t"
+    },
+    "imports": {
+     "value": 145000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 271111-271121, EUU's own report, LNG and pipeline gas by weight"
+    },
+    "exports": {
+     "value": 4270000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 271111-271121, EUU's own report, LNG and pipeline gas by weight"
+    },
+    "stock": {
+     "value": 58700000.0,
+     "unit": "t",
+     "label": "sourced (recalled)",
+     "source": "90 days (sourced (recalled): EU storage regulation 2022: 90% full by 1 November, about a quarter of yearly use) of consumption"
+    },
+    "balanceGap": {
+     "value": -73000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "coal": {
+    "production": {
+     "value": 117000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, coal_production 818 TWh at 6.978 MWh per t"
+    },
+    "consumption": {
+     "value": 187000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, coal_consumption 1308 TWh at 6.978 MWh per t"
+    },
+    "imports": {
+     "value": 80800000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2701, EUU's own report, physical tonnes x 0.85 (guess) to 6,000 kcal"
+    },
+    "exports": {
+     "value": 3410000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2701, EUU's own report, physical tonnes x 0.85 (guess) to 6,000 kcal"
+    },
+    "stock": {
+     "value": 15400000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "30 days (guess: power-plant yards hold about a month) of consumption"
+    },
+    "balanceGap": {
+     "value": 7390000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "steel": {
+    "production": {
+     "value": 129500000.0,
+     "unit": "t",
+     "label": "sourced (recalled)",
+     "source": "worldsteel 2025, EU-27 crude steel 2024"
+    },
+    "consumption": {
+     "value": 146000000.0,
+     "unit": "t",
+     "label": "sourced (recalled)",
+     "source": "apparent steel use: production + imports - exports"
+    },
+    "imports": {
+     "value": 36500000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 7206-7229, EUU's own report"
+    },
+    "exports": {
+     "value": 20300000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 7206-7229, EUU's own report"
+    },
+    "stock": {
+     "value": 24000000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "60 days (guess: mill, service-centre and user inventories of about two months) of consumption"
+    },
+    "balanceGap": {
+     "value": -300000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "chips": {
+    "production": {
+     "value": 50200000000.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "8% of world wafer capacity (sourced (recalled): SIA/BCG 'Emerging Resilience' 2024, share of world wafer capacity in 2022) times world sales (SIA / WSTS, world semiconductor sales 2024)"
+    },
+    "consumption": {
+     "value": 61500000000.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "apparent chip use: production + imports - exports"
+    },
+    "imports": {
+     "value": 40500000000.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 8542, EUU's own report"
+    },
+    "exports": {
+     "value": 29200000000.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 8542, EUU's own report"
+    },
+    "stock": {
+     "value": 10100000000.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "60 days (guess: supply-chain inventories of about two months (chip makers reported 90 to 130 days at the 2023 glut)) of consumption"
+    },
+    "advancedShare": {
+     "value": 0.0,
+     "unit": "share of world sub-10 nm logic",
+     "label": "sourced (recalled)",
+     "source": "SIA/BCG 2021: Taiwan 92%, South Korea 8% of sub-10 nm logic capacity in 2019"
+    },
+    "balanceGap": {
+     "value": 0.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "grain": {
+    "production": {
+     "value": 260000000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Mixed Grain, Oats, Rice, Milled, Rye, Sorghum, Wheat"
+    },
+    "consumption": {
+     "value": 261000000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Mixed Grain, Oats, Rice, Milled, Rye, Sorghum, Wheat"
+    },
+    "imports": {
+     "value": 33400000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Mixed Grain, Oats, Rice, Milled, Rye, Sorghum, Wheat"
+    },
+    "exports": {
+     "value": 37400000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Mixed Grain, Oats, Rice, Milled, Rye, Sorghum, Wheat"
+    },
+    "stock": {
+     "value": 26500000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Mixed Grain, Oats, Rice, Milled, Rye, Sorghum, Wheat, ending stocks"
+    },
+    "balanceGap": {
+     "value": -5000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   }
+  },
+  "IND": {
+   "crudeOil": {
+    "production": {
+     "value": 241000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, oil_production 382 TWh at 1.59 MWh per bbl"
+    },
+    "consumption": {
+     "value": 2010000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "apparent use (refinery runs plus stock change): production + imports - exports"
+    },
+    "imports": {
+     "value": 1770000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2709, IND's own report, at 7.33 bbl/t"
+    },
+    "exports": {
+     "value": 0.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2709, IND's own report, at 7.33 bbl/t"
+    },
+    "stock": {
+     "value": 255000000.0,
+     "unit": "bbl",
+     "label": "sourced (recalled)",
+     "source": "70 days (sourced (recalled): India's strategic reserve about 9.5 days plus refiners' stocks about 65 days (Petroleum Ministry, 2023)) of consumption, 70% held as crude (guess)"
+    },
+    "balanceGap": {
+     "value": 1000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "refinedFuel": {
+    "production": {
+     "value": 2010000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "taken equal to crude use (refinery runs; processing gain ignored)"
+    },
+    "consumption": {
+     "value": 1900000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, oil_consumption 3029 TWh at 1.59 MWh per bbl"
+    },
+    "imports": {
+     "value": 106000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2710, IND's own report, at 7.6 bbl/t"
+    },
+    "exports": {
+     "value": 729000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2710, IND's own report, at 7.6 bbl/t"
+    },
+    "stock": {
+     "value": 109000000.0,
+     "unit": "bbl",
+     "label": "sourced (recalled)",
+     "source": "70 days (sourced (recalled): India's strategic reserve about 9.5 days plus refiners' stocks about 65 days (Petroleum Ministry, 2023)) of consumption, 30% held as products (guess)"
+    },
+    "balanceGap": {
+     "value": -513000000.0,
+     "unit": "bbl",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "gas": {
+    "production": {
+     "value": 23800000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, gas_production 324 TWh at 13.6 MWh per t"
+    },
+    "consumption": {
+     "value": 51700000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, gas_consumption 703 TWh at 13.6 MWh per t"
+    },
+    "imports": {
+     "value": 27800000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 271111-271121, IND's own report, LNG and pipeline gas by weight"
+    },
+    "exports": {
+     "value": 4670.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 271111-271121, IND's own report, LNG and pipeline gas by weight"
+    },
+    "stock": {
+     "value": 1420000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "10 days (guess: little storage beyond LNG tanks) of consumption"
+    },
+    "balanceGap": {
+     "value": -105000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "coal": {
+    "production": {
+     "value": 719000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, coal_production 5015 TWh at 6.978 MWh per t"
+    },
+    "consumption": {
+     "value": 914000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "Our World in Data energy dataset 2024, coal_consumption 6380 TWh at 6.978 MWh per t"
+    },
+    "imports": {
+     "value": 211000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2701, IND's own report, physical tonnes x 0.85 (guess) to 6,000 kcal"
+    },
+    "exports": {
+     "value": 1610000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 2701, IND's own report, physical tonnes x 0.85 (guess) to 6,000 kcal"
+    },
+    "stock": {
+     "value": 75100000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "30 days (guess: power-plant yards hold about a month) of consumption"
+    },
+    "balanceGap": {
+     "value": 14400000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "steel": {
+    "production": {
+     "value": 149400000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "worldsteel crude steel 2024, as tabled on Wikipedia's List of countries by steel production (read 2026-10-25)"
+    },
+    "consumption": {
+     "value": 152000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "apparent steel use: production + imports - exports"
+    },
+    "imports": {
+     "value": 9730000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 7206-7229, IND's own report"
+    },
+    "exports": {
+     "value": 7070000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 7206-7229, IND's own report"
+    },
+    "stock": {
+     "value": 25000000.0,
+     "unit": "t",
+     "label": "guess",
+     "source": "60 days (guess: mill, service-centre and user inventories of about two months) of consumption"
+    },
+    "balanceGap": {
+     "value": 60000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "chips": {
+    "production": {
+     "value": 0.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "0% of world wafer capacity (sourced (recalled): SIA/BCG 'Emerging Resilience' 2024, share of world wafer capacity in 2022) times world sales (SIA / WSTS, world semiconductor sales 2024)"
+    },
+    "consumption": {
+     "value": 23100000000.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "apparent chip use: production + imports - exports"
+    },
+    "imports": {
+     "value": 23400000000.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 8542, IND's own report"
+    },
+    "exports": {
+     "value": 268000000.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "UN Comtrade 2024, HS 8542, IND's own report"
+    },
+    "stock": {
+     "value": 3800000000.0,
+     "unit": "US$",
+     "label": "guess",
+     "source": "60 days (guess: supply-chain inventories of about two months (chip makers reported 90 to 130 days at the 2023 glut)) of consumption"
+    },
+    "advancedShare": {
+     "value": 0.0,
+     "unit": "share of world sub-10 nm logic",
+     "label": "sourced (recalled)",
+     "source": "SIA/BCG 2021: Taiwan 92%, South Korea 8% of sub-10 nm logic capacity in 2019"
+    },
+    "balanceGap": {
+     "value": 32000000.0,
+     "unit": "US$",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   },
+   "grain": {
+    "production": {
+     "value": 327000000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Millet, Oats, Rice, Milled, Sorghum, Wheat"
+    },
+    "consumption": {
+     "value": 293000000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Millet, Oats, Rice, Milled, Sorghum, Wheat"
+    },
+    "imports": {
+     "value": 711000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Millet, Oats, Rice, Milled, Sorghum, Wheat"
+    },
+    "exports": {
+     "value": 23700000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Millet, Oats, Rice, Milled, Sorghum, Wheat"
+    },
+    "stock": {
+     "value": 64100000.0,
+     "unit": "t",
+     "label": "sourced",
+     "source": "USDA PSD grains, market year 2024/25, sum of Barley, Corn, Millet, Oats, Rice, Milled, Sorghum, Wheat, ending stocks"
+    },
+    "balanceGap": {
+     "value": 11000000.0,
+     "unit": "t",
+     "label": "measured",
+     "source": "production + imports - exports - consumption: stock change, unrecorded trade and unit mismatch"
+    }
+   }
+  }
+ },
+ "seaEnergy": {
+  "JPN": {
+   "oilBySea": {
+    "value": 1.0,
+    "unit": "share",
+    "label": "sourced (recalled)",
+    "source": "no cross-border oil or gas pipelines reach Japan, South Korea or Taiwan"
+   },
+   "gasBySea": {
+    "value": 1.0,
+    "unit": "share",
+    "label": "sourced (recalled)",
+    "source": "no cross-border oil or gas pipelines reach Japan, South Korea or Taiwan"
+   },
+   "oilStockDays": {
+    "value": 230,
+    "unit": "days",
+    "label": "sourced (recalled)",
+    "source": "METI petroleum stockpile reports 2024: national about 146, private about 80, producer-joint about 6 days",
+    "low": 220,
+    "high": 240
+   },
+   "oilStockDaysOfNetImports": {
+    "value": 273,
+    "unit": "days",
+    "label": "sourced (recalled)",
+    "source": "crude and product stocks over net oil imports (crude plus products less product exports)"
+   },
+   "gasStockDays": {
+    "value": 14,
+    "unit": "days",
+    "label": "sourced (recalled)",
+    "source": "METI: utilities hold about 2.2 to 2.5 million tonnes of LNG, about two weeks of use",
+    "low": 12,
+    "high": 20
+   },
+   "lngImports": {
+    "value": 65900000.0,
+    "unit": "t",
+    "label": "measured",
+    "source": "UN Comtrade 2024, HS 271111, JPN's own report"
+   }
+  },
+  "KOR": {
+   "oilBySea": {
+    "value": 1.0,
+    "unit": "share",
+    "label": "sourced (recalled)",
+    "source": "no cross-border oil or gas pipelines reach Japan, South Korea or Taiwan"
+   },
+   "gasBySea": {
+    "value": 1.0,
+    "unit": "share",
+    "label": "sourced (recalled)",
+    "source": "no cross-border oil or gas pipelines reach Japan, South Korea or Taiwan"
+   },
+   "oilStockDays": {
+    "value": 200,
+    "unit": "days",
+    "label": "sourced (recalled)",
+    "source": "Korea MOTIE and KNOC 2023-24: government and private stocks about 200 days; IEA net-import basis over 200",
+    "low": 180,
+    "high": 220
+   },
+   "oilStockDaysOfNetImports": {
+    "value": 244,
+    "unit": "days",
+    "label": "sourced (recalled)",
+    "source": "crude and product stocks over net oil imports (crude plus products less product exports)"
+   },
+   "gasStockDays": {
+    "value": 14,
+    "unit": "days",
+    "label": "sourced (recalled)",
+    "source": "KOGAS: legal minimum 9 days; tanks of about 11.5 million m3 hold about two to three weeks in winter",
+    "low": 9,
+    "high": 20
+   },
+   "lngImports": {
+    "value": 46300000.0,
+    "unit": "t",
+    "label": "measured",
+    "source": "UN Comtrade 2024, HS 271111, KOR's own report"
+   }
+  },
+  "TWN": {
+   "oilBySea": {
+    "value": 1.0,
+    "unit": "share",
+    "label": "sourced (recalled)",
+    "source": "no cross-border oil or gas pipelines reach Japan, South Korea or Taiwan"
+   },
+   "gasBySea": {
+    "value": 1.0,
+    "unit": "share",
+    "label": "sourced (recalled)",
+    "source": "no cross-border oil or gas pipelines reach Japan, South Korea or Taiwan"
+   },
+   "oilStockDays": {
+    "value": 120,
+    "unit": "days",
+    "label": "guess",
+    "source": "legal floor 90 days (60 private, 30 government); MOEA has cited stocks near 140 to 150 days",
+    "low": 90,
+    "high": 150
+   },
+   "oilStockDaysOfNetImports": {
+    "value": 122,
+    "unit": "days",
+    "label": "guess",
+    "source": "crude and product stocks over net oil imports (crude plus products less product exports)"
+   },
+   "gasStockDays": {
+    "value": 11,
+    "unit": "days",
+    "label": "sourced (recalled)",
+    "source": "MOEA: LNG safety stock about 11 days (legal floor 8 days), tanks at Yong-An and Taichung",
+    "low": 8,
+    "high": 11
+   },
+   "lngImports": {
+    "value": 19900000.0,
+    "unit": "t",
+    "label": "measured",
+    "source": "UN Comtrade 2024, HS 271111, TWN's own report"
+   }
+  },
+  "CHN": {
+   "oilBySea": {
+    "value": 0.924,
+    "unit": "share",
+    "label": "measured",
+    "source": "1 - pipeline crude / crude imports: Russian pipeline crude 40 Mt (sourced (recalled): ESPO spur 30 Mt and 10 Mt through Kazakhstan) plus Kazakh crude 2.0 Mt (UN Comtrade 2024) of 553 Mt; Myanmar pipeline crude counts as sea-borne"
+   },
+   "gasBySea": {
+    "value": 0.646,
+    "unit": "share",
+    "label": "measured",
+    "source": "UN Comtrade 2024: LNG (HS 271111) over all gas imports by weight"
+   },
+   "oilStockDays": {
+    "value": 100,
+    "unit": "days",
+    "label": "guess",
+    "source": "government and commercial crude stocks estimated at 1.0 to 1.4 billion barrels by satellite trackers 2024; no official figure",
+    "low": 80,
+    "high": 130
+   },
+   "oilStockDaysOfNetImports": {
+    "value": 141,
+    "unit": "days",
+    "label": "guess",
+    "source": "crude and product stocks over net oil imports (crude plus products less product exports)"
+   },
+   "gasStockDays": {
+    "value": 25,
+    "unit": "days",
+    "label": "guess",
+    "source": "underground storage about 6% of yearly use plus LNG tanks; domestic output and pipelines cover most of the rest",
+    "low": 20,
+    "high": 35
+   },
+   "lngImports": {
+    "value": 76600000.0,
+    "unit": "t",
+    "label": "measured",
+    "source": "UN Comtrade 2024, HS 271111, CHN's own report"
+   }
+  }
+ },
+ "places": [
+  {
+   "good": "gas",
+   "owner": "JPN",
+   "role": "lngTerminal",
+   "name": "Sodegaura LNG terminal",
+   "lon": 140.0,
+   "lat": 35.44,
+   "region": 929,
+   "share": {
+    "value": 0.164,
+    "unit": "share of the nation's flow",
+    "label": "sourced",
+    "source": "Wikipedia, List of LNG terminals (read 2026-10-25), tank storage; share of receipts taken as share of storage (guess)"
+   },
+   "site": {
+    "index": 2129,
+    "kind": "port",
+    "name": "Chiba Ko",
+    "km": 17.0
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "JPN",
+   "role": "lngTerminal",
+   "name": "Negishi LNG terminal",
+   "lon": 139.63,
+   "lat": 35.4,
+   "region": 932,
+   "share": {
+    "value": 0.0771,
+    "unit": "share of the nation's flow",
+    "label": "sourced",
+    "source": "Wikipedia, List of LNG terminals (read 2026-10-25), tank storage; share of receipts taken as share of storage (guess)"
+   },
+   "site": {
+    "index": 2233,
+    "kind": "port",
+    "name": "Yokohama Ko",
+    "km": 7.0
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "JPN",
+   "role": "lngTerminal",
+   "name": "Futtsu LNG terminal",
+   "lon": 139.82,
+   "lat": 35.3,
+   "region": 929,
+   "share": {
+    "value": 0.0685,
+    "unit": "share of the nation's flow",
+    "label": "sourced",
+    "source": "Wikipedia, List of LNG terminals (read 2026-10-25), tank storage; share of receipts taken as share of storage (guess)"
+   },
+   "site": {
+    "index": 2178,
+    "kind": "port",
+    "name": "Yokosuka Ko",
+    "km": 14.0
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "JPN",
+   "role": "lngTerminal",
+   "name": "Higashi Ohgishima and Ohgishima LNG terminals",
+   "lon": 139.74,
+   "lat": 35.48,
+   "region": 932,
+   "share": {
+    "value": 0.0703,
+    "unit": "share of the nation's flow",
+    "label": "sourced",
+    "source": "Wikipedia, List of LNG terminals (read 2026-10-25), tank storage; share of receipts taken as share of storage (guess)"
+   },
+   "site": {
+    "index": 2232,
+    "kind": "port",
+    "name": "Kawasaki Ko",
+    "km": 3.3
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "JPN",
+   "role": "lngTerminal",
+   "name": "Senboku LNG terminals",
+   "lon": 135.4,
+   "lat": 34.53,
+   "region": 922,
+   "share": {
+    "value": 0.104,
+    "unit": "share of the nation's flow",
+    "label": "sourced",
+    "source": "Wikipedia, List of LNG terminals (read 2026-10-25), tank storage; share of receipts taken as share of storage (guess)"
+   },
+   "site": {
+    "index": 2170,
+    "kind": "port",
+    "name": "Sakai-Senboku",
+    "km": 3.8
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "JPN",
+   "role": "lngTerminal",
+   "name": "Himeji LNG terminals",
+   "lon": 134.73,
+   "lat": 34.77,
+   "region": 925,
+   "share": {
+    "value": 0.121,
+    "unit": "share of the nation's flow",
+    "label": "sourced",
+    "source": "Wikipedia, List of LNG terminals (read 2026-10-25), tank storage; share of receipts taken as share of storage (guess)"
+   },
+   "site": {
+    "index": 2164,
+    "kind": "port",
+    "name": "Shikama",
+    "km": 7.3
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "JPN",
+   "role": "lngTerminal",
+   "name": "Chita LNG terminals",
+   "lon": 136.85,
+   "lat": 34.98,
+   "region": 977,
+   "share": {
+    "value": 0.0703,
+    "unit": "share of the nation's flow",
+    "label": "sourced",
+    "source": "Wikipedia, List of LNG terminals (read 2026-10-25), tank storage; share of receipts taken as share of storage (guess)"
+   },
+   "site": {
+    "index": 2151,
+    "kind": "port",
+    "name": "Nagoya Ko",
+    "km": 9.8
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "JPN",
+   "role": "lngTerminal",
+   "name": "Kawagoe LNG terminal",
+   "lon": 136.68,
+   "lat": 35.0,
+   "region": 976,
+   "share": {
+    "value": 0.0296,
+    "unit": "share of the nation's flow",
+    "label": "sourced",
+    "source": "Wikipedia, List of LNG terminals (read 2026-10-25), tank storage; share of receipts taken as share of storage (guess)"
+   },
+   "site": {
+    "index": 2172,
+    "kind": "port",
+    "name": "Yokkaichi",
+    "km": 5.6
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "JPN",
+   "role": "lngTerminal",
+   "name": "Yokkaichi LNG terminals",
+   "lon": 136.63,
+   "lat": 34.94,
+   "region": 976,
+   "share": {
+    "value": 0.0296,
+    "unit": "share of the nation's flow",
+    "label": "sourced",
+    "source": "Wikipedia, List of LNG terminals (read 2026-10-25), tank storage; share of receipts taken as share of storage (guess)"
+   },
+   "site": {
+    "index": 2172,
+    "kind": "port",
+    "name": "Yokkaichi",
+    "km": 3.0
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "JPN",
+   "role": "lngTerminal",
+   "name": "Higashi Niigata LNG terminal",
+   "lon": 139.2,
+   "lat": 37.96,
+   "region": 969,
+   "share": {
+    "value": 0.0444,
+    "unit": "share of the nation's flow",
+    "label": "sourced",
+    "source": "Wikipedia, List of LNG terminals (read 2026-10-25), tank storage; share of receipts taken as share of storage (guess)"
+   },
+   "site": {
+    "index": 2194,
+    "kind": "port",
+    "name": "Eastern Part Of Niigata-Ko",
+    "km": 6.9
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "JPN",
+   "role": "lngTerminal",
+   "name": "Joetsu and Naoetsu LNG terminals",
+   "lon": 138.25,
+   "lat": 37.19,
+   "region": 974,
+   "share": {
+    "value": 0.0555,
+    "unit": "share of the nation's flow",
+    "label": "sourced",
+    "source": "Wikipedia, List of LNG terminals (read 2026-10-25), tank storage; share of receipts taken as share of storage (guess)"
+   },
+   "site": null
+  },
+  {
+   "good": "gas",
+   "owner": "JPN",
+   "role": "lngTerminal",
+   "name": "Sakai LNG terminal",
+   "lon": 135.45,
+   "lat": 34.58,
+   "region": 922,
+   "share": {
+    "value": 0.0345,
+    "unit": "share of the nation's flow",
+    "label": "sourced",
+    "source": "Wikipedia, List of LNG terminals (read 2026-10-25), tank storage; share of receipts taken as share of storage (guess)"
+   },
+   "site": {
+    "index": 2170,
+    "kind": "port",
+    "name": "Sakai-Senboku",
+    "km": 3.7
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "JPN",
+   "role": "lngTerminal",
+   "name": "Tobata LNG terminal",
+   "lon": 130.83,
+   "lat": 33.92,
+   "region": 943,
+   "share": {
+    "value": 0.0296,
+    "unit": "share of the nation's flow",
+    "label": "sourced",
+    "source": "Wikipedia, List of LNG terminals (read 2026-10-25), tank storage; share of receipts taken as share of storage (guess)"
+   },
+   "site": {
+    "index": 2166,
+    "kind": "port",
+    "name": "Wakamatsu Ko",
+    "km": 2.5
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "JPN",
+   "role": "lngTerminal",
+   "name": "Yanai LNG terminal",
+   "lon": 132.13,
+   "lat": 33.95,
+   "region": 946,
+   "share": {
+    "value": 0.0296,
+    "unit": "share of the nation's flow",
+    "label": "sourced",
+    "source": "Wikipedia, List of LNG terminals (read 2026-10-25), tank storage; share of receipts taken as share of storage (guess)"
+   },
+   "site": {
+    "index": 2138,
+    "kind": "port",
+    "name": "Hikari",
+    "km": 18.1
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "JPN",
+   "role": "lngTerminal",
+   "name": "Oita LNG terminal",
+   "lon": 131.67,
+   "lat": 33.25,
+   "region": 942,
+   "share": {
+    "value": 0.0284,
+    "unit": "share of the nation's flow",
+    "label": "sourced",
+    "source": "Wikipedia, List of LNG terminals (read 2026-10-25), tank storage; share of receipts taken as share of storage (guess)"
+   },
+   "site": {
+    "index": 2157,
+    "kind": "port",
+    "name": "Saganoseki Ko",
+    "km": 18.3
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "JPN",
+   "role": "lngTerminal",
+   "name": "Nakagusuku LNG terminal",
+   "lon": 127.82,
+   "lat": 26.28,
+   "region": 975,
+   "share": {
+    "value": 0.0432,
+    "unit": "share of the nation's flow",
+    "label": "sourced",
+    "source": "Wikipedia, List of LNG terminals (read 2026-10-25), tank storage; share of receipts taken as share of storage (guess)"
+   },
+   "site": {
+    "index": 2152,
+    "kind": "port",
+    "name": "Nakagusuku",
+    "km": 9.8
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "KOR",
+   "role": "lngTerminal",
+   "name": "Pyeongtaek LNG terminal",
+   "lon": 126.8,
+   "lat": 36.97,
+   "region": 1002,
+   "share": {
+    "value": 0.3,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national LNG receipts; terminals as Wikipedia lists them"
+   },
+   "site": null
+  },
+  {
+   "good": "gas",
+   "owner": "KOR",
+   "role": "lngTerminal",
+   "name": "Incheon LNG terminal",
+   "lon": 126.6,
+   "lat": 37.38,
+   "region": 1007,
+   "share": {
+    "value": 0.27,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national LNG receipts; terminals as Wikipedia lists them"
+   },
+   "site": null
+  },
+  {
+   "good": "gas",
+   "owner": "KOR",
+   "role": "lngTerminal",
+   "name": "Tongyeong LNG terminal",
+   "lon": 128.48,
+   "lat": 34.87,
+   "region": 998,
+   "share": {
+    "value": 0.2,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national LNG receipts; terminals as Wikipedia lists them"
+   },
+   "site": null
+  },
+  {
+   "good": "gas",
+   "owner": "KOR",
+   "role": "lngTerminal",
+   "name": "Samcheok LNG terminal",
+   "lon": 129.2,
+   "lat": 37.42,
+   "region": 990,
+   "share": {
+    "value": 0.08,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national LNG receipts; terminals as Wikipedia lists them"
+   },
+   "site": null
+  },
+  {
+   "good": "gas",
+   "owner": "KOR",
+   "role": "lngTerminal",
+   "name": "Boryeong LNG terminal",
+   "lon": 126.5,
+   "lat": 36.38,
+   "region": 1002,
+   "share": {
+    "value": 0.07,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national LNG receipts; terminals as Wikipedia lists them"
+   },
+   "site": null
+  },
+  {
+   "good": "gas",
+   "owner": "KOR",
+   "role": "lngTerminal",
+   "name": "Gwangyang LNG terminal",
+   "lon": 127.73,
+   "lat": 34.93,
+   "region": 1001,
+   "share": {
+    "value": 0.06,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national LNG receipts; terminals as Wikipedia lists them"
+   },
+   "site": null
+  },
+  {
+   "good": "gas",
+   "owner": "KOR",
+   "role": "lngTerminal",
+   "name": "Jeju LNG terminal",
+   "lon": 126.55,
+   "lat": 33.49,
+   "region": 1006,
+   "share": {
+    "value": 0.02,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national LNG receipts; terminals as Wikipedia lists them"
+   },
+   "site": null
+  },
+  {
+   "good": "gas",
+   "owner": "TWN",
+   "role": "lngTerminal",
+   "name": "Yong-An LNG terminal",
+   "lon": 120.2,
+   "lat": 22.82,
+   "region": 899,
+   "share": {
+    "value": 0.47,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national LNG receipts; terminals as Wikipedia lists them"
+   },
+   "site": {
+    "index": 2220,
+    "kind": "port",
+    "name": "Kao-Hsiung",
+    "km": 23.2
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "TWN",
+   "role": "lngTerminal",
+   "name": "Taichung LNG terminal",
+   "lon": 120.5,
+   "lat": 24.28,
+   "region": 903,
+   "share": {
+    "value": 0.45,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national LNG receipts; terminals as Wikipedia lists them"
+   },
+   "site": {
+    "index": 2218,
+    "kind": "port",
+    "name": "Tai-Chung Kang",
+    "km": 2.2
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "TWN",
+   "role": "lngTerminal",
+   "name": "Guantang LNG terminal",
+   "lon": 121.1,
+   "lat": 25.06,
+   "region": 900,
+   "share": {
+    "value": 0.08,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national LNG receipts; terminals as Wikipedia lists them"
+   },
+   "site": {
+    "index": 2217,
+    "kind": "port",
+    "name": "Tan-Shui",
+    "km": 33.2
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "CHN",
+   "role": "lngTerminal",
+   "name": "Dapeng LNG terminal",
+   "lon": 114.5,
+   "lat": 22.6,
+   "region": 842,
+   "share": {
+    "value": 0.0833,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal shares among the large coastal terminals Wikipedia lists"
+   },
+   "site": {
+    "index": 2202,
+    "kind": "port",
+    "name": "Yantian",
+    "km": 24.0
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "CHN",
+   "role": "lngTerminal",
+   "name": "Fujian LNG terminal",
+   "lon": 119.1,
+   "lat": 25.3,
+   "region": 757,
+   "share": {
+    "value": 0.0833,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal shares among the large coastal terminals Wikipedia lists"
+   },
+   "site": null
+  },
+  {
+   "good": "gas",
+   "owner": "CHN",
+   "role": "lngTerminal",
+   "name": "Shanghai Yangshan LNG terminal",
+   "lon": 122.05,
+   "lat": 30.62,
+   "region": 889,
+   "share": {
+    "value": 0.0833,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal shares among the large coastal terminals Wikipedia lists"
+   },
+   "site": null
+  },
+  {
+   "good": "gas",
+   "owner": "CHN",
+   "role": "lngTerminal",
+   "name": "Dalian LNG terminal",
+   "lon": 121.95,
+   "lat": 38.95,
+   "region": 246,
+   "share": {
+    "value": 0.0833,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal shares among the large coastal terminals Wikipedia lists"
+   },
+   "site": {
+    "index": 2107,
+    "kind": "port",
+    "name": "Dalian",
+    "km": 24.8
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "CHN",
+   "role": "lngTerminal",
+   "name": "Ningbo LNG terminal",
+   "lon": 121.9,
+   "lat": 29.88,
+   "region": 629,
+   "share": {
+    "value": 0.0833,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal shares among the large coastal terminals Wikipedia lists"
+   },
+   "site": {
+    "index": 2183,
+    "kind": "port",
+    "name": "Zhoushan",
+    "km": 23.5
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "CHN",
+   "role": "lngTerminal",
+   "name": "Rudong LNG terminal",
+   "lon": 121.28,
+   "lat": 32.48,
+   "region": 441,
+   "share": {
+    "value": 0.0833,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal shares among the large coastal terminals Wikipedia lists"
+   },
+   "site": null
+  },
+  {
+   "good": "gas",
+   "owner": "CHN",
+   "role": "lngTerminal",
+   "name": "Tangshan Caofeidian LNG terminal",
+   "lon": 118.5,
+   "lat": 38.95,
+   "region": 242,
+   "share": {
+    "value": 0.0833,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal shares among the large coastal terminals Wikipedia lists"
+   },
+   "site": null
+  },
+  {
+   "good": "gas",
+   "owner": "CHN",
+   "role": "lngTerminal",
+   "name": "Tianjin LNG terminals",
+   "lon": 117.8,
+   "lat": 38.8,
+   "region": 270,
+   "share": {
+    "value": 0.0833,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal shares among the large coastal terminals Wikipedia lists"
+   },
+   "site": {
+    "index": 2160,
+    "kind": "port",
+    "name": "Tianjin Xin Gang",
+    "km": 18.8
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "CHN",
+   "role": "lngTerminal",
+   "name": "Qingdao LNG terminal",
+   "lon": 120.05,
+   "lat": 35.9,
+   "region": 351,
+   "share": {
+    "value": 0.0833,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal shares among the large coastal terminals Wikipedia lists"
+   },
+   "site": {
+    "index": 2213,
+    "kind": "port",
+    "name": "Qingdao Gang",
+    "km": 24.5
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "CHN",
+   "role": "lngTerminal",
+   "name": "Zhuhai LNG terminal",
+   "lon": 113.6,
+   "lat": 21.95,
+   "region": 897,
+   "share": {
+    "value": 0.0833,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal shares among the large coastal terminals Wikipedia lists"
+   },
+   "site": {
+    "index": 2190,
+    "kind": "port",
+    "name": "Macau",
+    "km": 26.2
+   }
+  },
+  {
+   "good": "gas",
+   "owner": "CHN",
+   "role": "lngTerminal",
+   "name": "Guangxi Beihai LNG terminal",
+   "lon": 109.1,
+   "lat": 21.45,
+   "region": 864,
+   "share": {
+    "value": 0.0833,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal shares among the large coastal terminals Wikipedia lists"
+   },
+   "site": null
+  },
+  {
+   "good": "gas",
+   "owner": "CHN",
+   "role": "lngTerminal",
+   "name": "Hainan LNG terminal",
+   "lon": 109.2,
+   "lat": 19.73,
+   "region": 874,
+   "share": {
+    "value": 0.0833,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal shares among the large coastal terminals Wikipedia lists"
+   },
+   "site": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Fushun Petrochemical Refinery",
+   "lon": 123.9436,
+   "lat": 41.8867,
+   "region": 190,
+   "share": {
+    "value": 0.0201,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 3982,
+    "kind": "refinery",
+    "name": "Fushun Petrochemical Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Anqing Company Refinery",
+   "lon": 117.0472,
+   "lat": 30.5136,
+   "region": 590,
+   "share": {
+    "value": 0.0118,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 3983,
+    "kind": "refinery",
+    "name": "Anqing Company Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Beijing Yanshan Company Refinery",
+   "lon": 116.3972,
+   "lat": 39.9075,
+   "region": 253,
+   "share": {
+    "value": 0.00178,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 3984,
+    "kind": "refinery",
+    "name": "Beijing Yanshan Company Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Lanzhou Refinery",
+   "lon": 103.8399,
+   "lat": 36.057,
+   "region": 335,
+   "share": {
+    "value": 0.012,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 3985,
+    "kind": "refinery",
+    "name": "Lanzhou Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "CPCC Guangzhou Branch Refinery",
+   "lon": 113.25,
+   "lat": 23.1167,
+   "region": 848,
+   "share": {
+    "value": 0.00162,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 3986,
+    "kind": "refinery",
+    "name": "CPCC Guangzhou Branch Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2110,
+    "kind": "port",
+    "name": "Guangzhou",
+    "km": 1.7
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Maoming Company Refinery",
+   "lon": 110.9136,
+   "lat": 21.6663,
+   "region": 869,
+   "share": {
+    "value": 0.0285,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 3987,
+    "kind": "refinery",
+    "name": "Maoming Company Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Beihai Company Refinery",
+   "lon": 109.1155,
+   "lat": 21.4835,
+   "region": 864,
+   "share": {
+    "value": 0.000129,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 3988,
+    "kind": "refinery",
+    "name": "Beihai Company Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Cangzhou Company Refinery",
+   "lon": 116.8533,
+   "lat": 38.3112,
+   "region": 284,
+   "share": {
+    "value": 0.000754,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 3989,
+    "kind": "refinery",
+    "name": "Cangzhou Company Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Daqing Petrochemical Refinery",
+   "lon": 125.0,
+   "lat": 46.5833,
+   "region": 65,
+   "share": {
+    "value": 0.0131,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 3990,
+    "kind": "refinery",
+    "name": "Daqing Petrochemical Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Luoyang Company Refinery",
+   "lon": 112.4368,
+   "lat": 34.6735,
+   "region": 430,
+   "share": {
+    "value": 0.00108,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 3991,
+    "kind": "refinery",
+    "name": "Luoyang Company Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Jingmen Company Refinery",
+   "lon": 112.2047,
+   "lat": 31.0336,
+   "region": 556,
+   "share": {
+    "value": 0.00108,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 3992,
+    "kind": "refinery",
+    "name": "Jingmen Company Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Wuhan Company Refinery",
+   "lon": 114.2667,
+   "lat": 30.5833,
+   "region": 890,
+   "share": {
+    "value": 0.000862,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 3993,
+    "kind": "refinery",
+    "name": "Wuhan Company Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2192,
+    "kind": "port",
+    "name": "Hankow",
+    "km": 1.6
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "CPCC Changling Company Refinery",
+   "lon": 123.9756,
+   "lat": 44.273,
+   "region": 120,
+   "share": {
+    "value": 0.0108,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 3994,
+    "kind": "refinery",
+    "name": "CPCC Changling Company Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Jinling Company Refinery",
+   "lon": 118.7778,
+   "lat": 32.0617,
+   "region": 509,
+   "share": {
+    "value": 0.028,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 3995,
+    "kind": "refinery",
+    "name": "Jinling Company Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Jiujiang Company Refinery",
+   "lon": 116.0021,
+   "lat": 29.7048,
+   "region": 622,
+   "share": {
+    "value": 0.00106,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 3996,
+    "kind": "refinery",
+    "name": "Jiujiang Company Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Jilin Chemical Refinery",
+   "lon": 126.5608,
+   "lat": 43.8465,
+   "region": 121,
+   "share": {
+    "value": 0.0122,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 3997,
+    "kind": "refinery",
+    "name": "Jilin Chemical Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Dalian Petrochemical Refinery",
+   "lon": 121.6022,
+   "lat": 38.9122,
+   "region": 246,
+   "share": {
+    "value": 0.0431,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 3998,
+    "kind": "refinery",
+    "name": "Dalian Petrochemical Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2107,
+    "kind": "port",
+    "name": "Dalian",
+    "km": 5.6
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Fushun Petrochemical Refinery",
+   "lon": 123.9436,
+   "lat": 41.8867,
+   "region": 190,
+   "share": {
+    "value": 0.02,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 3999,
+    "kind": "refinery",
+    "name": "Fushun Petrochemical Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Jinxi Refinery",
+   "lon": 120.8533,
+   "lat": 40.7643,
+   "region": 224,
+   "share": {
+    "value": 0.012,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4000,
+    "kind": "refinery",
+    "name": "Jinxi Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Jinzhou Petrochemical Refinery",
+   "lon": 121.1417,
+   "lat": 41.1078,
+   "region": 224,
+   "share": {
+    "value": 0.0121,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4001,
+    "kind": "refinery",
+    "name": "Jinzhou Petrochemical Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "WEPEC Dalain Refinery",
+   "lon": 121.6022,
+   "lat": 38.9122,
+   "region": 246,
+   "share": {
+    "value": 0.0215,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4002,
+    "kind": "refinery",
+    "name": "WEPEC Dalain Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2107,
+    "kind": "port",
+    "name": "Dalian",
+    "km": 5.6
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Jinan Company Refinery",
+   "lon": 116.9972,
+   "lat": 36.6683,
+   "region": 344,
+   "share": {
+    "value": 0.000226,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4003,
+    "kind": "refinery",
+    "name": "Jinan Company Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Qilu Refinery",
+   "lon": 118.0633,
+   "lat": 36.7906,
+   "region": 333,
+   "share": {
+    "value": 0.0226,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4004,
+    "kind": "refinery",
+    "name": "Qilu Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Shanghai Gaoqiao Company Refinery",
+   "lon": 121.4581,
+   "lat": 31.2222,
+   "region": 889,
+   "share": {
+    "value": 0.00237,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4005,
+    "kind": "refinery",
+    "name": "Shanghai Gaoqiao Company Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2211,
+    "kind": "port",
+    "name": "Shanghai",
+    "km": 4.0
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Tianjin Company Refinery",
+   "lon": 117.1767,
+   "lat": 39.1422,
+   "region": 270,
+   "share": {
+    "value": 0.00108,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4006,
+    "kind": "refinery",
+    "name": "Tianjin Company Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Dushanzi Refinery",
+   "lon": 84.9043,
+   "lat": 44.3396,
+   "region": 67,
+   "share": {
+    "value": 0.0129,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4007,
+    "kind": "refinery",
+    "name": "Dushanzi Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Ürümqi Petrochemical Refinery",
+   "lon": 87.6005,
+   "lat": 43.801,
+   "region": 107,
+   "share": {
+    "value": 0.0109,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4008,
+    "kind": "refinery",
+    "name": "Ürümqi Petrochemical Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Zhenhai Refinery",
+   "lon": 121.6875,
+   "lat": 29.9695,
+   "region": 629,
+   "share": {
+    "value": 0.0498,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4009,
+    "kind": "refinery",
+    "name": "Zhenhai Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2209,
+    "kind": "port",
+    "name": "Ningbo",
+    "km": 16.4
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Hohhot Petrochemical Refinery",
+   "lon": 111.6522,
+   "lat": 40.8106,
+   "region": 228,
+   "share": {
+    "value": 0.0108,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4023,
+    "kind": "refinery",
+    "name": "Hohhot Petrochemical Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Fujian Refining and Petrochemical Refinery",
+   "lon": 118.5858,
+   "lat": 24.9139,
+   "region": 772,
+   "share": {
+    "value": 0.0258,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4024,
+    "kind": "refinery",
+    "name": "Fujian Refining and Petrochemical Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2204,
+    "kind": "port",
+    "name": "Quanzhou",
+    "km": 3.7
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Guangzhou Company Refinery",
+   "lon": 113.25,
+   "lat": 23.1167,
+   "region": 848,
+   "share": {
+    "value": 0.028,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4025,
+    "kind": "refinery",
+    "name": "Guangzhou Company Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2110,
+    "kind": "port",
+    "name": "Guangzhou",
+    "km": 1.7
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Shijiazhuang Refinery",
+   "lon": 114.4786,
+   "lat": 38.0414,
+   "region": 295,
+   "share": {
+    "value": 0.00905,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4026,
+    "kind": "refinery",
+    "name": "Shijiazhuang Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Zhejiang Petrochemical (Rongsheng)",
+   "lon": 122.2049,
+   "lat": 29.9887,
+   "region": 629,
+   "share": {
+    "value": 0.0862,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4065,
+    "kind": "refinery",
+    "name": "Zhejiang Petrochemical (Rongsheng)",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2183,
+    "kind": "port",
+    "name": "Zhoushan",
+    "km": 10.2
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Zhenhai Refinery (Sinopec)",
+   "lon": 121.5494,
+   "lat": 29.8782,
+   "region": 629,
+   "share": {
+    "value": 0.0495,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4066,
+    "kind": "refinery",
+    "name": "Zhenhai Refinery (Sinopec)",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2209,
+    "kind": "port",
+    "name": "Ningbo",
+    "km": 0.6
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Hengli Petrochemical, Changxing Island",
+   "lon": 121.6022,
+   "lat": 38.9122,
+   "region": 246,
+   "share": {
+    "value": 0.0431,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4067,
+    "kind": "refinery",
+    "name": "Hengli Petrochemical, Changxing Island",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2107,
+    "kind": "port",
+    "name": "Dalian",
+    "km": 5.6
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Shenghong Refinery",
+   "lon": 119.2156,
+   "lat": 34.5984,
+   "region": 400,
+   "share": {
+    "value": 0.0345,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4068,
+    "kind": "refinery",
+    "name": "Shenghong Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2210,
+    "kind": "port",
+    "name": "Lianyungang",
+    "km": 26.2
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Huizhou Refinery (CNOOC)",
+   "lon": 114.4152,
+   "lat": 23.1115,
+   "region": 847,
+   "share": {
+    "value": 0.0474,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4069,
+    "kind": "refinery",
+    "name": "Huizhou Refinery (CNOOC)",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Guangdong Petrochemical (PetroChina)",
+   "lon": 116.3658,
+   "lat": 23.5418,
+   "region": 803,
+   "share": {
+    "value": 0.0431,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4070,
+    "kind": "refinery",
+    "name": "Guangdong Petrochemical (PetroChina)",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Yulong Petrochemical",
+   "lon": 121.4408,
+   "lat": 37.4765,
+   "region": 307,
+   "share": {
+    "value": 0.0431,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4071,
+    "kind": "refinery",
+    "name": "Yulong Petrochemical",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2169,
+    "kind": "port",
+    "name": "Yantai",
+    "km": 8.2
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Shanghai Petrochemical, Jinshan",
+   "lon": 121.4581,
+   "lat": 31.2222,
+   "region": 889,
+   "share": {
+    "value": 0.0302,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4072,
+    "kind": "refinery",
+    "name": "Shanghai Petrochemical, Jinshan",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2211,
+    "kind": "port",
+    "name": "Shanghai",
+    "km": 4.0
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Gaoqiao Refinery (Sinopec)",
+   "lon": 121.4581,
+   "lat": 31.2222,
+   "region": 889,
+   "share": {
+    "value": 0.0237,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4073,
+    "kind": "refinery",
+    "name": "Gaoqiao Refinery (Sinopec)",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2211,
+    "kind": "port",
+    "name": "Shanghai",
+    "km": 4.0
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Tianjin Refinery (Sinopec)",
+   "lon": 117.1767,
+   "lat": 39.1422,
+   "region": 270,
+   "share": {
+    "value": 0.0269,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4074,
+    "kind": "refinery",
+    "name": "Tianjin Refinery (Sinopec)",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Yangzi Petrochemical (Sinopec)",
+   "lon": 118.7778,
+   "lat": 32.0617,
+   "region": 509,
+   "share": {
+    "value": 0.0269,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4075,
+    "kind": "refinery",
+    "name": "Yangzi Petrochemical (Sinopec)",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Zhanjiang Dongxing and Zhongke (Sinopec)",
+   "lon": 110.3875,
+   "lat": 21.2339,
+   "region": 872,
+   "share": {
+    "value": 0.0323,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4076,
+    "kind": "refinery",
+    "name": "Zhanjiang Dongxing and Zhongke (Sinopec)",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2226,
+    "kind": "port",
+    "name": "Zhanjiang",
+    "km": 4.0
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Qingdao Refinery (Sinopec)",
+   "lon": 120.3804,
+   "lat": 36.0649,
+   "region": 323,
+   "share": {
+    "value": 0.0215,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4077,
+    "kind": "refinery",
+    "name": "Qingdao Refinery (Sinopec)",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2213,
+    "kind": "port",
+    "name": "Qingdao Gang",
+    "km": 10.8
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Dushanzi Refinery (PetroChina)",
+   "lon": 84.8872,
+   "lat": 45.5847,
+   "region": 50,
+   "share": {
+    "value": 0.0215,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4078,
+    "kind": "refinery",
+    "name": "Dushanzi Refinery (PetroChina)",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Hainan Refinery (Sinopec), Yangpu",
+   "lon": 109.579,
+   "lat": 19.5213,
+   "region": 874,
+   "share": {
+    "value": 0.0215,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4079,
+    "kind": "refinery",
+    "name": "Hainan Refinery (Sinopec), Yangpu",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "CHN",
+   "role": "refinery",
+   "name": "Sichuan Petrochemical, Pengzhou",
+   "lon": 104.0667,
+   "lat": 30.6667,
+   "region": 598,
+   "share": {
+    "value": 0.0215,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4080,
+    "kind": "refinery",
+    "name": "Sichuan Petrochemical, Pengzhou",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "TWN",
+   "role": "refinery",
+   "name": "Dalin Refinery",
+   "lon": 120.3133,
+   "lat": 22.6163,
+   "region": 899,
+   "share": {
+    "value": 0.119,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4055,
+    "kind": "refinery",
+    "name": "Dalin Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2220,
+    "kind": "port",
+    "name": "Kao-Hsiung",
+    "km": 6.5
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "TWN",
+   "role": "refinery",
+   "name": "Mailiao Refinery",
+   "lon": 120.5433,
+   "lat": 23.7094,
+   "region": 913,
+   "share": {
+    "value": 0.643,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4056,
+    "kind": "refinery",
+    "name": "Mailiao Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "TWN",
+   "role": "refinery",
+   "name": "Taoyuan Refinery",
+   "lon": 121.297,
+   "lat": 24.9937,
+   "region": 900,
+   "share": {
+    "value": 0.238,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4057,
+    "kind": "refinery",
+    "name": "Taoyuan Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2217,
+    "kind": "port",
+    "name": "Tan-Shui",
+    "km": 23.5
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Chiba Refinery",
+   "lon": 140.1167,
+   "lat": 35.6,
+   "region": 929,
+   "share": {
+    "value": 0.0605,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4027,
+    "kind": "refinery",
+    "name": "Chiba Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2129,
+    "kind": "port",
+    "name": "Chiba Ko",
+    "km": 4.9
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Yokkaichi Refinery",
+   "lon": 136.6167,
+   "lat": 34.9667,
+   "region": 976,
+   "share": {
+    "value": 0.039,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4028,
+    "kind": "refinery",
+    "name": "Yokkaichi Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2172,
+    "kind": "port",
+    "name": "Yokkaichi",
+    "km": 1.5
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Sakai Refinery",
+   "lon": 135.4665,
+   "lat": 34.5822,
+   "region": 922,
+   "share": {
+    "value": 0.0252,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4029,
+    "kind": "refinery",
+    "name": "Sakai Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2170,
+    "kind": "port",
+    "name": "Sakai-Senboku",
+    "km": 4.7
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Sendai Refinery",
+   "lon": 140.8667,
+   "lat": 38.2667,
+   "region": 937,
+   "share": {
+    "value": 0.0365,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4030,
+    "kind": "refinery",
+    "name": "Sendai Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2241,
+    "kind": "port",
+    "name": "Sendai-Shiogama",
+    "km": 15.6
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Negishi Yokohama Refinery",
+   "lon": 139.65,
+   "lat": 35.4333,
+   "region": 932,
+   "share": {
+    "value": 0.068,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4031,
+    "kind": "refinery",
+    "name": "Negishi Yokohama Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2233,
+    "kind": "port",
+    "name": "Yokohama Ko",
+    "km": 6.3
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Mizushima Refinery",
+   "lon": 133.7667,
+   "lat": 34.5833,
+   "region": 938,
+   "share": {
+    "value": 0.063,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4032,
+    "kind": "refinery",
+    "name": "Mizushima Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2135,
+    "kind": "port",
+    "name": "Mizushima Ko",
+    "km": 9.4
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Marifu Refinery",
+   "lon": 132.22,
+   "lat": 34.163,
+   "region": 946,
+   "share": {
+    "value": 0.032,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4033,
+    "kind": "refinery",
+    "name": "Marifu Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2114,
+    "kind": "port",
+    "name": "Iwakuni Ko",
+    "km": 3.6
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Oita Refinery",
+   "lon": 131.6,
+   "lat": 33.2333,
+   "region": 942,
+   "share": {
+    "value": 0.0403,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4034,
+    "kind": "refinery",
+    "name": "Oita Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2157,
+    "kind": "port",
+    "name": "Saganoseki Ko",
+    "km": 24.9
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Chiba Refinery",
+   "lon": 140.1167,
+   "lat": 35.6,
+   "region": 929,
+   "share": {
+    "value": 0.0441,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4035,
+    "kind": "refinery",
+    "name": "Chiba Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2129,
+    "kind": "port",
+    "name": "Chiba Ko",
+    "km": 4.9
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Wakayama Refinery",
+   "lon": 135.1667,
+   "lat": 34.2333,
+   "region": 934,
+   "share": {
+    "value": 0.0428,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4036,
+    "kind": "refinery",
+    "name": "Wakayama Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2153,
+    "kind": "port",
+    "name": "Wakayama-Shimotsu Ko",
+    "km": 4.8
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Sakai Refinery",
+   "lon": 135.4665,
+   "lat": 34.5822,
+   "region": 922,
+   "share": {
+    "value": 0.0393,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4037,
+    "kind": "refinery",
+    "name": "Sakai Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2170,
+    "kind": "port",
+    "name": "Sakai-Senboku",
+    "km": 4.7
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Nishihara Refinery",
+   "lon": 127.7435,
+   "lat": 26.2535,
+   "region": 975,
+   "share": {
+    "value": 0.0252,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4038,
+    "kind": "refinery",
+    "name": "Nishihara Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2142,
+    "kind": "port",
+    "name": "Naha Ko",
+    "km": 7.3
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Keihin Refinery",
+   "lon": 139.7172,
+   "lat": 35.5206,
+   "region": 932,
+   "share": {
+    "value": 0.0466,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4039,
+    "kind": "refinery",
+    "name": "Keihin Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2232,
+    "kind": "port",
+    "name": "Kawasaki Ko",
+    "km": 5.0
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Showa Yokkaichi Refinery",
+   "lon": 138.5351,
+   "lat": 35.6279,
+   "region": 983,
+   "share": {
+    "value": 0.0529,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4040,
+    "kind": "refinery",
+    "name": "Showa Yokkaichi Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Yamaguchi Refinery",
+   "lon": 131.4667,
+   "lat": 34.1833,
+   "region": 946,
+   "share": {
+    "value": 0.0302,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4041,
+    "kind": "refinery",
+    "name": "Yamaguchi Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Sodegaura Refinery",
+   "lon": 140.0214,
+   "lat": 35.4137,
+   "region": 929,
+   "share": {
+    "value": 0.0484,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4042,
+    "kind": "refinery",
+    "name": "Sodegaura Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2129,
+    "kind": "port",
+    "name": "Chiba Ko",
+    "km": 19.3
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Kashima Refinery",
+   "lon": 140.6447,
+   "lat": 35.9654,
+   "region": 931,
+   "share": {
+    "value": 0.0529,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4043,
+    "kind": "refinery",
+    "name": "Kashima Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2127,
+    "kind": "port",
+    "name": "Kashima Ko",
+    "km": 6.1
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Mizushima Refinery",
+   "lon": 133.7667,
+   "lat": 34.5833,
+   "region": 938,
+   "share": {
+    "value": 0.0517,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4044,
+    "kind": "refinery",
+    "name": "Mizushima Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2135,
+    "kind": "port",
+    "name": "Mizushima Ko",
+    "km": 9.4
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Shikoku Refinery",
+   "lon": 133.0002,
+   "lat": 34.07,
+   "region": 948,
+   "share": {
+    "value": 0.0302,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4045,
+    "kind": "refinery",
+    "name": "Shikoku Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2182,
+    "kind": "port",
+    "name": "Imabari Ko",
+    "km": 1.6
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Ohita Refinery",
+   "lon": 131.6,
+   "lat": 33.2333,
+   "region": 942,
+   "share": {
+    "value": 0.0403,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4046,
+    "kind": "refinery",
+    "name": "Ohita Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2157,
+    "kind": "port",
+    "name": "Saganoseki Ko",
+    "km": 24.9
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Hokkaido Refinery",
+   "lon": 141.6033,
+   "lat": 42.6369,
+   "region": 955,
+   "share": {
+    "value": 0.0353,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4047,
+    "kind": "refinery",
+    "name": "Hokkaido Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2198,
+    "kind": "port",
+    "name": "Tomakomai Ko",
+    "km": 2.5
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Chiba Refinery",
+   "lon": 140.1167,
+   "lat": 35.6,
+   "region": 929,
+   "share": {
+    "value": 0.0554,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4048,
+    "kind": "refinery",
+    "name": "Chiba Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2129,
+    "kind": "port",
+    "name": "Chiba Ko",
+    "km": 4.9
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "JPN",
+   "role": "refinery",
+   "name": "Aichi Refinery",
+   "lon": 137.1667,
+   "lat": 34.95,
+   "region": 977,
+   "share": {
+    "value": 0.0403,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4049,
+    "kind": "refinery",
+    "name": "Aichi Refinery",
+    "km": 0.0
+   },
+   "port": {
+    "index": 2131,
+    "kind": "port",
+    "name": "Gamagori Ko",
+    "km": 15.5
+   }
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "KOR",
+   "role": "refinery",
+   "name": "Ulsan Refinery",
+   "lon": 129.3124,
+   "lat": 35.5392,
+   "region": 989,
+   "share": {
+    "value": 0.273,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4050,
+    "kind": "refinery",
+    "name": "Ulsan Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "KOR",
+   "role": "refinery",
+   "name": "Yeosu Refinery",
+   "lon": 127.6621,
+   "lat": 34.7606,
+   "region": 1001,
+   "share": {
+    "value": 0.237,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4051,
+    "kind": "refinery",
+    "name": "Yeosu Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "KOR",
+   "role": "refinery",
+   "name": "Onsan Refinery",
+   "lon": 129.3124,
+   "lat": 35.5392,
+   "region": 989,
+   "share": {
+    "value": 0.218,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4052,
+    "kind": "refinery",
+    "name": "Onsan Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "KOR",
+   "role": "refinery",
+   "name": "Daesan Refinery",
+   "lon": 126.4522,
+   "lat": 36.7817,
+   "region": 1002,
+   "share": {
+    "value": 0.182,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4053,
+    "kind": "refinery",
+    "name": "Daesan Refinery",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "KOR",
+   "role": "refinery",
+   "name": "SK Incheon Petrochem",
+   "lon": 126.7052,
+   "lat": 37.4565,
+   "region": 1008,
+   "share": {
+    "value": 0.0894,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4054,
+    "kind": "refinery",
+    "name": "SK Incheon Petrochem",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "PRK",
+   "role": "refinery",
+   "name": "Sungri Refinery, Rajin-Sonbong",
+   "lon": 130.2831,
+   "lat": 42.2556,
+   "region": 1012,
+   "share": {
+    "value": 0.571,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4081,
+    "kind": "refinery",
+    "name": "Sungri Refinery, Rajin-Sonbong",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "refinedFuel",
+   "owner": "PRK",
+   "role": "refinery",
+   "name": "Ponghwa Refinery, Paegam",
+   "lon": 124.3981,
+   "lat": 40.1006,
+   "region": 1029,
+   "share": {
+    "value": 0.429,
+    "unit": "share of the nation's flow",
+    "label": "measured",
+    "source": "share of the nation's refinery capacity in sites.json (bpd); crude enters where it is refined"
+   },
+   "site": {
+    "index": 4082,
+    "kind": "refinery",
+    "name": "Ponghwa Refinery, Paegam",
+    "km": 0.0
+   },
+   "port": null
+  },
+  {
+   "good": "crudeOil",
+   "owner": "JPN",
+   "role": "oilReserve",
+   "name": "Tomakomai-Tobu (JOGMEC national oil stockpiling bases (10))",
+   "lon": 141.8,
+   "lat": 42.62,
+   "region": 955,
+   "share": {
+    "value": 0.1,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": {
+    "index": 2198,
+    "kind": "port",
+    "name": "Tomakomai Ko",
+    "km": 13.7
+   }
+  },
+  {
+   "good": "crudeOil",
+   "owner": "JPN",
+   "role": "oilReserve",
+   "name": "Mutsu-Ogawara (JOGMEC national oil stockpiling bases (10))",
+   "lon": 141.37,
+   "lat": 40.93,
+   "region": 964,
+   "share": {
+    "value": 0.1,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "crudeOil",
+   "owner": "JPN",
+   "role": "oilReserve",
+   "name": "Kuji (JOGMEC national oil stockpiling bases (10))",
+   "lon": 141.78,
+   "lat": 40.19,
+   "region": 964,
+   "share": {
+    "value": 0.1,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "crudeOil",
+   "owner": "JPN",
+   "role": "oilReserve",
+   "name": "Akita (JOGMEC national oil stockpiling bases (10))",
+   "lon": 139.85,
+   "lat": 39.88,
+   "region": 967,
+   "share": {
+    "value": 0.1,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "crudeOil",
+   "owner": "JPN",
+   "role": "oilReserve",
+   "name": "Fukui (JOGMEC national oil stockpiling bases (10))",
+   "lon": 136.15,
+   "lat": 36.25,
+   "region": 984,
+   "share": {
+    "value": 0.1,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": {
+    "index": 2195,
+    "kind": "port",
+    "name": "Fukui Ko",
+    "km": 8.7
+   }
+  },
+  {
+   "good": "crudeOil",
+   "owner": "JPN",
+   "role": "oilReserve",
+   "name": "Kikuma (JOGMEC national oil stockpiling bases (10))",
+   "lon": 132.86,
+   "lat": 34.03,
+   "region": 948,
+   "share": {
+    "value": 0.1,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": {
+    "index": 2182,
+    "kind": "port",
+    "name": "Imabari Ko",
+    "km": 15.0
+   }
+  },
+  {
+   "good": "crudeOil",
+   "owner": "JPN",
+   "role": "oilReserve",
+   "name": "Shirashima (JOGMEC national oil stockpiling bases (10))",
+   "lon": 130.81,
+   "lat": 33.98,
+   "region": 946,
+   "share": {
+    "value": 0.1,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": {
+    "index": 2124,
+    "kind": "port",
+    "name": "Muturezima Ko",
+    "km": 5.4
+   }
+  },
+  {
+   "good": "crudeOil",
+   "owner": "JPN",
+   "role": "oilReserve",
+   "name": "Kamigoto (JOGMEC national oil stockpiling bases (10))",
+   "lon": 129.07,
+   "lat": 32.98,
+   "region": 944,
+   "share": {
+    "value": 0.1,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "crudeOil",
+   "owner": "JPN",
+   "role": "oilReserve",
+   "name": "Kushikino (JOGMEC national oil stockpiling bases (10))",
+   "lon": 130.27,
+   "lat": 31.72,
+   "region": 939,
+   "share": {
+    "value": 0.1,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": {
+    "index": 2122,
+    "kind": "port",
+    "name": "Kagoshima Ko",
+    "km": 31.9
+   }
+  },
+  {
+   "good": "crudeOil",
+   "owner": "JPN",
+   "role": "oilReserve",
+   "name": "Shibushi (JOGMEC national oil stockpiling bases (10))",
+   "lon": 131.11,
+   "lat": 31.46,
+   "region": 939,
+   "share": {
+    "value": 0.1,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": {
+    "index": 2173,
+    "kind": "port",
+    "name": "Shibushi Wan",
+    "km": 1.2
+   }
+  },
+  {
+   "good": "crudeOil",
+   "owner": "KOR",
+   "role": "oilReserve",
+   "name": "Ulsan (KNOC stockpiling bases (9))",
+   "lon": 129.38,
+   "lat": 35.47,
+   "region": 989,
+   "share": {
+    "value": 0.111,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "crudeOil",
+   "owner": "KOR",
+   "role": "oilReserve",
+   "name": "Yeosu (KNOC stockpiling bases (9))",
+   "lon": 127.73,
+   "lat": 34.77,
+   "region": 1001,
+   "share": {
+    "value": 0.111,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "crudeOil",
+   "owner": "KOR",
+   "role": "oilReserve",
+   "name": "Geoje (KNOC stockpiling bases (9))",
+   "lon": 128.66,
+   "lat": 34.9,
+   "region": 998,
+   "share": {
+    "value": 0.111,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "crudeOil",
+   "owner": "KOR",
+   "role": "oilReserve",
+   "name": "Pyeongtaek (KNOC stockpiling bases (9))",
+   "lon": 126.83,
+   "lat": 36.98,
+   "region": 992,
+   "share": {
+    "value": 0.111,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "crudeOil",
+   "owner": "KOR",
+   "role": "oilReserve",
+   "name": "Seosan (KNOC stockpiling bases (9))",
+   "lon": 126.37,
+   "lat": 37.0,
+   "region": 1002,
+   "share": {
+    "value": 0.111,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "crudeOil",
+   "owner": "KOR",
+   "role": "oilReserve",
+   "name": "Guri (KNOC stockpiling bases (9))",
+   "lon": 127.14,
+   "lat": 37.6,
+   "region": 992,
+   "share": {
+    "value": 0.111,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "crudeOil",
+   "owner": "KOR",
+   "role": "oilReserve",
+   "name": "Yongin (KNOC stockpiling bases (9))",
+   "lon": 127.18,
+   "lat": 37.24,
+   "region": 992,
+   "share": {
+    "value": 0.111,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "crudeOil",
+   "owner": "KOR",
+   "role": "oilReserve",
+   "name": "Gokseong (KNOC stockpiling bases (9))",
+   "lon": 127.29,
+   "lat": 35.28,
+   "region": 999,
+   "share": {
+    "value": 0.111,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "crudeOil",
+   "owner": "KOR",
+   "role": "oilReserve",
+   "name": "Donghae (KNOC stockpiling bases (9))",
+   "lon": 129.12,
+   "lat": 37.49,
+   "region": 990,
+   "share": {
+    "value": 0.111,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "crudeOil",
+   "owner": "CHN",
+   "role": "oilReserve",
+   "name": "Zhenhai (National petroleum reserve bases (first and second phase))",
+   "lon": 121.72,
+   "lat": 29.95,
+   "region": 629,
+   "share": {
+    "value": 0.1,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": {
+    "index": 2209,
+    "kind": "port",
+    "name": "Ningbo",
+    "km": 18.0
+   }
+  },
+  {
+   "good": "crudeOil",
+   "owner": "CHN",
+   "role": "oilReserve",
+   "name": "Zhoushan (National petroleum reserve bases (first and second phase))",
+   "lon": 122.1,
+   "lat": 30.0,
+   "region": 629,
+   "share": {
+    "value": 0.1,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": {
+    "index": 2183,
+    "kind": "port",
+    "name": "Zhoushan",
+    "km": 0.0
+   }
+  },
+  {
+   "good": "crudeOil",
+   "owner": "CHN",
+   "role": "oilReserve",
+   "name": "Huangdao (National petroleum reserve bases (first and second phase))",
+   "lon": 120.2,
+   "lat": 35.95,
+   "region": 351,
+   "share": {
+    "value": 0.1,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": {
+    "index": 2213,
+    "kind": "port",
+    "name": "Qingdao Gang",
+    "km": 11.0
+   }
+  },
+  {
+   "good": "crudeOil",
+   "owner": "CHN",
+   "role": "oilReserve",
+   "name": "Dalian (National petroleum reserve bases (first and second phase))",
+   "lon": 121.6,
+   "lat": 38.9,
+   "region": 246,
+   "share": {
+    "value": 0.1,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": {
+    "index": 2107,
+    "kind": "port",
+    "name": "Dalian",
+    "km": 6.1
+   }
+  },
+  {
+   "good": "crudeOil",
+   "owner": "CHN",
+   "role": "oilReserve",
+   "name": "Huizhou (National petroleum reserve bases (first and second phase))",
+   "lon": 114.6,
+   "lat": 22.75,
+   "region": 847,
+   "share": {
+    "value": 0.1,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": {
+    "index": 2202,
+    "kind": "port",
+    "name": "Yantian",
+    "km": 38.9
+   }
+  },
+  {
+   "good": "crudeOil",
+   "owner": "CHN",
+   "role": "oilReserve",
+   "name": "Jinzhou (National petroleum reserve bases (first and second phase))",
+   "lon": 121.1,
+   "lat": 40.8,
+   "region": 224,
+   "share": {
+    "value": 0.1,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "crudeOil",
+   "owner": "CHN",
+   "role": "oilReserve",
+   "name": "Tianjin (National petroleum reserve bases (first and second phase))",
+   "lon": 117.7,
+   "lat": 38.9,
+   "region": 270,
+   "share": {
+    "value": 0.1,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": {
+    "index": 2160,
+    "kind": "port",
+    "name": "Tianjin Xin Gang",
+    "km": 13.7
+   }
+  },
+  {
+   "good": "crudeOil",
+   "owner": "CHN",
+   "role": "oilReserve",
+   "name": "Dushanzi (National petroleum reserve bases (first and second phase))",
+   "lon": 84.9,
+   "lat": 44.3,
+   "region": 67,
+   "share": {
+    "value": 0.1,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "crudeOil",
+   "owner": "CHN",
+   "role": "oilReserve",
+   "name": "Lanzhou (National petroleum reserve bases (first and second phase))",
+   "lon": 103.6,
+   "lat": 36.1,
+   "region": 335,
+   "share": {
+    "value": 0.1,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "crudeOil",
+   "owner": "CHN",
+   "role": "oilReserve",
+   "name": "Shanshan (National petroleum reserve bases (first and second phase))",
+   "lon": 90.2,
+   "lat": 42.85,
+   "region": 137,
+   "share": {
+    "value": 0.1,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "equal share of government stocks; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "chips",
+   "owner": "TWN",
+   "role": "fab",
+   "name": "Hsinchu Science Park",
+   "lon": 121.0,
+   "lat": 24.78,
+   "region": 906,
+   "share": {
+    "value": 0.38,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national wafer output; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "chips",
+   "owner": "TWN",
+   "role": "fab",
+   "name": "Southern Taiwan Science Park, Tainan",
+   "lon": 120.27,
+   "lat": 23.11,
+   "region": 902,
+   "share": {
+    "value": 0.35,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national wafer output; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "chips",
+   "owner": "TWN",
+   "role": "fab",
+   "name": "Central Taiwan Science Park, Taichung",
+   "lon": 120.62,
+   "lat": 24.21,
+   "region": 903,
+   "share": {
+    "value": 0.2,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national wafer output; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "chips",
+   "owner": "TWN",
+   "role": "fab",
+   "name": "Kaohsiung (TSMC Fab 22)",
+   "lon": 120.31,
+   "lat": 22.73,
+   "region": 899,
+   "share": {
+    "value": 0.07,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national wafer output; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "chips",
+   "owner": "KOR",
+   "role": "fab",
+   "name": "Pyeongtaek (Samsung)",
+   "lon": 127.05,
+   "lat": 37.02,
+   "region": 992,
+   "share": {
+    "value": 0.3,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national wafer output; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "chips",
+   "owner": "KOR",
+   "role": "fab",
+   "name": "Hwaseong and Giheung (Samsung)",
+   "lon": 127.07,
+   "lat": 37.21,
+   "region": 992,
+   "share": {
+    "value": 0.3,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national wafer output; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "chips",
+   "owner": "KOR",
+   "role": "fab",
+   "name": "Icheon (SK hynix)",
+   "lon": 127.48,
+   "lat": 37.25,
+   "region": 992,
+   "share": {
+    "value": 0.25,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national wafer output; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "chips",
+   "owner": "KOR",
+   "role": "fab",
+   "name": "Cheongju (SK hynix)",
+   "lon": 127.43,
+   "lat": 36.64,
+   "region": 993,
+   "share": {
+    "value": 0.15,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national wafer output; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "chips",
+   "owner": "JPN",
+   "role": "fab",
+   "name": "Yokkaichi (Kioxia)",
+   "lon": 136.58,
+   "lat": 34.94,
+   "region": 976,
+   "share": {
+    "value": 0.4,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national wafer output; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "chips",
+   "owner": "JPN",
+   "role": "fab",
+   "name": "Kitakami (Kioxia)",
+   "lon": 141.11,
+   "lat": 39.29,
+   "region": 927,
+   "share": {
+    "value": 0.2,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national wafer output; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "chips",
+   "owner": "JPN",
+   "role": "fab",
+   "name": "Kumamoto (JASM, Sony)",
+   "lon": 130.84,
+   "lat": 32.88,
+   "region": 941,
+   "share": {
+    "value": 0.25,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national wafer output; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "chips",
+   "owner": "JPN",
+   "role": "fab",
+   "name": "Hiroshima (Micron)",
+   "lon": 132.74,
+   "lat": 34.43,
+   "region": 963,
+   "share": {
+    "value": 0.15,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national wafer output; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "chips",
+   "owner": "CHN",
+   "role": "fab",
+   "name": "Shanghai (SMIC, Hua Hong)",
+   "lon": 121.6,
+   "lat": 31.2,
+   "region": 889,
+   "share": {
+    "value": 0.3,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national wafer output; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "chips",
+   "owner": "CHN",
+   "role": "fab",
+   "name": "Beijing (SMIC)",
+   "lon": 116.54,
+   "lat": 39.79,
+   "region": 253,
+   "share": {
+    "value": 0.15,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national wafer output; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "chips",
+   "owner": "CHN",
+   "role": "fab",
+   "name": "Wuhan (YMTC)",
+   "lon": 114.42,
+   "lat": 30.45,
+   "region": 890,
+   "share": {
+    "value": 0.15,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national wafer output; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "chips",
+   "owner": "CHN",
+   "role": "fab",
+   "name": "Hefei (CXMT)",
+   "lon": 117.22,
+   "lat": 31.82,
+   "region": 892,
+   "share": {
+    "value": 0.1,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national wafer output; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "chips",
+   "owner": "CHN",
+   "role": "fab",
+   "name": "Xi'an (Samsung NAND)",
+   "lon": 108.79,
+   "lat": 34.2,
+   "region": 438,
+   "share": {
+    "value": 0.15,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national wafer output; coordinates recalled to about 10 km"
+   },
+   "site": null
+  },
+  {
+   "good": "chips",
+   "owner": "CHN",
+   "role": "fab",
+   "name": "Wuxi (SK hynix DRAM)",
+   "lon": 120.36,
+   "lat": 31.49,
+   "region": 486,
+   "share": {
+    "value": 0.15,
+    "unit": "share of the nation's flow",
+    "label": "guess",
+    "source": "guessed share of national wafer output; coordinates recalled to about 10 km"
+   },
+   "site": null
+  }
+ ],
+ "munitions": {
+  "types": {
+   "ballisticMissile": {
+    "name": "Conventional ballistic missiles (SRBM to IRBM)",
+    "unitCost": {
+     "value": 1732051,
+     "unit": "US$",
+     "label": "sourced (recalled)",
+     "source": "US FY2024-25 budget books: ATACMS and PrSM about $1.5 million; Chinese and North Korean costs unknown",
+     "low": 1000000.0,
+     "high": 3000000.0
+    }
+   },
+   "cruiseMissile": {
+    "name": "Land-attack cruise missiles",
+    "unitCost": {
+     "value": 1581139,
+     "unit": "US$",
+     "label": "sourced (recalled)",
+     "source": "US FY2024-25 budget books: Tomahawk about $2 million, JASSM-ER about $1.5 million",
+     "low": 1000000.0,
+     "high": 2500000.0
+    }
+   },
+   "antiShipMissile": {
+    "name": "Anti-ship missiles",
+    "unitCost": {
+     "value": 1870829,
+     "unit": "US$",
+     "label": "sourced (recalled)",
+     "source": "US FY2024-25 budget books: LRASM about $3 million, Harpoon about $1.5 million",
+     "low": 1000000.0,
+     "high": 3500000.0
+    }
+   },
+   "samInterceptor": {
+    "name": "Medium and long-range SAM interceptors",
+    "unitCost": {
+     "value": 2121320,
+     "unit": "US$",
+     "label": "sourced (recalled)",
+     "source": "US FY2024-25 budget books: PAC-3 MSE about $4 million, SM-6 about $4.3 million; Chinese HQ-9 unknown",
+     "low": 1000000.0,
+     "high": 4500000.0
+    }
+   },
+   "artilleryShell": {
+    "name": "Artillery shells and rockets (152/155 mm and 122 mm)",
+    "unitCost": {
+     "value": 2828,
+     "unit": "US$",
+     "label": "sourced (recalled)",
+     "source": "US Army 155 mm about $5,000 to $8,000 (2024); Russian and North Korean shells about $1,000 as reported",
+     "low": 1000.0,
+     "high": 8000.0
+    }
+   }
+  },
+  "usInRegionShare": {
+   "value": 0.3,
+   "unit": "share",
+   "label": "guess",
+   "source": "Indo-Pacific Command's share of US stocks; the rest is in the US, Europe and the Middle East",
+   "low": 0.2,
+   "high": 0.4
+  },
+  "nations": {
+   "CHN": {
+    "ballisticMissile": {
+     "stock": {
+      "value": 2449,
+      "unit": "rounds",
+      "label": "sourced (recalled)",
+      "source": "US DoD China Military Power Report 2023-24 tables: about 1,000 SRBMs, 1,000 MRBMs, 500 IRBMs (some IRBMs nuclear)",
+      "low": 2000,
+      "high": 3000
+     },
+     "production": {
+      "value": 424,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "SRBM and MRBM inventories roughly doubled 2021-2023 in the DoD reports",
+      "low": 300,
+      "high": 600
+     }
+    },
+    "cruiseMissile": {
+     "stock": {
+      "value": 866,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "DoD 2023 lists about 300 ground-launched cruise missiles; air-launched CJ-20 and KD-20 not counted there",
+      "low": 500,
+      "high": 1500
+     },
+     "production": {
+      "value": 173,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "no open figure",
+      "low": 100,
+      "high": 300
+     }
+    },
+    "antiShipMissile": {
+     "stock": {
+      "value": 4243,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "YJ-12, YJ-18, YJ-83, YJ-21 across about 370 ships, bombers and coastal brigades; no open count",
+      "low": 3000,
+      "high": 6000
+     },
+     "production": {
+      "value": 490,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "no open figure",
+      "low": 300,
+      "high": 800
+     }
+    },
+    "samInterceptor": {
+     "stock": {
+      "value": 10954,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "about 900 long and medium-range launchers (world.json, IISS 2025) at 4 tubes and 2 to 4 loads each",
+      "low": 8000,
+      "high": 15000
+     },
+     "production": {
+      "value": 1732,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "no open figure",
+      "low": 1000,
+      "high": 3000
+     }
+    },
+    "artilleryShell": {
+     "stock": {
+      "value": 17320508,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "no open figure; the largest arms industry in the region",
+      "low": 10000000.0,
+      "high": 30000000.0
+     },
+     "production": {
+      "value": 3162278,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "no open figure",
+      "low": 2000000.0,
+      "high": 5000000.0
+     }
+    }
+   },
+   "TWN": {
+    "ballisticMissile": {
+     "stock": {
+      "value": 100,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "Tien Chi and Chiang Kung short-range missiles; numbers secret",
+      "low": 50,
+      "high": 200
+     },
+     "production": {
+      "value": 35,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "share of NCSIST's planned 500 a year",
+      "low": 20,
+      "high": 60
+     }
+    },
+    "cruiseMissile": {
+     "stock": {
+      "value": 200,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "Hsiung Feng IIE land-attack and Wan Chien air-launched missiles; numbers secret",
+      "low": 100,
+      "high": 400
+     },
+     "production": {
+      "value": 87,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "NCSIST's 2022 plan to raise output to about 500 missiles a year across all types",
+      "low": 50,
+      "high": 150
+     }
+    },
+    "antiShipMissile": {
+     "stock": {
+      "value": 849,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "Hsiung Feng II and III on ships and trucks plus Harpoon; 400 RGM-84L-4 coastal Harpoons ordered 2020 (DSCA), deliveries 2026-28",
+      "low": 600,
+      "high": 1200
+     },
+     "production": {
+      "value": 173,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "share of NCSIST's planned 500 a year",
+      "low": 100,
+      "high": 300
+     }
+    },
+    "samInterceptor": {
+     "stock": {
+      "value": 1414,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "Patriot PAC-2 and PAC-3 and Tien Kung II and III batteries; numbers secret",
+      "low": 1000,
+      "high": 2000
+     },
+     "production": {
+      "value": 87,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "Tien Kung III production",
+      "low": 50,
+      "high": 150
+     }
+    },
+    "artilleryShell": {
+     "stock": {
+      "value": 1000000,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "no open figure",
+      "low": 500000.0,
+      "high": 2000000.0
+     },
+     "production": {
+      "value": 173205,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "no open figure",
+      "low": 100000.0,
+      "high": 300000.0
+     }
+    }
+   },
+   "JPN": {
+    "ballisticMissile": {
+     "stock": {
+      "value": 25,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "Hyper Velocity Gliding Projectile entering service from 2026",
+      "low": 0,
+      "high": 50
+     },
+     "production": {
+      "value": 25,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "early production",
+      "low": 0,
+      "high": 50
+     }
+    },
+    "cruiseMissile": {
+     "stock": {
+      "value": 200,
+      "unit": "rounds",
+      "label": "sourced (recalled)",
+      "source": "400 Tomahawks bought in 2024 for delivery FY2025-27 (Japan MoD); upgraded Type 12 from FY2025",
+      "low": 100,
+      "high": 400
+     },
+     "production": {
+      "value": 100,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "upgraded Type 12 production",
+      "low": 50,
+      "high": 200
+     }
+    },
+    "antiShipMissile": {
+     "stock": {
+      "value": 707,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "Type 12, Type 90, Type 17 and ASM-3; numbers not published",
+      "low": 500,
+      "high": 1000
+     },
+     "production": {
+      "value": 87,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "no open figure",
+      "low": 50,
+      "high": 150
+     }
+    },
+    "samInterceptor": {
+     "stock": {
+      "value": 1414,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "PAC-3, SM-3, SM-2 and Type 03 Chu-SAM; numbers not published",
+      "low": 1000,
+      "high": 2000
+     },
+     "production": {
+      "value": 173,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "Mitsubishi licensed PAC-3 MSE output rising toward about 60 a year, plus Type 03",
+      "low": 100,
+      "high": 300
+     }
+    },
+    "artilleryShell": {
+     "stock": {
+      "value": 866025,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "no open figure",
+      "low": 500000.0,
+      "high": 1500000.0
+     },
+     "production": {
+      "value": 86603,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "a small industry",
+      "low": 50000.0,
+      "high": 150000.0
+     }
+    }
+   },
+   "KOR": {
+    "ballisticMissile": {
+     "stock": {
+      "value": 1732,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "Hyunmoo-2 series and KTSSM; planners have spoken of thousands",
+      "low": 1000,
+      "high": 3000
+     },
+     "production": {
+      "value": 316,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "no open figure",
+      "low": 200,
+      "high": 500
+     }
+    },
+    "cruiseMissile": {
+     "stock": {
+      "value": 490,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "Hyunmoo-3 series",
+      "low": 300,
+      "high": 800
+     },
+     "production": {
+      "value": 87,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "no open figure",
+      "low": 50,
+      "high": 150
+     }
+    },
+    "antiShipMissile": {
+     "stock": {
+      "value": 707,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "Haeseong and Harpoon",
+      "low": 500,
+      "high": 1000
+     },
+     "production": {
+      "value": 141,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "no open figure",
+      "low": 100,
+      "high": 200
+     }
+    },
+    "samInterceptor": {
+     "stock": {
+      "value": 1414,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "Patriot and Cheongung (KM-SAM)",
+      "low": 1000,
+      "high": 2000
+     },
+     "production": {
+      "value": 283,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "LIG Nex1 Cheongung output plus exports",
+      "low": 200,
+      "high": 400
+     }
+    },
+    "artilleryShell": {
+     "stock": {
+      "value": 3162278,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "large 155 mm stocks lent to the US for Ukraine in 2023 as reported",
+      "low": 2000000.0,
+      "high": 5000000.0
+     },
+     "production": {
+      "value": 707107,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "Poongsan and Hanwha; no open figure",
+      "low": 500000.0,
+      "high": 1000000.0
+     }
+    }
+   },
+   "PRK": {
+    "ballisticMissile": {
+     "stock": {
+      "value": 1095,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "estimates widely reported near 1,000 short and medium-range missiles",
+      "low": 800,
+      "high": 1500
+     },
+     "production": {
+      "value": 100,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "KN-23 and KN-24 supplied to Russia since 2023 suggest dozens to low hundreds a year",
+      "low": 50,
+      "high": 200
+     }
+    },
+    "cruiseMissile": {
+     "stock": {
+      "value": 122,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "Hwasal-1 and -2",
+      "low": 50,
+      "high": 300
+     },
+     "production": {
+      "value": 45,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "no open figure",
+      "low": 20,
+      "high": 100
+     }
+    },
+    "antiShipMissile": {
+     "stock": {
+      "value": 224,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "KN-19 coastal and Kh-35 derivatives",
+      "low": 100,
+      "high": 500
+     },
+     "production": {
+      "value": 40,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "no open figure",
+      "low": 20,
+      "high": 80
+     }
+    },
+    "samInterceptor": {
+     "stock": {
+      "value": 1732,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "S-75, S-125, S-200 (old) and Pongae-5",
+      "low": 1000,
+      "high": 3000
+     },
+     "production": {
+      "value": 100,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "no open figure",
+      "low": 50,
+      "high": 200
+     }
+    },
+    "artilleryShell": {
+     "stock": {
+      "value": 17320508,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "large prewar stocks less shipments to Russia, which South Korean officials put near 10 million rounds by 2025",
+      "low": 10000000.0,
+      "high": 30000000.0
+     },
+     "production": {
+      "value": 2449490,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "no open figure",
+      "low": 1500000.0,
+      "high": 4000000.0
+     }
+    }
+   },
+   "USA": {
+    "ballisticMissile": {
+     "stock": {
+      "value": 1000,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "ATACMS remaining after Ukraine transfers plus early PrSM",
+      "low": 500,
+      "high": 2000
+     },
+     "production": {
+      "value": 200,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "PrSM ramp",
+      "low": 100,
+      "high": 400
+     }
+    },
+    "cruiseMissile": {
+     "stock": {
+      "value": 7348,
+      "unit": "rounds",
+      "label": "sourced (recalled)",
+      "source": "about 4,000 Tomahawks (widely reported) plus several thousand JASSM and JASSM-ER",
+      "low": 6000,
+      "high": 9000
+     },
+     "production": {
+      "value": 849,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "JASSM multiyear buys toward about 1,100 a year plus Tomahawk about 100 to 200",
+      "low": 600,
+      "high": 1200
+     }
+    },
+    "antiShipMissile": {
+     "stock": {
+      "value": 1732,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "LRASM (a few hundred), Harpoon, Maritime Strike Tomahawk; CSIS 2023 wargame ran out of LRASM within a week",
+      "low": 1000,
+      "high": 3000
+     },
+     "production": {
+      "value": 173,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "LRASM about 100 a year",
+      "low": 100,
+      "high": 300
+     }
+    },
+    "samInterceptor": {
+     "stock": {
+      "value": 7071,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "Patriot PAC-3 and GEM-T, SM-2, SM-3, SM-6 and THAAD; several thousand sent to Ukraine and Israel",
+      "low": 5000,
+      "high": 10000
+     },
+     "production": {
+      "value": 980,
+      "unit": "rounds per year",
+      "label": "sourced (recalled)",
+      "source": "Lockheed Martin: about 500 PAC-3 MSE in 2024; SM-6 about 125 to 300 a year; THAAD about 50 to 100",
+      "low": 800,
+      "high": 1200
+     }
+    },
+    "artilleryShell": {
+     "stock": {
+      "value": 1732051,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "over 3 million 155 mm sent to Ukraine by 2025",
+      "low": 1000000.0,
+      "high": 3000000.0
+     },
+     "production": {
+      "value": 458258,
+      "unit": "rounds per year",
+      "label": "sourced (recalled)",
+      "source": "US Army: about 40,000 155 mm a month in 2025, goal 100,000",
+      "low": 350000.0,
+      "high": 600000.0
+     }
+    }
+   },
+   "RUS": {
+    "ballisticMissile": {
+     "stock": {
+      "value": 548,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "Iskander stocks after the war in Ukraine",
+      "low": 300,
+      "high": 1000
+     },
+     "production": {
+      "value": 566,
+      "unit": "rounds per year",
+      "label": "guess",
+      "source": "Western estimates of Iskander output as reported",
+      "low": 400,
+      "high": 800
+     }
+    },
+    "artilleryShell": {
+     "stock": {
+      "value": 8660254,
+      "unit": "rounds",
+      "label": "guess",
+      "source": "drawn down by the war in Ukraine",
+      "low": 5000000.0,
+      "high": 15000000.0
+     },
+     "production": {
+      "value": 3674235,
+      "unit": "rounds per year",
+      "label": "sourced (recalled)",
+      "source": "NATO and Estonian intelligence estimates 2024, including refurbished shells",
+      "low": 3000000.0,
+      "high": 4500000.0
+     }
+    }
+   }
+  }
+ }
+}
