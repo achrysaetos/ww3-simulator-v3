@@ -15,7 +15,7 @@ Dragging an air wing onto an enemy site's icon strikes that site every day, inst
 
 - `site-drag` shows `Strike <site> · means war` beside the pointer while an air wing is over a site of a nation at peace, and `Strike <site>` when already at war. A red ring circles the site. Own and allied sites are not targets; the drop acts on the district.
 - `site-ring` asks `Strike <site> (war with <nation>)` or `Cancel` on a nation at peace. At war the strike starts at once.
-- `site-strike` keeps the strike live (`striking`, with the intent's `site` set) and lowers the site's condition by the damage that gets through air defence, over 1,000 damage for a whole site (guess). The arc and crosshair end on the site.
+- `site-strike` keeps the strike live (`striking`, with the intent's `site` set) and lowers the site's condition by the damage that gets through air defence, over 1,000 damage for a whole site (guess). The raid's mark and, when selected, its arcs sit on the site.
 - `site-panel` adds to the place panel a `Condition` row (exact for your own sites, `about N%` to the nearest 10% for a foreign site in sight, else `unseen`), a line on what it supplies and how that whole stands now, and for your own damaged sites how long repair takes and what it will cost. Clicking `Condition` opens its why-chain, which names the strike order or the repairs.
 - `site-output-why` makes the region panel's `Output` row explain today's output: the limit that bound it, then, whenever the grid is short, a line naming the most damaged power plant or the fuel its plants ran short of, and why that fuel is short.
 - `site-damaged` draws the damage on the map.
