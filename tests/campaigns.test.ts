@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createSim } from '../src/engine/sim';
 import { FORCE, MUNITION, MUNITIONS, SETTING, STANCE, cell, forceCell, munitionKind, seatHolder } from '../src/engine/world';
 import { SCENARIOS } from '../tools/scenario';
+import { seaStateIn } from '../src/engine/season';
 import { raw, sites } from '../tools/data';
 
 function game() {
@@ -23,20 +24,18 @@ function game() {
 }
 
 describe('a war that goes nowhere', () => {
-  it('ends in peace on current lines within a year when no land changes hands (Korea 1951: talks weeks after the front settled)', () => {
-    const { sim, atWar, anyWar, strikeThenWatch, g, s } = game();
+  it('ends in peace on current lines once the front has stood still a season or more (Korea 1951: talks weeks after the front settled)', () => {
+    const { sim, atWar, anyWar, strikeThenWatch } = game();
     strikeThenWatch('KOR', 'Pyongyang');
     expect(atWar('KOR', 'PRK')).toBe(true);
-    let peaceDay = -1, moved = 0;
-    for (let d = 1; d <= 365 && peaceDay < 0; d++) {
-      moved += sim.advance(1)[0].captures.length;
+    let peaceDay = -1, lastMoved = 0;
+    for (let d = 1; d <= 730 && peaceDay < 0; d++) {
+      if (sim.advance(1)[0].captures.length) lastMoved = d;
       if (!anyWar()) peaceDay = d;
     }
-    expect(moved).toBe(0);
-    expect(peaceDay).toBeGreaterThan(30);
-    expect(peaceDay).toBeLessThan(365);
-    expect(g.regions.every((x) => x.kind !== 'land' || s.holder[x.id] === g.homeOwner[x.id])).toBe(true);
-  }, 120_000);
+    expect(peaceDay).toBeGreaterThan(0);
+    expect(peaceDay - lastMoved).toBeGreaterThanOrEqual(90);
+  }, 240_000);
 });
 
 describe('a reserve of guided munitions', () => {
@@ -59,4 +58,31 @@ describe('a reserve of guided munitions', () => {
     const { sim, o } = game();
     expect(sim.order({ owner: o('CHN'), origin: 'will', act: { verb: 'change', setting: SETTING.reserve, value: 1.5 } }).ok).toBe(false);
   });
+});
+
+describe('a nation fighting for land its constitution claims', () => {
+  it('blockades it, and lands only in the crossing window where its ships can lift the odds (China after Taiwan strikes Quanzhou)', () => {
+    const { sim, g, s, o, strikeThenWatch } = game();
+    const chn = o('CHN'), twn = o('TWN');
+    strikeThenWatch('TWN', 'Quanzhou');
+    const shut = (): number => {
+      const lanes = g.lanes.filter((l) => s.holder[l.to] === twn);
+      return lanes.filter((l) => sim.report().laneOpen[l.id] < 0.5).length / lanes.length;
+    };
+    let blockaded = -1, firstLanding = -1, taken = -1;
+    for (let d = 1; d <= 130; d++) {
+      const [rep] = sim.advance(1);
+      if (blockaded < 0 && shut() >= 0.5) blockaded = d;
+      const sail = sim.intents.find((i) => i.owner === chn && i.verb === 'take' && i.issuedDay === s.day - 1 && g.regions[i.path[1]]?.kind === 'sea');
+      if (sail && firstLanding < 0) {
+        firstLanding = d;
+        expect(seaStateIn(g, sail.path[1], s.day - 1).share).toBeGreaterThanOrEqual(0.85);
+      }
+      if (taken < 0 && rep.captures.some((c) => c.to === chn && g.homeOwner[c.region] === twn)) taken = d;
+    }
+    expect(blockaded).toBeGreaterThan(0);
+    expect(blockaded).toBeLessThan(60);
+    expect(firstLanding).toBeGreaterThan(blockaded);
+    expect(taken).toBeGreaterThanOrEqual(firstLanding);
+  }, 120_000);
 });
