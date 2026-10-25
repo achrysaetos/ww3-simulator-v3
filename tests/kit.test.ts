@@ -1,0 +1,199 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { createSim, type Sim } from '../src/engine/sim';
+import type { RawWorld } from '../src/engine/snapshot';
+import { EQUIP, FORCE, KIND, SETTING, SETTINGS, STANCE, cell, equipCell, forceCell, seatHolder, type EquipKind } from '../src/engine/world';
+import { EQUIP_LIST, KIT } from '../src/engine/kit';
+import { why } from '../src/engine/why';
+import { panelHtml } from '../src/ui/panel';
+
+const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
+
+function world() {
+  const sim = createSim(raw, { habits: false });
+  const g = sim.world.geo, s = sim.world.state;
+  // Each test places the kit and arms works it needs, so the real ones are cleared first.
+  for (const r of g.regions) {
+    s.amount[cell(r.id, KIND.arms)] = 0;
+    for (let o = 0; o < g.owners.length; o++) for (const e of EQUIP_LIST) s.amount[equipCell(g, r.id, o, e)] = 0;
+  }
+  const iso = (code: string) => g.owners.findIndex((o) => o.iso === code);
+  const id = (name: string) => g.regions.find((r) => r.name === name)!.id;
+  const kit = (r: number, o: number, e: EquipKind) => s.amount[equipCell(g, r, o, e)];
+  const setKit = (r: number, o: number, e: EquipKind, n: number) => { s.amount[equipCell(g, r, o, e)] = n; };
+  return { sim, g, s, iso, id, kit, setKit, chn: iso('CHN'), twn: iso('TWN') };
+}
+
+const war = (sim: Sim, a: number, b: number) => {
+  const O = sim.world.geo.owners.length;
+  sim.world.state.stance[a * O + b] = sim.world.state.stance[b * O + a] = STANCE.war;
+};
+
+describe('equipment', () => {
+  it('moves with its troops, in the same share', () => {
+    const { sim, g, id, kit, setKit, twn } = world();
+    const from = id('Taipei'), to = id('New Taipei');
+    expect(g.adjStart[from + 1] > g.adjStart[from]).toBe(true);
+    setKit(from, twn, EQUIP.armour, 200);
+    setKit(from, twn, EQUIP.artillery, 80);
+    const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'move', from, to, share: 0.5, arm: 'army' } });
+    expect(res.ok).toBe(true);
+    sim.advance(10);
+    expect(res.ok && res.intent?.status).toBe('arrived');
+    expect(kit(to, twn, EQUIP.armour)).toBeCloseTo(100, 6);
+    expect(kit(from, twn, EQUIP.armour)).toBeCloseTo(100, 6);
+    expect(kit(to, twn, EQUIP.artillery)).toBeCloseTo(40, 6);
+  }, 30_000);
+
+  it('travels with a take and fights where it arrives', () => {
+    const { sim, g, s, id, kit, setKit, chn, twn } = world();
+    const from = id('Changhua'), to = id('Taichung');
+    war(sim, chn, twn);
+    for (let o = 0; o < g.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(g, to, o, f)] = 0;
+    s.amount[forceCell(g, to, chn, FORCE.troops)] = 1_000;
+    s.holder[to] = chn;
+    setKit(from, twn, EQUIP.armour, 300);
+    const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'take', from, to, share: 1, arm: 'army' } });
+    expect(res.ok).toBe(true);
+    sim.advance(20);
+    expect(s.holder[to]).toBe(twn);
+    expect(kit(from, twn, EQUIP.armour)).toBe(0);
+    expect(kit(to, twn, EQUIP.armour)).toBeGreaterThan(200);
+    expect(kit(to, twn, EQUIP.armour)).toBeLessThanOrEqual(300);
+  }, 30_000);
+});
+
+describe('a battle', () => {
+  /** One day of CHN attacking TWN in a region with equal troops on each side, and the kit given to each. */
+  function fight(region: string, attackKit: [EquipKind, number][], defendKit: [EquipKind, number][]) {
+    const w = world(), { sim, g, s, chn, twn, setKit } = w, O = g.owners.length, r = w.id(region);
+    war(sim, chn, twn);
+    for (let o = 0; o < O; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(g, r, o, f)] = 0;
+    s.amount[forceCell(g, r, chn, FORCE.troops)] = 5_000;
+    s.amount[forceCell(g, r, twn, FORCE.troops)] = 5_000;
+    s.readiness[r * O + chn] = s.readiness[r * O + twn] = 1;
+    for (const [e, n] of attackKit) setKit(r, chn, e, n);
+    for (const [e, n] of defendKit) setKit(r, twn, e, n);
+    sim.advance(1);
+    const left = (o: number) => s.amount[forceCell(g, r, o, FORCE.troops)];
+    return { attackerLost: 5_000 - left(chn), defenderLost: 5_000 - left(twn), attackerKit: (e: EquipKind) => w.kit(r, chn, e) };
+  }
+
+  it('goes worse for an attacker facing dug-in guns than the same number of tanks', () => {
+    const guns = fight('Douliou', [], [[EQUIP.artillery, 60]]);
+    const tanks = fight('Douliou', [], [[EQUIP.armour, 60]]);
+    const bare = fight('Douliou', [], []);
+    expect(tanks.attackerLost).toBeGreaterThan(1.2 * bare.attackerLost);
+    expect(guns.attackerLost).toBeGreaterThan(1.4 * tanks.attackerLost);
+  });
+
+  it('lets tanks carry an attack in open country more than in a city', () => {
+    const gain = (region: string) => fight(region, [[EQUIP.armour, 60]], []).defenderLost / fight(region, [], []).defenderLost;
+    expect(gain('Douliou')).toBeGreaterThan(1.3);
+    expect(gain('Taipei')).toBeLessThan(gain('Douliou') - 0.1);
+  });
+
+  it('destroys kit with its formation, tanks more slowly than the men around them', () => {
+    const res = fight('Douliou', [[EQUIP.armour, 60]], [[EQUIP.artillery, 60]]);
+    const tanksLost = 1 - res.attackerKit(EQUIP.armour) / 60;
+    expect(res.attackerLost).toBeGreaterThan(0);
+    expect(tanksLost).toBeGreaterThan(0);
+    expect(tanksLost).toBeLessThan(res.attackerLost / 5_000);
+  });
+});
+
+describe('an air strike', () => {
+  /** Days of CHN striking an empty Taichung from Quanzhou, with this much TWN air defence there. */
+  function strike(airDefence: number, days: number) {
+    const w = world(), { sim, g, s, chn, twn, id, setKit } = w, target = id('Taichung'), base = id('Quanzhou');
+    for (let o = 0; o < g.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(g, target, o, f)] = 0;
+    setKit(target, twn, EQUIP.airDefence, airDefence);
+    s.amount[cell(target, KIND.arms)] = 1e6;
+    const cap0 = s.amount[cell(target, KIND.capacity)], planes0 = s.amount[forceCell(g, base, chn, FORCE.planes)];
+    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', from: base, to: target } }).ok).toBe(true);
+    sim.advance(days);
+    return {
+      capacityLost: 1 - s.amount[cell(target, KIND.capacity)] / cap0,
+      armsLost: 1 - s.amount[cell(target, KIND.arms)] / 1e6,
+      planesLost: planes0 - s.amount[forceCell(g, base, chn, FORCE.planes)],
+    };
+  }
+
+  it('does less damage and loses more planes against air defence', () => {
+    const open = strike(0, 5), defended = strike(100, 5);
+    expect(defended.capacityLost).toBeLessThan(0.8 * open.capacityLost);
+    expect(defended.planesLost).toBeGreaterThan(open.planesLost + 100);
+  }, 30_000);
+
+  it('wrecks arms works in the same proportion as the rest of the place', () => {
+    const one = strike(0, 1);
+    expect(one.capacityLost).toBeGreaterThan(0.01);
+    expect(one.armsLost).toBeCloseTo(one.capacityLost, 3);
+  }, 30_000);
+});
+
+describe('arms works', () => {
+  /** CHN with US$50M a day of arms works in Shanghai, at this multiple of its peacetime budget for ten days. */
+  function produce(budget: number) {
+    const w = world(), { sim, g, s, chn, id } = w;
+    s.amount[cell(id('Shanghai'), KIND.arms)] = 5e7;
+    s.amount[cell(seatHolder(g, chn), KIND.reservists)] = 0;
+    s.setting[chn * SETTINGS + SETTING.militaryBudget] *= budget;
+    sim.advance(10);
+    let value = 0;
+    for (const r of g.regions) for (const e of EQUIP_LIST) value += s.amount[equipCell(g, r.id, chn, e)] * KIT[e].cost.value;
+    const armour = g.regions.find((r) => s.amount[equipCell(g, r.id, chn, EQUIP.armour)] > 0)?.id ?? -1;
+    return { value, armour, why: armour >= 0 ? why(sim.world, sim.params, sim.causes, sim.report(), sim.intents, equipCell(g, armour, chn, EQUIP.armour)) : [] };
+  }
+
+  it('turn a war budget into equipment, no faster than the works can make it', () => {
+    const war = produce(3);
+    expect(war.value).toBeGreaterThan(0.9 * 10 * 5e7);
+    expect(war.value).toBeLessThanOrEqual(10 * 5e7 * 1.0001);
+  }, 30_000);
+
+  it('make nothing at the peacetime budget', () => {
+    expect(produce(1).value).toBe(0);
+  }, 30_000);
+
+  it('are named in the why-chain of new equipment', () => {
+    const text = produce(3).why.map((st) => st.text).join(' ');
+    expect(text).toMatch(/making equipment/);
+    expect(text).toMatch(/arms works are making all the equipment they can/);
+  }, 30_000);
+});
+
+describe('the region panel', () => {
+  it('lists the player\'s own equipment under its forces, and nobody else\'s', () => {
+    const { sim, g, s, id, setKit, chn, twn } = world();
+    const r = id('Taichung');
+    s.amount[forceCell(g, r, chn, FORCE.troops)] = 1_000;
+    setKit(r, twn, EQUIP.armour, 120);
+    setKit(r, twn, EQUIP.airDefence, 6);
+    setKit(r, chn, EQUIP.artillery, 40);
+    const seen = new Uint8Array(g.regions.length).fill(255);
+    sim.player = twn;
+    const own = panelHtml(sim, seen, r, -1);
+    expect(own).toContain('<span>Equipment</span><span class="">120 armour, 6 air defence</span>');
+    expect(own).not.toContain('artillery');
+    sim.player = g.owners.findIndex((o) => o.iso === 'JPN');
+    expect(panelHtml(sim, seen, r, -1)).not.toContain('Equipment');
+  });
+});
+
+describe('supply', () => {
+  /** A TWN force fighting deep in China, out of reach of friendly ground, with this many tanks. */
+  function cutOff(tanks: number) {
+    const w = world(), { sim, g, s, chn, twn, id, setKit } = w, O = g.owners.length, r = id('Changsha');
+    war(sim, chn, twn);
+    s.amount[forceCell(g, r, twn, FORCE.troops)] = 5_000;
+    setKit(r, twn, EQUIP.armour, tanks);
+    return sim.advance(1)[0].supplied[r * O + twn];
+  }
+
+  it('runs a cut-off armoured force dry before the same troops on foot', () => {
+    const foot = cutOff(0), armoured = cutOff(200);
+    expect(foot).toBeCloseTo(world().sim.params.forage, 6);
+    expect(armoured).toBeLessThan(foot - 0.05);
+  }, 30_000);
+});

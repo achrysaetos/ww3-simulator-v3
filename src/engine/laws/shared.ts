@@ -1,5 +1,6 @@
 import { type Params } from '../rules';
-import { KIND, SETTINGS, STANCE, cell, forceCell, peopleIn, type Geography, type State } from '../world';
+import { KIND, SETTINGS, STANCE, cell, equipCell, forceCell, peopleIn, type Geography, type State } from '../world';
+import { EQUIP_LIST, KIT } from '../kit';
 
 export const people = peopleIn;
 export const moodPer = (s: State, r: number) => {
@@ -24,14 +25,42 @@ export function forceTotal(g: Geography, s: State, r: number, o: number) {
 }
 
 /**
- * Fighting strength one owner can bring to bear in a region. Only so many can fight at once: the
- * front across a region is about as wide as the region, and forces beyond what it holds wait their
- * turn, so a bigger stack fights longer, not harder.
+ * Fighting strength one owner can bring to bear in a region, attacking or defending its own side's
+ * ground. Only so many can fight at once: the front across a region is about as wide as the region,
+ * and forces beyond what it holds wait their turn, so a bigger stack fights longer, not harder. On
+ * land the troops fight with their kit, each weighed by the ground: defending infantry gains in
+ * mountains and cities, armour loses in both, and a defender's artillery fires on ground it knows.
+ * Kit fights only as far as the troops there can man it, and is fielded in the same share as they are.
  */
-export function strengthOf(g: Geography, s: State, P: Params, r: number, o: number): number {
+export function strengthOf(g: Geography, s: State, P: Params, r: number, o: number, defending = false): number {
   const c = forceCell(g, r, o, 0);
   const raw = fightingWeight(g, P, r, s.amount[c], s.amount[c + 1], s.amount[c + 2]);
-  return Math.min(raw, P.frontDensity * frontKm(g, r)) * g.quality[o] * s.readiness[r * g.owners.length + o];
+  if (raw <= 0) return 0;
+  const front = Math.min(raw, P.frontDensity * frontKm(g, r));
+  const morale = g.quality[o] * s.readiness[r * g.owners.length + o];
+  if (g.regions[r].kind === 'sea') return front * morale;
+  const rugged = g.regions[r].rugged;
+  const k0 = equipCell(g, r, o, 0);
+  const hasKit = s.amount[k0] > 0 || s.amount[k0 + 1] > 0 || s.amount[k0 + 2] > 0;
+  if (!hasKit && !defending) return front * morale;
+  const urban = urbanFactor(g, P, r);
+  let crews = 0, kit = 0;
+  for (const e of EQUIP_LIST) {
+    const n = s.amount[k0 + e];
+    if (n <= 0) continue;
+    const K = KIT[e];
+    crews += n * K.crew.value;
+    kit += n * K.firepower.value * (1 + (K.mountains.value - 1) * rugged) * urban ** K.urban.value * (defending ? K.defend.value : 1);
+  }
+  const manned = crews > raw ? raw / crews : 1;
+  const troops = defending ? front * P.defenderBonus * urban * (1 + P.ruggedDefence * rugged) : front;
+  return (troops + (front / raw) * manned * kit) * morale;
+}
+
+/** How much a region's buildings favour a defender street by street: 1 in open country, more in a dense city. */
+export function urbanFactor(g: Geography, P: Params, r: number): number {
+  const density = g.regions[r].people0 / Math.max(g.regions[r].areaKm2, 1);
+  return 1 + P.urbanBonus * Math.max(0, Math.log10(density / P.urbanDensity));
 }
 
 /**

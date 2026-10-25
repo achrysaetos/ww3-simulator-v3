@@ -100,6 +100,9 @@ export function why(w: World, P: Params, causes: Causes, report: DayReport, inte
       case LIMIT.reserves:
         steps.push({ text: `${g.owners[lim.index].name} is calling up its reservists as fast as they can report.` });
         break;
+      case LIMIT.arms:
+        steps.push({ text: `${g.owners[lim.index].name}'s arms works are making all the equipment they can.` });
+        break;
       case LIMIT.army:
         steps.push({ text: `Forces of ${g.owners[lim.index].name} draw their food and fuel from here.` });
         break;

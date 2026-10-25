@@ -4,7 +4,8 @@ import { createSim, type Sim } from '../src/engine/sim';
 import { declareWar, findPath, findSafePath } from '../src/engine/orders';
 import type { RawWorld } from '../src/engine/snapshot';
 import { reservistsLeft } from '../src/engine/laws/convert';
-import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, forceCell, gdp0, moodOf, seatHolder, peopleIn } from '../src/engine/world';
+import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, equipCell, forceCell, gdp0, moodOf, seatHolder, peopleIn } from '../src/engine/world';
+import { EQUIP_LIST } from '../src/engine/kit';
 
 const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 
@@ -56,7 +57,10 @@ describe('an air strike', () => {
   it('destroys capacity where no forces stand, every day, until told otherwise', () => {
     const { sim, chn, id } = china();
     const target = id('Taichung'), g = sim.world.geo, s = sim.world.state;
-    for (let o = 0; o < g.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(g, target, o, f)] = 0;
+    for (let o = 0; o < g.owners.length; o++) {
+      for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(g, target, o, f)] = 0;
+      for (const e of EQUIP_LIST) s.amount[equipCell(g, target, o, e)] = 0;
+    }
     const cap0 = s.amount[cell(target, KIND.capacity)];
     expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', from: id('Quanzhou'), to: target } }).ok).toBe(true);
     sim.advance(10);
@@ -140,6 +144,7 @@ describe('people under fire', () => {
     // A landed force as strong as the defenders, so the region stays fought over.
     declareWar(s, gg.owners.length, chn, twn);
     s.amount[forceCell(gg, r, chn, FORCE.troops)] = 3 * s.amount[forceCell(gg, r, twn, FORCE.troops)];
+    for (const e of EQUIP_LIST) s.amount[equipCell(gg, r, chn, e)] = 3 * s.amount[equipCell(gg, r, twn, e)];
     sim.advance(120);
     const left = peopleIn(s, r) / gg.regions[r].people0;
     expect(left).toBeLessThan(0.9);

@@ -380,7 +380,7 @@ const PERSONAS: Record<string, Persona> = {
 };
 
 function main() {
-  const pick = process.argv[2];
+  const pick = process.argv.slice(2).find((a) => !a.startsWith('--'));
   let failed = 0, total = 0;
   for (const [name, p] of Object.entries(PERSONAS)) {
     if (pick && name !== pick) continue;

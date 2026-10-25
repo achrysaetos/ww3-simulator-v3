@@ -1,5 +1,6 @@
 import { type Params } from '../rules';
-import { COHORTS, FORCE, FORCE_KINDS, KIND, cell, forceCell, type Geography, type State} from '../world';
+import { COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, cell, equipCell, forceCell, type Geography, type State } from '../world';
+import { EQUIP_LIST, KIT } from '../kit';
 import type { Intent } from '../orders';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
@@ -103,6 +104,14 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
       rx.term(forceCell(g, here, it.owner, f as 0 | 1 | 2), -amount);
       rx.term(forceCell(g, next, taker, f as 0 | 1 | 2), amount);
     }
+    // Kit rides with its troops, through the same roads and on the same ships, and lands with them.
+    for (const e of EQUIP_LIST) {
+      const amount = it.carry[FORCE.troops] > 0 ? Math.min(it.kit[e], s.amount[equipCell(g, here, it.owner, e)]) * liftShare : 0;
+      it.kit[e] = amount;
+      if (amount <= 0) continue;
+      rx.term(equipCell(g, here, it.owner, e), -amount);
+      rx.term(equipCell(g, next, taker, e), amount);
+    }
     // Readiness travels with the force: merge by weight at arrival.
     const rFrom = here * O + it.owner, rTo = next * O + taker;
     const wTo = forceTotal(g, s, next, taker);
@@ -135,11 +144,9 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
     let fighting = false;
     for (let a = 0; a < O && !fighting; a++) for (let b = a + 1; b < O; b++) if (str[a] > 0 && str[b] > 0 && atWar(s, O, a, b)) { fighting = true; break; }
     if (!fighting) continue;
+    // Defenders of their own ground fight at an advantage, more so in a dense city or in mountains.
     const holder = s.holder[r];
-    // Defenders of their own ground fight at an advantage, and more so in a dense city, street by street.
-    const density = g.regions[r].people0 / Math.max(g.regions[r].areaKm2, 1);
-    const urban = 1 + P.urbanBonus * Math.max(0, Math.log10(density / P.urbanDensity));
-    if (holder >= 0) for (let o = 0; o < O; o++) if (str[o] > 0 && friendly(s, O, o, holder)) str[o] *= P.defenderBonus * urban;
+    if (holder >= 0) for (let o = 0; o < O; o++) if (str[o] > 0 && friendly(s, O, o, holder)) str[o] = strengthOf(g, s, P, r, o, true);
     const sides: number[] = [];
     let losses = 0;
     for (let o = 0; o < O; o++) {
@@ -164,6 +171,13 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
           rx.term(c, -s.amount[c]);
           if (to >= 0) rx.term(forceCell(g, to, o, f as 0 | 1 | 2), (1 - P.retreatLoss) * s.amount[c]);
         }
+        // Kit falls back with its crews and is abandoned at the same rate; a surrender gives it all up.
+        for (const e of EQUIP_LIST) {
+          const c = equipCell(g, r, o, e);
+          if (s.amount[c] <= 0) continue;
+          rx.term(c, -s.amount[c]);
+          if (to >= 0) rx.term(equipCell(g, to, o, e), (1 - P.retreatLoss) * s.amount[c]);
+        }
         losses += to < 0 ? total : P.retreatLoss * total;
         continue;
       }
@@ -176,6 +190,11 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
         const c = forceCell(g, r, o, f as 0 | 1 | 2);
         if (s.amount[c] > 0) rx.term(c, -s.amount[c] / total);
       }
+      // Kit is destroyed with its formation, less where it is well protected, and all of it once nobody is left to man it.
+      for (const e of EQUIP_LIST) {
+        const c = equipCell(g, r, o, e);
+        if (s.amount[c] > 0) rx.term(c, (-s.amount[c] * (loss >= total ? 1 : 1 - KIT[e].protection.value)) / total);
+      }
     }
     report.battles.push({ region: r, sides, losses });
   }
@@ -184,9 +203,10 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
 /**
  * Air wings strike a target from their base each day. On enemy land part of the damage falls on
  * the enemy forces there and the rest on the place itself: its output capacity, its energy stocks,
- * and the people killed as it is wrecked. Where no enemy forces stand, all of it falls on the place;
- * on friendly ground, all of it on the enemy forces. Enemy planes in and next to the target defend,
- * and the attacker loses a share of the smaller air force. The day's report says whether a strike
+ * its arms industry and the people killed as it is wrecked. Where no enemy forces stand, all of it
+ * falls on the place; on friendly ground, all of it on the enemy forces and their kit. Enemy planes
+ * and air defence in and next to the target defend: they cut the damage and the attacker loses a
+ * share of the smaller air force. The day's report says whether a strike
  * hit anything.
  */
 export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[], report: DayReport, rx: Reactions) {
@@ -207,7 +227,7 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
     const defendFrom = (r: number, w: number) => {
       for (let b = 0; b < O; b++) {
         if (!atWar(s, O, o, b)) continue;
-        const d = w * s.amount[forceCell(g, r, b, FORCE.planes)] * g.quality[b];
+        const d = w * (s.amount[forceCell(g, r, b, FORCE.planes)] + s.amount[equipCell(g, r, b, EQUIP.airDefence)] * KIT[EQUIP.airDefence].airCover.value) * g.quality[b];
         defence += d;
         if (d > most) { most = d; defender = b; }
       }
@@ -230,6 +250,10 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
           const c = forceCell(g, target, b, f as 0 | 1 | 2);
           if (s.amount[c] > 0) rx.term(c, -s.amount[c] / enemies);
         }
+        for (const e of EQUIP_LIST) {
+          const c = equipCell(g, target, b, e);
+          if (s.amount[c] > 0) rx.term(c, (-s.amount[c] * (1 - KIT[e].protection.value)) / enemies);
+        }
       }
     }
     if (enemyLand && onForces < 1) {
@@ -239,6 +263,9 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
         hit = true;
         rx.begin(LAW.strike, target, lost, why);
         rx.term(cell(target, KIND.capacity), -exposed);
+        // Arms works are wrecked in the same proportion as the rest of the place's capacity.
+        const cap = s.amount[cell(target, KIND.capacity)];
+        rx.term(cell(target, KIND.arms), (-s.amount[cell(target, KIND.arms)] * exposed) / cap);
         rx.term(cell(target, KIND.energy), -s.amount[cell(target, KIND.energy)]);
         // The dead are counted against the share of the whole place wrecked, so rebuilt ground bombed again kills again.
         const wrecked = exposed / Math.max(g.regions[target].output0, 1);

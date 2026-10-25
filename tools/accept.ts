@@ -20,9 +20,10 @@ import { LAW, LAW_NAMES, LIMIT, unpackLimit } from '../src/engine/reactions';
 import { why } from '../src/engine/why';
 import { distanceKm } from '../src/engine/laws/shared';
 import {
-  COHORTS, FORCE, FORCE_KINDS, KIND, KINDS, SETTING, SETTINGS, STANCE, cell, cellCount, cloneState, equipBase, fingerprint, forceBase, forceCell, gdp0, peopleIn,
-  seatHolder, type Geography, type World,
+  COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, KINDS, SETTING, SETTINGS, STANCE, cell, cellCount, cloneState, equipBase, equipCell, fingerprint, forceBase, forceCell, gdp0, peopleIn,
+  seatHolder, type EquipKind, type Geography, type World,
 } from '../src/engine/world';
+import { EQUIP_LIST, KIT } from '../src/engine/kit';
 
 const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 const LAWS = LAW_NAMES.length;
@@ -95,10 +96,16 @@ const read = {
   money(w: World, o: number): number { return w.state.amount[cell(seatHolder(w.geo, o), KIND.money)]; },
   capacity(w: World, r: number): number { return w.state.amount[cell(r, KIND.capacity)]; },
   people(w: World, r: number): number { return peopleIn(w.state, r); },
-  /** Equipment of one kind in a formation. Null until forces carry equipment. */
-  equipment(_w: World, _r: number, _o: number, _kind: 'armour' | 'artillery' | 'air defence'): number | null { return null; },
-  /** How rugged a region's ground is. Null until terrain is modelled beyond population density. */
-  ruggedness(_g: Geography, _r: number): number | null { return null; },
+  /** Equipment of one kind in a formation. */
+  equipment(w: World, r: number, o: number, kind: EquipKind): number { return w.state.amount[equipCell(w.geo, r, o, kind)]; },
+  /** Value of all of a nation's equipment, at its cost new. */
+  kitValue(w: World, o: number): number {
+    let v = 0;
+    for (const r of w.geo.regions) for (const e of EQUIP_LIST) v += w.state.amount[equipCell(w.geo, r.id, o, e)] * KIT[e].cost.value;
+    return v;
+  },
+  /** How rugged a region's ground is, 0 flat to 1 high mountains. */
+  ruggedness(g: Geography, r: number): number { return g.regions[r].rugged; },
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -412,6 +419,28 @@ function laneZone(run: Run, o: number) {
   return { zone: zones[0], onAny };
 }
 
+/** One day of 20k Chinese troops attacking 20k Taiwanese at full readiness in a region, with the kit given to each. */
+function duel(region: string, attackKit: [EquipKind, number][], defendKit: [EquipKind, number][]) {
+  const run = new Run(null, false), g = run.g, s = run.s, O = g.owners.length, chn = run.o('CHN'), twn = run.o('TWN'), r = run.r(region);
+  declareWar(s, O, chn, twn);
+  for (let o = 0; o < O; o++) {
+    for (let f = 0; f < FORCE_KINDS; f++) s.amount[forceCell(g, r, o, f as 0 | 1 | 2)] = 0;
+    for (const e of EQUIP_LIST) s.amount[equipCell(g, r, o, e)] = 0;
+  }
+  s.holder[r] = twn;
+  s.amount[forceCell(g, r, chn, FORCE.troops)] = s.amount[forceCell(g, r, twn, FORCE.troops)] = 20_000;
+  s.readiness[r * O + chn] = s.readiness[r * O + twn] = 1;
+  for (const [e, n] of attackKit) s.amount[equipCell(g, r, chn, e)] = n;
+  for (const [e, n] of defendKit) s.amount[equipCell(g, r, twn, e)] = n;
+  const kit0 = attackKit.reduce((a, [, n]) => a + n, 0);
+  run.step(1);
+  const kitLeft = attackKit.reduce((a, [e]) => a + read.equipment(run.w, r, chn, e), 0);
+  return {
+    attackerLost: 20_000 - read.force(run.w, r, chn, FORCE.troops), defenderLost: 20_000 - read.force(run.w, r, twn, FORCE.troops),
+    kitLost: kit0 > 0 ? 1 - kitLeft / kit0 : 0,
+  };
+}
+
 /** War with no fighting: the war is declared as setup, with no order sent that could fight it. */
 function declareWarFromAfar(run: Run, attacker: number, target: number) {
   declareWar(run.s, run.g.owners.length, attacker, run.s.holder[target]);
@@ -550,22 +579,43 @@ export const SCENARIOS: Record<string, Scenario> = {
   // 3. Meaningful military equipment ----------------------------------------------------------
   equipment: {
     criterion: 3,
-    plan: 'An armoured formation and a light infantry formation of the same size meet the same enemy',
+    plan: 'In Douliou (flat farmland), 20k Chinese troops attack 20k Taiwanese, once as an armoured division (300 tanks) and once on foot; South Korea at three times its budget for 60 days, with and without its arms works; China strikes Taichung for 10 days into Taiwan\'s real air defence and with it removed',
     play() {
-      const run = new Run(null), seoul = run.r('Seoul'), kor = run.o('KOR');
-      const armour = read.equipment(run.w, seoul, kor, 'armour');
-      const facts = ['Today a formation is three headcounts (troops, ships, planes) and one quality number per nation'];
-      if (armour === null) {
-        return {
-          facts,
-          bands: [
-            notBuilt('Two differently equipped formations of the same size fight differently, for reasons the equipment explains', 'forces carry no equipment kinds (armour, artillery, air defence)'),
-            notBuilt('Equipment is made in factories from real inputs, and lost equipment must be replaced from them', 'no equipment and no arms production'),
-            notBuilt('Air defence changes how much an air strike costs the attacker', 'air defence is planes defending; there is no ground-based air defence'),
-          ],
-        };
-      }
-      return { facts, bands: [band('Equipment is modelled: update this scenario to fight two formations', false, 'scenario not yet written for equipment')] };
+      const tanks = duel('Douliou', [[EQUIP.armour, 300]], []), foot = duel('Douliou', [], []);
+      const make = (wrecked: boolean) => {
+        const run = new Run(null, false), kor = run.o('KOR');
+        if (wrecked) for (const r of run.g.regions) if (run.s.holder[r.id] === kor) run.s.amount[cell(r.id, KIND.arms)] = 0;
+        run.s.amount[cell(seatHolder(run.g, kor), KIND.reservists)] = 0;
+        run.s.setting[kor * SETTINGS + SETTING.militaryBudget] *= 3;
+        const v0 = read.kitValue(run.w, kor);
+        run.step(60);
+        return read.kitValue(run.w, kor) - v0;
+      };
+      const works = make(false), noWorks = make(true);
+      const raid = (defended: boolean) => {
+        const run = new Run(null, false), chn = run.o('CHN'), twn = run.o('TWN'), target = run.r('Taichung'), base = run.r('Quanzhou');
+        if (!defended) for (const r of run.g.regions) run.s.amount[equipCell(run.g, r.id, twn, EQUIP.airDefence)] = 0;
+        const cap0 = read.capacity(run.w, target), planes0 = read.force(run.w, base, chn, FORCE.planes);
+        run.order({ verb: 'strike', from: base, to: target }, chn);
+        run.step(10);
+        return { capLost: 1 - read.capacity(run.w, target) / cap0, planesLost: planes0 - read.force(run.w, base, chn, FORCE.planes), sams: read.equipment(run.w, target, twn, EQUIP.airDefence) };
+      };
+      const open = raid(false), defended = raid(true);
+      const killRatio = (x: typeof tanks) => x.defenderLost / Math.max(x.attackerLost, 1);
+      return {
+        facts: [
+          `with 300 tanks: attacker lost ${k(tanks.attackerLost)}, defender ${k(tanks.defenderLost)}, ${pct(tanks.kitLost)} of the tanks lost; on foot: attacker lost ${k(foot.attackerLost)}, defender ${k(foot.defenderLost)}`,
+          `South Korea at three times its budget for 60 days makes $${k(works)} of equipment with its arms works and $${k(noWorks)} with them wrecked`,
+          `10 days of strikes on Taichung (${k(defended.sams)} air defence systems there): ${pct(defended.capLost)} of capacity and ${k(defended.planesLost)} planes lost; with no air defence ${pct(open.capLost)} and ${k(open.planesLost)}`,
+        ],
+        bands: [
+          band('Two differently equipped formations of the same size fight differently, for reasons the equipment explains: tanks kill at least 30% more per loss, and are lost more slowly than the men around them',
+            killRatio(tanks) > 1.3 * killRatio(foot) && tanks.kitLost < tanks.attackerLost / 20_000, `${killRatio(tanks).toFixed(2)} vs ${killRatio(foot).toFixed(2)} killed per loss`),
+          band('Equipment is made in factories, and lost equipment can only be replaced from them: a war budget makes equipment, and nothing once the works are wrecked', works > 0 && noWorks === 0, `$${k(works)} vs $${k(noWorks)}`),
+          band('Air defence changes how much an air strike costs the attacker: more planes lost and less damage done', defended.planesLost > open.planesLost && defended.capLost < open.capLost,
+            `${k(defended.planesLost)} vs ${k(open.planesLost)} planes, ${pct(defended.capLost)} vs ${pct(open.capLost)} capacity`),
+        ],
+      };
     },
   },
 
@@ -654,15 +704,16 @@ export const SCENARIOS: Record<string, Scenario> = {
   },
   terrain: {
     criterion: 4,
-    plan: 'The same attack through mountains and across a plain',
+    plan: 'The same 20k-on-20k Chinese attack, with the same kit, in Hualien (high mountains) and in Douliou (flat farmland)',
     play() {
-      const run = new Run(null);
-      const rugged = read.ruggedness(run.g, run.r('Wonju'));
+      const g = new Run(null, false).g;
+      const kit: [EquipKind, number][] = [[EQUIP.armour, 100], [EQUIP.artillery, 60]];
+      const hills = duel('Hualien', kit, kit), plain = duel('Douliou', kit, kit);
+      const edge = (x: typeof hills) => x.attackerLost / Math.max(x.defenderLost, 1);
+      const rugged = (name: string) => read.ruggedness(g, g.regions.find((r) => r.name === name)!.id).toFixed(2);
       return {
-        facts: ['Population density (urban defence) is the only ground the battle law reads; the place scenario covers it'],
-        bands: [rugged === null
-          ? notBuilt('Rugged ground slows an attacker and favours the defender', 'regions carry no ruggedness or terrain type')
-          : band('Terrain is modelled: update this scenario to compare rugged and flat ground', false, 'scenario not yet written for terrain')],
+        facts: [`Hualien (rugged ${rugged('Hualien')}): attacker lost ${edge(hills).toFixed(2)} per defender; Douliou (rugged ${rugged('Douliou')}): ${edge(plain).toFixed(2)}`],
+        bands: [band('Rugged ground favours the defender: the same attack costs at least 30% more per defender in mountains', edge(hills) > 1.3 * edge(plain), `${edge(hills).toFixed(2)} vs ${edge(plain).toFixed(2)}`)],
       };
     },
   },

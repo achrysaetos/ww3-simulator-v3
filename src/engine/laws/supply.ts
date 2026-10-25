@@ -1,5 +1,6 @@
 import { type Params } from '../rules';
-import { FORCE, KIND, cell, forceCell, type Geography, type State } from '../world';
+import { FORCE, KIND, cell, equipCell, forceCell, type Geography, type State } from '../world';
+import { EQUIP_LIST, KIT } from '../kit';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import { enemyForcesAt, friendly } from './shared';
 
@@ -14,6 +15,8 @@ export interface ArmySupply {
   readonly source: Int32Array;
   readonly food: Float64Array;
   readonly fuel: Float64Array;
+  /** The part of `fuel` its armour, artillery and air defence burn. */
+  readonly kitFuel: Float64Array;
   /** Per region: what all the forces drawing on it need today, so the network sends it there. */
   readonly foodAt: Float64Array;
   readonly fuelAt: Float64Array;
@@ -24,7 +27,7 @@ export interface ArmySupply {
 export function createArmySupply(g: Geography): ArmySupply {
   const R = g.regions.length, n = R * g.owners.length;
   return {
-    source: new Int32Array(n), food: new Float64Array(n), fuel: new Float64Array(n),
+    source: new Int32Array(n), food: new Float64Array(n), fuel: new Float64Array(n), kitFuel: new Float64Array(n),
     foodAt: new Float64Array(R), fuelAt: new Float64Array(R),
     reaction: new Int32Array(n),
   };
@@ -59,10 +62,13 @@ export function planSupply(g: Geography, s: State, P: Params, sup: ArmySupply) {
       const troops = s.amount[forceCell(g, r, o, FORCE.troops)], ships = s.amount[forceCell(g, r, o, FORCE.ships)], planes = s.amount[forceCell(g, r, o, FORCE.planes)];
       const members = troops + ships + planes;
       sup.reaction[i] = -1;
-      if (members <= 0) { sup.source[i] = -1; sup.food[i] = sup.fuel[i] = 0; continue; }
+      if (members <= 0) { sup.source[i] = -1; sup.food[i] = sup.fuel[i] = sup.kitFuel[i] = 0; continue; }
       const tempo = enemyForcesAt(g, s, r, o) > 0 ? 1 : P.idleFuel;
+      let kitFuel = 0;
+      for (const e of EQUIP_LIST) kitFuel += s.amount[equipCell(g, r, o, e)] * KIT[e].fuel.value;
       sup.food[i] = members * P.foodPerMember;
-      sup.fuel[i] = tempo * (troops * P.fuelPerSoldier + ships * P.fuelPerSailor + planes * P.fuelPerAirman);
+      sup.kitFuel[i] = tempo * kitFuel;
+      sup.fuel[i] = tempo * (troops * P.fuelPerSoldier + ships * P.fuelPerSailor + planes * P.fuelPerAirman) + sup.kitFuel[i];
       const src = sourceOf(g, s, r, o);
       sup.source[i] = src;
       if (src >= 0) { sup.foodAt[src] += sup.food[i]; sup.fuelAt[src] += sup.fuel[i]; }
@@ -84,14 +90,17 @@ export function supplyLaws(g: Geography, sup: ArmySupply, rx: Reactions) {
 
 /**
  * After rationing: the share of its needs each force got, into `supplied`. A force short of supplies
- * still finds some: on land by living off the country, at sea from its replenishment ships.
+ * still finds some: on land by living off the country, at sea from its replenishment ships. The
+ * country feeds men and their trucks far better than it fuels heavy kit, so an armoured force cut
+ * off runs dry first: the scarcer of food and fuel binds, as in its supply.
  */
 export function readSupply(g: Geography, P: Params, sup: ArmySupply, rx: Reactions, supplied: Float64Array) {
   const O = g.owners.length;
   for (let i = 0; i < supplied.length; i++) {
     if (sup.food[i] <= 0) { supplied[i] = 1; continue; }
     const k = sup.reaction[i];
-    const floor = g.regions[Math.floor(i / O)].kind === 'sea' ? P.seaEndurance : P.forage;
+    const fuelFound = sup.fuel[i] > 0 ? P.forage + ((P.forageFuel - P.forage) * sup.kitFuel[i]) / sup.fuel[i] : P.forage;
+    const floor = g.regions[Math.floor(i / O)].kind === 'sea' ? P.seaEndurance : Math.min(P.forage, fuelFound);
     supplied[i] = Math.max(floor, k >= 0 ? rx.rate[k] : 0);
   }
 }

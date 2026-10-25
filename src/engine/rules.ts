@@ -51,6 +51,7 @@ export const PARAM_DEFS = {
   attrition: p(0.015, 'guess', 'share of hostile strength inflicted as losses per day (Lanchester, linear); engaged units lose a few percent a day'),
   defenderBonus: p(1.5, 'guess', 'strength multiplier for forces defending their own land'),
   urbanBonus: p(0.5, 'guess', 'extra defender strength per tenfold of population density above urbanDensity: a city of 8,000 a km2 doubles its defenders\' edge; Mariupol held 12 weeks, Bakhmut ten months, Mosul nine'),
+  ruggedDefence: p(1, 'guess', 'extra defender strength in high mountains (rugged 1), scaling from none on a plain: the Gustav Line held the Allies for five months in 1944, and Korea\'s ridges froze the front from 1951'),
   urbanDensity: p(300, 'guess', 'people per km2 above which ground counts as built up'),
   pinShare: p(0.2, 'guess', 'a moving group stops to fight where it stands only while enemies there have at least this share of its own strength'),
   retreatLoss: p(0.1, 'guess', 'share of a beaten force lost as it falls back: the wounded, stragglers and abandoned kit (the first day of the Somme cost the British 57k of about 120k who attacked)'),
@@ -68,6 +69,7 @@ export const PARAM_DEFS = {
   fuelPerAirman: p(1.2e-6, 'guess', 'TWh an air force member burns a day in combat, at about one sortie a day per 60 to 100 personnel'),
   idleFuel: p(0, 'guess', 'share of combat fuel a force burns beyond the snapshot where it is not fighting; peacetime training and garrison use is already in each nation\'s sourced energy use'),
   forage: p(0.25, 'guess', 'share of its needs a force cut off from friendly ground finds by living off the land and captured stocks'),
+  forageFuel: p(0.05, 'guess', 'share of the fuel its heavy kit burns that a force cut off from friendly ground finds; depots are few and burnt before they fall, and German armour stalled in the Ardennes in 1944 short of the dumps it failed to take'),
   seaEndurance: p(0.8, 'guess', 'share of its needs a fleet out of reach of a friendly port still meets from its replenishment ships'),
 
   // Movement
