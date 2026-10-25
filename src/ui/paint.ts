@@ -54,8 +54,9 @@ export function regionFill(w: World, rep: DayReport, player: number, r: number):
  * Denied sea lanes as red lines where the nation watches them: from the hostile fleet that stops
  * the traffic (`block`) to the port, or the whole lane where damage, not a fleet, closes it.
  */
-export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport, seen: Uint8Array, sh: Shipping, block: Float64Array, px: number) {
+export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport, seen: Uint8Array, sh: Shipping, block: Float64Array, px: number): number {
   const g = sim.world.geo, s = sim.world.state;
+  let segments = 0;
   ctx.lineWidth = 2 * px;
   for (const lane of g.lanes) {
     const open = rep.laneOpen[lane.id], path = sh.lanes[lane.id];
@@ -74,9 +75,11 @@ export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport,
         started = true;
       }
       ctx.lineTo(x, y);
+      segments++;
     });
     ctx.stroke();
   }
+  return segments;
 }
 
 /**
@@ -85,7 +88,7 @@ export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport,
  * planes come from on average.
  * Foreign orders show only where the nation watches the ground.
  */
-export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8Array, centre: readonly [number, number][], px: number, t: number, travelling: ReadonlyMap<number, readonly [number, number]>) {
+export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8Array, centre: readonly [number, number][], px: number, t: number, travelling: ReadonlyMap<number, readonly [number, number]>): { raids: number; orders: number } {
   const p = sim.player;
   const raids = new Map<string, { owner: number; at: readonly [number, number]; x: number; y: number; planes: number }>();
   for (const it of sim.intents) {
@@ -101,7 +104,7 @@ export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8
     raids.set(key, raid);
   }
   const close = detail(1 / px);
-  let n = 0;
+  let n = 0, orders = 0;
   for (const raid of raids.values()) {
     const ax = raid.x / raid.planes, ay = raid.y / raid.planes, [bx, by] = raid.at;
     const mx = (ax + bx) / 2 - (by - ay) * 0.2, my = (ay + by) / 2 + (bx - ax) * 0.2;
@@ -140,6 +143,7 @@ export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8
     ctx.beginPath();
     pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
     ctx.stroke();
+    orders += pts.length - 1;
     ctx.setLineDash([]);
     ctx.lineDashOffset = 0;
     const [ax, ay] = pts[pts.length - 2], [bx, by] = pts[pts.length - 1];
@@ -151,6 +155,7 @@ export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8
     ctx.closePath();
     ctx.fill();
   }
+  return { raids: raids.size, orders };
 }
 
 /** Seconds of motion a sortie takes out to its target and home again. */

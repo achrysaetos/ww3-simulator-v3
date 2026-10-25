@@ -58,6 +58,8 @@ class Game {
   /** Groups on the move as last drawn. */
   private convoys: Convoy[] = [];
   private flashesDrawn = 0;
+  /** Lines the war layer drew in the last frame: raid arcs, denied-lane segments, order segments. */
+  private linesDrawn = { raids: 0, lanes: 0, orders: 0 };
   /** Every real place, in the order they show as you zoom in. */
   private readonly places: Place[];
   /** Places as last drawn. */
@@ -693,8 +695,8 @@ class Game {
     this.frontsDrawn = this.fronts.draw(ctx, this.k, this.t);
     this.flows.draw(ctx, this.t, this.k, { x0, y0, x1, y1 });
     ({ sailing: this.shipsDrawn, waiting: this.shipsWaiting } = drawShipping(ctx, this.shipping, rep.laneOpen, this.flows.block, this.t, px, { x0, y0, x1, y1 }, lit));
-    drawWar(ctx, this.sim, rep, this.seen, this.shipping, this.flows.block, px);
-    drawIntents(ctx, this.sim, this.seen, this.shapes.centre, px, this.t, new Map(this.convoys.map((c) => [c.id, [c.x, c.y] as const])));
+    const lanes = drawWar(ctx, this.sim, rep, this.seen, this.shipping, this.flows.block, px);
+    this.linesDrawn = { lanes, ...drawIntents(ctx, this.sim, this.seen, this.shapes.centre, px, this.t, new Map(this.convoys.map((c) => [c.id, [c.x, c.y] as const]))) };
     drawPlaces(ctx, this.shown, px, (id) => condition(g, w.state, id), pl);
     this.flashesDrawn = this.flashes.draw(ctx, this.t, px);
     drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, this.shown);
@@ -872,6 +874,8 @@ class Game {
       fronts: () => ({ fronts: this.frontsDrawn.fronts, contested: this.frontsDrawn.contested.map((r) => g.regions[r].name) }),
       /** Strike flashes drawn in the last frame. */
       flashes: () => this.flashesDrawn,
+      /** Lines the war layer drew in the last frame: raid arcs, denied-lane segments and order segments. */
+      lines: () => ({ ...this.linesDrawn }),
       /** Groups on the move as last drawn, at their screen points along their paths. */
       convoys: () => this.convoys.map((c) => ({
         id: c.id, owner: g.owners[c.owner].iso, arm: c.arm, afloat: c.afloat, here: g.regions[c.here].name, next: g.regions[c.next].name,
