@@ -8,7 +8,7 @@ The player gives orders by dragging a badge onto a region. Armies (troops) are d
 - `drag-take-war` takes ground at once from a nation already at war.
 - `drag-take-ring` asks through the ring before a take starts a war, with three buttons: the take, the gift and Cancel. The clock pauses while it shows.
 - `drag-group` sends one order per region in a badge that groups several regions at a low zoom. When some of them cannot go, the toast adds "n of m places could not go: <reason>." Dragging the same forces again sends all of them to the new target, and the toast adds "redirected from <old target>".
-- `drag-outcome` shows the forces landing and fighting. Battle rings, a capture toast and the region's new colour follow.
+- `drag-outcome` shows the forces landing and fighting. The column sails as boats and then marches (see [Motion](./motion.md)). Contested ground hatched in the attacker's ink, a front line, a capture toast and the region's new colour follow.
 - `drag-end` tells the player how each of their orders ends. A take stays live until the place is held by its side or an ally (`arrived`, with the capture toast), nothing of the force is left (`impossible`, toast `The order to take <region> ended: its forces were beaten back or lost.`, and the clock drops to a day a second), or its holder is no longer an enemy (`impossible`). A move or gift onto land toasts `Forces arrived at <region>.` or `The gift reached <region>.`; moves to sea, such as a blockade's, arrive silently.
 
 ## How to get to it (user POV)

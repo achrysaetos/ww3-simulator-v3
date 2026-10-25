@@ -61,7 +61,9 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/help.cjs`
 - `recipes/people-dots.cjs`
 - `recipes/places.cjs`
-- `recipes/frame-time.cjs` measures frame time with the clock at a month a second, at the strait view and the whole East Asia view. It logs rAF intervals and the work per frame from `frames()`. It asserts nothing; compare its numbers before and after a change.
+- `recipes/motion.cjs`
+- `recipes/flows.cjs`
+- `recipes/frame-time.cjs` measures frame time with the clock at a month a second, at the strait view and the whole East Asia view, then in a war over Taiwan at a week a second, at the strait view and close in. It logs rAF intervals and the work per frame from `frames()`. It asserts nothing. Compare its numbers before and after a change.
 
 `window.game` reference:
 
@@ -69,9 +71,13 @@ Shipped recipes, one per feature in `features/`:
 - `groundPoint(name)` returns `[x, y]` on the region's open ground, clear of chips and icons, so a click there opens the district panel. Zoom in first when the district is small on screen.
 - `zoomTo(name, k)` centres the view on the region at scale `k`, which is required. `zoomToPoint(lon, lat, k)` does the same for a point. The opening view frames the Taiwan Strait, about 136 at 1400x900; the whole of East Asia is about 28. District names show at 40 and above, except where they would cover a badge or a louder name.
 - `places()` returns the places as last drawn: `{ name, kind, region, x, y }`, with `kind` one of `city`, `port`, `power`, `refinery`, `airbase`, `airport` or `navalbase`. Which places show depends on the zoom: each real site shows from a scale set by its size, and a mark that would cover an earlier one is left out. Press a place at its `x, y` to open its panel. Each also has `siteId`, the engine site (`geo.sites`) for ports, power plants, refineries, air bases and naval bases or -1 for cities and civil airports, and `condition`, that site's condition from 0 to 1 or null.
-- `ships()` returns the merchant ships drawn on screen in the last frame, `{ total, byNation }`, keyed by the nation holding each lane's port. Ships follow the engine's lanes, so a blockade thins the blockaded nation's count.
+- `ships()` returns the merchant ships sailing on screen in the last frame, `{ total, byNation, waiting }`, keyed by the nation holding each lane's port. Ships follow the engine's lanes, so a blockade thins the blockaded nation's count. `waiting` counts the ships drawn waiting before a blockading fleet.
+- `convoys()` returns the groups on the move as drawn in the last frame: `{ id, owner, arm, afloat, here, next, pos, x, y }`. `id` is the order's intent id, `here` and `next` are the engine's regions, `pos` is the drawn path index plus the share of the hop, and `afloat` is troops at sea, drawn as boats. The drawn position runs up to a day behind the engine.
+- `flows()` returns the flow particles drawn in the last frame: `{ cargo, byNation, supply, stops }`. `byNation` counts cargo particles per lane-holding nation, once for each lane on a shared stretch. `supply` counts supply particles. `stops` lists `{ lane, x, y }` where a hostile fleet stops a lane's traffic.
+- `fronts()` returns `{ fronts, contested }`: the number of front segments drawn and the names of the regions drawn contested.
+- `flashes()` returns how many strike flashes were drawn in the last frame.
 - `frames(reset?)` returns the milliseconds of work in each recent frame; `frames(true)` starts a fresh count.
-- `badges()` returns the force badges as last drawn: `{ owner, arm, total, regions, x, y }`, with `regions` the names of the regions it covers. `arm` is `army` (a disc, troops), `fleet` (a diamond, ships) or `air` (a triangle, planes). `total` is exact even where the drawn label is a fogged estimate, so it cannot prove what the player sees. Forces of one owner and arm within 46 px on screen share a badge, so one badge can cover several regions, and overlapping badges are pushed apart, so a badge can sit a little off its regions.
+- `badges()` returns the force badges as last drawn: `{ owner, arm, total, regions, x, y, moving }`, with `moving` the intent id of a group on the move (-1 for a standing one) and `regions` the names of the regions it covers. `arm` is `army` (a chip with a tank, troops), `fleet` (a ship, ships) or `air` (a jet, planes). `total` is exact even where the drawn label is a fogged estimate, so it cannot prove what the player sees. Forces of one owner and arm within 90 px on screen share a badge (a group on the move never does), so one badge can cover several regions, and overlapping badges are pushed apart, so a badge can sit a little off its regions.
 - `panelText()` returns the panel's text.
 - `select(name)` opens the panel without clicking. It is a shortcut and not a user path.
 - `advance(days)` steps the world without the clock. Use it to fast-forward after the user path is proven, and say so in the proof.
@@ -101,6 +107,7 @@ It kills only the process group this skill started on that port and removes `.ve
 
 ## Gotchas
 
+- Motion (columns, sorties, particles, ships, the breathing of fronts) runs on a clock that stops while the game is paused. To see something move, press play. Front and capture fades run on real time, so they finish while paused.
 - The UI runs the simulation in the page. At 30 days a second, a slow day costs frame rate. Use `advance` for long fast-forwards.
 - Foreign force badge labels are rounded estimates: two significant figures next to your land or forces, one significant figure and drawn faint where only imaging satellites see (yours or an ally's; China, Japan and South Korea have them, Taiwan and North Korea do not). Foreign forces show only where the player can see, and foreign regions hide their mood, food and output. A missing row is fog, not a bug. Read results about other nations in `Watch the world`.
 - A drag starts only on the player's own badge or on a region holding the player's forces. Anywhere else, a drag pans the map.

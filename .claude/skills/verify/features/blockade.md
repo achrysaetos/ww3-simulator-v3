@@ -20,7 +20,7 @@ Preconditions:
 
 - **Blockade.** Drag the fleets nearest Quanzhou, Shanghai and Guangzhou onto Kaohsiung, and confirm the first ring. Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/blockade.cjs`. The toasts read `Fleet sailing to blockade Taiwan: blockading from 11 sea zones`, and the first adds `, war with Taiwan`.
 - **Effect.** Run at a week a second for 3 s. Taiwan's export access falls below 0.6. It reached about 0.08 by day 9 on 2026-10-24.
-- **Ships.** At a wide view around Taiwan, `ships().byNation.TWN` falls by more than 30%. It went from 12 to 4 on 2026-10-25.
+- **Ships.** At a wide view around Taiwan, `ships().byNation.TWN` (the ships still sailing) falls by more than 30%. It went from 12 to 4 on 2026-10-25. The rest wait in a line before the fleets, which `recipes/flows.cjs` checks with `ships().waiting`.
 - **Proof.** The `ring`, `blockaded` and `ships-thinned` screenshots, and the access and ship counts in `log.txt`.
 
 ## Gotchas
