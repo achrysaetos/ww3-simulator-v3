@@ -1,6 +1,7 @@
 """Download every input into data-build/cache. Safe to rerun: existing files are kept."""
 
 import json
+import re
 import sys
 import time
 from pathlib import Path
@@ -96,6 +97,37 @@ def wikipedia(lang: str, title: str) -> Path:
     return dest
 
 
+# Pages that place the Korean and Taiwanese formations; the Japanese ones are on the JGSDF page.
+WIKIPEDIA_FORMATIONS = [
+    "Ground Operations Command (South Korea)", "I Corps (South Korea)", "II Corps (South Korea)", "III Corps (South Korea)",
+    "VII Corps (South Korea)", "Republic of Korea Marine Corps", "Republic of Korea Army Special Warfare Command",
+    "Pyongyang Defense Command", "I Corps (North Korea)", "II Corps (North Korea)", "IV Corps (North Korea)", "V Corps (North Korea)",
+    "6th Army Corps (Republic of China)", "8th Army Corps (Republic of China)", "10th Army Corps (Republic of China)",
+    "Republic of China Marine Corps",
+]
+ZH_NUMERALS = ["七十一", "七十二", "七十三", "七十四", "七十五", "七十六", "七十七", "七十八", "七十九", "八十", "八十一", "八十二", "八十三"]
+
+
+def pla_brigades() -> None:
+    """Each PLA group army's zh.wikipedia page, then the page of every brigade it links, for its garrison city."""
+    for n in ZH_NUMERALS:
+        page = wikipedia("zh", f"中国人民解放军陆军第{n}集团军").read_text()
+        for title in sorted(set(re.findall(r"\[\[(中国人民解放军陆军[^\]|]*旅)[|\]]", page))):
+            try:
+                wikipedia("zh", title)
+            except requests.HTTPError as e:
+                print(f"skip {title}: {e}", file=sys.stderr)
+    from formations import garrison
+    places = sorted({g for f in (CACHE / "wikipedia-zh").glob("*旅.wikitext") if (g := garrison(f.read_text()))})
+    values = " ".join(f'"{t}"@zh' for t in places)
+    query = f"""SELECT ?title ?coord WHERE {{
+  VALUES ?title {{ {values} }}
+  ?article schema:about ?item; schema:isPartOf <https://zh.wikipedia.org/>; schema:name ?title.
+  ?item wdt:P625 ?coord.
+}}"""
+    download(f"https://query.wikidata.org/sparql?format=json&query={quote(query)}", CACHE / "wikidata" / "pla_garrisons.json")
+
+
 def main() -> None:
     for iso in COUNTRIES:
         geoboundaries(iso, "ADM2")
@@ -130,6 +162,12 @@ def main() -> None:
     for kind, cls in WIKIDATA_SITES.items():
         wikidata_sites(kind, cls)
     wikipedia("en", "List of oil refineries")
+    for title in WIKIPEDIA_FORMATIONS:
+        try:
+            wikipedia("en", title)
+        except requests.HTTPError as e:
+            print(f"skip {title}: {e}", file=sys.stderr)
+    pla_brigades()
     # ETOPO1 relief at 2 arc-minutes over the box, for terrain ruggedness.
     download("https://coastwatch.pfeg.noaa.gov/erddap/griddap/etopo180.nc?altitude%5B(4.0):2:(55.0)%5D%5B(72.0):2:(150.0)%5D",
              CACHE / "etopo" / "etopo180_2min.nc")
