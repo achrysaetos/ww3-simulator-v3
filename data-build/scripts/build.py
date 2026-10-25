@@ -7,6 +7,7 @@ Writes out/world.json (facts per region, link and owner, each labelled) and out/
 import datetime
 import json
 import math
+import re
 import zipfile
 from pathlib import Path
 
@@ -15,9 +16,13 @@ import numpy as np
 import pandas as pd
 import rasterio
 from rasterio.mask import mask
-from shapely.geometry import LineString, box, mapping
+from shapely.geometry import box, mapping
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
+
+import formations
+import sites
+from formations import PROVINCIAL_GARRISON
 
 ROOT = Path(__file__).resolve().parent.parent
 CACHE = ROOT / "cache"
@@ -493,7 +498,6 @@ SERVICES = {
 QUALITY = {  # guess: combat value per person relative to China, from training, kit and spending per soldier
     "CHN": 1.0, "TWN": 1.0, "JPN": 1.3, "KOR": 1.2, "PRK": 0.4, "USA": 1.6, "RUS": 0.8,
 }
-FLEETS = 4  # guess: a navy's ships are split between its four biggest ports in different provinces
 
 US_BASES = [  # sourced: US Department of Defense personnel reports, 2024, rounded
     {"name": "Okinawa", "lon": 127.7, "lat": 26.3, "troops": 18000, "ships": 2000, "planes": 9000},
@@ -513,50 +517,6 @@ US_EQUIPMENT = {
 }
 # guess: the Eastern Military District's forces in the box after losses in Ukraine, about half their 2021 kit.
 RUS_EQUIPMENT = {"armour": 1500, "artillery": 800, "airDefence": 150}
-
-# Where China's army stands: its 13 group armies and the two big frontier districts. HQ cities are
-# from each formation's Wikipedia page (read 2026-10-25); coordinates are the city's. Strengths are a
-# guess: a group army has about a dozen brigades of 3,000 to 5,000 (IISS Military Balance 2024 lists 13
-# for the 73rd, as reported on Wikipedia), so about 45,000; Xinjiang and Tibet hold several divisions.
-PLA_ARMIES = [
-    ("71st Group Army", "Xuzhou", 117.18, 34.26, 45_000),
-    ("72nd Group Army", "Huzhou", 120.09, 30.89, 45_000),
-    ("73rd Group Army", "Xiamen", 118.10, 24.58, 45_000),
-    ("74th Group Army", "Huizhou", 114.42, 23.11, 45_000),
-    ("75th Group Army", "Kunming", 102.71, 25.04, 45_000),
-    ("76th Group Army", "Xining", 101.78, 36.62, 45_000),
-    ("77th Group Army", "Chongzhou", 103.67, 30.63, 45_000),
-    ("78th Group Army", "Harbin", 126.63, 45.75, 45_000),
-    ("79th Group Army", "Liaoyang", 123.17, 41.27, 45_000),
-    ("80th Group Army", "Weifang", 119.16, 36.71, 45_000),
-    ("81st Group Army", "Zhangjiakou", 114.88, 40.82, 45_000),
-    ("82nd Group Army", "Baoding", 115.46, 38.87, 45_000),
-    ("83rd Group Army", "Xinxiang", 113.93, 35.30, 45_000),
-    ("Xinjiang Military District", "Urumqi", 87.62, 43.83, 70_000),
-    ("Tibet Military District", "Lhasa", 91.13, 29.65, 40_000),
-]
-ARMY_AT_HQ = 0.5          # guess: half of a formation sits in its HQ region, the rest in brigades in the cities around it
-ARMY_SPREAD_KM = 300.0    # guess: brigades within about 300 km of the HQ (the 75th's sit up to 600 km away)
-# Every province-level unit has a military district or garrison command at its capital, with its
-# reserve, coastal and border defence units, and the People's Armed Police contingent beside it.
-PROVINCIAL_GARRISON = 15_000  # guess: both together, a division's worth per province
-PROVINCIAL_SEATS = [
-    ("Beijing", 116.40, 39.90), ("Tianjin", 117.20, 39.13), ("Shanghai", 121.47, 31.23), ("Chongqing", 106.55, 29.56),
-    ("Shijiazhuang", 114.51, 38.04), ("Taiyuan", 112.55, 37.87), ("Hohhot", 111.75, 40.84), ("Shenyang", 123.43, 41.80),
-    ("Changchun", 125.32, 43.82), ("Harbin", 126.63, 45.75), ("Nanjing", 118.80, 32.06), ("Hangzhou", 120.16, 30.27),
-    ("Hefei", 117.23, 31.82), ("Fuzhou", 119.30, 26.08), ("Nanchang", 115.86, 28.68), ("Jinan", 117.12, 36.65),
-    ("Zhengzhou", 113.63, 34.75), ("Wuhan", 114.31, 30.59), ("Changsha", 112.94, 28.23), ("Guangzhou", 113.26, 23.13),
-    ("Nanning", 108.37, 22.82), ("Haikou", 110.35, 20.02), ("Chengdu", 104.07, 30.57), ("Guiyang", 106.63, 26.65),
-    ("Kunming", 102.71, 25.04), ("Lhasa", 91.13, 29.65), ("Xi'an", 108.94, 34.34), ("Lanzhou", 103.83, 36.06),
-    ("Xining", 101.78, 36.62), ("Yinchuan", 106.23, 38.49), ("Urumqi", 87.62, 43.83),
-]
-# The Korean armies face the DMZ. Points along the line, west to east.
-DMZ = [(126.1, 37.75), (126.7, 37.95), (127.1, 38.25), (127.6, 38.3), (128.1, 38.3), (128.4, 38.6)]
-FRONT_KM = 100.0
-FRONT_SHARE = {  # share of the army within FRONT_KM of the DMZ
-    "PRK": fact(0.7, "share of troops", "guess", "as recalled from South Korea's Defense White Paper: about 70% of the North's ground forces south of the Pyongyang-Wonsan line, within about 100 km of the DMZ"),
-    "KOR": fact(0.6, "share of troops", "guess", "the Ground Operations Command's forward corps hold the DMZ and Seoul; the Second Operations Command holds the south"),
-}
 
 
 def energy_facts() -> dict[str, dict]:
@@ -579,82 +539,78 @@ def energy_facts() -> dict[str, dict]:
     return out
 
 
-def troop_shares(iso: str, regions: gpd.GeoDataFrame, idx: list[int], people: list[float], troops: float) -> dict[int, float]:
-    """Each region's share of a nation's army. China's group armies stand at their headquarters and the
-    regions around them; the Korean armies stand near the DMZ; what is left garrisons every region by
-    the square root of its people, since every city has its garrison and its reserve units."""
-    towns = {i: math.sqrt(max(people[i], 0.0)) for i in idx}
-    tsum = sum(towns.values())
-    shares = {i: 0.0 for i in idx}
-    centre = {i: regions.geometry.iloc[i].representative_point() for i in idx}
-
-    def spread(weight: float, members: list[int], by: dict[int, float]) -> None:
-        msum = sum(by[i] for i in members)
-        for i in members:
-            shares[i] += weight * by[i] / msum
-
-    def home(lon: float, lat: float):
-        hq = gpd.GeoSeries.from_xy([lon], [lat], crs="EPSG:4326").to_crs(EQUAL_AREA).iloc[0]
-        return min(idx, key=lambda i: regions.geometry.iloc[i].distance(hq)), hq
-
-    placed = 0.0
-    if iso == "CHN":
-        cities = {i: max(people[i], 0.0) for i in idx}
-        for _, _, lon, lat, strength in PLA_ARMIES:
-            seat, hq = home(lon, lat)
-            near = [i for i in idx if centre[i].distance(hq) <= ARMY_SPREAD_KM * 1000] or [seat]
-            share = strength / troops
-            shares[seat] += share * ARMY_AT_HQ
-            spread(share * (1 - ARMY_AT_HQ), near, cities)
-            placed += share
-        for _, lon, lat in PROVINCIAL_SEATS:
-            shares[home(lon, lat)[0]] += PROVINCIAL_GARRISON / troops
-            placed += PROVINCIAL_GARRISON / troops
-    elif iso in FRONT_SHARE:
-        line = LineString(DMZ)
-        line = gpd.GeoSeries([line], crs="EPSG:4326").to_crs(EQUAL_AREA).iloc[0]
-        front = [i for i in idx if centre[i].distance(line) <= FRONT_KM * 1000]
-        placed = FRONT_SHARE[iso]["value"]
-        spread(placed, front, towns)
-    assert placed < 1, f"{iso}: placed armies exceed its troops"
-    for i in idx:
-        shares[i] += (1 - placed) * towns[i] / tsum
-    return shares
+def apportion(total: float, weights: list[float]) -> list[int]:
+    """Whole numbers in proportion to the weights that add up to the rounded total (largest remainder)."""
+    wsum = sum(weights)
+    exact = [total * w / wsum for w in weights]
+    out = [math.floor(x) for x in exact]
+    for k in sorted(range(len(exact)), key=lambda k: out[k] - exact[k])[: round(total) - sum(out)]:
+        out[k] += 1
+    return out
 
 
-def force_rows(regions: gpd.GeoDataFrame, wgs: gpd.GeoDataFrame, owner_rows: list[dict], people: list[float], port_counts: list[int], coastal: set[int]) -> list[dict]:
-    """Station each deep owner's armed forces: troops per troop_shares; air wings at one base per
-    province in its most populous region, weighted by the square root of the province's people;
-    fleets at its biggest ports. Equipment follows the troops."""
+GARRISON_CITY_PEOPLE = 1_000_000  # guess: besides every provincial seat, the cities big enough to hold a standing garrison
+NOT_AN_AIR_BASE = re.compile(r"highway strip|airstrip", re.I)
+
+
+def force_rows(regions: gpd.GeoDataFrame, wgs: gpd.GeoDataFrame, owner_rows: list[dict], site_rows: list[dict]) -> tuple[list[dict], list[dict]]:
+    """Station each deep owner's armed forces. Troops: the named formations where open sources place them
+    (formations.py), China's provincial garrisons, and what is left as garrisons in the provincial seats and
+    cities of a million, by the square root of their people. Air wings: an equal share at every military
+    air base the nation runs. Fleets: its naval bases by weight. Equipment follows the troops. Returns the
+    force rows and the units placed, for the record."""
     by_owner = {o["id"]: o for o in owner_rows}
-    rows = []
+    gaz = sites.Gazetteer()
+    rows, placed_units = [], []
     for iso in DEEP:
         total = by_owner[iso]["facts"]["armedForces"]["value"]
         idx = [i for i in range(len(regions)) if regions.iloc[i]["owner"] == iso and regions.iloc[i]["kind"] == "land"]
-        provinces: dict[str, list[int]] = {}
-        for i in idx:
-            provinces.setdefault(regions.iloc[i]["province"], []).append(i)
-        garrisons = {max(members, key=lambda k: people[k]): math.sqrt(sum(max(people[k], 0.0) for k in members)) for members in provinces.values()}
-        wsum = sum(garrisons.values())
         split = {k: v / sum(SERVICES[iso].values()) for k, v in SERVICES[iso].items()}
-        army = troop_shares(iso, regions, idx, people, total * split["troops"])
+        troops = total * split["troops"]
+        units, missed = formations.named(iso, gaz)
+        # A PLA brigade with no garrison found stays with its group army's HQ; every other formation must be found.
+        assert iso == "CHN" or not missed, f"{iso}: formations not placed: {missed}"
+        if missed:
+            print(f"{iso}: brigades left at their HQ: {missed}")
+        cities = [s for s in site_rows if s["kind"] == "city" and s["owner"] == iso]
+        if iso == "CHN":
+            for c in cities:
+                if c.get("seat") and c["name"] not in ("Hong Kong", "Macau"):
+                    units.append(formations.unit(iso, f"{c['name']} military district and armed police", c["name"], c["lon"], c["lat"], PROVINCIAL_GARRISON,
+                                                  "sourced", "every province-level unit has a military district at its capital (GeoNames seat); strength a guess"))
+        named = sum(u["troops"] for u in units)
+        assert named < troops, f"{iso}: named formations {named:,.0f} exceed its {troops:,.0f} troops"
+        hosts = [c for c in cities if c.get("seat") or c["population"] >= GARRISON_CITY_PEOPLE]
+        weight = {k: math.sqrt(c["population"]) for k, c in enumerate(hosts)}
+        for k, c in enumerate(hosts):
+            units.append(formations.unit(iso, f"{c['name']} garrison", c["name"], c["lon"], c["lat"], (troops - named) * weight[k] / sum(weight.values()),
+                                          "guess", "the troops no named formation accounts for, at provincial seats and cities of a million (GeoNames), by the square root of their people"))
+        army: dict[int, float] = {}
+        for u in units:
+            hq = gpd.GeoSeries.from_xy([u["lon"]], [u["lat"]], crs="EPSG:4326").to_crs(EQUAL_AREA).iloc[0]
+            u["region"] = min(idx, key=lambda i: regions.geometry.iloc[i].distance(hq))
+            army[u["region"]] = army.get(u["region"], 0.0) + u["troops"]
+            u["troops"] = round(u["troops"])
+        placed_units += units
+        air = [s["region"] for s in site_rows if s["kind"] == "airport" and s["owner"] == iso and s["military"]
+               and "operator" not in s and not NOT_AN_AIR_BASE.search(s["name"])]
+        wings: dict[int, float] = {}
+        for i in air:
+            wings[i] = wings.get(i, 0.0) + 1 / len(air)
+        bases = [s for s in site_rows if s["kind"] == "naval_base" and s["owner"] == iso and "weight" in s and "operator" not in s]
+        fleets: dict[int, float] = {}
+        for s in bases:
+            fleets[s["region"]] = fleets.get(s["region"], 0.0) + s["weight"] / sum(b["weight"] for b in bases)
         kit = {k: EQUIPMENT[iso][k]["value"] for k in ("armour", "artillery", "airDefence")}
-        harbours = [i for i in idx if port_counts[i] > 0 and i in coastal] or [i for i in idx if i in coastal]
-        ports_by_people = sorted(harbours, key=lambda k: -people[k])
-        fleets: list[int] = []
-        for i in ports_by_people:
-            if len(fleets) == FLEETS and fleets:
-                break
-            if all(regions.iloc[i]["province"] != regions.iloc[f]["province"] for f in fleets):
-                fleets.append(i)
-        fleets = fleets or idx[:1]
-        for i in sorted(set(garrisons) | set(fleets) | {k for k, v in army.items() if v > 0}):
-            w = garrisons.get(i, 0.0)
-            rows.append({"owner": iso, "region": i,
-                         "troops": round(total * split["troops"] * army.get(i, 0.0)),
-                         "planes": round(total * split["planes"] * w / wsum),
-                         "ships": round(total * split["ships"] / len(fleets)) if i in fleets else 0,
-                         **{k: round(v * army.get(i, 0.0)) for k, v in kit.items()}})
+        where = sorted(set(army) | set(wings) | set(fleets))
+        counts = {
+            "troops": apportion(troops, [army.get(i, 0.0) for i in where]),
+            "planes": apportion(total * split["planes"], [wings.get(i, 0.0) for i in where]),
+            "ships": apportion(total * split["ships"], [fleets.get(i, 0.0) for i in where]),
+            **{k: apportion(v, [army.get(i, 0.0) for i in where]) for k, v in kit.items()},
+        }
+        for n, i in enumerate(where):
+            rows.append({"owner": iso, "region": i, **{k: c[n] for k, c in counts.items()}})
     for base in US_BASES:
         pt = gpd.GeoSeries.from_xy([base["lon"]], [base["lat"]], crs="EPSG:4326").iloc[0]
         land_idx = [i for i in range(len(wgs)) if regions.iloc[i]["kind"] == "land"]
@@ -665,7 +621,7 @@ def force_rows(regions: gpd.GeoDataFrame, wgs: gpd.GeoDataFrame, owner_rows: lis
     if rus:
         rows.append({"owner": "RUS", "region": rus[0], "troops": 80000, "ships": 15000, "planes": 20000, **RUS_EQUIPMENT,
                      "base": "Eastern Military District in the box (guess)"})
-    return rows
+    return rows, placed_units
 
 
 RUGGED_FULL_M = 400.0  # guess: a mean local relief of 400 m over 18 km is high mountain country, rugged 1
@@ -757,6 +713,8 @@ def main() -> None:
         for i in idx:
             pop[i] = pop_raw[i] / ps * pop_total
             gdp[i] = gdp_raw[i] / gs * gdp_total if gs > 0 else pop[i] / pop_total * gdp_total
+    site_rows = sites.build(wgs)
+    sites.popgrid({iso: by_owner[iso]["facts"]["population"]["value"] for iso in DEEP})
     port_counts = ports(regions)
     link_rows = links(regions)
     energy = energy_facts()
@@ -774,8 +732,7 @@ def main() -> None:
     for iso, city in CAPITALS.items():
         i = next(i for i in range(len(regions)) if regions.iloc[i]["name"] == city and regions.iloc[i]["owner"] == iso)
         by_owner[iso]["facts"]["capitalRegion"] = fact(i, "region id", "sourced", f"{city}, seat of government")
-    coastal = {l[e] for l in link_rows if l["kind"] == "coast" for e in ("a", "b")}
-    forces = force_rows(regions, wgs, owner_rows, pop, port_counts, coastal)
+    forces, units = force_rows(regions, wgs, owner_rows, site_rows)
     arms = arms_per_day(regions, gdp)
     on_land = [i for i in range(len(regions)) if regions.iloc[i]["kind"] != "sea"]
     rugged = [0.0] * len(regions)
@@ -798,11 +755,11 @@ def main() -> None:
         "gdpUsd": "measured: Kummu et al. 2026 gridded GDP 2024 shares per region, scaled to each nation's 2024 GDP in current US$ (sourced)",
         "links": "measured: shared borders of 3 km grown outlines; roads and rails are Natural Earth 10m lines crossing the border",
         "ports": "measured: Natural Earth 10m ports within 5 km",
-        "forces": "guess: each nation's active personnel (sourced); China's group armies at their HQ cities (sourced) and within 300 km, 15,000 at each provincial capital, the Korean armies within 100 km of the DMZ, the rest of each army in every region by the square root of its people; air wings in one base per province, ships at the four biggest ports; US bases sourced from DoD reports; armour, artillery and air defence split in proportion to troops from each nation's totals (see owner facts)",
+        "forces": "each nation's active personnel (sourced), split army, navy and air force (guess); troops at the named formations where open sources place them (world.formations: group army HQs and brigades, Korean corps, Japanese divisions and brigades, Taiwan's corps and brigades; each with its label and source, strengths a guess), China's 15,000 at each provincial seat (guess), the rest as garrisons in provincial seats and cities of a million (guess); air wings shared equally among each nation's military air bases and fleets among its naval bases by weight (sites.json); US bases sourced from DoD reports; armour, artillery and air defence split in proportion to troops from each nation's totals (see owner facts)",
         "arms": "measured: SIPRI Top 100 2023 arms revenue per nation (sourced; North Korea a guess) per day, split by GDP among the regions holding the top 80% of national GDP (guess); others 0",
         "rugged": "measured: ETOPO1 elevation at 2 arc-minutes (NOAA, via ERDDAP), standard deviation in an 18 km window, averaged per region, 400 m of relief = 1 (guess)",
     }
-    world = {"date": "2025-01-01", "labels": labels, "owners": owner_rows, "regions": region_rows, "links": link_rows, "forces": forces, "ties": TIES, "trade": trade_rows()}
+    world = {"date": "2025-01-01", "labels": labels, "owners": owner_rows, "regions": region_rows, "links": link_rows, "forces": forces, "formations": units, "ties": TIES, "trade": trade_rows()}
     (OUT / "world.json").write_text(json.dumps(world, separators=(",", ":")))
 
     simple = wgs.copy()
@@ -810,7 +767,6 @@ def main() -> None:
     features = [{"type": "Feature", "id": i, "geometry": mapping(g)} for i, g in enumerate(simple.geometry)]
     geo = {"type": "FeatureCollection", "features": features, "borders": border_lines(regions, link_rows)}
     text = json.dumps(geo, separators=(",", ":"))
-    import re
     text = re.sub(r"(\d+\.\d{3})\d+", r"\1", text)
     (OUT / "geometry.json").write_text(text)
 

@@ -1,8 +1,11 @@
 """Download every input into data-build/cache. Safe to rerun: existing files are kept."""
 
 import json
+import re
 import sys
+import time
 from pathlib import Path
+from urllib.parse import quote
 
 import requests
 from requests.adapters import HTTPAdapter
@@ -27,6 +30,8 @@ WORLD_BANK_INDICATORS = [
 ]
 HTTP = requests.Session()
 HTTP.mount("https://", HTTPAdapter(max_retries=Retry(total=6, backoff_factor=2, status_forcelist=[429, 500, 502, 503, 504])))
+# Wikidata refuses the default requests agent.
+HTTP.headers["User-Agent"] = "ww3-simulator-data-build/1.0 (https://github.com/achrysaetos/ww3-simulator-v3)"
 
 WORLD_BANK_ECONOMIES = COUNTRIES + ["USA", "RUS", "EUU", "WLD", "IND", "AUS", "VNM", "PHL", "IDN", "MNG"]
 # Age structure is wanted for every owner on the map, including the thin neighbours.
@@ -67,6 +72,62 @@ def geoboundaries(iso: str, level: str) -> None:
     download(url, CACHE / "geoboundaries" / f"{iso}-{level}.geojson")
 
 
+# Wikidata classes for the map's sites in the five deep nations. The OpenStreetMap Overpass API and
+# Geofabrik extracts are refused by the proxy, so Wikidata (CC0) stands in for OSM tags.
+WIKIDATA_SITES = {"refinery": "Q12353044", "naval_base": "Q1324633", "airbase": "Q695850"}
+WIKIDATA_COUNTRIES = "wd:Q148 wd:Q865 wd:Q17 wd:Q884 wd:Q423"
+
+
+def wikidata_sites(kind: str, cls: str) -> None:
+    query = f"""SELECT ?item ?itemLabel ?country ?coord ?ended ?capacity ?capacityUnitLabel WHERE {{
+  ?item wdt:P31/wdt:P279* wd:{cls}; wdt:P17 ?country; wdt:P625 ?coord.
+  VALUES ?country {{ {WIKIDATA_COUNTRIES} }}
+  OPTIONAL {{ ?item wdt:P576|wdt:P3999|wdt:P582 ?ended. }}
+  OPTIONAL {{ ?item p:P2197/psv:P2197 [wikibase:quantityAmount ?capacity; wikibase:quantityUnit ?capacityUnit]. }}
+  SERVICE wikibase:label {{ bd:serviceParam wikibase:language "en,zh,ja,ko". }}
+}}"""
+    download(f"https://query.wikidata.org/sparql?format=json&query={quote(query)}", CACHE / "wikidata" / f"{kind}.json")
+
+
+def wikipedia(lang: str, title: str) -> Path:
+    dest = CACHE / ("wikipedia" if lang == "en" else f"wikipedia-{lang}") / (title.replace(" ", "_").replace("'", "").replace("/", "_") + ".wikitext")
+    if not dest.exists():
+        time.sleep(2)  # Wikimedia rate-limits bursts from the shared proxy
+        download(f"https://{lang}.wikipedia.org/w/index.php?title={quote(title)}&action=raw", dest)
+    return dest
+
+
+# Pages that place the Korean and Taiwanese formations; the Japanese ones are on the JGSDF page.
+WIKIPEDIA_FORMATIONS = [
+    "Ground Operations Command (South Korea)", "I Corps (South Korea)", "II Corps (South Korea)", "III Corps (South Korea)",
+    "VII Corps (South Korea)", "Republic of Korea Marine Corps", "Republic of Korea Army Special Warfare Command",
+    "Pyongyang Defense Command", "I Corps (North Korea)", "II Corps (North Korea)", "IV Corps (North Korea)", "V Corps (North Korea)",
+    "6th Army Corps (Republic of China)", "8th Army Corps (Republic of China)", "10th Army Corps (Republic of China)",
+    "Republic of China Marine Corps",
+]
+ZH_NUMERALS = ["七十一", "七十二", "七十三", "七十四", "七十五", "七十六", "七十七", "七十八", "七十九", "八十", "八十一", "八十二", "八十三"]
+
+
+def pla_brigades() -> None:
+    """Each PLA group army's zh.wikipedia page, then the page of every brigade it links, for its garrison city."""
+    for n in ZH_NUMERALS:
+        page = wikipedia("zh", f"中国人民解放军陆军第{n}集团军").read_text()
+        for title in sorted(set(re.findall(r"\[\[(中国人民解放军陆军[^\]|]*旅)[|\]]", page))):
+            try:
+                wikipedia("zh", title)
+            except requests.HTTPError as e:
+                print(f"skip {title}: {e}", file=sys.stderr)
+    from formations import garrison
+    places = sorted({g for f in (CACHE / "wikipedia-zh").glob("*旅.wikitext") if (g := garrison(f.read_text()))})
+    values = " ".join(f'"{t}"@zh' for t in places)
+    query = f"""SELECT ?title ?coord WHERE {{
+  VALUES ?title {{ {values} }}
+  ?article schema:about ?item; schema:isPartOf <https://zh.wikipedia.org/>; schema:name ?title.
+  ?item wdt:P625 ?coord.
+}}"""
+    download(f"https://query.wikidata.org/sparql?format=json&query={quote(query)}", CACHE / "wikidata" / "pla_garrisons.json")
+
+
 def main() -> None:
     for iso in COUNTRIES:
         geoboundaries(iso, "ADM2")
@@ -93,6 +154,20 @@ def main() -> None:
             f"https://api.worldbank.org/v2/country/{';'.join(AGE_ECONOMIES)}/indicator/{ind}?format=json&date=2015:2025&per_page=2000",
             CACHE / "worldbank" / f"{ind}.json",
         )
+    download("https://download.geonames.org/export/dump/cities15000.zip", CACHE / "geonames" / "cities15000.zip")
+    download("https://msi.nga.mil/api/publications/download?type=view&key=16920959/SFH00000/UpdatedPub150.csv", CACHE / "wpi" / "UpdatedPub150.csv")
+    download("https://wri-dataportal-prod.s3.amazonaws.com/manual/global_power_plant_database_v_1_3.zip", CACHE / "wri" / "global_power_plant_database_v_1_3.zip")
+    download("https://davidmegginson.github.io/ourairports-data/airports.csv", CACHE / "ourairports" / "airports.csv")
+    download("https://davidmegginson.github.io/ourairports-data/runways.csv", CACHE / "ourairports" / "runways.csv")
+    for kind, cls in WIKIDATA_SITES.items():
+        wikidata_sites(kind, cls)
+    wikipedia("en", "List of oil refineries")
+    for title in WIKIPEDIA_FORMATIONS:
+        try:
+            wikipedia("en", title)
+        except requests.HTTPError as e:
+            print(f"skip {title}: {e}", file=sys.stderr)
+    pla_brigades()
     # ETOPO1 relief at 2 arc-minutes over the box, for terrain ruggedness.
     download("https://coastwatch.pfeg.noaa.gov/erddap/griddap/etopo180.nc?altitude%5B(4.0):2:(55.0)%5D%5B(72.0):2:(150.0)%5D",
              CACHE / "etopo" / "etopo180_2min.nc")
