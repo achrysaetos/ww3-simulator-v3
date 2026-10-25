@@ -82,6 +82,16 @@ export const GOOD_DEFS: readonly GoodDef[] = [
 export const DEPENDENCE = Float64Array.from(GOOD_DEFS, (d) => d.dependence.value);
 export const BASKET = Float64Array.from(GOOD_DEFS, (d) => d.basket.value);
 
+/**
+ * Share of its snapshot stock of missiles and interceptors a nation holds back from daily fighting
+ * unless it changes the setting: magazines kept for the decisive battle rather than spent on
+ * harassment. After 2022 both Russia and Ukraine rationed their guided rounds once stocks fell; the
+ * level is a guess.
+ */
+export const RESERVE = fact(0.3, 'share', 'guess', 'a third of the magazine kept for the decisive battle, as both sides rationed guided rounds in Ukraine after 2022');
+/** The munitions a reserve holds back: the guided ones. Shells are fired as the guns need them. */
+export const RESERVED: readonly boolean[] = [true, true, false];
+
 export interface MunitionDef {
   readonly name: string;
   /** The goods.json munition types it counts. */
@@ -308,7 +318,7 @@ export function buildGoods(input: GoodsInput): GoodsBuilt {
   const armsAt = Int32Array.from(regions.filter((r) => (r.arms ?? 0) > 0).map((r) => r.id));
 
   return {
-    geo: { price0, stockDays, perDollar, perPerson, use0, net0, lane0, bill0, made, refine, burn, burnPerMW, perBpd, laneShare, world, worldStock, munitionsMade, munitionCost: munitionCost(raw), armed, arms0, armsAt },
+    geo: { price0, stockDays, perDollar, perPerson, use0, net0, lane0, bill0, made, refine, burn, burnPerMW, perBpd, laneShare, world, worldStock, munitionsMade, munitionStock0: munitionStock, munitionCost: munitionCost(raw), armed, arms0, armsAt },
     munitionStock,
   };
 }

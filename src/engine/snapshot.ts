@@ -45,7 +45,7 @@ import { DEFAULT_SAVINGS, SAVINGS } from './build';
 import { createPicture, intelligence } from './knowledge';
 import { beliefTables } from './beliefs';
 import { BANS, LEDGER, favourSeed } from './statecraft';
-import { GOOD_DEFS, buildGoods, type RawGoods } from './goods';
+import { GOOD_DEFS, RESERVE, buildGoods, type RawGoods } from './goods';
 
 interface RawRegion {
   id: number; name: string; province: string; owner: string; kind: 'land' | 'sea' | 'outside';
@@ -291,6 +291,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     started: new Uint8Array(O * O),
     embargo: new Uint8Array(O * O),
     commit: new Int8Array(O * O),
+    front: new Int32Array(O * O),
     setting: new Float64Array(O * SETTINGS),
     nextElection: Int32Array.from(owners, (o) => (o.facts.nextElectionDay && electionTerm[o.id] > 0 ? Math.round(o.facts.nextElectionDay.value) : -1)),
     unrest: new Int32Array(O),
@@ -332,6 +333,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     for (let m = 0; m < MUNITIONS; m++) a[cell(seatHolder(geo, o.id), munitionKind(m))] = goods.munitionStock[o.id * MUNITIONS + m];
     state.setting[o.id * SETTINGS + SETTING.taxRate] = revenueShare[o.id];
     state.setting[o.id * SETTINGS + SETTING.militaryBudget] = fact(o.id, 'militaryUsd', 0) / 365;
+    state.setting[o.id * SETTINGS + SETTING.reserve] = RESERVE.value;
   }
   for (const f of raw.forces) {
     const o = ownerIndex.get(f.owner);

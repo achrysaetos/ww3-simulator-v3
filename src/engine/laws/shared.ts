@@ -1,6 +1,7 @@
 import { type Params } from '../rules';
-import { EQUIP, GOODS, KIND, MUNITION, MUNITIONS, SETTINGS, STANCE, cell, equipCell, forceCell, munitionKind, peopleIn, seatHolder, shareOf, type Geography, type State } from '../world';
-import { LAW, type Reactions } from '../reactions';
+import { EQUIP, GOODS, KIND, MUNITION, MUNITIONS, SETTING, SETTINGS, STANCE, cell, equipCell, forceCell, munitionKind, peopleIn, seatHolder, shareOf, type Geography, type State } from '../world';
+import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
+import { RESERVED } from '../goods';
 import { EQUIP_LIST, KIT } from '../kit';
 
 export const people = peopleIn;
@@ -148,6 +149,8 @@ export interface GoodsDay {
   readonly trade: number[];
   /** Munitions fired today: reaction index and owner * MUNITIONS + munition. */
   readonly fire: number[];
+  /** Per owner x munition, scratch: what today's firings want of it before the reserve is held back. */
+  readonly fireWant: Float64Array;
   /** Per region x good, scratch for the market: each network's stock and need at its root, and what each port ships abroad. */
   readonly netStock: Float64Array;
   readonly netNeed: Float64Array;
@@ -158,7 +161,7 @@ export function createGoodsDay(g: Geography): GoodsDay {
   const R = g.regions.length, O = g.owners.length;
   return {
     need: new Float64Array(R * GOODS), made: new Float64Array(O * GOODS), trend: new Float64Array(O), grid: new Float64Array(R),
-    useRx: new Int32Array(R * GOODS), burnRx: new Int32Array(R * GOODS), trade: [], fire: [],
+    useRx: new Int32Array(R * GOODS), burnRx: new Int32Array(R * GOODS), trade: [], fire: [], fireWant: new Float64Array(O * MUNITIONS),
     netStock: new Float64Array(R * GOODS), netNeed: new Float64Array(R * GOODS), exportDraw: new Float64Array(R * GOODS),
   };
 }
@@ -184,4 +187,29 @@ export function fire(g: Geography, o: number, m: number, want: number, limit: nu
   const seat = seatHolder(g, o);
   day.fire.push(rx.begin(LAW.fire, seat, want, limit), o * MUNITIONS + m);
   rx.term(cell(seat, munitionKind(m)), -1);
+}
+
+/**
+ * A nation fires guided munitions only from what it holds above its reserve, a share of its snapshot
+ * stock (SETTING.reserve): when today's firings would dig into it, each is cut in the same proportion.
+ * Runs once every law has fired and before rationing. The want stays whole, so the share met, and so
+ * tomorrow's ammo, says how much the reserve held back.
+ */
+export function holdReserve(g: Geography, s: State, day: GoodsDay, rx: Reactions) {
+  const fire = day.fire, want = day.fireWant;
+  want.fill(0);
+  for (let j = 0; j < fire.length; j += 2) want[fire[j + 1]] += rx.rate[fire[j]];
+  for (let key = 0; key < want.length; key++) {
+    const o = Math.floor(key / MUNITIONS), m = key % MUNITIONS;
+    if (!(want[key] > 0) || !RESERVED[m]) continue;
+    const floor = Math.min(1, setting(s, o, SETTING.reserve)) * g.goods.munitionStock0[key];
+    const free = Math.max(0, s.amount[cell(seatHolder(g, o), munitionKind(m))] - floor);
+    want[key] = free < want[key] ? free / want[key] : 1;
+  }
+  for (let j = 0; j < fire.length; j += 2) {
+    const i = fire[j], key = fire[j + 1];
+    if (want[key] >= 1) continue;
+    rx.rate[i] *= want[key];
+    rx.limit[i] = packLimit(LIMIT.reserve, key);
+  }
 }

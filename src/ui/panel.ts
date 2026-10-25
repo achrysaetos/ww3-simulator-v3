@@ -3,11 +3,11 @@
 
 import type { Sim } from '../engine/sim';
 import {
-  BUILDS, BUILD_KINDS, EQUIP_NAMES, GOOD, GOODS, KIND, MUNITIONS, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, equipCell, gdp0, forceCell, goodKind, munitionKind, seatHolder,
+  BUILDS, BUILD_KINDS, EQUIP_NAMES, GOOD, GOODS, KIND, MUNITIONS, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, equipCell, forceCell, gdp0, goodKind, munitionKind, seatHolder,
   seedOf, shareOf, peopleIn, siteCell, type Belief, type BuildKind, type Geography, type SiteBuildKind,
 } from '../engine/world';
 import { POLLS, nationalShares } from '../engine/beliefs';
-import { GOOD_DEFS, MUNITION_DEFS } from '../engine/goods';
+import { GOOD_DEFS, MUNITION_DEFS, RESERVED } from '../engine/goods';
 import { EQUIP_LIST } from '../engine/kit';
 import { LOOK, believed, lastLook, siteSeen, workSeen, type Look } from '../engine/knowledge';
 import { BUILD_STYLE, drawGlyph, PLACE_STYLE, type Glyph } from './icons';
@@ -185,7 +185,9 @@ function munitionRows(sim: Sim, o: number): Row[] {
   for (let m = 0; m < MUNITIONS; m++) {
     const c = cell(seatHolder(g, o), munitionKind(m)), got = s.ammo[o * MUNITIONS + m];
     const name = MUNITION_DEFS[m].name;
-    rows.push({ label: capital(name), value: `${fmt(s.amount[c])}${got < 0.95 ? ', ran short' : ''}`, cell: c, cls: got < 0.5 ? 'bad' : got < 0.95 ? 'warn' : '' });
+    const kept = RESERVED[m] && s.amount[c] <= 1.01 * Math.min(1, s.setting[o * SETTINGS + SETTING.reserve]) * g.goods.munitionStock0[o * MUNITIONS + m];
+    const note = got >= 0.95 ? '' : kept ? ', the rest kept in reserve' : ', ran short';
+    rows.push({ label: capital(name), value: `${fmt(s.amount[c])}${note}`, cell: c, cls: kept || got >= 0.95 ? '' : got < 0.5 ? 'bad' : 'warn' });
   }
   return rows;
 }
@@ -296,9 +298,11 @@ function nationControls(sim: Sim): string {
   const s = sim.world.state, p = sim.player;
   const tax = s.setting[p * SETTINGS + SETTING.taxRate];
   const mil = s.setting[p * SETTINGS + SETTING.militaryBudget] / (baseMilitary(sim, p) || 1);
-  return `<div class="sub" style="margin-top:10px">Your nation</div>${nationBeliefs(sim)}${nationEconomy(sim)}${craftLine(sim)}
+  const keep = s.setting[p * SETTINGS + SETTING.reserve];
+  return `<div class="sub" style="margin-top:10px">Your nation</div>${nationBeliefs(sim)}${nationEconomy(sim)}
     <label><span>${settingLabel(SETTING.taxRate, tax)}</span><input type="range" min="0.05" max="0.5" step="0.01" value="${tax}" data-setting="${SETTING.taxRate}"></label>
-    <label><span>${settingLabel(SETTING.militaryBudget, mil)}</span><input type="range" min="0.5" max="4" step="0.1" value="${mil}" data-setting="${SETTING.militaryBudget}"></label>`;
+    <label><span>${settingLabel(SETTING.militaryBudget, mil)}</span><input type="range" min="0.5" max="4" step="0.1" value="${mil}" data-setting="${SETTING.militaryBudget}"></label>${sim.world.geo.goods.armed[p] ? `
+    <label><span>${settingLabel(SETTING.reserve, keep)}</span><input type="range" min="0" max="0.9" step="0.05" value="${keep}" data-setting="${SETTING.reserve}"></label>` : ''}${craftLine(sim)}`;
 }
 
 /** What the last month did to output and the treasury, and what has changed since the start, in plain words. */
@@ -334,8 +338,9 @@ function craftLine(sim: Sim): string {
   return `<div class="build"><span>Give or withhold</span>${chips.join('')}</div>`;
 }
 
-/** A national setting's label, at a slider's value: the tax rate, or the military budget against its peacetime size. */
+/** A national setting's label, at a slider's value: the tax rate, the military budget against its peacetime size, or the share of guided munitions kept back. */
 export function settingLabel(setting: number, value: number): string {
+  if (setting === SETTING.reserve) return `Keep in reserve ${(value * 100).toFixed(0)}%`;
   return setting === SETTING.taxRate ? `Tax rate ${(value * 100).toFixed(0)}%` : `Military budget ×${value.toFixed(1)}`;
 }
 

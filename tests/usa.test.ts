@@ -73,6 +73,16 @@ describe('the United States decides whether to fight for Taiwan', () => {
     expect(s.embargo[o('USA') * O + o('CHN')]).toBe(1);
   }, 60_000);
 
+  it('enters, with strikes and escorts, once a blockade has starved Taiwan for months, and not in the first 120 days', () => {
+    const { sim, stance, commit, until, o, g } = game();
+    SCENARIOS['blockade-taiwan'].setup(sim);
+    const entered = until(() => stance('USA', 'CHN') === STANCE.war, 300);
+    expect(entered).toBeGreaterThan(120);
+    expect(commit('USA', 'CHN')).toBe(COMMIT.limited);
+    sim.advance(7);
+    expect(sim.intents.some((i) => i.owner === o('USA') && i.verb === 'move' && i.carry[FORCE.ships] > 0 && g.regions[i.path[i.path.length - 1]].kind === 'sea')).toBe(true);
+  }, 120_000);
+
   it('enters in full within a week of Chinese troops landing, as Taiwan\'s ally, and sends what it has at home', () => {
     const { sim, stance, commit, pool, until, g, s, o } = game();
     SCENARIOS['invade-taiwan'].setup(sim);
@@ -123,4 +133,22 @@ describe('Japan decides whether US bases on its soil may be used', () => {
     expect(stance('JPN', 'CHN')).toBe(STANCE.peace);
     expect(strikesFromJapan(sim)).toBe(0);
   }, 60_000);
+});
+
+describe('the United States decides whether to fight for South Korea', () => {
+  it('when South Korea started the war, enters in full only once China strikes where US troops stand (Combined Forces Command)', () => {
+    const { sim, stance, commit, until, g, s, o } = game('KOR');
+    const py = g.regions.find((r) => r.name === 'Pyongyang')!, suwon = g.regions.find((r) => r.name === 'Suwon')!;
+    const from = basesInRange(sim, py.lon, py.lat)[0];
+    expect(sim.order({ owner: o('KOR'), origin: 'will', act: { verb: 'strike', from, to: py.id } }).ok).toBe(true);
+    expect(stance('KOR', 'CHN')).toBe(STANCE.war);
+    expect(stance('USA', 'CHN')).toBe(STANCE.peace);
+    sim.advance(14);
+    expect(stance('USA', 'CHN')).toBe(STANCE.peace);
+    sim.player = o('CHN');
+    expect(s.amount[forceCell(g, suwon.id, o('USA'), FORCE.troops)]).toBeGreaterThan(0);
+    for (const b of basesInRange(sim, suwon.lon, suwon.lat)) sim.order({ owner: o('CHN'), origin: 'will', act: { verb: 'strike', from: b, to: suwon.id } });
+    expect(until(() => stance('USA', 'CHN') === STANCE.war, 7)).toBeGreaterThan(0);
+    expect(commit('USA', 'CHN')).toBe(COMMIT.full);
+  }, 120_000);
 });

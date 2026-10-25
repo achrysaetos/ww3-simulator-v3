@@ -371,6 +371,7 @@ export function issue(w: World, P: Params, intents: Intent[], order: Order, next
       if (entering) {
         s.stance[me * O + e] = s.stance[e * O + me] = STANCE.war;
         s.offers[me * O + e] = s.offers[e * O + me] = 0;
+        s.front[me * O + e] = s.front[e * O + me] = s.day;
       }
       s.commit[me * O + e] = act.level;
       s.commit[e * O + me] = COMMIT.full;
@@ -477,7 +478,10 @@ export function declareWar(s: State, O: number, attacker: number, defender: numb
 /** War between two owners, started by the first, fought in full by both; nobody else joins. */
 function setWar(s: State, O: number, a: number, b: number) {
   if (a === b) return;
-  if (s.stance[a * O + b] !== STANCE.war) s.started[a * O + b] = 1;
+  if (s.stance[a * O + b] !== STANCE.war) {
+    s.started[a * O + b] = 1;
+    s.front[a * O + b] = s.front[b * O + a] = s.day;
+  }
   s.stance[a * O + b] = STANCE.war;
   s.stance[b * O + a] = STANCE.war;
   s.offers[a * O + b] = s.offers[b * O + a] = 0;
