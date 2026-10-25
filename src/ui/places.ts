@@ -6,7 +6,7 @@ import type { Site } from './sites';
 import type { Geography } from '../engine/world';
 import { project } from './shapes';
 
-export type PlaceKind = 'city' | 'port' | 'power' | 'refinery' | 'airbase' | 'airport' | 'navalbase';
+export type PlaceKind = 'city' | 'port' | 'power' | 'refinery' | 'terminal' | 'airbase' | 'airport' | 'navalbase';
 
 export interface Place {
   readonly site: Site;
@@ -29,7 +29,7 @@ export const INFRA_R = 7;
 const INFRA_MIN_K = 80;
 
 const kindOf = (s: Site): PlaceKind =>
-  s.kind === 'airport' ? (s.military ? 'airbase' : 'airport') : s.kind === 'naval_base' ? 'navalbase' : s.kind;
+  s.kind === 'airport' ? (s.military ? 'airbase' : 'airport') : s.kind === 'naval_base' ? 'navalbase' : s.kind === 'lng_terminal' ? 'terminal' : s.kind;
 
 /** The scale at which a site first shows: bigger sites sooner. */
 function minKOf(s: Site): number {
@@ -38,6 +38,7 @@ function minKOf(s: Site): number {
     case 'city': return STRAIT_K * (1.2e6 / Math.max(1, s.population)) ** (s.population > 1.2e6 ? 1.1 : 0.5);
     case 'power': return STRAIT_K * (4000 / Math.max(1, s.mw)) ** 0.7;
     case 'refinery': return s.bpd ? STRAIT_K * Math.sqrt(300_000 / s.bpd) : 400;
+    case 'lng_terminal': return STRAIT_K * Math.sqrt(8e6 / Math.max(1, s.tonnes));
     case 'port': return { large: 110, medium: 220, small: 440 }[s.harbour];
     case 'naval_base': return s.weight === 3 ? 90 : s.weight === 2 ? 120 : s.weight === 1 ? 170 : 260;
     case 'airport':

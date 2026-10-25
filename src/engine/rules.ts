@@ -15,6 +15,7 @@ const p = (value: number, label: Label, note: string): ParamDef => ({ value, lab
 export const PARAM_DEFS = {
   // Convert
   famine: p(0.015, 'guess', 'share of people who die per day with no food at all; with famineCurve, fitted to the Dutch Hunger Winter (about half of need, 0.4% dead in six months) and the siege of Leningrad (about a fifth of need, near 0.15% a day at its worst)'),
+  foodWaste: p(0.3, 'guess', 'share of a peacetime food supply lost or wasted between farm and mouth, which people stop wasting once food is dear: FAO puts food lost and wasted near a third'),
   famineCurve: p(9, 'guess', 'how steeply deaths rise as the food shortfall deepens: a rationed nation short of a third of its food loses almost no one'),
 
   // Change over time
@@ -30,7 +31,8 @@ export const PARAM_DEFS = {
   honeymoon: p(0.1, 'guess', 'share of people who come to back a new government, glad of the change'),
   postponeDays: p(365, 'guess', 'how long an election is put off while enemies hold part of the nation, as Ukraine did from 2024'),
   costHunger: p(0.6, 'guess', 'share backing the government lost per unit of unmet food need'),
-  costEnergy: p(0.25, 'guess', 'share backing the government lost per unit of unmet energy need'),
+  costEnergy: p(0.25, 'guess', 'share backing the government lost per unit of unmet energy need: the least of the grid\'s capacity and the fuel people get'),
+  costPrices: p(0.15, 'guess', 'share backing the government lost as what a household pays for food, fuel and gas doubles, and no more past that (hunger and power cuts carry the rest); the 2022 price surge cost governments across Asia and Europe several points of approval'),
   costWork: p(0.3, 'guess', 'share backing the government lost per unit of lost output'),
   costTax: p(0.25, 'guess', 'share backing the government lost per unit of tax rate above the snapshot rate, relative to it: doubling taxes costs 0.25'),
   costDebt: p(0.5, 'guess', 'share backing the government lost per year of output owed beyond what lenders take, as printed money raises prices'),
@@ -56,7 +58,13 @@ export const PARAM_DEFS = {
 
   // Flow
   marketShare: p(0.5, 'guess', 'share of the gap to an even spread of days of supply closed per day inside a supply network'),
-  restockDays: p(60, 'guess', 'days a nation takes to rebuild its stocks to target by importing'),
+  restockDays: p(60, 'guess', 'days a nation takes to rebuild its stocks of a good to target by trading'),
+  worldAdjustDays: p(365, 'guess', 'days the rest of the world takes to grow or cut its supply to what the box now buys: new fields, mines and fabs take years, and oil supply barely answers price within a year'),
+  worldRestockDays: p(30, 'guess', 'days the rest of the world takes to bring the world market\'s stocks back to normal, as far as its spare capacity allows'),
+  worldSlack: p(0.1, 'guess', 'share of the box\'s normal trade in a good the rest of the world can add or hold back: OPEC spare capacity is 3 to 5% of world oil, and chip fabs run near full'),
+  priceElasticity: p(1, 'guess', 'how steeply a price rises as stocks fall below normal: half the normal days of stock doubles it; oil doubled in 1973 and again in 1979 on supply cuts under a tenth'),
+  priceCap: p(10, 'guess', 'most a price can rise above normal however scarce the good: past this, goods are rationed rather than priced'),
+  priceFloor: p(0.5, 'guess', 'least a price can fall to however much is in store'),
   laneHeadroom: p(2.0, 'guess', 'how much more than its normal share a fully open sea lane can carry when others are cut; a contested lane carries less in proportion to how open it is'),
   navalFloor: p(1500, 'guess', 'naval personnel-equivalents of escort that a blockade must overcome even with no navy present'),
 
@@ -78,9 +86,9 @@ export const PARAM_DEFS = {
 
   // Supply
   foodPerMember: p(1, 'guess', 'person-days of food each soldier, sailor or airman eats a day, drawn where they are supplied'),
-  fuelPerSoldier: p(4e-7, 'guess', 'TWh of fuel a soldier burns a day in combat; US forces in Iraq used some 15 to 22 gallons per soldier per day, aviation included'),
-  fuelPerSailor: p(2.4e-6, 'guess', 'TWh a naval crew member burns a day at sea; a destroyer of about 300 crew burns some 60 t of fuel a day under way'),
-  fuelPerAirman: p(1.2e-6, 'guess', 'TWh an air force member burns a day in combat, at about one sortie a day per 60 to 100 personnel'),
+  fuelPerSoldier: p(0.25, 'guess', 'barrels of fuel a soldier burns a day in combat beyond what kit burns; US forces in Iraq used some 15 to 22 gallons (0.35 to 0.5 bbl) per soldier per day, aviation and vehicles included'),
+  fuelPerSailor: p(1.5, 'guess', 'barrels a naval crew member burns a day at sea; a destroyer of about 300 crew burns some 60 t (about 450 bbl) of fuel a day under way'),
+  fuelPerAirman: p(0.7, 'guess', 'barrels an air force member burns a day in combat, at about one sortie a day per 60 to 100 personnel and some 50 bbl of jet fuel a sortie'),
   idleFuel: p(0, 'guess', 'share of combat fuel a force burns beyond the snapshot where it is not fighting; peacetime training and garrison use is already in each nation\'s sourced energy use'),
   forage: p(0.25, 'guess', 'share of its needs a force cut off from friendly ground finds by living off the land and captured stocks'),
   forageFuel: p(0.05, 'guess', 'share of the fuel its heavy kit burns that a force cut off from friendly ground finds; depots are few and burnt before they fall, and German armour stalled in the Ardennes in 1944 short of the dumps it failed to take'),
@@ -121,13 +129,22 @@ export const PARAM_DEFS = {
   airDefence: p(0.03, 'guess', 'share of the smaller air force lost per day where one strikes and the other defends'),
 
   // Infrastructure (sites.ts)
-  powerDependence: p(0.8, 'guess', 'share of output lost for each share of its supply network\'s generating capacity lost; standby generators and rationing to essential users carry the rest'),
-  oilShare: p(0.3, 'guess', 'share of every nation\'s energy that is oil and must pass through a refinery, home-made or imported; near 40% for Japan, Korea and Taiwan and under 20% for China in IEA balances'),
+  powerDependence: p(0.8, 'guess', 'share of output lost for each share of its supply network\'s generating capacity lost, to damage or to want of fuel; standby generators and rationing to essential users carry the rest'),
   sortieBase: p(1, 'guess', 'share of an air wing\'s sorties that need its region\'s air bases: a wing whose bases are wrecked does not fly from that region'),
   planesOnGround: p(0.15, 'guess', 'share of the planes at an air base destroyed on the ground for each whole of the base wrecked; Israel caught most of Egypt\'s air force on the ground in 1967, hardened shelters now protect most'),
   navalBaseNeed: p(0.5, 'guess', 'share of its readiness a navy loses when all its naval bases are wrecked: docks, fuel, munitions and crew rest are there'),
   siteHardness: p(1000, 'guess', 'strike damage that wrecks a whole site: every Chinese air wing in range wrecks Taiwan\'s largest power plant in about three days through Taiwan\'s air defence, one large wing in about six weeks'),
   repairPerDay: p(0.006, 'guess', 'share of a wrecked site restored per day while its nation holds it; about five months from wrecked to whole, as Ukraine\'s grid repairs took'),
+
+  // Munitions
+  missilesPerSortie: p(0.002, 'guess', 'missiles fired a day per unit of striking air strength (air force members times quality and readiness); every Chinese wing in range of Taiwan striking fires a few hundred a day, near the opening salvos war games assume'),
+  missileShare: p(0.6, 'guess', 'share of a strike\'s damage that stand-off missiles do; without them aircraft must fly into air defence with bombs, and Russia\'s strikes on Ukraine fell off whenever its missile stocks ran low'),
+  interceptPerSortie: p(0.002, 'guess', 'interceptors fired a day per unit of incoming strike strength met by surface-to-air defence: about two per incoming missile, the usual doctrine'),
+  shellsPerGun: p(10, 'guess', 'shells an artillery system fires per day of battle; Russia fired up to 20k shells a day in 2022 from a few thousand guns, Ukraine a third of that'),
+  dryFire: p(0.25, 'guess', 'share of its fighting weight artillery keeps with no shells: mortars, direct fire and a trickle from the front-line dumps'),
+  seaMissilesPerSailor: p(0.0002, 'guess', 'anti-ship missiles a fleet fires per crew member per day of battle at sea: a fleet of 20k sailors fires a few a day'),
+  seaMissileShare: p(0.5, 'guess', 'share of a fleet\'s fighting strength that rests on its missiles; guns and torpedoes carry the rest'),
+  munitionSurge: p(3, 'guess', 'most a nation\'s arms works can make of each munition in war, as a multiple of peacetime output; US 155 mm output roughly tripled in two years after 2022'),
 } satisfies Record<string, ParamDef>;
 
 export type ParamName = keyof typeof PARAM_DEFS;

@@ -1,0 +1,333 @@
+// Goods and munitions: what each one is, how the economy and the people use it, and what the
+// snapshot says about who makes, uses and trades it (data-build/out/goods.json). Every value is
+// labelled like the rules in rules.ts.
+//
+// Six goods. Grain is the food, counted in person-days so that a region's food still reads as days
+// of eating; its stock and price come from grain. Crude oil only feeds refineries, which make fuel.
+// Gas and coal are burnt by power plants and by industry and homes. Chips are used up by industry.
+// Steel is not a good here: every deep nation makes at least the steel it uses (China, Japan and
+// Korea export a tenth to a third of theirs, Taiwan about breaks even), so no blockade or strike in
+// the box makes it scarce, and a stock that never binds changes nothing.
+//
+// Three munitions, held by each nation's seat: missiles (ballistic, cruise and anti-ship), SAM
+// interceptors, and artillery shells and rockets.
+
+import {
+  GOOD, GOODS, MUNITIONS, type Fact, type GoodsGeo, type Label, type Lane, type Owner, type Site,
+} from './world';
+
+const fact = (value: number, unit: string, label: Label, source: string): Fact => ({ value, unit, label, source });
+
+export interface GoodDef {
+  /** Its key in goods.json. */
+  readonly key: string;
+  readonly name: string;
+  /** The unit its price is shown in. */
+  readonly priceUnit: string;
+  /** Share of output lost for each share of the good's need not met (the economy's use of it). */
+  readonly dependence: Fact;
+  /** Share of the use outside power plants that is people at home and on the road rather than the economy. */
+  readonly homeShare: Fact;
+  /** Share of a nation's use burnt in power plants, where it has plants that burn it. */
+  readonly powerShare: Fact;
+  /** sites.json fuel names of the plants that burn it. */
+  readonly plantFuels: readonly string[];
+  /** Weight in what a household pays to live, which its backing for the government feels. */
+  readonly basket: Fact;
+}
+
+export const GOOD_DEFS: readonly GoodDef[] = [
+  {
+    key: 'grain', name: 'Food', priceUnit: 'US$/t of grain',
+    dependence: fact(0, 'share', 'guess', 'hunger works through people: deaths, flight and backing for the government, not output directly'),
+    homeShare: fact(1, 'share', 'guess', 'people eat'), powerShare: fact(0, 'share', 'guess', 'none'), plantFuels: [],
+    basket: fact(0.55, 'weight', 'guess', 'food is about half of what poorer households spend on necessities, a fifth to a quarter in rich East Asia; weighted up because a food price shock is what the public feels most'),
+  },
+  {
+    key: 'crudeOil', name: 'Crude oil', priceUnit: 'US$/bbl',
+    dependence: fact(0, 'share', 'guess', 'only refineries use crude; its shortage reaches the economy as a fuel shortage'),
+    homeShare: fact(0, 'share', 'guess', 'none'), powerShare: fact(0, 'share', 'guess', 'none'), plantFuels: [],
+    basket: fact(0, 'weight', 'guess', 'households buy fuel, not crude'),
+  },
+  {
+    key: 'refinedFuel', name: 'Fuel', priceUnit: 'US$/bbl',
+    dependence: fact(0.5, 'share', 'guess', 'road freight, farm machinery, fishing, aviation and petrochemicals stop without it; the 1973 embargo cut Japan\'s oil supply about 15% and its industrial output fell about 20% within a year'),
+    homeShare: fact(0.35, 'share', 'guess', 'private cars, heating oil and LPG, near a third of oil use in IEA balances for Japan, Korea and Taiwan'),
+    powerShare: fact(0.03, 'share', 'guess', 'little oil is burnt for power outside Japan\'s peaking plants'), plantFuels: ['oil'],
+    basket: fact(0.3, 'weight', 'guess', 'petrol and heating fuel in household budgets, weighted up for how loudly a fuel price shock is felt'),
+  },
+  {
+    key: 'gas', name: 'Gas', priceUnit: 'US$/t',
+    dependence: fact(0.2, 'share', 'guess', 'industrial heat and chemical feedstock, beyond what gas plants supply to the grid'),
+    homeShare: fact(0.25, 'share', 'guess', 'city gas for cooking and heating, a quarter to a third of gas outside power in Japan and Korea'),
+    powerShare: fact(0.5, 'share', 'guess', 'Taiwan burns about 80% of its gas for power, Japan about 65%, Korea about 45% and China about 20% (IEA balances)'), plantFuels: ['gas'],
+    basket: fact(0.15, 'weight', 'guess', 'household gas bills'),
+  },
+  {
+    key: 'coal', name: 'Coal', priceUnit: 'US$/t',
+    dependence: fact(0.2, 'share', 'guess', 'steel, cement and chemicals use the coal power plants do not'),
+    homeShare: fact(0.03, 'share', 'guess', 'a little household heating in north China and North Korea'),
+    powerShare: fact(0.6, 'share', 'guess', 'China and Japan burn about 55 to 60% of their coal for power, Taiwan and Korea more (IEA balances)'), plantFuels: ['coal'],
+    basket: fact(0, 'weight', 'guess', 'households feel coal through electricity, whose price is not modelled'),
+  },
+  {
+    key: 'chips', name: 'Chips', priceUnit: 'US$ per US$ of 2024 chips',
+    dependence: fact(0.25, 'share', 'guess', 'electronics, cars and machinery, about a quarter of manufacturing; the 2021 chip shortage cut world car output about 10% on a much smaller shortfall'),
+    homeShare: fact(0, 'share', 'guess', 'chips are counted where industry uses them'), powerShare: fact(0, 'share', 'guess', 'none'), plantFuels: [],
+    basket: fact(0, 'weight', 'guess', 'none'),
+  },
+];
+
+/** Per good: output's dependence on it, and its weight in the living-cost basket, as flat arrays for the daily laws. */
+export const DEPENDENCE = Float64Array.from(GOOD_DEFS, (d) => d.dependence.value);
+export const BASKET = Float64Array.from(GOOD_DEFS, (d) => d.basket.value);
+
+export interface MunitionDef {
+  readonly name: string;
+  /** The goods.json munition types it counts. */
+  readonly types: readonly string[];
+  /** Share of its cost that is chips: guidance, seekers and radios. */
+  readonly chips: Fact;
+}
+
+export const MUNITION_DEFS: readonly MunitionDef[] = [
+  { name: 'missiles', types: ['ballisticMissile', 'cruiseMissile', 'antiShipMissile'], chips: fact(0.15, 'share', 'guess', 'seekers, guidance and data links, near the electronics share of a precision munition\'s cost') },
+  { name: 'interceptors', types: ['samInterceptor'], chips: fact(0.25, 'share', 'guess', 'an interceptor is mostly seeker and guidance; the PAC-3 seeker alone is a large part of its cost') },
+  { name: 'shells', types: ['artilleryShell'], chips: fact(0, 'share', 'guess', 'unguided shells and rockets carry none') },
+];
+
+// ---------------------------------------------------------------------------------------------
+// goods.json, as the data build writes it.
+
+interface RawFact { value: number; unit: string; label: string; source: string; low?: number; high?: number }
+interface RawFlows { production: RawFact; consumption: RawFact; imports: RawFact; exports: RawFact; stock: RawFact }
+export interface RawPlace {
+  good: string; owner: string; role: 'refinery' | 'lngTerminal' | 'oilReserve' | 'fab';
+  name: string; lon: number; lat: number; region: number; share: RawFact;
+}
+export interface RawGoods {
+  goods: Record<string, { name: string; unit: string; price: RawFact }>;
+  nations: Record<string, Record<string, RawFlows>>;
+  seaEnergy: Record<string, { oilBySea: RawFact; gasBySea: RawFact; lngImports: RawFact }>;
+  places: RawPlace[];
+  munitions: {
+    types: Record<string, { unitCost: RawFact }>;
+    usInRegionShare: RawFact;
+    nations: Record<string, Record<string, { stock: RawFact; production: RawFact }>>;
+  };
+}
+
+/** The engine keeps three labels; a figure written from memory is sourced, and says so in its source. */
+export function parseFact(f: RawFact): Fact {
+  const recalled = f.label === 'sourced (recalled)';
+  const label: Label = recalled ? 'sourced' : f.label === 'measured' || f.label === 'sourced' ? f.label : 'guess';
+  return fact(f.value, f.unit, label, recalled ? `recalled, not fetched: ${f.source}` : f.source);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Building the goods geography.
+
+/** guess: the fewest days of normal use any nation holds, whatever its books say: grain in mills and shops, fuel in tanks and pipes. */
+const STOCK_FLOOR_DAYS = 7;
+/** guess: the least a nation's lanes carry of any good, as a share of its use, so a nation that trades little of a good can still buy some. */
+const LANE_FLOOR = 0.1;
+/** guess: days of the box's trade the world market holds at the snapshot. */
+export const WORLD_DAYS = 60;
+
+export interface GoodsInput {
+  readonly goods: RawGoods;
+  readonly owners: readonly Owner[];
+  readonly regions: readonly { id: number; kind: string; lon: number; lat: number; areaKm2: number; people: number; gdpUsd: number; arms?: number }[];
+  readonly sites: readonly Site[];
+  readonly lanes: readonly Lane[];
+  readonly homeOwner: Int32Array;
+  /** Per owner: share of its calories it grows at home (world.json foodSelfSufficiency). */
+  readonly foodHome: Float64Array;
+}
+
+export interface GoodsBuilt {
+  readonly geo: GoodsGeo;
+  /** Per owner x munition: stock at the snapshot. */
+  readonly munitionStock: Float64Array;
+}
+
+export function buildGoods(input: GoodsInput): GoodsBuilt {
+  const { goods: raw, owners, regions, sites, lanes, homeOwner } = input;
+  const O = owners.length, R = regions.length, L = lanes.length, G = GOODS;
+  const num = (f: RawFact | undefined) => (f && Number.isFinite(f.value) ? f.value : 0);
+  const perOwnerGood = () => new Float64Array(O * G);
+  const price0 = new Float64Array(G), stockDays = perOwnerGood(), perDollar = perOwnerGood(), perPerson = perOwnerGood(), use0 = perOwnerGood();
+  const net0 = perOwnerGood(), lane0 = perOwnerGood(), bill0 = new Float64Array(O);
+  const made = new Float64Array(R * G), refine = new Float64Array(R), burn = new Float64Array(R * G);
+  const laneShare = new Float64Array(L * G);
+
+  // Food is counted in person-days: one person-day is the box's grain use per person per day, priced at grain.
+  let grain = 0, pop = 0;
+  for (const o of owners) {
+    const n = raw.nations[o.iso];
+    if (o.depth !== 'deep' || !n?.grain) continue;
+    grain += num(n.grain.consumption);
+    pop += o.facts.population?.value ?? 0;
+  }
+  GOOD_DEFS.forEach((d, g) => { price0[g] = num(raw.goods[d.key]?.price) * (g === GOOD.food ? grain / Math.max(pop, 1) / 365 : 1); });
+
+  const land = (o: number) => regions.filter((r) => r.kind === 'land' && homeOwner[r.id] === o);
+  for (const o of owners) {
+    const n = raw.nations[o.iso];
+    if (o.depth !== 'deep' || !n) continue;
+    const i = o.id, mine = land(i);
+    const people = o.facts.population?.value ?? mine.reduce((a, r) => a + r.people, 0);
+    const output = mine.reduce((a, r) => a + r.gdpUsd / 365, 0);
+    const flows = (g: number) => n[GOOD_DEFS[g].key];
+    const day = (f: RawFact | undefined) => num(f) / 365;
+
+    // What it uses is what it makes plus what it imports less what it exports (apparent use), so
+    // trade at the snapshot is the sourced trade and stocks hold. Refineries run all the crude used,
+    // barrel for barrel, so fuel made is the crude refined.
+    const use = new Float64Array(G), home = new Float64Array(G);
+    for (let g = 0; g < G; g++) {
+      const f = flows(g);
+      if (!f) continue;
+      home[g] = g === GOOD.fuel ? 0 : day(f.production);
+      use[g] = Math.max(0, day(f.production) + day(f.imports) - day(f.exports));
+    }
+    home[GOOD.fuel] = use[GOOD.crude];
+    use[GOOD.fuel] = Math.max(0, home[GOOD.fuel] + day(flows(GOOD.fuel)?.imports) - day(flows(GOOD.fuel)?.exports));
+    use[GOOD.food] = people;
+    home[GOOD.food] = people * input.foodHome[i];
+
+    for (let g = 0; g < G; g++) {
+      const f = flows(g);
+      const days = g === GOOD.food ? (f ? (num(f.stock) / Math.max(num(f.consumption), 1)) * 365 : 0) : use[g] > 0 ? num(f?.stock) / use[g] : 0;
+      stockDays[i * G + g] = Math.max(STOCK_FLOOR_DAYS, days);
+      use0[i * G + g] = use[g];
+      net0[i * G + g] = use[g] - home[g];
+      lane0[i * G + g] = Math.max(Math.abs(net0[i * G + g]), LANE_FLOOR * use[g]);
+      bill0[i] += price0[g] * net0[i * G + g];
+    }
+
+    // Where it is made. Farms, gas wells and mines spread by land and people together (guess: no source
+    // gives grain, gas or coal by region); refineries by their barrels a day; fabs by their share. Home
+    // crude is landed at the refineries, where the nation's own network would carry it anyway.
+    const spread = mine.map((r) => Math.sqrt(r.areaKm2 * Math.max(r.people, 0)));
+    const spreadSum = spread.reduce((a, x) => a + x, 0);
+    for (const g of [GOOD.food, GOOD.gas, GOOD.coal]) {
+      mine.forEach((r, k) => { made[r.id * G + g] = spreadSum > 0 ? (home[g] * spread[k]) / spreadSum : 0; });
+    }
+    const fabs = raw.places.filter((p) => p.owner === o.iso && p.role === 'fab' && homeOwner[p.region] === i);
+    const fabShare = fabs.reduce((a, p) => a + num(p.share), 0);
+    if (fabShare > 0) for (const p of fabs) made[p.region * G + GOOD.chips] += (home[GOOD.chips] * num(p.share)) / fabShare;
+    else mine.forEach((r) => { made[r.id * G + GOOD.chips] = output > 0 ? (home[GOOD.chips] * r.gdpUsd) / 365 / output : 0; });
+
+    const refineries = sites.filter((s) => s.kind === 'refinery' && homeOwner[s.region] === i);
+    const bpd = refineries.reduce((a, s) => a + s.size, 0);
+    if (bpd > 0) for (const s of refineries) refine[s.region] += (use[GOOD.crude] * s.size) / bpd;
+    else mine.forEach((r) => { refine[r.id] = people > 0 ? (use[GOOD.crude] * r.people) / people : 0; });
+    for (const r of mine) made[r.id * G + GOOD.crude] = use[GOOD.crude] > 0 ? (home[GOOD.crude] * refine[r.id]) / use[GOOD.crude] : 0;
+
+    // Power plants burn their share of each fuel, by their MW among the nation's plants of that fuel.
+    // The rest is used by the economy, per dollar of output, and by people at home.
+    for (let g = 0; g < G; g++) {
+      if (g === GOOD.food || g === GOOD.crude) continue;
+      const d = GOOD_DEFS[g];
+      const plants = sites.filter((s) => s.kind === 'power' && s.good === g && homeOwner[s.region] === i);
+      const mw = plants.reduce((a, s) => a + s.size, 0);
+      const burnt = mw > 0 ? d.powerShare.value * use[g] : 0;
+      for (const s of plants) burn[s.region * G + g] += (burnt * s.size) / mw;
+      const rest = use[g] - burnt;
+      perPerson[i * G + g] = people > 0 ? (d.homeShare.value * rest) / people : 0;
+      perDollar[i * G + g] = output > 0 ? ((1 - d.homeShare.value) * rest) / output : 0;
+    }
+    perPerson[i * G + GOOD.food] = 1;
+  }
+
+  // Where each nation's trade in each good lands. Gas comes in at LNG terminals and crude at the
+  // refineries, in their shares; what does not come by sea comes by pipeline over the overland lane.
+  // Everything else spreads evenly over the nation's import lanes.
+  for (const o of owners) {
+    if (o.depth !== 'deep') continue;
+    const mine = lanes.filter((l) => l.purpose === 'import' && homeOwner[l.to] === o.id);
+    if (!mine.length) continue;
+    const sea = raw.seaEnergy[o.iso];
+    for (let g = 0; g < G; g++) {
+      const role = g === GOOD.gas ? 'lngTerminal' : g === GOOD.crude ? 'refinery' : null;
+      const bySea = !sea || !role ? 1 : num(g === GOOD.gas ? sea.gasBySea : sea.oilBySea);
+      const places = role && sea ? raw.places.filter((p) => p.owner === o.iso && p.role === role && homeOwner[p.region] === o.id) : [];
+      const total = places.reduce((a, p) => a + num(p.share), 0);
+      const overland = mine.filter((l) => l.via.length === 0);
+      if (!places.length || total <= 0) {
+        for (const l of mine) laneShare[l.id * G + g] = 1 / mine.length;
+        continue;
+      }
+      for (const p of places) {
+        const lane = nearestLane(regions, mine.filter((l) => l.via.length > 0), p);
+        if (lane) laneShare[lane.id * G + g] += (bySea * num(p.share)) / total;
+      }
+      const piped = 1 - bySea;
+      for (const l of overland) laneShare[l.id * G + g] += piped / overland.length;
+      if (!overland.length && piped > 0) for (const l of mine) laneShare[l.id * G + g] += piped / mine.length;
+    }
+  }
+
+  // The rest of the world, outside the box, holds the world market's stock: some days of the box's trade.
+  const world = owners.findIndex((o) => o.iso === 'WLD');
+  const worldStock = new Float64Array(G);
+  for (const o of owners) {
+    if (o.depth !== 'deep') continue;
+    for (let g = 0; g < G; g++) worldStock[g] += WORLD_DAYS * lane0[o.id * G + g];
+  }
+
+  // Munitions: open-source stocks and peacetime production; United States stocks are worldwide, so
+  // only the Indo-Pacific share counts here.
+  const munitionsMade = new Float64Array(O * MUNITIONS), munitionStock = new Float64Array(O * MUNITIONS), armed = new Uint8Array(O);
+  const usShare = num(raw.munitions.usInRegionShare);
+  for (const o of owners) {
+    const m = raw.munitions.nations[o.iso];
+    if (!m) continue;
+    armed[o.id] = 1;
+    const share = o.iso === 'USA' ? usShare : 1;
+    MUNITION_DEFS.forEach((d, k) => {
+      for (const t of d.types) {
+        munitionStock[o.id * MUNITIONS + k] += share * num(m[t]?.stock);
+        munitionsMade[o.id * MUNITIONS + k] += (share * num(m[t]?.production)) / 365;
+      }
+    });
+  }
+  const arms0 = new Float64Array(O);
+  for (const r of regions) if (r.kind === 'land' && homeOwner[r.id] >= 0) arms0[homeOwner[r.id]] += r.arms ?? 0;
+  const armsAt = Int32Array.from(regions.filter((r) => (r.arms ?? 0) > 0).map((r) => r.id));
+
+  return {
+    geo: { price0, stockDays, perDollar, perPerson, use0, net0, lane0, bill0, made, refine, burn, laneShare, world, worldStock, munitionsMade, munitionCost: munitionCost(raw), armed, arms0, armsAt },
+    munitionStock,
+  };
+}
+
+/** The sea lane of a nation ending nearest a place. */
+function nearestLane(regions: readonly { lon: number; lat: number }[], lanes: readonly Lane[], p: { lon: number; lat: number; region: number }): Lane | null {
+  let best: Lane | null = null, bd = Infinity;
+  for (const l of lanes) {
+    if (l.to === p.region) return l;
+    const r = regions[l.to];
+    const d = Math.hypot((r.lon - p.lon) * Math.cos((p.lat * Math.PI) / 180), r.lat - p.lat);
+    if (d < bd) { bd = d; best = l; }
+  }
+  return best;
+}
+
+/** Unit cost of each munition at the snapshot, weighted by the box's stocks of the types it counts. */
+export function munitionCost(raw: RawGoods): Float64Array {
+  const out = new Float64Array(MUNITIONS);
+  MUNITION_DEFS.forEach((d, k) => {
+    let n = 0, usd = 0;
+    for (const t of d.types) {
+      const cost = raw.munitions.types[t]?.unitCost.value ?? 0;
+      let stock = 0;
+      for (const m of Object.values(raw.munitions.nations)) stock += m[t]?.stock.value ?? 0;
+      n += stock;
+      usd += stock * cost;
+    }
+    out[k] = n > 0 ? usd / n : 0;
+  });
+  return out;
+}

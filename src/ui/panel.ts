@@ -2,16 +2,20 @@
 // that has one, and the nation-level controls that belong there (settings at home, peace abroad).
 
 import type { Sim } from '../engine/sim';
-import { EQUIP_NAMES, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, equipCell, forceCell, seatHolder, seedOf, shareOf, peopleIn, siteCell, type Belief, type Geography } from '../engine/world';
+import {
+  EQUIP_NAMES, GOOD, GOODS, KIND, MUNITIONS, SETTING, SETTINGS, STANCE, cell, debtYears, equipCell, forceCell, goodKind, munitionKind, seatHolder, seedOf, shareOf, peopleIn, siteCell,
+  type Belief, type Geography,
+} from '../engine/world';
 import { POLLS, nationalShares } from '../engine/beliefs';
+import { GOOD_DEFS, MUNITION_DEFS } from '../engine/goods';
 import { EQUIP_LIST } from '../engine/kit';
 import { SIGHT, estimate } from '../engine/knowledge';
 import { drawGlyph, PLACE_STYLE, type Glyph } from './icons';
 import { ARM_FORCE, type BadgeArm } from './badges';
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
-import { why, whyBelief, whyOutput, type WhyStep } from '../engine/why';
-import { SITE_KINDS, condition, gridShares, nationShares, regionShare } from '../engine/sites';
+import { goodDays, why, whyBelief, whyGood, whyOutput, type WhyStep } from '../engine/why';
+import { SITE_KINDS, condition, gridShares, nationShares, regionShare, siteWord } from '../engine/sites';
 import { reservistsLeft } from '../engine/laws/convert';
 
 /** A game day as a calendar date. */
@@ -25,7 +29,7 @@ export function panelHtml(sim: Sim, seen: Uint8Array, r: number, whyFor: number,
   const holder = s.holder[r];
   const own = holder === sim.player || sim.player < 0;
   const visible = seen[r] > 0;
-  const rows: { label: string; value: string; cell?: number; cls?: string; why?: () => WhyStep[] }[] = [];
+  const rows: Row[] = [];
   const grade = (x: number) => (x >= 0.9 ? 'ok' : x >= 0.6 ? 'warn' : 'bad');
   if (reg.kind === 'land' && holder >= 0) {
     const people = peopleIn(s, r);
@@ -34,11 +38,7 @@ export function panelHtml(sim: Sim, seen: Uint8Array, r: number, whyFor: number,
       const ages = [KIND.young, KIND.working, KIND.old].map((k) => fmt(s.amount[cell(r, k)]));
       rows.push({ label: 'Children, working age, elderly', value: ages.join(' · '), cell: cell(r, KIND.old) });
       rows.push(...beliefRows(sim, r));
-      const foodDays = people > 0 ? s.amount[cell(r, KIND.food)] / people : 0;
-      rows.push({ label: 'Food in store', value: `${Math.round(foodDays)} days`, cell: cell(r, KIND.food), cls: grade(foodDays / g.foodTargetDays[holder]) });
-      const eNeed = s.amount[cell(r, KIND.capacity)] * g.energyPerDollar[holder] + people * g.energyPerPerson[holder];
-      const eDays = eNeed > 0 ? s.amount[cell(r, KIND.energy)] / eNeed : 0;
-      rows.push({ label: 'Energy in store', value: `${Math.round(eDays)} days`, cell: cell(r, KIND.energy), cls: grade(eDays / g.energyTargetDays[holder]) });
+      rows.push(...goodsRows(sim, r));
       const cap = s.amount[cell(r, KIND.capacity)];
       const out = cap > 0 ? rep.output[r] / cap : 0;
       rows.push({ label: 'Output', value: `${Math.round(out * 100)}% of capacity`, cell: cell(r, KIND.capacity), cls: grade(out), why: () => whyOutput(w, sim.params, sim.causes, rep, sim.intents, r) });
@@ -57,6 +57,7 @@ export function panelHtml(sim: Sim, seen: Uint8Array, r: number, whyFor: number,
       if (due >= 0) rows.push({ label: 'Next election', value: dateOf(due) });
       const left = reservistsLeft(g, s, sim.params, holder);
       if (left >= 1) rows.push({ label: 'Reservists not called up', value: fmt(left), cell: cell(seatHolder(g, holder), KIND.reservists) });
+      rows.push(...munitionRows(sim, holder));
     }
   }
   for (let o = 0; o < g.owners.length; o++) {
@@ -85,6 +86,48 @@ export function panelHtml(sim: Sim, seen: Uint8Array, r: number, whyFor: number,
   if (sim.player >= 0 && holder === sim.player) html += nationControls(sim);
   else if (sim.player >= 0 && holder >= 0) html += diplomacy(sim, holder);
   return html;
+}
+
+type Row = { label: string; value: string; cell?: number; cls?: string; why?: () => WhyStep[] };
+
+/** The goods people feel (food, fuel, gas) always; the others only where they run short or dear. */
+const ALWAYS_SHOWN = [GOOD.food, GOOD.fuel, GOOD.gas];
+
+/** A region's goods as days left at today's use, with the price where it has moved, each row asking whyGood. */
+function goodsRows(sim: Sim, r: number): Row[] {
+  const w = sim.world, g = w.geo, rep = sim.report(), rows: Row[] = [];
+  for (let k = 0; k < GOODS; k++) {
+    const { days, normal } = goodDays(w, rep, r, k);
+    if (!Number.isFinite(days)) continue;
+    const ratio = rep.price[r * GOODS + k] / g.goods.price0[k];
+    const off = days < 0.9 * normal || ratio > 1.05;
+    if (!ALWAYS_SHOWN.includes(k as 0) && !off) continue;
+    const price = ratio > 1.05 ? `, price +${Math.round((ratio - 1) * 100)}%` : '';
+    const value = `${days < 1 ? 'under a day' : `${Math.round(days)} days`}${price}`;
+    const cls = days < 0.25 * normal || days < 3 ? 'bad' : days < 0.6 * normal || ratio > 1.5 ? 'warn' : '';
+    rows.push({ label: GOOD_DEFS[k].name, value, cell: cell(r, goodKind(k)), cls, why: () => whyGood(w, sim.params, sim.causes, rep, sim.intents, r, k) });
+  }
+  return rows;
+}
+
+/** The nation's munitions in hand, marked where yesterday's firing outran them. */
+function munitionRows(sim: Sim, o: number): Row[] {
+  const g = sim.world.geo, s = sim.world.state, rows: Row[] = [];
+  if (!g.goods.armed[o]) return rows;
+  for (let m = 0; m < MUNITIONS; m++) {
+    const c = cell(seatHolder(g, o), munitionKind(m)), got = s.ammo[o * MUNITIONS + m];
+    const name = MUNITION_DEFS[m].name;
+    rows.push({ label: capital(name), value: `${fmt(s.amount[c])}${got < 0.95 ? ', ran short' : ''}`, cell: c, cls: got < 0.5 ? 'bad' : got < 0.95 ? 'warn' : '' });
+  }
+  return rows;
+}
+
+const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+/** A good's days left in a region, as words. */
+function daysOf(sim: Sim, r: number, k: number): string {
+  const { days } = goodDays(sim.world, sim.report(), r, k);
+  return !Number.isFinite(days) ? 'more than it uses' : days < 1 ? 'under a day' : `${Math.round(days)} days`;
 }
 
 const whyHtml = (steps: readonly WhyStep[]) => `<div class="why">${steps.map((st) => `<p>${st.text}</p>`).join('')}</div>`;
@@ -233,6 +276,7 @@ function describe(site: Site): string {
     case 'port': return `A ${site.harbour} harbour.`;
     case 'power': return `${site.mw >= 1000 ? `${(site.mw / 1000).toFixed(1)} GW` : `${Math.round(site.mw)} MW`} of ${site.fuel}.`;
     case 'refinery': return site.bpd ? `${fmt(site.bpd)} barrels of crude a day.` : 'An oil refinery.';
+    case 'lng_terminal': return `Receives about ${fmt(site.tonnes)} tonnes of LNG a year.`;
     case 'airport': return [
       site.military ? (site.class === 'base' ? 'A military air base' : `A ${site.class} airfield used by the military`) : `A ${site.class} civil airport`,
       site.runwayM ? `, longest runway ${(site.runwayM / 1000).toFixed(1)} km` : '',
@@ -268,6 +312,7 @@ export function placeHtml(sim: Sim, seen: Uint8Array, place: Place, source: Site
       break;
     case 'power':
     case 'refinery':
+    case 'terminal':
     case 'airport': {
       if (own) {
         const cap = s.amount[cell(r, KIND.capacity)];
@@ -325,7 +370,7 @@ function supplies(sim: Sim, id: number): string {
       const net = rep.network[r] >= 0 ? rep.network[r] : r;
       const inNet = (x: number) => (rep.network[x] >= 0 ? rep.network[x] : x) === net;
       const grid = new Float64Array(g.regions.length), worst = new Int32Array(g.regions.length);
-      gridShares(g, s, rep.network, grid, worst);
+      gridShares(g, s, rep.network, rep.burnMet, grid, worst);
       const districts = g.regions.filter((x) => inNet(x.id)).length;
       const gw = (mw: number) => (mw >= 1000 ? `${(mw / 1000).toFixed(1)} GW` : `${Math.round(mw)} MW`);
       const total = sameKind(inNet), loss = P.powerDependence * (1 - grid[net]);
@@ -341,7 +386,11 @@ function supplies(sim: Sim, id: number): string {
       const shares = new Float64Array(g.owners.length), worst = new Int32Array(g.owners.length);
       nationShares(g, s, 'refinery', shares, worst);
       const share = site.size / sameKind((x) => g.homeOwner[x] === home), now = home >= 0 ? shares[home] : 1;
-      return `Refines ${pct(share)} of ${nation}'s crude. ${nation}'s refining runs at ${pct(now)} now${now < 0.995 ? `, so ${pct(P.oilShare * (1 - now))} of its energy supply is lost` : ''}; oil is ${pct(P.oilShare)} of its energy (guess).`;
+      return `Refines ${pct(share)} of ${nation}'s crude into fuel. ${nation}'s refining runs at ${pct(now)} now; ${place} has ${daysOf(sim, r, GOOD.fuel)} of fuel left.`;
+    }
+    case 'terminal': {
+      const share = site.size / sameKind((x) => g.homeOwner[x] === home), now = regionShare(g, s, r, 'terminal');
+      return `Lands ${pct(share)} of ${nation}'s LNG. The terminals at ${place} run at ${pct(now)} now; ${place} has ${daysOf(sim, r, GOOD.gas)} of gas left.`;
     }
     case 'airbase': {
       const share = site.size / sameKind((x) => x === r), now = regionShare(g, s, r, 'airbase');
@@ -359,7 +408,7 @@ function supplies(sim: Sim, id: number): string {
 /** What dragging onto a site does, from where the player stands with its holder. */
 function siteHint(sim: Sim, id: number): string {
   const s = sim.world.state, g = sim.world.geo, holder = s.holder[g.sites[id].region], p = sim.player, O = g.owners.length;
-  const label = SITE_KINDS[g.sites[id].kind].label.toLowerCase();
+  const label = siteWord(g.sites[id].kind);
   if (p < 0) return `Pick a nation to strike or defend its ${label}s.`;
   if (holder === p) return `Your ${label}. Enemy jets within reach can strike it; repairs take months and treasury money.`;
   if (holder >= 0 && s.stance[p * O + holder] === STANCE.ally) return `An ally's ${label}.`;

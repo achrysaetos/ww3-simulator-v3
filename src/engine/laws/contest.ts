@@ -1,11 +1,11 @@
 import { type Params } from '../rules';
-import { COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, cell, equipCell, forceCell, peopleIn, siteCell, type Geography, type State } from '../world';
+import { COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, MUNITION, cell, equipCell, forceCell, peopleIn, siteCell, type Geography, type State } from '../world';
 import { EQUIP_LIST, KIT } from '../kit';
 import type { Intent } from '../orders';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { condition, effectivePorts, kmToPoint, nationShares, regionShare } from '../sites';
-import { atWar, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, forceTotal, friendly, linkBetween, strengthOf } from './shared';
+import { ammoOf, atWar, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, forceTotal, friendly, linkBetween, strengthOf, type GoodsDay } from './shared';
 import { carryBeliefs } from '../beliefs';
 
 /**
@@ -133,7 +133,7 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
  * side's strength per day, spread over its forces in proportion. Defenders of their own land fight
  * at a bonus. Sides are grouped by alliance with the region's holder.
  */
-export function battleLaws(g: Geography, s: State, P: Params, report: DayReport, rx: Reactions) {
+export function battleLaws(g: Geography, s: State, P: Params, report: DayReport, rx: Reactions, day: GoodsDay) {
   const O = g.owners.length;
   const str = new Float64Array(O);
   for (let r = 0; r < g.regions.length; r++) {
@@ -160,6 +160,10 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
       }
       if (hostile <= 0) continue;
       sides.push(o);
+      // Guns fire shells and fleets fire missiles every day they fight, as far as the nation has them.
+      const why = packLimit(LIMIT.enemy, worstEnemy);
+      if (g.regions[r].kind === 'sea') fire(g, o, MUNITION.missiles, P.seaMissilesPerSailor * s.amount[forceCell(g, r, o, FORCE.ships)], why, day, rx);
+      else fire(g, o, MUNITION.shells, P.shellsPerGun * s.amount[equipCell(g, r, o, EQUIP.artillery)], why, day, rx);
       const total = forceTotal(g, s, r, o);
       // A side worn down by its losses and still outmatched does not fight to the last man: it
       // falls back, losing some of its forces on the way, and with nowhere to go it surrenders.
@@ -211,8 +215,9 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
  * share of the smaller air force. The day's report says whether a strike
  * hit anything.
  */
-export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[], report: DayReport, rx: Reactions) {
+export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[], report: DayReport, rx: Reactions, day: GoodsDay) {
   const O = g.owners.length;
+  const kitDefence = new Float64Array(O);
   const wrecking = new Map<number, number>();
   for (const it of intents) {
     if (it.verb !== 'strike' || it.status !== 'striking') continue;
@@ -229,11 +234,18 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
     // A wing flies as many sorties as its region's air bases can launch.
     const sortie = planes * g.quality[o] * s.readiness[base * O + o] * (1 - P.sortieBase * (1 - regionShare(g, s, base, 'airbase')));
     if (sortie <= 0) continue;
-    let defence = 0, defender = -1, most = 0;
+    // Fighters defend with what they carry; surface-to-air kit defends as far as it has interceptors.
+    let defence = 0, defender = -1, most = 0, kitOnly = 0, fighters = 0;
+    kitDefence.fill(0);
     const defendFrom = (r: number, w: number) => {
       for (let b = 0; b < O; b++) {
         if (!atWar(s, O, o, b)) continue;
-        const d = w * (s.amount[forceCell(g, r, b, FORCE.planes)] + s.amount[equipCell(g, r, b, EQUIP.airDefence)] * KIT[EQUIP.airDefence].airCover.value) * g.quality[b];
+        const kit = w * s.amount[equipCell(g, r, b, EQUIP.airDefence)] * KIT[EQUIP.airDefence].airCover.value * g.quality[b];
+        const air = w * s.amount[forceCell(g, r, b, FORCE.planes)] * g.quality[b];
+        const d = air + kit * ammoOf(g, s, b, MUNITION.interceptors);
+        fighters += air;
+        kitDefence[b] += kit;
+        kitOnly += kit;
         defence += d;
         if (d > most) { most = d; defender = b; }
       }
@@ -244,7 +256,12 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
       defendFrom(l.a === target ? l.b : l.a, 0.5);
     }
     const why = packLimit(LIMIT.order, it.id);
-    const damage = P.strikePower * sortie * (sortie / (sortie + defence));
+    // Stand-off missiles do most of the damage; without them the wing bombs what it can reach.
+    const damage = P.strikePower * sortie * (sortie / (sortie + defence)) * (1 - P.missileShare * (1 - ammoOf(g, s, o, MUNITION.missiles)));
+    fire(g, o, MUNITION.missiles, P.missilesPerSortie * sortie, why, day, rx);
+    // Each defender fires interceptors at the share of the strike its surface-to-air kit takes on.
+    const engaged = fighters + kitOnly;
+    for (let b = 0; b < O; b++) if (kitDefence[b] > 0) fire(g, b, MUNITION.interceptors, (P.interceptPerSortie * sortie * kitDefence[b]) / engaged, packLimit(LIMIT.enemy, o), day, rx);
     if (aim >= 0) {
       const hit = siteStrike(g, s, P, aim, damage, why, wrecking, rx);
       lossesToDefence(g, P, base, o, sortie, defence, defender, rx);
@@ -278,7 +295,8 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
         // Arms works are wrecked in the same proportion as the rest of the place's capacity.
         const cap = s.amount[cell(target, KIND.capacity)];
         rx.term(cell(target, KIND.arms), (-s.amount[cell(target, KIND.arms)] * exposed) / cap);
-        rx.term(cell(target, KIND.energy), -s.amount[cell(target, KIND.energy)]);
+        // Fuel depots and tank farms burn with it.
+        for (const k of [KIND.crude, KIND.fuel, KIND.gas, KIND.coal]) rx.term(cell(target, k), -s.amount[cell(target, k)]);
         // The dead are counted against the share of the whole place wrecked, so rebuilt ground bombed again kills again.
         const wrecked = exposed / Math.max(g.regions[target].output0, 1);
         for (const k of COHORTS) rx.term(cell(target, k), -P.strikeKill * wrecked * s.amount[cell(target, k)]);

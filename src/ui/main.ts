@@ -5,8 +5,10 @@ import worldUrl from '../../data-build/out/world.json?url';
 import geometryUrl from '../../data-build/out/geometry.json?url';
 import sitesUrl from '../../data-build/out/sites.json?url';
 import popgridUrl from '../../data-build/out/popgrid.json?url';
+import goodsUrl from '../../data-build/out/goods.json?url';
 import { createSim, type Sim } from '../engine/sim';
-import type { RawWorld } from '../engine/snapshot';
+import { allSites, type RawWorld } from '../engine/snapshot';
+import type { RawGoods } from '../engine/goods';
 import { COMMIT, FORCE, KIND, SETTING, STANCE, forceCell, type World } from '../engine/world';
 import { national } from '../engine/beliefs';
 import { condition } from '../engine/sites';
@@ -16,27 +18,32 @@ import type { Act, Arm, Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { ARMS, ARM_FORCE, anchorsFor, drawBadges, groupForces, type Anchors, type BadgeArm, type Group } from './badges';
 import { buildDots, drawDots, type Dots } from './dots';
-import { COAST, OWNER_INK, SEA, pointAt, buildRail, buildShipping, drawIntents, drawLabels, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
+import { COAST, OWNER_INK, SEA, pointAt, buildRail, buildShipping, drawLabels, drawOrders, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
 import { baseMilitary, dateOf, lanesAt, panelHtml, placeHtml, unitHtml, type UnitPick } from './panel';
 import { buildPlaces, placesShown, type Place } from './places';
 import { loadPopGrid, loadSites, type PopGrid, type RawSites } from './sites';
 import { Flashes, Trips, motionRate, type Convoy } from './motion';
 import { Fronts } from './fronts';
 import { Flows } from './flows';
+import { drawRaidMarks, drawRaids, gatherRaids, markBox, markRaids, type Raid, type RaidMark } from './raids';
 
 /** Kilometres per world unit: the projection keeps a degree of latitude as one unit. */
 const KM_PER_UNIT = 111;
 
 async function boot() {
-  const [raw, geo, sites, pop] = await Promise.all([
-    fetch(worldUrl).then((r) => r.json() as Promise<RawWorld>),
+  const [world, goods, geo, listed, pop] = await Promise.all([
+    fetch(worldUrl).then((r) => r.json() as Promise<Omit<RawWorld, 'goods'>>),
+    fetch(goodsUrl).then((r) => r.json() as Promise<RawGoods>),
     fetch(geometryUrl).then((r) => r.json() as Promise<Geometry>),
     loadSites(sitesUrl),
     loadPopGrid(popgridUrl),
   ]);
+  const raw: RawWorld = { ...world, goods };
   const params = new URLSearchParams(location.search);
   const playAs = params.get('play') ?? 'CHN';
-  const sim = createSim(raw, sites);
+  const sim = createSim(raw, listed);
+  // The map draws every site the engine knows, LNG terminals from goods.json among them.
+  const sites = allSites(listed, goods);
   sim.player = sim.world.geo.owners.findIndex((o) => o.iso === playAs);
   new Game(sim, geo, raw, sites, pop);
 }
@@ -59,6 +66,10 @@ class Game {
   /** Groups on the move as last drawn. */
   private convoys: Convoy[] = [];
   private flashesDrawn = 0;
+  /** Lines the war layer drew in the last frame: raid arcs, denied-lane segments, order segments. */
+  private linesDrawn = { raids: 0, lanes: 0, orders: 0 };
+  /** Raid marks as last drawn. */
+  private raidMarks: RaidMark[] = [];
   /** Every real place, in the order they show as you zoom in. */
   private readonly places: Place[];
   /** Places as last drawn. */
@@ -698,12 +709,18 @@ class Game {
     this.frontsDrawn = this.fronts.draw(ctx, this.k, this.t);
     this.flows.draw(ctx, this.t, this.k, { x0, y0, x1, y1 });
     ({ sailing: this.shipsDrawn, waiting: this.shipsWaiting } = drawShipping(ctx, this.shipping, rep.laneOpen, this.flows.block, this.t, px, { x0, y0, x1, y1 }, lit));
-    drawWar(ctx, this.sim, rep, this.seen, this.shipping, this.flows.block, px);
-    drawIntents(ctx, this.sim, this.seen, this.shapes.centre, px, this.t, new Map(this.convoys.map((c) => [c.id, [c.x, c.y] as const])));
+    const lanes = drawWar(ctx, this.sim, rep, this.seen, this.shipping, this.flows.block, px);
+    const orders = drawOrders(ctx, this.sim, this.shapes.centre, px, this.t, new Map(this.convoys.map((c) => [c.id, [c.x, c.y] as const])));
     drawPlaces(ctx, this.shown, px, (id) => condition(g, w.state, id), pl);
+    // A raid's arcs show for its selected target, or for a selected formation it flies from or strikes.
+    const sel = this.selected, raids = gatherRaids(this.sim, this.seen, this.shapes.centre);
+    const picked = (r: Raid) => r.target === sel || (!!u && (u.regions.includes(r.target) || (u.arm === 'air' && r.byOwner.has(u.owner) && u.regions.some((x) => r.from.has(x)))));
+    this.linesDrawn = { raids: drawRaids(ctx, this.sim, raids, this.shapes.centre, this.k, this.t, picked), lanes, orders };
     this.flashesDrawn = this.flashes.draw(ctx, this.t, px);
-    drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, this.shown);
+    this.raidMarks = markRaids(raids, this.k, picked);
+    drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, this.shown, this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty)));
     drawBadges(ctx, w, this.sim.player, this.groups, px, selGroup);
+    drawRaidMarks(ctx, this.raidMarks);
     if (this.drag?.from && this.drag.moved) {
       const { x: fx, y: fy } = this.drag.from;
       const [hx, hy] = this.toWorld(this.drag.x, this.drag.y);
@@ -877,6 +894,10 @@ class Game {
       fronts: () => ({ fronts: this.frontsDrawn.fronts, contested: this.frontsDrawn.contested.map((r) => g.regions[r].name) }),
       /** Strike flashes drawn in the last frame. */
       flashes: () => this.flashesDrawn,
+      /** Lines the war layer drew in the last frame: raid arcs, denied-lane segments and order segments. */
+      lines: () => ({ ...this.linesDrawn }),
+      /** Raid marks as last drawn: each target's screen point, the strike orders and planes it bundles, its targets, and whether it is selected. */
+      raids: () => this.raidMarks.map((m) => ({ x: m.x * this.k + this.tx, y: m.y * this.k + this.ty, wings: m.wings, planes: Math.round(m.planes), targets: m.targets.map((r) => g.regions[r].name), lit: m.lit })),
       /** Groups on the move as last drawn, at their screen points along their paths. */
       convoys: () => this.convoys.map((c) => ({
         id: c.id, owner: g.owners[c.owner].iso, arm: c.arm, afloat: c.afloat, here: g.regions[c.here].name, next: g.regions[c.next].name,

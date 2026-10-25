@@ -29,7 +29,7 @@ Preconditions:
 
 - Only the five nations modelled whole lose output from lost trade. A thin nation, such as the USA, loses nothing it can feel.
 - The year gate checks that no trade stops in an untouched year.
-- Stopping trade cuts export markets on both sides. Food and energy imports come from the world market and do not change.
+- Stopping trade cuts export markets on both sides. Goods imports come from the world market at the world price and do not change.
 - A nation reviews whether to enter once a week, on a day set by its index. A landing beaten back between two US reviews never brings the US in. The trade recipe's attack starts on day 2 and is one such landing. So the entry recipe plays China from boot.
 - The AI sanctions only a nation that started a war on one of its partners (or an ally's partner), never the victim.
 - Resuming toasts `Trading again with <nation>: <note>.` A repeated click toasts `Cannot change trade with <nation>: already trading.` or `already stopped`.

@@ -1,5 +1,6 @@
 import { type Params } from '../rules';
-import { COHORTS, COHORT_YEARS, KIND, SETTING, STANCE, cell, debtYears, seedOf, type Belief, type Geography, type State } from '../world';
+import { COHORTS, COHORT_YEARS, GOOD, GOODS, KIND, SETTING, STANCE, cell, debtYears, seedOf, type Belief, type Geography, type State } from '../world';
+import { BASKET } from '../goods';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { carryBeliefs } from '../beliefs';
@@ -136,8 +137,22 @@ function beliefLaws(g: Geography, s: State, P: Params, prev: DayReport, lived: N
       // Work lost to disruption, not to an ageing workforce: output against what its people could make.
       const able = out0 * Math.min(1.2, reg.working0 > 0 ? s.amount[cell(r, KIND.working)] / reg.working0 : 1);
       const util = able > 0 ? Math.min(1, prev.output[r] / able) : 1;
+      // What a household pays for food, fuel and gas against 2024 prices, felt up to a doubling of
+      // living costs; past that the shortage itself bites, through hunger and power cuts.
+      let basket = 0, weights = 0, dearest: number = GOOD.food, rise = 0;
+      for (let k = 0; k < GOODS; k++) {
+        const wt = BASKET[k];
+        if (wt <= 0) continue;
+        const ratio = prev.price[r * GOODS + k] / g.goods.price0[k];
+        basket += wt * ratio;
+        weights += wt;
+        if (wt * (ratio - 1) > rise) { rise = wt * (ratio - 1); dearest = k; }
+      }
+      const living = weights > 0 ? P.costPrices * Math.min(1, Math.max(0, basket / weights - 1)) : 0;
+      const energyWhy = prev.met[r * GOODS + GOOD.fuel] <= prev.energyMet[r] ? packLimit(LIMIT.input, cell(r, KIND.fuel)) : prev.gridWhy[r];
       target += pick.pull(-P.costHunger * (1 - prev.foodMet[r]), packLimit(LIMIT.hunger, r))
-        + pick.pull(-P.costEnergy * (1 - prev.energyMet[r]), packLimit(LIMIT.input, cell(r, KIND.energy)))
+        + pick.pull(-P.costEnergy * (1 - prev.energyMet[r]), energyWhy)
+        + pick.pull(-living, packLimit(LIMIT.price, r * GOODS + dearest))
         + pick.pull(-P.costWork * (1 - util), packLimit(LIMIT.idle, r))
         + pick.pull(-lived.tax[h], packLimit(LIMIT.tax, h))
         + pick.pull(-lived.prices[h], packLimit(LIMIT.debt, h));
@@ -161,7 +176,9 @@ const pick = {
 };
 
 function relax(s: State, r: number, pp: number, b: Belief, target: number, tau: number, rx: Reactions) {
-  const m = s.amount[cell(r, b)] / pp;
-  rx.begin(LAW.opinion, r, (pp * (Math.max(0, Math.min(1, target)) - m)) / tau, pick.limit >= 0 ? pick.limit : packLimit(LIMIT.polls, cell(r, b)));
+  const m = s.amount[cell(r, b)] / pp, gap = Math.max(0, Math.min(1, target)) - m;
+  // A belief already where its people's lives put it needs no reaction: most regions, most days of peace.
+  if (gap < 1e-6 && gap > -1e-6) return;
+  rx.begin(LAW.opinion, r, (pp * gap) / tau,pick.limit >= 0 ? pick.limit : packLimit(LIMIT.polls, cell(r, b)));
   rx.term(cell(r, b), 1);
 }

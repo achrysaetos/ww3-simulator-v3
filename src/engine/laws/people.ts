@@ -4,7 +4,7 @@ import { SITE_KINDS, condition } from '../sites';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { atWar, forceTotal, isOccupied, people } from './shared';
-import { carryBeliefs, nationalShares } from '../beliefs';
+import { carryBeliefs } from '../beliefs';
 
 /**
  * People's simple responses, and the nation's own repair. Under an enemy they are at war with,
@@ -100,8 +100,8 @@ function enemyOf(g: Geography, s: State, r: number, holder: number): number {
  * in the capital, or the nation's most populous home region it still holds, sharing its beliefs
  * but not its backing for the war.
  */
-export function desertionLaws(g: Geography, s: State, P: Params, rx: Reactions) {
-  const shares = nationalShares(g, s), O = g.owners.length;
+export function desertionLaws(g: Geography, s: State, P: Params, report: DayReport, rx: Reactions) {
+  const shares = report.shares, O = g.owners.length;
   for (let o = 0; o < O; o++) {
     const war = shares[o * 3 + 1];
     if (war < 0 || war >= P.desertLine) continue;

@@ -3,7 +3,7 @@ import { SCENARIOS } from '../tools/accept';
 
 // Acceptance scenarios that pass today stay passing. Scenarios that fail or are not built yet run
 // through `npx tsx tools/accept.ts`; move one here once it passes.
-const HOLDING = ['route', 'place', 'one-lane-cut', 'why-chains', 'invariants'];
+const HOLDING = ['energy-blockade', 'munitions', 'route', 'place', 'one-lane-cut', 'why-chains', 'invariants'];
 
 describe('acceptance scenarios that hold', () => {
   for (const name of HOLDING) {

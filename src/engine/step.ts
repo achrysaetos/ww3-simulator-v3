@@ -3,8 +3,8 @@
 // inputs are rationed proportionally, and then every term is applied through one write path that
 // also records the largest cause of each cell's change.
 //
-//   laws/convert   produce, farm, mine, eat, spend        (Leontief: the scarcest input binds)
-//   laws/flow      land links, coastal lanes, imports     (pressure: gap in days of supply)
+//   laws/convert   produce, farm, extract, refine, use goods, burn fuel, spend, make munitions
+//   laws/flow      supply networks, prices, trade with the world market, the rest of the world
 //   laws/supply    forces eat and burn fuel where they are supplied from
 //   laws/contest   battles on land and at sea, captures   (Lanchester, linear)
 //   laws/change    people, capacity trend, beliefs        (growth and relaxation)
@@ -14,7 +14,7 @@
 // Determinism: loops run in index order, no randomness, and the same inputs give the same bits.
 
 import { type Params } from './rules';
-import { COHORTS, FORCE_KINDS, KIND, KINDS, equipBase, forceBase, peopleIn, type Geography, type State, type World } from './world';
+import { COHORTS, FORCE_KINDS, GOOD, GOODS, KIND, KINDS, MUNITIONS, cell, equipBase, forceBase, munitionKind, peopleIn, seatHolder, type Geography, type State, type World } from './world';
 import type { Intent } from './orders';
 import { LAW, Reactions, apply, ration, type Causes } from './reactions';
 import { emptyReport, snapshotReport, type DayReport } from './report';
@@ -25,6 +25,8 @@ import { desertionLaws, peopleLaws, repairLaws } from './laws/people';
 import { flowLaws } from './laws/flow';
 import { battleLaws, captures, moveLaws, readinessDrift, strikeLaws } from './laws/contest';
 import { politics } from './laws/politics';
+import { nationalShares } from './beliefs';
+import { createGoodsDay, resetGoodsDay, type GoodsDay } from './laws/shared';
 import { createArmySupply, planSupply, readSupply, supplyLaws, type ArmySupply } from './laws/supply';
 
 export interface StepScratch {
@@ -34,6 +36,7 @@ export interface StepScratch {
   readonly causeMag: Float64Array;
   readonly touched: Int32Array;
   readonly supply: ArmySupply;
+  readonly goods: GoodsDay;
   report: DayReport;
 }
 
@@ -45,6 +48,7 @@ export function createScratch(g: Geography, cells: number): StepScratch {
     causeMag: new Float64Array(cells),
     touched: new Int32Array(cells),
     supply: createArmySupply(g),
+    goods: createGoodsDay(g),
     report: snapshotReport(g),
   };
 }
@@ -57,26 +61,30 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   sc.report = report;
   const rx = sc.rx;
   rx.reset();
+  resetGoodsDay(sc.goods);
   const live = intents.filter(isLive);
 
   const seaControl = navalDenial(g, s, P);
   lanesOpen(g, s, seaControl, report);
-  convertLaws(g, s, P, prev, report, rx);
+  nationalShares(g, s, report.shares);
+  convertLaws(g, s, P, prev, report, rx, sc.goods);
   changeLaws(g, s, P, prev, rx);
   peopleLaws(g, s, P, prev, rx);
-  desertionLaws(g, s, P, rx);
+  desertionLaws(g, s, P, report, rx);
   repairLaws(g, s, P, prev, rx);
   planSupply(g, s, P, sc.supply);
-  flowLaws(g, s, P, sc.supply, report, rx);
+  flowLaws(g, s, P, sc.supply, sc.goods, report, rx);
   supplyLaws(g, sc.supply, rx);
   moveLaws(g, s, P, intents, rx);
-  battleLaws(g, s, P, report, rx);
-  strikeLaws(g, s, P, intents, report, rx);
+  battleLaws(g, s, P, report, rx, sc.goods);
+  strikeLaws(g, s, P, intents, report, rx, sc.goods);
 
   ration(g, s, sc);
   readSupply(g, P, sc.supply, rx, report.supplied);
   apply(g, s, sc, causes);
   readCompletion(g, s, sc, report);
+  readAmmo(g, s, sc);
+  expectTrade(g, s, P, report);
   captures(g, s, P, intents, report);
   readinessDrift(g, s, P, report.supplied);
   politics(g, s, P, report);
@@ -91,9 +99,15 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
 const isCohort = (k: number) => (COHORTS as readonly number[]).includes(k);
 const isLive = (it: Intent) => it.status === 'moving' || it.status === 'striking';
 
-/** Read back what each region achieved today and whom the enemy killed or wounded, for tomorrow's beliefs, deaths and the report. */
+/**
+ * Read back what each region achieved today, for tomorrow's output, beliefs, deaths and the report:
+ * output, the share of each good's need met, what was traded, how much energy people got (the least
+ * of the grid's working share and the fuel they got), whom the enemy killed or wounded, and what
+ * moved each belief.
+ */
 function readCompletion(g: Geography, s: State, sc: StepScratch, report: DayReport) {
-  const rx = sc.rx, O = g.owners.length, R = g.regions.length, fb = forceBase(g), eb = equipBase(g);
+  const rx = sc.rx, day = sc.goods, G = GOODS, O = g.owners.length, R = g.regions.length, fb = forceBase(g), eb = equipBase(g);
+  const met = (i: number) => (i < 0 || rx.want[i] <= 0 ? 1 : rx.rate[i] / rx.want[i]);
   for (let i = 0; i < rx.n; i++) {
     const law = rx.law[i], r = rx.site[i];
     if (law === LAW.battle || law === LAW.strike) {
@@ -105,19 +119,53 @@ function readCompletion(g: Geography, s: State, sc: StepScratch, report: DayRepo
         if (o >= 0) report.casualties[o] -= d;
       }
     }
-    const met = rx.want[i] > 0 ? rx.rate[i] / rx.want[i] : 1;
     if (law === LAW.produce) {
       report.output[r] = rx.rate[i];
       report.outputLimit[r] = rx.limit[i];
-      report.energyMet[r] = Math.min(report.energyMet[r], met);
-    } else if (law === LAW.homes) {
-      report.energyMet[r] = Math.min(report.energyMet[r], met);
     } else if (law === LAW.opinion) {
       const c = rx.termCell[rx.termStart[i]], k = r * 2 + (c % KINDS === KIND.war ? 1 : 0), pp = peopleIn(s, r);
       report.opinionLimit[k] = rx.limit[i];
       report.opinionDrift[k] = pp > 0 ? rx.rate[i] / pp : 0;
     } else if (law === LAW.eat) {
-      report.foodMet[r] = met;
+      report.foodMet[r] = met(i);
     }
+  }
+  for (let r = 0; r < g.regions.length; r++) {
+    for (let k = GOOD.fuel; k < G; k++) {
+      report.met[r * G + k] = met(day.useRx[r * G + k]);
+      report.burnMet[r * G + k] = met(day.burnRx[r * G + k]);
+    }
+    report.met[r * G + GOOD.food] = report.foodMet[r];
+    const net = report.network[r] >= 0 ? report.network[r] : r;
+    report.energyMet[r] = Math.min(day.grid[net], report.met[r * G + GOOD.fuel]);
+  }
+  report.need.set(day.need);
+  for (let j = 0; j < day.trade.length; j += 3) {
+    const i = day.trade[j], key = day.trade[j + 1];
+    (day.trade[j + 2] > 0 ? report.imports : report.exports)[key] += rx.rate[i];
+  }
+}
+
+/** The rest of the world comes to expect what the box buys from it, over worldAdjustDays. */
+function expectTrade(g: Geography, s: State, P: Params, report: DayReport) {
+  const O = g.owners.length;
+  for (let k = 0; k < GOODS; k++) {
+    let net = 0;
+    for (let o = 0; o < O; o++) net += report.imports[o * GOODS + k] - report.exports[o * GOODS + k];
+    s.worldTrade[k] += (net - s.worldTrade[k]) / P.worldAdjustDays;
+  }
+}
+
+/** Each nation's share of what it needed of each munition today, which tomorrow's fighting runs on. */
+function readAmmo(g: Geography, s: State, sc: StepScratch) {
+  const rx = sc.rx, fire = sc.goods.fire, M = MUNITIONS;
+  const got = new Float64Array(g.owners.length * M), want = new Float64Array(g.owners.length * M);
+  for (let j = 0; j < fire.length; j += 2) {
+    got[fire[j + 1]] += rx.rate[fire[j]];
+    want[fire[j + 1]] += rx.want[fire[j]];
+  }
+  for (let key = 0; key < want.length; key++) {
+    if (want[key] > 0) s.ammo[key] = got[key] / want[key];
+    else if (s.amount[cell(seatHolder(g, Math.floor(key / M)), munitionKind(key % M))] >= 1) s.ammo[key] = 1;
   }
 }

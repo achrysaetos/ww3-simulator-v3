@@ -82,7 +82,7 @@ export function beliefTables(isos: readonly string[]): { seed: Float64Array; pre
  * A nation's shares over the home land it still holds: out[o * 3 + column] for each belief, and -1
  * in every column where it holds no people. Columns follow BELIEFS.
  */
-export function nationalShares(g: Geography, s: State, out = new Float64Array(g.owners.length * 3)): Float64Array {
+export function nationalShares(g: Geography, s: State, out: Float64Array = new Float64Array(g.owners.length * 3)): Float64Array {
   const people = new Float64Array(g.owners.length);
   out.fill(0);
   for (let r = 0; r < g.regions.length; r++) {
