@@ -25,6 +25,8 @@ export function panelHtml(sim: Sim, seen: Uint8Array, r: number, whyFor: number)
     const people = peopleIn(s, r);
     rows.push({ label: 'People', value: fmt(people), cell: cell(r, KIND.working) });
     if (own) {
+      const ages = [KIND.young, KIND.working, KIND.old].map((k) => fmt(s.amount[cell(r, k)]));
+      rows.push({ label: 'Children, working age, elderly', value: ages.join(' · '), cell: cell(r, KIND.old) });
       const mood = moodOf(w, r);
       rows.push({ label: 'Public mood', value: `${Math.round(mood * 100)}%`, cell: cell(r, KIND.mood), cls: grade(mood / 0.6) });
       const foodDays = people > 0 ? s.amount[cell(r, KIND.food)] / people : 0;

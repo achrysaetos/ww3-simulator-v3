@@ -57,6 +57,7 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/politics.cjs`
 - `recipes/nation-picker.cjs`
 - `recipes/help.cjs`
+- `recipes/people-dots.cjs`
 
 `window.game` reference:
 

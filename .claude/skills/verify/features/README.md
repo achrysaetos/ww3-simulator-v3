@@ -23,6 +23,7 @@ This directory is the maintained source for verifying what a player can do on th
 ## Features
 
 - [Region panel and why-chains](./region-panel.md) covers clicking a region, the details shown under fog, and following a row's why-chain.
+- [People dots](./people-dots.md) covers the dots that show where civilians live, and how they thin out where people die, flee or are called up.
 - [Drag orders](./drag-order.md) covers dragging forces to move or take, the verb ring for momentous takes, toasts, and the order playing out.
 - [Clock](./clock.md) covers the speed buttons, the space key and pausing.
 - [Blockade](./blockade.md) covers dragging a fleet onto a foreign coast and the closing of its sea lanes.
