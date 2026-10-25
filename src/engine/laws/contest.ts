@@ -1,5 +1,5 @@
 import { type Params } from '../rules';
-import { COHORTS, FORCE, FORCE_KINDS, KIND, cell, equipCell, forceCell, type Geography, type State } from '../world';
+import { COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, cell, equipCell, forceCell, type Geography, type State } from '../world';
 import { EQUIP_LIST, KIT } from '../kit';
 import type { Intent } from '../orders';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
@@ -203,9 +203,10 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
 /**
  * Air wings strike a target from their base each day. On enemy land part of the damage falls on
  * the enemy forces there and the rest on the place itself: its output capacity, its energy stocks,
- * and the people killed as it is wrecked. Where no enemy forces stand, all of it falls on the place;
- * on friendly ground, all of it on the enemy forces. Enemy planes in and next to the target defend,
- * and the attacker loses a share of the smaller air force. The day's report says whether a strike
+ * its arms industry and the people killed as it is wrecked. Where no enemy forces stand, all of it
+ * falls on the place; on friendly ground, all of it on the enemy forces and their kit. Enemy planes
+ * and air defence in and next to the target defend: they cut the damage and the attacker loses a
+ * share of the smaller air force. The day's report says whether a strike
  * hit anything.
  */
 export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[], report: DayReport, rx: Reactions) {
@@ -226,7 +227,7 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
     const defendFrom = (r: number, w: number) => {
       for (let b = 0; b < O; b++) {
         if (!atWar(s, O, o, b)) continue;
-        const d = w * s.amount[forceCell(g, r, b, FORCE.planes)] * g.quality[b];
+        const d = w * (s.amount[forceCell(g, r, b, FORCE.planes)] + s.amount[equipCell(g, r, b, EQUIP.airDefence)] * KIT[EQUIP.airDefence].airCover.value) * g.quality[b];
         defence += d;
         if (d > most) { most = d; defender = b; }
       }
@@ -249,6 +250,10 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
           const c = forceCell(g, target, b, f as 0 | 1 | 2);
           if (s.amount[c] > 0) rx.term(c, -s.amount[c] / enemies);
         }
+        for (const e of EQUIP_LIST) {
+          const c = equipCell(g, target, b, e);
+          if (s.amount[c] > 0) rx.term(c, (-s.amount[c] * (1 - KIT[e].protection.value)) / enemies);
+        }
       }
     }
     if (enemyLand && onForces < 1) {
@@ -258,6 +263,9 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
         hit = true;
         rx.begin(LAW.strike, target, lost, why);
         rx.term(cell(target, KIND.capacity), -exposed);
+        // Arms works are wrecked in the same proportion as the rest of the place's capacity.
+        const cap = s.amount[cell(target, KIND.capacity)];
+        rx.term(cell(target, KIND.arms), (-s.amount[cell(target, KIND.arms)] * exposed) / cap);
         rx.term(cell(target, KIND.energy), -s.amount[cell(target, KIND.energy)]);
         // The dead are counted against the share of the whole place wrecked, so rebuilt ground bombed again kills again.
         const wrecked = exposed / Math.max(g.regions[target].output0, 1);

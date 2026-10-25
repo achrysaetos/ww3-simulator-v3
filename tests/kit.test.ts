@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
 import type { RawWorld } from '../src/engine/snapshot';
-import { EQUIP, FORCE, STANCE, equipCell, forceCell, type EquipKind } from '../src/engine/world';
+import { EQUIP, FORCE, KIND, STANCE, cell, equipCell, forceCell, type EquipKind } from '../src/engine/world';
 
 const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 
@@ -92,4 +92,34 @@ describe('a battle', () => {
     expect(tanksLost).toBeGreaterThan(0);
     expect(tanksLost).toBeLessThan(res.attackerLost / 5_000);
   });
+});
+
+describe('an air strike', () => {
+  /** Days of CHN striking an empty Taichung from Quanzhou, with this much TWN air defence there. */
+  function strike(airDefence: number, days: number) {
+    const w = world(), { sim, g, s, chn, twn, id, setKit } = w, target = id('Taichung'), base = id('Quanzhou');
+    for (let o = 0; o < g.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(g, target, o, f)] = 0;
+    setKit(target, twn, EQUIP.airDefence, airDefence);
+    s.amount[cell(target, KIND.arms)] = 1e6;
+    const cap0 = s.amount[cell(target, KIND.capacity)], planes0 = s.amount[forceCell(g, base, chn, FORCE.planes)];
+    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', from: base, to: target } }).ok).toBe(true);
+    sim.advance(days);
+    return {
+      capacityLost: 1 - s.amount[cell(target, KIND.capacity)] / cap0,
+      armsLost: 1 - s.amount[cell(target, KIND.arms)] / 1e6,
+      planesLost: planes0 - s.amount[forceCell(g, base, chn, FORCE.planes)],
+    };
+  }
+
+  it('does less damage and loses more planes against air defence', () => {
+    const open = strike(0, 5), defended = strike(100, 5);
+    expect(defended.capacityLost).toBeLessThan(0.8 * open.capacityLost);
+    expect(defended.planesLost).toBeGreaterThan(open.planesLost + 100);
+  }, 30_000);
+
+  it('wrecks arms works in the same proportion as the rest of the place', () => {
+    const one = strike(0, 1);
+    expect(one.capacityLost).toBeGreaterThan(0.01);
+    expect(one.armsLost).toBeCloseTo(one.capacityLost, 3);
+  }, 30_000);
 });
