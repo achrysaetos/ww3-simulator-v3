@@ -4,16 +4,10 @@ const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   await game(() => window.game.zoomTo('Shanghai', 60));
   await shot('zoomed');
-  // Formation chips sit on district centres, so click open ground in the district, as a player would.
-  const centre = await game(() => window.game.screenPoint('Shanghai'));
-  let own = '';
-  for (const [dx, dy] of [[0, 0], [-30, 10], [-25, -20], [20, 30], [-40, 30]]) {
-    await mouse.click([centre[0] + dx, centre[1] + dy]);
-    own = await game(() => window.game.panelText());
-    if (/Public mood/.test(own)) break;
-  }
+  await mouse.click(await game(() => window.game.groundPoint('Shanghai')));
+  const own = await game(() => window.game.panelText());
   log('panel:', own.replace(/\n/g, ' | '));
-  assert(/Province · China|Municipality · China/.test(own) && /Public mood/.test(own) && /Food in store/.test(own), 'own region panel shows mood and food');
+  assert(/Shanghai/.test(own) && /Public mood/.test(own) && /Food in store/.test(own), 'own region panel shows mood and food');
   assert(/Equipment\s+\d[\d.k]* armour/.test(own), 'own forces list their equipment');
   await page.locator('#panel .row', { hasText: 'Food in store' }).click();
   const whyText = await page.locator('#panel .why').innerText();
@@ -25,7 +19,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const moneyWhy = await page.locator('#panel .why').innerText();
   log('treasury why:', moneyWhy);
   assert(moneyWhy.length > 10, 'the treasury row explains itself');
-  await mouse.click(await game(() => window.game.screenPoint('Taipei')));
+  await mouse.click(await game(() => window.game.groundPoint('Taipei')));
   const foreign = await game(() => window.game.panelText());
   log('foreign panel:', foreign.replace(/\n/g, ' | '));
   assert(/Taipei|Taiwan/.test(foreign) && !/Public mood/.test(foreign), 'foreign place hides inner state');

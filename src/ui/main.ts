@@ -759,6 +759,22 @@ class Game {
         const [x, y] = this.shapes.centre[byName(name)];
         return [x * this.k + this.tx, y * this.k + this.ty];
       },
+      /** A screen point on the district's open ground, clear of formation chips and place icons, as a player would click it. */
+      groundPoint: (name: string) => {
+        // Chips and icons are laid out when drawn; draw now so a view or nation just changed is what gets searched.
+        if (this.dirty) this.renderBase();
+        this.renderOverlay();
+        const r = byName(name), [cx, cy] = this.shapes.centre[r];
+        const px = cx * this.k + this.tx, py = cy * this.k + this.ty;
+        for (let ring = 0; ring <= 60; ring += 3) {
+          for (let a = 0; a < 16; a++) {
+            const x = px + ring * Math.cos((a * Math.PI) / 8), y = py + ring * Math.sin((a * Math.PI) / 8);
+            if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue;
+            if (this.regionAt(x, y) === r && !this.groupAt(x, y) && !this.placeAt(x, y)) return [x, y];
+          }
+        }
+        return [px, py];
+      },
       zoomTo: (name: string, k: number) => {
         const [x, y] = this.shapes.centre[byName(name)];
         this.k = k;

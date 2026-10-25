@@ -4,7 +4,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await page.selectOption('#who', { label: 'Play Japan' });
   await game(() => window.game.zoomTo('Shanghai', 30));
   await page.waitForTimeout(100);
-  await mouse.click(await game(() => window.game.screenPoint('Shanghai')));
+  await mouse.click(await game(() => window.game.groundPoint('Shanghai')));
   const panel = await game(() => window.game.panelText());
   log('panel:', panel.replace(/\n/g, ' | '));
   assert(/Stop trading with China/.test(panel), 'a foreign nation at peace offers stopping trade');
@@ -16,7 +16,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const lost = await game(() => { const g = window.game.sim.world.geo; return window.game.sim.report().marketsLost[g.owners.findIndex((o) => o.iso === 'JPN')]; });
   log('Japan markets lost', lost);
   assert(lost > 0.1, 'Japan loses the share of its exports China bought');
-  await mouse.click(await game(() => window.game.screenPoint('Shanghai')));
+  await mouse.click(await game(() => window.game.groundPoint('Shanghai')));
   assert(/Resume trade with China/.test(await game(() => window.game.panelText())), 'the button turns into resume');
   await shot('stopped');
   await page.locator('#panel button[data-trade]').click();

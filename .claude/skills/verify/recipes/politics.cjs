@@ -4,7 +4,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await page.selectOption('#who', { label: 'Play Japan' });
   await game(() => window.game.zoomTo('Tokyo', 45));
   await page.waitForTimeout(100);
-  await mouse.click(await game(() => window.game.screenPoint('Tokyo')));
+  await mouse.click(await game(() => window.game.groundPoint('Tokyo')));
   const before = await game(() => window.game.panelText());
   log('panel:', before.replace(/\n/g, ' | '));
   assert(/Next election\s+20 Jul 2025/.test(before), 'Japan\'s panel shows its next election');

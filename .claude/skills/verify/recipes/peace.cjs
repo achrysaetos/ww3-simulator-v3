@@ -14,7 +14,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert((await stance()).war, 'the take started a war');
   await game(() => window.game.advance(60));
   log('after 60 days', await stance(), 'toasts:', (await page.locator('#toasts').innerText()).replace(/\n/g, ' | '));
-  await mouse.click(await game(() => window.game.screenPoint('Kaohsiung')));
+  await mouse.click(await game(() => window.game.groundPoint('Kaohsiung')));
   const panel = await game(() => window.game.panelText());
   log('panel:', panel.replace(/\n/g, ' | '));
   assert(/war with Taiwan|offers peace/.test(panel), 'panel shows the war with Taiwan');

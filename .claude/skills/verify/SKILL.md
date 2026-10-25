@@ -63,7 +63,8 @@ Shipped recipes, one per feature in `features/`:
 
 `window.game` reference:
 
-- `screenPoint(name)` returns `[x, y]`, the region's screen point at the current view.
+- `screenPoint(name)` returns `[x, y]`, the region's screen point at the current view. Formation chips and place icons often sit on it, so a press there picks them.
+- `groundPoint(name)` returns `[x, y]` on the region's open ground, clear of chips and icons, so a click there opens the district panel. Zoom in first when the district is small on screen.
 - `zoomTo(name, k)` centres the view on the region at scale `k`, which is required. `zoomToPoint(lon, lat, k)` does the same for a point. The opening view frames the Taiwan Strait, about 136 at 1400x900; the whole of East Asia is about 28. District names show at 40 and above, except where they would cover a badge or a louder name.
 - `places()` returns the places as last drawn: `{ name, kind, region, x, y }`, with `kind` one of `city`, `port`, `power`, `refinery`, `airbase`, `airport` or `navalbase`. Which places show depends on the zoom: each real site shows from a scale set by its size, and a mark that would cover an earlier one is left out. Press a place at its `x, y` to open its panel.
 - `ships()` returns the merchant ships drawn on screen in the last frame, `{ total, byNation }`, keyed by the nation holding each lane's port. Ships follow the engine's lanes, so a blockade thins the blockaded nation's count.
@@ -83,7 +84,7 @@ Every run writes `.verify/evidence/<recipe>-<time>/`, which holds the numbered s
 
 Proof standards:
 
-- Drive the user path. Click and drag on the canvas at `screenPoint` and `badges()` positions, and press the bar's buttons. Do not use `select`, `order` or direct `sim` writes as the proof of a UI feature.
+- Drive the user path. Click and drag on the canvas at `groundPoint`, `screenPoint` and `badges()` positions, and press the bar's buttons. Do not use `select`, `order` or direct `sim` writes as the proof of a UI feature.
 - Capture the action and the result. For example, take a screenshot of the ring before confirming and another of the map after.
 - Check the state change behind what is visible. Read `game.sim.intents`, `game.sim.report()` or `game.sim.world.state` after an order.
 - A screenshot alone does not prove a number. Log the value.
