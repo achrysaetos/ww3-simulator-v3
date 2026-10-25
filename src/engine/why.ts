@@ -6,7 +6,7 @@ import type { DayReport } from './report';
 import { navalDenial, worstZone } from './laws/sea';
 import type { Params } from './rules';
 import {
-  BUILDS, BUILD_KINDS, EQUIP_KINDS, EQUIP_NAMES, FORCE_KINDS, FORCE_NAMES, GOOD, GOODS, KIND, KINDS, KIND_NAMES, beliefIndex, buildBase, cell, equipBase, forceBase, goodKind, seedOf, shareOf,
+  BUILDS, BUILD_KINDS, EQUIP_KINDS, EQUIP_NAMES, FORCE_KINDS, FORCE_NAMES, GOOD, GOODS, KIND, KINDS, KIND_NAMES, SETTING, SETTINGS, beliefIndex, buildBase, cell, equipBase, forceBase, goodKind, seedOf, shareOf,
   siteBase, siteCell, type Belief, type World,
 } from './world';
 import { BUILD_DEFS, aBuild, buildWord } from './build';
@@ -270,9 +270,11 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
     case LIMIT.army:
       steps.push({ text: `Forces of ${g.owners[lim.index].name} draw their food and fuel from here.` });
       break;
-    case LIMIT.tax:
-      steps.push({ text: `${g.owners[lim.index].name} taxes more than its people are used to.` });
+    case LIMIT.tax: {
+      const o = lim.index, rate = s.setting[o * SETTINGS + SETTING.taxRate];
+      steps.push({ text: `${g.owners[o].name} taxes ${pct(rate)} of output, above the ${pct(g.revenueShare[o])} its people are used to; a doubling costs the government about ${pct(P.costTax)} of its backing (guess).` });
       break;
+    }
     case LIMIT.debt:
       steps.push({ text: `${g.owners[lim.index].name} is in debt and pays interest on it. Past what lenders will take, it prints money and prices rise.` });
       break;

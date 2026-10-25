@@ -255,12 +255,17 @@ function nationControls(sim: Sim): string {
   const tax = s.setting[p * SETTINGS + SETTING.taxRate];
   const mil = s.setting[p * SETTINGS + SETTING.militaryBudget] / (baseMilitary(sim, p) || 1);
   return `<div class="sub" style="margin-top:10px">Your nation</div>${nationBeliefs(sim)}
-    <label>Tax rate ${(tax * 100).toFixed(0)}%<input type="range" min="0.05" max="0.5" step="0.01" value="${tax}" data-setting="${SETTING.taxRate}" data-name="the tax rate"></label>
-    <label>Military budget ×${mil.toFixed(1)}<input type="range" min="0.5" max="4" step="0.1" value="${mil}" data-setting="${SETTING.militaryBudget}" data-name="the military budget"></label>`;
+    <label><span>${settingLabel(SETTING.taxRate, tax)}</span><input type="range" min="0.05" max="0.5" step="0.01" value="${tax}" data-setting="${SETTING.taxRate}"></label>
+    <label><span>${settingLabel(SETTING.militaryBudget, mil)}</span><input type="range" min="0.5" max="4" step="0.1" value="${mil}" data-setting="${SETTING.militaryBudget}"></label>`;
+}
+
+/** A national setting's label, at a slider's value: the tax rate, or the military budget against its peacetime size. */
+export function settingLabel(setting: number, value: number): string {
+  return setting === SETTING.taxRate ? `Tax rate ${(value * 100).toFixed(0)}%` : `Military budget ×${value.toFixed(1)}`;
 }
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
-const fmt = (x: number) => x >= 1e9 ? `${(x / 1e9).toFixed(1)}bn` : x >= 1e6 ? `${(x / 1e6).toFixed(1)}m` : x >= 1e3 ? `${Math.round(x / 1e3)}k` : `${Math.round(x)}`;
+export const fmt = (x: number) => x >= 1e9 ? `${(x / 1e9).toFixed(1)}bn` : x >= 1e6 ? `${(x / 1e6).toFixed(1)}m` : x >= 1e3 ? `${Math.round(x / 1e3)}k` : `${Math.round(x)}`;
 
 const chipCache = new Map<string, string>();
 /** A glyph on a coloured disc as an image, the same mark the map draws. */
@@ -487,7 +492,7 @@ const SERVICE: Record<string, Record<BadgeArm, string>> = {
   USA: { army: 'US Army', fleet: 'US Navy', air: 'US Air Force' },
 };
 const ARM_GLYPH: Record<BadgeArm, Glyph> = { army: 'tank', fleet: 'ship', air: 'jet' };
-const ARM_WORD: Record<BadgeArm, string> = { army: 'troops', fleet: 'sailors', air: 'air crews' };
+export const ARM_WORD: Record<BadgeArm, string> = { army: 'troops', fleet: 'sailors', air: 'air crews' };
 
 /** The panel for one formation: who, how strong, what it carries, and what dragging it does. */
 export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {

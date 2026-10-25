@@ -15,12 +15,12 @@ import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, lastLook, sight, siteSeen, workSeen 
 import { DONE, progress } from '../engine/sites';
 import { aBuild, buildTerms, buildWord } from '../engine/build';
 import type { DayReport } from '../engine/report';
-import { buildRefusal, type Act, type Arm, type Issued } from '../engine/orders';
+import { buildRefusal, noLift, planRoute, seaLift, type Act, type Arm, type Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { ARMS, ARM_FORCE, anchorsFor, drawBadges, groupForces, type Anchors, type BadgeArm, type Group } from './badges';
 import { buildDots, drawDots, type Dots } from './dots';
 import { COAST, OWNER_INK, SEA, pointAt, buildRail, buildShipping, drawLabels, drawOrders, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
-import { baseMilitary, chip, dateOf, lanesAt, panelHtml, placeHtml, seasonOf, unitHtml, type UnitPick } from './panel';
+import { ARM_WORD, baseMilitary, chip, dateOf, fmt, lanesAt, panelHtml, placeHtml, seasonOf, settingLabel, unitHtml, type UnitPick } from './panel';
 import { INFRA_R, buildPlaces, builtPlace, byShowing, placesShown, type Place } from './places';
 import { BUILD_STYLE, PLACE_STYLE, drawGlyph, type Glyph } from './icons';
 import { loadPopGrid, loadSites, type PopGrid, type RawSites } from './sites';
@@ -34,6 +34,12 @@ import { downloadSave, pickSave, readAutosave, writeAutosave } from './saves';
 const KM_PER_UNIT = 111;
 /** Milliseconds of each frame the clock may spend running days; at least one day runs when one is due. */
 const SIM_BUDGET_MS = 8;
+
+/** A choice in the verb ring. */
+interface RingItem { readonly label: string; readonly danger?: boolean; readonly run: () => void }
+
+/** What letting a dragged group go would do: the tag beside the pointer, whether it starts a war, and the act. */
+interface Drop { readonly tag: string; readonly war: boolean; readonly drop: (px: number, py: number) => void }
 
 async function boot() {
   const [world, goods, geo, listed, pop] = await Promise.all([
@@ -117,7 +123,14 @@ class Game {
   private last = performance.now();
   private selected = -1;
   private whyFor = -1;
-  private drag: { from: Group | null; x: number; y: number; moved: boolean; pan: boolean; sx: number; sy: number } | null = null;
+  /** A press on the map: a pan, or a drag of the player's forces sending `share` of them (keys 1 to 9 and 0 set it). */
+  private drag: { from: Group | null; x: number; y: number; moved: boolean; pan: boolean; sx: number; sy: number; share: number } | null = null;
+  /** The drag tag drawn last frame, and what it was drawn for. */
+  private tag: { key: string; drop: Drop | null } = { key: '', drop: null };
+  /** The orders of one drag share a key, so their ends are told once: intent id to the drag's first intent id. */
+  private dragOf = new Map<number, number>();
+  /** Which ends of each drag have been told, so four arrivals of one gift make one toast. */
+  private told = new Set<string>();
   /** Force badges as last drawn: one per owner per screen cell, so a national view stays readable. */
   private groups: Group[] = [];
   private hover = -1;
@@ -238,7 +251,7 @@ class Game {
     }, { passive: false });
     c.addEventListener('pointerdown', (e) => {
       const from = this.ownGroupAt(e.clientX, e.clientY);
-      this.drag = { from, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false, pan: !from };
+      this.drag = { from, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false, pan: !from, share: 1 };
       const mine = !!from;
       c.setPointerCapture(e.pointerId);
       c.classList.add(mine ? 'ordering' : 'dragging');
@@ -267,9 +280,7 @@ class Game {
         this.pickAt(e.clientX, e.clientY);
       } else if (d.from) {
         const site = d.from.arm === 'air' ? this.strikableAt(e.clientX, e.clientY) : null;
-        const to = this.regionAt(e.clientX, e.clientY);
-        if (site) this.siteOrder(d.from, site, e.clientX, e.clientY);
-        else if (to >= 0 && d.from.regions.some((r) => r !== to)) this.dragOrder(d.from, to, e.clientX, e.clientY);
+        this.dropAt(d.from, this.regionAt(e.clientX, e.clientY), site, d.share)?.drop(e.clientX, e.clientY);
       }
       this.hover = -1;
       this.hoverSite = null;
@@ -297,6 +308,7 @@ class Game {
     });
     addEventListener('keydown', (e) => {
       if (e.key === ' ') { e.preventDefault(); this.setSpeed(this.speed ? 0 : 7); }
+      if (this.drag?.from && /^[0-9]$/.test(e.key)) this.drag.share = e.key === '0' ? 1 : Number(e.key) / 10;
       if (e.key === 'Escape') { this.select(-1); this.hideRing(); document.getElementById('help')!.hidden = true; }
     });
     const who = document.getElementById('who') as HTMLSelectElement;
@@ -436,81 +448,111 @@ class Game {
     return holder >= 0 && holder !== p && s.stance[p * O + holder] !== STANCE.ally ? place : null;
   }
 
-  /** What letting go here would do, in the words the toast will use, shown beside the pointer while dragging. */
-  private verbFor(group: Group, to: number, site: Place | null): string {
-    const w = this.sim.world, g = w.geo, p = this.sim.player, O = g.owners.length;
+  /**
+   * What letting a dragged group go here would do: the tag beside the pointer, in the words the toast
+   * will use, and the act itself, so the two never disagree. Onto your own ground or the sea the forces
+   * move. An army onto enemy ground takes it, a fleet onto an enemy coast blockades it, and an air wing
+   * onto anything hostile strikes it. Onto a nation at peace the verb ring asks first, because the act
+   * starts a war; it leads with the gift when that nation is a friend of a friend, else with the war.
+   * Onto an ally's ground the ring asks whether to station the forces there or give them away. An army
+   * that must sail and has no ships where it stands is refused before it is ordered.
+   */
+  private dropAt(group: Group, to: number, site: Place | null, share: number): Drop | null {
+    const w = this.sim.world, g = w.geo, s = w.state, p = this.sim.player, O = g.owners.length;
+    const size = ` · ${share < 1 ? `${Math.round(share * 100)}%, ` : 'all '}${fmt(share * group.total)} ${ARM_WORD[group.arm]}`;
+    const cancel: RingItem = { label: 'Cancel', run: () => undefined };
+    const asks = (items: RingItem[]) => (px: number, py: number) => this.showRing(px, py, items);
     if (site) {
-      const holder = w.state.holder[site.site.region];
-      return `Strike ${site.site.name}${w.state.stance[p * O + holder] === STANCE.war ? '' : ' · means war'}`;
+      const holder = s.holder[site.site.region], atWar = s.stance[p * O + holder] === STANCE.war;
+      const strike = () => this.strikeSite(group.regions, site, share);
+      return {
+        tag: `Strike ${site.site.name}${size}${atWar ? '' : ' · means war'}`, war: !atWar,
+        drop: atWar ? strike : asks([{ label: `Strike ${site.site.name} (war with ${g.owners[holder].name})`, danger: true, run: strike }, cancel]),
+      };
     }
-    if (to < 0 || group.regions.every((r) => r === to)) return '';
-    const holder = w.state.holder[to];
-    const stance = holder >= 0 ? w.state.stance[p * O + holder] : STANCE.peace;
-    const name = g.regions[to].name;
-    if (holder >= 0 && holder !== p && stance === STANCE.ally) return `Station at ${name} or give`;
-    const foreign = holder >= 0 && holder !== p && stance !== STANCE.ally;
+    if (to < 0 || group.regions.every((r) => r === to)) return null;
+    const from = group.regions.filter((r) => r !== to);
+    const holder = s.holder[to], name = g.regions[to].name;
+    const stance = holder >= 0 ? s.stance[p * O + holder] : STANCE.peace;
+    const nation = g.owners[holder]?.name ?? '';
+    const part = share < 1 ? `${Math.round(share * 100)}% of ` : '';
+    const give: RingItem = { label: `Give ${part}these forces to ${nation}`, run: () => this.send('give', from, to, group.arm, share) };
+    const lift = group.arm === 'army' ? this.liftFor(from, to, share) : null;
+    const lifted = lift && lift.lift < lift.troops ? ` · ships lift ${fmt(lift.lift)} of ${fmt(lift.troops)}` : '';
+    if (holder >= 0 && holder !== p && stance === STANCE.ally) {
+      return { tag: `Station at ${name} or give${size}${lifted}`, war: false, drop: asks([{ label: `Move to ${name}`, run: () => this.send('move', from, to, group.arm, share) }, give, cancel]) };
+    }
+    const foreign = holder >= 0 && holder !== p;
     const hostileAtSea = holder < 0 && group.arm === 'air' && this.enemiesAt(to);
-    if (!foreign && !hostileAtSea) return `Move to ${name}`;
-    const verb = group.arm === 'fleet' ? `Blockade ${g.owners[holder]?.name ?? ''} coast` : group.arm === 'air' ? `Strike ${name}` : `Take ${name}`;
-    return stance === STANCE.war || hostileAtSea ? verb : `${verb} · means war`;
+    if (!foreign && !hostileAtSea) {
+      if (lift?.refusal) return { tag: capitalise(lift.refusal), war: false, drop: () => this.toast(`Cannot move to ${name}: ${lift.refusal}.`, 'order') };
+      return { tag: `Move to ${name}${size}${lifted}`, war: false, drop: () => this.send('move', from, to, group.arm, share) };
+    }
+    const act: RingItem = group.arm === 'fleet' ? { label: `Blockade ${nation}'s coast`, run: () => this.blockade(from, to, share) }
+      : group.arm === 'air' ? { label: `Strike ${name}`, run: () => this.strike(from, to, share) }
+        : { label: `Take ${name}`, run: () => this.send('take', from, to, 'army', share) };
+    const friend = !hostileAtSea && stance !== STANCE.war && this.friendOf(holder);
+    if (lift?.refusal) return { tag: capitalise(lift.refusal), war: false, drop: () => this.toast(`Cannot ${friend ? 'give' : 'take'} ${name}: ${lift.refusal}.`, 'order') };
+    if (hostileAtSea || stance === STANCE.war) return { tag: `${act.label}${size}${lifted}`, war: false, drop: act.run };
+    const war: RingItem = { label: `${act.label} (war with ${nation})`, danger: true, run: act.run };
+    return friend
+      ? { tag: `Give to ${nation}${size}${lifted}`, war: false, drop: asks([give, war, cancel]) }
+      : { tag: `${act.label}${size}${lifted} · means war`, war: true, drop: asks([war, give, cancel]) };
+  }
+
+  /** A nation the player's nation is tied to through one ally or partner, or directly as a partner. */
+  private friendOf(b: number): boolean {
+    const g = this.sim.world.geo, s = this.sim.world.state, p = this.sim.player, O = g.owners.length;
+    const tied = (x: number, y: number) => x !== y && (s.stance[x * O + y] === STANCE.ally || g.partners[x * O + y] === 1);
+    if (tied(p, b)) return true;
+    for (let x = 0; x < O; x++) if (tied(p, x) && tied(x, b)) return true;
+    return false;
   }
 
   /**
-   * The obvious verb for a drag of your forces: move onto your own or allied ground or the sea.
-   * An army onto enemy ground takes it, a fleet onto an enemy coast blockades it, and an air wing
-   * onto anything hostile strikes it. Doing any of these to a nation at peace starts a war, so it
-   * asks through the verb ring, which also offers to give the forces to that nation instead. Onto
-   * an ally's ground the ring asks whether to station the forces there or give them away.
+   * For an army that must sail to `to`: the troops that would put to sea, how many the ships where
+   * they stand lift in one wave, and why none can go when no ships are there and none can march.
+   * Null when they all march.
    */
-  private dragOrder(group: Group, to: number, px: number, py: number) {
-    const w = this.sim.world, g = w.geo, p = this.sim.player, O = g.owners.length;
-    const from = group.regions.filter((r) => r !== to);
-    const holder = w.state.holder[to];
-    const stance = holder >= 0 ? w.state.stance[p * O + holder] : STANCE.peace;
-    const foreign = holder >= 0 && holder !== p && stance !== STANCE.ally;
-    const hostileAtSea = holder < 0 && group.arm === 'air' && this.enemiesAt(to);
-    if (holder >= 0 && holder !== p && stance === STANCE.ally) {
-      return this.showRing(px, py, [
-        { label: `Move to ${g.regions[to].name}`, run: () => this.send('move', from, to, group.arm) },
-        { label: `Give these forces to ${g.owners[holder].name}`, run: () => this.send('give', from, to, group.arm) },
-        { label: 'Cancel', run: () => undefined },
-      ]);
-    }
-    if (!foreign && !hostileAtSea) return this.send('move', from, to, group.arm);
-    const act = group.arm === 'fleet' ? () => this.blockade(from, to)
-      : group.arm === 'air' ? () => this.strike(from, to)
-        : () => this.send('take', from, to, 'army');
-    if (hostileAtSea || stance === STANCE.war) return act();
-    const label = group.arm === 'fleet' ? `Blockade ${g.owners[holder].name}'s coast`
-      : group.arm === 'air' ? `Strike ${g.regions[to].name}` : `Take ${g.regions[to].name}`;
-    this.showRing(px, py, [
-      { label: `${label} (war with ${g.owners[holder].name})`, danger: true, run: act },
-      { label: `Give these forces to ${g.owners[holder].name}`, run: () => this.send('give', from, to, group.arm) },
-      { label: 'Cancel', run: () => undefined },
-    ]);
-  }
-
-  /** An air wing dropped on an enemy site strikes that site; on a nation at peace the ring asks first. */
-  private siteOrder(group: Group, place: Place, px: number, py: number) {
-    const w = this.sim.world, g = w.geo, p = this.sim.player, O = g.owners.length;
-    const holder = w.state.holder[place.site.region];
-    const strike = () => this.strikeSite(group.regions, place);
-    if (w.state.stance[p * O + holder] === STANCE.war) return strike();
-    this.showRing(px, py, [
-      { label: `Strike ${place.site.name} (war with ${g.owners[holder].name})`, danger: true, run: strike },
-      { label: 'Cancel', run: () => undefined },
-    ]);
-  }
-
-  private strikeSite(from: readonly number[], place: Place) {
-    let sent = 0, reason = '', note = '';
+  private liftFor(from: readonly number[], to: number, share: number): { troops: number; lift: number; refusal: string | null } | null {
+    const w = this.sim.world, g = w.geo, s = w.state, P = this.sim.params, p = this.sim.player;
+    let troops = 0, lift = 0, sailing = false, marching = false, refusal: string | null = null;
     for (const r of from) {
-      const res = this.will({ verb: 'strike', from: r, to: place.site.region, site: place.siteId });
-      if (res.ok) { sent++; note ||= res.note; } else reason ||= res.reason;
+      const { arm, path } = planRoute(g, s, p, r, to, 'army');
+      if (!path) continue;
+      const l = seaLift(g, s, P, p, r, path, arm, share);
+      if (!l) { marching = true; continue; }
+      sailing = true;
+      if (l.lift < P.minLanding) { refusal ??= noLift(g, s, p, r); continue; }
+      troops += l.troops;
+      lift += l.lift;
     }
-    if (sent) this.toast(`Air wings striking ${place.site.name} every day${note ? `: ${note}` : ''}.`);
-    else this.toast(`Cannot strike ${place.site.name}: ${reason}.`);
+    if (!sailing) return null;
+    return { troops, lift, refusal: marching || lift > 0 ? null : refusal };
+  }
+
+  private strikeSite(from: readonly number[], place: Place, share: number) {
+    const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'strike', from: r, to: place.site.region, site: place.siteId, share })));
+    this.toast(sent ? `Air wings striking ${place.site.name} every day${note ? `: ${note}` : ''}.` : `Cannot strike ${place.site.name}: ${reason}.`, 'order');
     this.dirty = true;
+  }
+
+  /**
+   * Issues one drag's orders, one per region of the dragged group, under one key so that their ends
+   * are told once. Returns how many were taken, the first refusal and the first note.
+   */
+  private orders(acts: readonly Act[]): { sent: number; reason: string; note: string } {
+    let sent = 0, reason = '', note = '', key = -1;
+    for (const act of acts) {
+      const before = this.sim.intents.length;
+      const res = this.will(act);
+      if (res.ok) { sent++; note ||= res.note; } else reason ||= res.reason;
+      for (const it of this.sim.intents.slice(before)) {
+        if (key < 0) key = it.id;
+        this.dragOf.set(it.id, key);
+      }
+    }
+    return { sent, reason, note };
   }
 
   private enemiesAt(r: number): boolean {
@@ -523,42 +565,27 @@ class Game {
     return false;
   }
 
-  private strike(from: number[], to: number) {
-    const g = this.sim.world.geo;
-    let sent = 0, reason = '', note = '';
-    for (const r of from) {
-      const res = this.will({ verb: 'strike', from: r, to });
-      if (res.ok) { sent++; note ||= res.note; } else reason ||= res.reason;
-    }
-    if (sent) this.toast(`Air wings striking ${g.regions[to].name} every day${note ? `: ${note}` : ''}.`);
-    else this.toast(`Cannot strike ${g.regions[to].name}: ${reason}.`);
+  private strike(from: number[], to: number, share: number) {
+    const name = this.sim.world.geo.regions[to].name;
+    const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'strike', from: r, to, share })));
+    this.toast(sent ? `Air wings striking ${name} every day${note ? `: ${note}` : ''}.` : `Cannot strike ${name}: ${reason}.`, 'order');
     this.dirty = true;
   }
 
-  private blockade(from: number[], coast: number) {
+  private blockade(from: number[], coast: number, share: number) {
     const g = this.sim.world.geo;
-    let sent = 0, reason = '', note = '';
-    for (const r of from) {
-      const res = this.will({ verb: 'blockade', from: r, coast });
-      if (res.ok) { sent++; note ||= res.note; } else reason ||= res.reason;
-    }
-    if (sent) this.toast(`Fleet sailing to blockade ${g.owners[this.sim.world.state.holder[coast]].name}: ${note}.`);
-    else this.toast(`Cannot blockade: ${reason}.`);
+    const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'blockade', from: r, coast, share })));
+    this.toast(sent ? `Fleet sailing to blockade ${g.owners[this.sim.world.state.holder[coast]].name}: ${note}.` : `Cannot blockade: ${reason}.`, 'order');
     this.dirty = true;
   }
 
   /** One order per region of the dragged group; the toast says how many set off. */
-  private send(verb: 'move' | 'take' | 'give', from: number[], to: number, arm: Arm = 'all') {
+  private send(verb: 'move' | 'take' | 'give', from: number[], to: number, arm: Arm = 'all', share = 1) {
     const g = this.sim.world.geo;
-    let sent = 0, reason = '', note = '';
-    for (const r of from) {
-      const res = this.will({ verb, from: r, to, share: 1, arm });
-      if (res.ok) { sent++; note ||= res.note ?? ''; } else reason ||= res.reason;
-    }
+    const { sent, reason, note } = this.orders(from.map((r) => ({ verb, from: r, to, share, arm })));
     const left = sent < from.length ? ` ${from.length - sent} of ${from.length} places could not go: ${reason}.` : '';
     const doing = { move: 'Moving to', take: 'Taking', give: 'Sending a gift to' }[verb];
-    if (sent) this.toast(`${doing} ${g.regions[to].name}${note ? `: ${note}` : ''}.${left}`);
-    else this.toast(`Cannot ${verb} ${g.regions[to].name}: ${reason}.`);
+    this.toast(sent ? `${doing} ${g.regions[to].name}${note ? `: ${note}` : ''}.${left}` : `Cannot ${verb} ${g.regions[to].name}: ${reason}.`, 'order');
     this.seen = sight(this.sim.world, this.sim.player);
     this.dirty = true;
   }
@@ -571,7 +598,7 @@ class Game {
     this.dirty = true;
   }
 
-  private showRing(px: number, py: number, items: { label: string; danger?: boolean; run: () => void }[]) {
+  private showRing(px: number, py: number, items: readonly RingItem[]) {
     const ring = document.getElementById('ring')!;
     ring.innerHTML = '';
     for (const it of items) {
@@ -591,13 +618,18 @@ class Game {
     document.getElementById('ring')!.style.display = 'none';
   }
 
-  private toast(text: string) {
+  /**
+   * The last four toasts show for 7 seconds. What the player's own orders did ('order') outlasts the
+   * world's news ('event'): a crowd of news pushes out older news first.
+   */
+  private toast(text: string, kind: 'order' | 'event' = 'event') {
     const box = document.getElementById('toasts')!;
     const t = document.createElement('div');
     t.className = 'toast';
+    t.dataset.kind = kind;
     t.textContent = text;
     box.appendChild(t);
-    while (box.children.length > 4) box.firstChild!.remove();
+    while (box.children.length > 4) (box.querySelector('[data-kind="event"]') ?? box.firstChild!).remove();
     setTimeout(() => t.remove(), 7000);
   }
 
@@ -672,11 +704,15 @@ class Game {
       if (it.owner !== p || it.origin !== 'will') continue;
       const place = g.regions[it.to].name;
       const ashore = g.regions[it.to].kind === 'land';
-      if (it.status === 'arrived' && it.verb !== 'take' && ashore) this.toast(it.verb === 'give' ? `The gift reached ${place}.` : `Forces arrived at ${place}.`);
-      if (it.status === 'impossible') {
-        this.toast(`The order to ${it.verb} ${place} ended: ${it.reason}.`);
-        if (this.speed > 1) this.setSpeed(1);
-      }
+      const text = it.status === 'impossible' ? `The order to ${it.verb} ${place} ended: ${it.reason}.`
+        : it.status === 'arrived' && it.verb !== 'take' && ashore ? (it.verb === 'give' ? `The gift reached ${place}.` : `Forces arrived at ${place}.`) : '';
+      // One drag sends an order from each region of its badge: each way they end is told once, by the first to end so.
+      const told = `${this.dragOf.get(it.id) ?? `i${it.id}`}|${it.status}`;
+      this.dragOf.delete(it.id);
+      if (!text || this.told.has(told)) continue;
+      this.told.add(told);
+      this.toast(text, 'order');
+      if (it.status === 'impossible' && this.speed > 1) this.setSpeed(1);
     }
     for (const ev of rep.politics) {
       const mine = ev.owner === p, name = g.owners[ev.owner].name;
@@ -888,8 +924,10 @@ class Game {
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.lineDashOffset = 0;
-      const verb = this.verbFor(this.drag.from, this.hover, site);
-      if (verb) this.pill(verb, this.drag.x, this.drag.y, verb.includes('war') ? '#b23a26' : '#1f242c');
+      const key = `${this.hover}|${site?.siteId ?? -1}|${this.drag.share}|${this.sim.world.state.day}|${this.drag.from.regions.join()}`;
+      if (key !== this.tag.key) this.tag = { key, drop: this.dropAt(this.drag.from, this.hover, site, this.drag.share) };
+      const drop = this.tag.drop;
+      if (drop) this.pill(drop.tag, this.drag.x, this.drag.y, drop.war ? '#b23a26' : '#1f242c');
     }
     if (this.buildDrag?.moved) this.drawBuildDrag(ctx, px, this.buildDrag);
   }
@@ -1044,11 +1082,13 @@ class Game {
       });
     }
     for (const el of panel.querySelectorAll<HTMLInputElement>('input[data-setting]')) {
+      const k = Number(el.dataset.setting);
+      el.addEventListener('input', () => { el.previousElementSibling!.textContent = settingLabel(k, Number(el.value)); });
       el.addEventListener('change', () => {
-        const k = Number(el.dataset.setting);
         const v = Number(el.value) * (k === SETTING.militaryBudget ? baseMilitary(this.sim, this.sim.player) : 1);
         this.will({ verb: 'change', setting: k, value: v });
-        this.toast(`Changed ${el.dataset.name}.`);
+        this.toast(`${settingLabel(k, Number(el.value))} from now on.`, 'order');
+        this.renderPanel();
       });
     }
   }
@@ -1090,6 +1130,8 @@ class Game {
         this.dirty = true;
       },
       panelText: () => document.getElementById('panel')!.innerText,
+      /** The drag tag beside the pointer as last drawn, or '' when none shows. */
+      tag: () => (this.drag?.from && this.drag.moved ? this.tag.drop?.tag ?? '' : ''),
       setSpeed: (d: number) => this.setSpeed(d),
       advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.advanced(); this.seen = sight(this.sim.world, this.sim.player); this.dirty = true; this.renderPanel(); },
       order: (verb: 'move' | 'take' | 'give', from: string, to: string, arm?: Arm) => this.send(verb, [byName(from)], byName(to), arm),

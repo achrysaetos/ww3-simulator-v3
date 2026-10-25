@@ -1,7 +1,8 @@
 // One order type for the player and every AI nation. An order is an owner applying a verb to a
 // target. It becomes an intent, and intents become reactions in the daily step, so an order takes
-// as long as the world allows. Limits are consequences: an order the world cannot carry out stalls
-// and says why, it is not refused.
+// as long as the world allows. Limits are consequences: an order the world can start but not finish
+// stalls and says why. One it could never start, such as a landing with no ships to lift it, is
+// refused with the reason, and nothing happens.
 
 import {
   BUILD, BUILDS, COMMIT, EQUIP_KINDS, FORCE, GOOD, GOODS, SITE_BUILDS, STANCE, SETTINGS, equipCell, forceCell,
@@ -10,6 +11,7 @@ import {
 import { buildTerms } from './build';
 import { isBuilt, progress, siteWord, slotOf } from './sites';
 import { strikeUnseen, watch } from './knowledge';
+import type { Params } from './rules';
 
 export type Verb = 'take' | 'hold' | 'strike' | 'give' | 'move' | 'change' | 'watch';
 
@@ -27,9 +29,10 @@ export type Act =
   | { readonly verb: 'move'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm }
   | { readonly verb: 'take'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm }
   | { readonly verb: 'give'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm }
-  | { readonly verb: 'blockade'; readonly from: number; readonly coast: number }
-  /** A strike on a place, or with `site` on one site in it (`to` is then the site's region). */
-  | { readonly verb: 'strike'; readonly from: number; readonly to: number; readonly site?: number }
+  /** `share` of the fleet sails, all of it when left out. */
+  | { readonly verb: 'blockade'; readonly from: number; readonly coast: number; readonly share?: number }
+  /** A strike on a place, or with `site` on one site in it (`to` is then the site's region), by `share` of the planes (all when left out). */
+  | { readonly verb: 'strike'; readonly from: number; readonly to: number; readonly site?: number; readonly share?: number }
   | { readonly verb: 'hold'; readonly at: number }
   | { readonly verb: 'change'; readonly setting: number; readonly value: number }
   | { readonly verb: 'peace'; readonly with: number }
@@ -65,6 +68,8 @@ export interface Intent {
   queued: number;
   /** Share of the group's troops the season's seas kept from embarking; 0 if they never did. */
   seaCut: number;
+  /** Share of the group's troops its ships could not lift; 0 if they never had to. */
+  liftCut: number;
   /** For a gift, the nation it is for; -1 otherwise. */
   readonly recipient: number;
   /** For a strike aimed at one site, the site; -1 otherwise. */
@@ -82,11 +87,14 @@ export type Issued =
   | { readonly ok: true; readonly intent?: Intent; readonly note: string }
   | { readonly ok: false; readonly reason: string };
 
-/** Shortest path by km that a group can travel: troops need land (or ships to carry them), ships need water or a port. */
-export function findPath(g: Geography, s: State, owner: number, from: number, to: number, arm: Arm = 'all'): number[] | null {
-  const any = route(g, s, owner, from, to, arm, false);
+/**
+ * Shortest path by km that a group can travel: troops need land (or ships to carry them), ships need
+ * water or a port. `afloat` lets a landing's troops sail whether or not ships stand with them.
+ */
+export function findPath(g: Geography, s: State, owner: number, from: number, to: number, arm: Arm = 'all', afloat = false): number[] | null {
+  const any = route(g, s, owner, from, to, arm, false, afloat);
   if (!any) return null;
-  const safe = route(g, s, owner, from, to, arm, true);
+  const safe = route(g, s, owner, from, to, arm, true, afloat);
   return safe && safe.km <= SAFE_DETOUR * any.km ? safe.path : any.path;
 }
 
@@ -98,16 +106,42 @@ export function findSafePath(g: Geography, s: State, owner: number, from: number
 /** How much longer than the shortest route a way round enemy ground may be. A guess. */
 const SAFE_DETOUR = 1.5;
 
+/** How a group would travel: an army that cannot march there sails as a landing, on the ships where it stands. */
+export function planRoute(g: Geography, s: State, owner: number, from: number, to: number, asked: Arm): { arm: Arm; path: number[] | null } {
+  const path = findPath(g, s, owner, from, to, asked);
+  if (path || asked !== 'army') return { arm: asked, path };
+  return { arm: 'landing', path: findPath(g, s, owner, from, to, 'landing', true) };
+}
+
+/**
+ * The troops a group would put to sea on its path and how many of them the ships it takes along can
+ * lift in one wave, before the weather; null when it crosses no water or carries no troops.
+ */
+export function seaLift(g: Geography, s: State, P: Params, owner: number, from: number, path: readonly number[], arm: Arm, share: number): { troops: number; lift: number } | null {
+  if (!ARM_KINDS[arm].includes(FORCE.troops) || !path.some((r) => g.regions[r].kind === 'sea')) return null;
+  const troops = share * s.amount[forceCell(g, from, owner, FORCE.troops)];
+  if (troops <= 0) return null;
+  const ships = ARM_KINDS[arm].includes(FORCE.ships) ? share * s.amount[forceCell(g, from, owner, FORCE.ships)] : 0;
+  return { troops, lift: Math.min(troops, ships * P.liftPerShip) };
+}
+
+/** Why troops at `from` cannot put to sea: the ships there lift too few, and where the owner's fleets are instead. */
+export function noLift(g: Geography, s: State, owner: number, from: number): string {
+  let afloat = false;
+  for (const r of g.regions) afloat ||= r.kind === 'sea' && s.amount[forceCell(g, r.id, owner, FORCE.ships)] > 0;
+  return `no ships at ${g.regions[from].name} to carry them${afloat ? '; your fleets are at sea' : ''}`;
+}
+
 /**
  * Shortest route by km. Ground forces never cross land of a nation they are at peace with, other
  * than their own, an ally's or the destination; a safe route also keeps off land held by an enemy.
  */
-function route(g: Geography, s: State, owner: number, from: number, to: number, arm: Arm, safe: boolean): { path: number[]; km: number } | null {
+function route(g: Geography, s: State, owner: number, from: number, to: number, arm: Arm, safe: boolean, afloat = false): { path: number[]; km: number } | null {
   const O = g.owners.length, target = s.holder[to];
   const kinds = ARM_KINDS[arm];
   const has = (f: number) => kinds.includes(f) && s.amount[forceCell(g, from, owner, f as 0 | 1 | 2)] > 0;
-  const hasShips = has(FORCE.ships);
   const hasTroops = has(FORCE.troops);
+  const hasShips = has(FORCE.ships) || (afloat && hasTroops && kinds.includes(FORCE.ships));
   const flying = !hasShips && !hasTroops && has(FORCE.planes);
   const canEnter = (r: number) => {
     const k = g.regions[r].kind;
@@ -162,7 +196,7 @@ function route(g: Geography, s: State, owner: number, from: number, to: number, 
  * effects still take real time through the world). Taking land from a nation at peace starts a war,
  * and the defender's allies join it.
  */
-export function issue(w: World, intents: Intent[], order: Order, nextId: () => number): Issued {
+export function issue(w: World, P: Params, intents: Intent[], order: Order, nextId: () => number): Issued {
   const { geo: g, state: s } = w;
   const O = g.owners.length;
   const act = order.act;
@@ -182,16 +216,13 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       if (act.verb === 'take' && act.arm === 'air') return { ok: false, reason: 'planes cannot take ground; strike instead' };
       const asked = act.verb === 'take' && (act.arm ?? 'all') === 'all' ? 'landing' : act.arm ?? 'all';
       if (ARM_KINDS[asked].every((f) => s.amount[forceCell(g, act.from, order.owner, f as 0 | 1 | 2)] <= 0)) return { ok: false, reason: 'no forces there to send' };
-      // An army that cannot march there embarks on the ships in its port, if there are any.
-      let arm = asked;
-      let path = findPath(g, s, order.owner, act.from, act.to, arm);
-      if (!path && arm === 'army' && s.amount[forceCell(g, act.from, order.owner, FORCE.ships)] > 0) {
-        arm = 'landing';
-        path = findPath(g, s, order.owner, act.from, act.to, arm);
-      }
+      // An army that cannot march there embarks on the ships in its port; with too few to lift a
+      // landing, nobody sails.
+      const { arm, path } = planRoute(g, s, order.owner, act.from, act.to, asked);
       const share = Math.max(0, Math.min(1, act.share));
-      if (!path && arm === 'army') return { ok: false, reason: 'no ships there to carry the troops across the water' };
       if (!path) return { ok: false, reason: 'no route the force can travel' };
+      const lift = seaLift(g, s, P, order.owner, act.from, path, arm, share);
+      if (lift && lift.lift < P.minLanding) return { ok: false, reason: noLift(g, s, order.owner, act.from) };
       let redirected = -1, redirectedVerb = '';
       // A player's order redirects forces already on the way from the same place. A habit order
       // gives way to it whole. An earlier order of the player's, when this one sends all of a kind,
@@ -225,7 +256,7 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       // Kit goes where its troops go: the same share of the place's equipment as of its troops.
       const kit = Array.from({ length: EQUIP_KINDS }, (_, e) => (carry[FORCE.troops] > 0 ? share * s.amount[equipCell(g, act.from, order.owner, e as EquipKind)] : 0));
       const intent: Intent = {
-        id: nextId(), owner: order.owner, verb: act.verb, origin: order.origin, path, at: 0, progressKm: 0, queued: 0, seaCut: 0, recipient: act.verb === 'give' ? recipient : -1, site: -1,
+        id: nextId(), owner: order.owner, verb: act.verb, origin: order.origin, path, at: 0, progressKm: 0, queued: 0, seaCut: 0, liftCut: 0, recipient: act.verb === 'give' ? recipient : -1, site: -1,
         carry, kit,
         status: 'moving', reason: '', issuedDay: s.day,
       };
@@ -242,7 +273,7 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       const sent: Intent[] = [];
       let reason = 'no sea the fleet can reach along that coast';
       for (const z of zones) {
-        const res = issue(w, intents, { owner: order.owner, origin: order.origin, act: { verb: 'move', from: act.from, to: z, share: 1 / zones.length, arm: 'fleet' } }, nextId);
+        const res = issue(w, P, intents, { owner: order.owner, origin: order.origin, act: { verb: 'move', from: act.from, to: z, share: (act.share ?? 1) / zones.length, arm: 'fleet' } }, nextId);
         if (res.ok && res.intent) sent.push(res.intent); else if (!res.ok) reason = res.reason;
       }
       if (!sent.length) return { ok: false, reason };
@@ -281,16 +312,20 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
         setWar(s, O, order.owner, operator);
         wars.push(g.owners[operator].name);
       }
-      const note = wars.length ? `war with ${wars.join(' and ')}` : '';
+      // A strike by all of a base's planes replaces the strikes already flying from it, and says so.
+      const share = Math.max(0, Math.min(1, act.share ?? 1));
+      const notes = wars.length ? [`war with ${wars.join(' and ')}`] : [];
       for (const it of intents) {
-        if (it.owner === order.owner && it.verb === 'strike' && it.status === 'striking' && it.path[0] === act.from) {
-          it.status = 'cancelled';
-          it.reason = 'replaced by a new target';
-        }
+        if (share < 1 || it.owner !== order.owner || it.verb !== 'strike' || it.status !== 'striking' || it.path[0] !== act.from) continue;
+        it.status = 'cancelled';
+        it.reason = 'replaced by a new target';
+        const was = it.site >= 0 ? g.sites[it.site].name : g.regions[it.path[1]].name;
+        if (it.origin === 'will' && !notes.includes(`redirected from ${was}`)) notes.push(`redirected from ${was}`);
       }
+      const note = notes.join(', ');
       const intent: Intent = {
-        id: nextId(), owner: order.owner, verb: 'strike', origin: order.origin, path: [act.from, act.to], at: 0, progressKm: 0, queued: 0, seaCut: 0, recipient: -1, site: act.site ?? -1,
-        carry: [0, 0, planes], kit: [0, 0, 0], status: 'striking', reason: '', issuedDay: s.day,
+        id: nextId(), owner: order.owner, verb: 'strike', origin: order.origin, path: [act.from, act.to], at: 0, progressKm: 0, queued: 0, seaCut: 0, liftCut: 0, recipient: -1, site: act.site ?? -1,
+        carry: [0, 0, share * planes], kit: [0, 0, 0], status: 'striking', reason: '', issuedDay: s.day,
       };
       intents.push(intent);
       return { ok: true, intent, note };

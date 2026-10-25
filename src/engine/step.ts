@@ -80,7 +80,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   planSupply(g, s, P, sc.supply);
   flowLaws(g, s, P, sc.supply, sc.goods, report, rx);
   supplyLaws(g, sc.supply, rx);
-  moveLaws(g, s, P, intents, rx);
+  moveLaws(g, s, P, intents, rx, prev.supplied);
   battleLaws(g, s, P, report, rx, sc.goods);
   strikeLaws(g, s, P, intents, report, rx, sc.goods);
 

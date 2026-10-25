@@ -84,6 +84,7 @@ export const PARAM_DEFS = {
   shipWeight: p(1.0, 'guess', 'strength per ship crew member, relative to a soldier'),
   planeWeight: p(2.0, 'guess', 'strength per air force member, relative to a soldier'),
   liftPerShip: p(0.1, 'guess', 'troops one naval crew member can carry across a sea zone in one wave; China\'s amphibious fleet is usually put at one or two divisions, about 20 to 40 thousand troops, per wave'),
+  minLanding: p(100, 'guess', 'the fewest troops worth putting to sea: ships where an army stands that can lift fewer than about a company are no lift at all, and the landing is not ordered'),
 
   // Supply
   foodPerMember: p(1, 'guess', 'person-days of food each soldier, sailor or airman eats a day, drawn where they are supplied'),
