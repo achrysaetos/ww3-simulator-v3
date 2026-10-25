@@ -1,5 +1,6 @@
 import { type Params } from '../rules';
-import { COHORTS, COHORT_YEARS, KIND, SETTING, cell, debtYears, type Geography, type State } from '../world';
+import { COHORTS, COHORT_YEARS, GOOD, GOODS, KIND, SETTING, cell, debtYears, type Geography, type State } from '../world';
+import { BASKET } from '../goods';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { inNationAtWar, isOccupied, moodPer, people, setting } from './shared';
@@ -47,13 +48,26 @@ export function changeLaws(g: Geography, s: State, P: Params, prev: DayReport, r
     // A nation's own people feel its taxes and, once lenders balk, the prices its printed money raises.
     const tax = nation >= 0 && !foreign && g.revenueShare[o] > 0 ? P.moodTax * Math.max(0, setting(s, o, SETTING.taxRate) / g.revenueShare[o] - 1) : 0;
     const prices = nation >= 0 && !foreign ? P.moodDebt * Math.max(0, debtYears(g, s, o) - P.debtTolerance) : 0;
+    // People feel what they pay for food, fuel and gas against 2024 prices.
+    let basket = 0, weights = 0, dearest: number = GOOD.food, rise = 0;
+    for (let k = 0; k < GOODS; k++) {
+      const w = BASKET[k];
+      if (w <= 0) continue;
+      const ratio = prev.price[r * GOODS + k] / g.goods.price0[k];
+      basket += w * ratio;
+      weights += w;
+      if (w * (ratio - 1) > rise) { rise = w * (ratio - 1); dearest = k; }
+    }
+    // Felt up to a doubling of living costs; past that the shortage itself bites, through hunger and power cuts.
+    const living = weights > 0 ? P.moodPrices * Math.min(1, Math.max(0, basket / weights - 1)) : 0;
     let target = P.moodBase - P.moodFood * hunger - P.moodEnergy * (1 - prev.energyMet[r]) -
-      P.moodWork_ * (1 - util) - (foreign ? P.moodOccupied : 0) - P.moodWar * war - tax - prices;
+      P.moodWork_ * (1 - util) - (foreign ? P.moodOccupied : 0) - P.moodWar * war - tax - prices - living;
     target = Math.max(0, Math.min(1, target));
     let limit = packLimit(LIMIT.trend, o), biggest = 0;
     const consider = (v: number, l: number) => { if (v > biggest) { biggest = v; limit = l; } };
     consider(P.moodFood * hunger, packLimit(LIMIT.hunger, r));
-    consider(P.moodEnergy * (1 - prev.energyMet[r]), packLimit(LIMIT.input, cell(r, KIND.energy)));
+    consider(P.moodEnergy * (1 - prev.energyMet[r]), prev.met[r * GOODS + GOOD.fuel] <= prev.energyMet[r] ? packLimit(LIMIT.input, cell(r, KIND.fuel)) : prev.gridWhy[r]);
+    consider(living, packLimit(LIMIT.price, r * GOODS + dearest));
     consider(P.moodWork_ * (1 - util), packLimit(LIMIT.capacity, r));
     if (foreign) consider(P.moodOccupied, packLimit(LIMIT.occupied, r));
     if (war) consider(P.moodWar, packLimit(LIMIT.war, o));

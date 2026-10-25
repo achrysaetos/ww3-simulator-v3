@@ -2,7 +2,7 @@
 
 import type { Sim } from './sim';
 import type { DayReport } from './report';
-import { KIND, cell, gdp0, moodOf, seatHolder, peopleIn } from './world';
+import { GOOD, GOODS, KIND, cell, gdp0, moodOf, seatHolder, peopleIn } from './world';
 import { START_TREASURY_DAYS } from './snapshot';
 
 export interface YearRun {
@@ -58,10 +58,23 @@ export function checkYear(run: YearRun): { checks: Check[] } {
     const mood = pw((r) => moodOf(w, r));
     checks.push({ owner: o.iso, name: 'mean mood at year end', got: mood, want: '0.6 +-0.05', pass: Math.abs(mood - 0.6) <= 0.05 });
 
-    const energyImports = reports.reduce((s, rep) => s + rep.imports[o.id * 2 + 1], 0) / years;
-    const wantImports = fact('energyUseTWh') - fact('energyDomesticTWh');
-    const ratio = wantImports > 0 ? energyImports / wantImports : 1;
+    // Energy trade by value at 2024 prices: crude, fuel, gas and coal bought less sold, against goods.json's.
+    const G = GOODS, gd = g.goods, energy = [GOOD.crude, GOOD.fuel, GOOD.gas, GOOD.coal];
+    const traded = reports.reduce((s, rep) => s + energy.reduce((a, k) => a + gd.price0[k] * (rep.imports[o.id * G + k] - rep.exports[o.id * G + k]), 0), 0) / years;
+    const real = energy.reduce((a, k) => a + gd.price0[k] * gd.net0[o.id * G + k] * 365, 0);
+    const ratio = real > 0 ? traded / real : 1;
     checks.push({ owner: o.iso, name: 'energy imports / real net imports', got: ratio, want: '1 +-0.25', pass: Math.abs(ratio - 1) <= 0.25 });
+
+    // Prices hold within a tenth of 2024's when nothing happens, in every region and good.
+    const last = reports[reports.length - 1];
+    let dearest = 1, cheapest = 1;
+    for (const r of regions) for (let k = 0; k < G; k++) {
+      const x = last.price[r.id * G + k] / gd.price0[k];
+      dearest = Math.max(dearest, x);
+      cheapest = Math.min(cheapest, x);
+    }
+    const spread = Math.max(dearest - 1, 1 - cheapest);
+    checks.push({ owner: o.iso, name: 'prices at year end, most off 2024', got: spread, want: '0 +-0.10', pass: spread <= 0.1 });
 
     // The snapshot balances each nation's books, so an untouched treasury should barely move.
     const money = w.state.amount[cell(seatHolder(g, o.id), KIND.money)];

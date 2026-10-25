@@ -558,12 +558,18 @@ function strikesOn(w: World, intents: readonly Intent[], a: number, v: number): 
 }
 
 /**
- * How many of a's air wings are bombing v. Strikes back at the bases v's own wings are striking from
- * do not count: that is an air war over a blockade line, not a campaign on v.
+ * How many of a's air wings are bombing v. Strikes on v's airfields, and on anywhere v's wings fly
+ * or have struck from, do not count: knocking out the air that threatens a blockade line is an air war over that
+ * line, not a campaign on v.
  */
 function wingsBombing(w: World, intents: readonly Intent[], a: number, v: number): number {
-  const firing = new Set(intents.filter((it) => it.owner === v && it.status === 'striking').map((it) => it.path[0]));
-  return strikesOn(w, intents, a, v).filter((it) => !firing.has(it.path[1])).length;
+  const firing = new Set(intents.filter((it) => it.owner === v && it.verb === 'strike').map((it) => it.path[0]));
+  const g = w.geo;
+  const airfield = (r: number) => {
+    for (let i = g.siteStart[r]; i < g.siteStart[r + 1]; i++) if (g.sites[i].kind === 'airbase') return true;
+    return w.state.amount[forceCell(g, r, v, FORCE.planes)] > 0;
+  };
+  return strikesOn(w, intents, a, v).filter((it) => !firing.has(it.path[1]) && !airfield(it.path[1])).length;
 }
 
 /** Whether a has troops on v's home land, or holds some of it, as the watcher sees. A blockade alone does not count. */

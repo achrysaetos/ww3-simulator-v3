@@ -7,23 +7,44 @@
 // one region: force cell = (region * owners + owner) * FORCE_KINDS + forceKind. Equipment follows
 // the forces in the same layout: equipment cell = (region * owners + owner) * EQUIP_KINDS + kind.
 //
+// Goods (food, crude oil, fuel, gas, coal, chips) are kinds like any other, held by every region and by
+// the world market, which is the seat of the outside world ('WLD'). Munitions are kinds held by seats.
+//
 // A region's people are its civilians, in three age groups. Soldiers, sailors and airmen are people
 // too: they are counted in the force cells, taken out of the working-age group when they join, so a
 // nation's population is its civilians plus its forces.
 //
-// Infrastructure sites (ports, power plants, refineries, air bases, naval bases) come last, one cell
+// Infrastructure sites (ports, power plants, refineries, LNG terminals, air bases, naval bases) come last, one cell
 // each: site cell = siteBase + site id. A site's cell is its condition, 1 whole and 0 wrecked.
 
-export const KIND = { young: 0, working: 1, old: 2, mood: 3, food: 4, energy: 5, capacity: 6, money: 7, reservists: 8, arms: 9 } as const;
-export const KINDS = 10;
+export const KIND = {
+  young: 0, working: 1, old: 2, mood: 3,
+  food: 4, crude: 5, fuel: 6, gas: 7, coal: 8, chips: 9,
+  capacity: 10, money: 11, reservists: 12, arms: 13,
+  missiles: 14, interceptors: 15, shells: 16,
+} as const;
+export const KINDS = 17;
 export type Kind = (typeof KIND)[keyof typeof KIND];
-export const KIND_NAMES = ['children', 'working-age people', 'elderly', 'mood', 'food', 'energy', 'capacity', 'money', 'reservists', 'arms industry'] as const;
+export const KIND_NAMES = ['children', 'working-age people', 'elderly', 'mood', 'food', 'crude oil', 'fuel', 'gas', 'coal', 'chips',
+  'capacity', 'money', 'reservists', 'arms industry', 'missiles', 'interceptors', 'shells'] as const;
 /**
  * Units of each kind. Mood is stored as a total over people (mood mass), so moving people moves their mood.
- * Reservists sit at a nation's seat; an overseas power's seat also holds the forces it can send from
- * outside the map (its 'reinforcements' fact), which arrive by lift (laws/convert).
+ * Goods (food to chips) are held in every region and in the world market's seat; munitions (missiles,
+ * interceptors, shells) only in a nation's seat. Reservists sit at a nation's seat; an overseas power's
+ * seat also holds the forces it can send from outside the map (its 'reinforcements' fact), which arrive
+ * by lift (laws/convert).
  */
-export const KIND_UNITS = ['persons aged 0-14', 'persons aged 15-64', 'persons aged 65+', 'person-mood', 'person-days of food', 'TWh', 'US$ per day of output', 'US$', 'persons', 'US$ per day of military equipment'] as const;
+export const KIND_UNITS = ['persons aged 0-14', 'persons aged 15-64', 'persons aged 65+', 'person-mood', 'person-days of food',
+  'barrels of crude oil', 'barrels of refined fuel', 'tonnes of LNG equivalent', 'tonnes of coal (6,000 kcal)', 'US$ of chips at 2024 prices',
+  'US$ per day of output', 'US$', 'persons', 'US$ per day of military equipment', 'missiles', 'interceptors', 'shells'] as const;
+/** The goods, in kind order: index g holds kind KIND.food + g. */
+export const GOOD = { food: 0, crude: 1, fuel: 2, gas: 3, coal: 4, chips: 5 } as const;
+export const GOODS = 6;
+export const goodKind = (g: number) => (KIND.food + g) as Kind;
+/** The munitions, in kind order: index m holds kind KIND.missiles + m. */
+export const MUNITION = { missiles: 0, interceptors: 1, shells: 2 } as const;
+export const MUNITIONS = 3;
+export const munitionKind = (m: number) => (KIND.missiles + m) as Kind;
 /** The age groups, youngest first; people grow from one into the next. */
 export const COHORTS = [KIND.young, KIND.working, KIND.old] as const;
 /**
@@ -72,7 +93,7 @@ export interface Region {
 }
 
 /** The infrastructure the engine models one by one. Cities stay as the regions' people. */
-export type SiteKind = 'port' | 'power' | 'refinery' | 'airbase' | 'navalbase';
+export type SiteKind = 'port' | 'power' | 'refinery' | 'terminal' | 'airbase' | 'navalbase';
 
 export interface Site {
   readonly id: number;
@@ -83,10 +104,56 @@ export interface Site {
   readonly lat: number;
   /** Its weight among sites of its kind: MW, barrels a day, or a class weight (see sites.ts). */
   readonly size: number;
-  /** Its position in sites.json's list, so the map can find it. */
+  /** Its position in sites.json's list, with LNG terminals after it (snapshot allSites), so the map can find it. */
   readonly index: number;
   /** The nation that runs it where that is not the nation whose land it stands on (US bases in Japan and Korea), or -1. */
   readonly operator: number;
+  /** For a power plant, the good it burns (GOOD index), or -1 for hydro, nuclear, wind and the rest. */
+  readonly good: number;
+}
+
+/**
+ * What the snapshot says about goods: who makes, uses and trades what, and where it lands. Built
+ * once by goods.ts from data-build/out/goods.json; every amount is per day in the good's unit.
+ */
+export interface GoodsGeo {
+  /** Per good: US$ per unit of its cell at 2024 prices. */
+  readonly price0: Float64Array;
+  /** Per owner x good: days of normal use the nation keeps in store. */
+  readonly stockDays: Float64Array;
+  /** Per owner x good: units its economy uses per US$ of output, and each person uses at home. */
+  readonly perDollar: Float64Array;
+  readonly perPerson: Float64Array;
+  /** Per owner x good: what the nation used at the snapshot (made plus imported less exported). */
+  readonly use0: Float64Array;
+  /** Per owner x good: net imports at the snapshot, negative for net exports. */
+  readonly net0: Float64Array;
+  /** Per owner x good: what all its lanes carry when trade is normal, the measure of their capacity. */
+  readonly lane0: Float64Array;
+  /** Per owner: US$ its other exports earn to pay for its net imports of goods at the snapshot (negative: it spends a surplus). */
+  readonly bill0: Float64Array;
+  /** Per region x good: made at the snapshot at full labour (food farmed; crude, gas and coal extracted; chips). */
+  readonly made: Float64Array;
+  /** Per region: barrels of crude its refineries run when whole. */
+  readonly refine: Float64Array;
+  /** Per region x good: what its power plants burn when whole. */
+  readonly burn: Float64Array;
+  /** Per lane x good: share of its destination nation's trade in the good that crosses it. */
+  readonly laneShare: Float64Array;
+  /** The owner whose seat is the world market (the rest of the world), or -1. */
+  readonly world: number;
+  /** Per good: the world market's normal stock. */
+  readonly worldStock: Float64Array;
+  /** Per owner x munition: made per day in peacetime, counting only what serves in the region. */
+  readonly munitionsMade: Float64Array;
+  /** Per munition: US$ a unit, weighted by the box's stocks of the types it counts. */
+  readonly munitionCost: Float64Array;
+  /** Per owner: 1 where open sources give its munitions, so that running short of them matters. */
+  readonly armed: Uint8Array;
+  /** Per owner: its arms works at home at the snapshot, the yardstick of its munition production. */
+  readonly arms0: Float64Array;
+  /** The regions with arms works at the snapshot; works are only ever lost, so no others ever have any. */
+  readonly armsAt: Int32Array;
 }
 
 export type LinkKind = 'land' | 'sea' | 'coast';
@@ -162,13 +229,9 @@ export interface Geography {
   /** Land neighbours per region (CSR over link ids), for movement and flow. */
   readonly adjStart: Int32Array;
   readonly adjLink: Int32Array;
-  /** Per region: food it grows and energy it produces per day at full labour (snapshot). */
-  readonly farm: Float64Array;
-  readonly mine: Float64Array;
-  /** Per owner: energy used per US$ of output, the tax share and baseline daily spending. */
-  readonly energyPerDollar: Float64Array;
-  /** Per owner: energy a person uses at home and on the road per day, whatever the economy does. */
-  readonly energyPerPerson: Float64Array;
+  /** Goods: who makes, uses and trades what, and where it lands (goods.ts). */
+  readonly goods: GoodsGeo;
+  /** Per owner: the tax share and baseline daily spending. */
   readonly revenueShare: Float64Array;
   readonly spend0: Float64Array;
   /** Per owner: growth of output per person per day, and births minus deaths per person per day. */
@@ -185,11 +248,6 @@ export interface Geography {
   readonly capital: Int32Array;
   /** Per owner: days between the elections that decide who governs; 0 where none are held. */
   readonly electionTerm: Float64Array;
-  readonly foodTargetDays: Float64Array;
-  readonly energyTargetDays: Float64Array;
-  /** Per owner: food and energy produced at home, per day, nationally. */
-  readonly homeFood: Float64Array;
-  readonly homeEnergy: Float64Array;
 }
 
 /** Everything that changes. Plain typed arrays so a save, a fork or a fingerprint is a copy. */
@@ -216,6 +274,10 @@ export interface State {
   readonly nextElection: Int32Array;
   /** Per owner: days in a row its people have been turned against the government. */
   readonly unrest: Int32Array;
+  /** Per owner x munition: share of yesterday's need for it that was met, 1 when none was needed. */
+  readonly ammo: Float64Array;
+  /** Per good: the box's net purchase from the rest of the world per day, as the rest of the world has come to expect it. */
+  readonly worldTrade: Float64Array;
 }
 
 export interface World {
@@ -292,6 +354,8 @@ export function cloneState(s: State): State {
     setting: s.setting.slice(),
     nextElection: s.nextElection.slice(),
     unrest: s.unrest.slice(),
+    ammo: s.ammo.slice(),
+    worldTrade: s.worldTrade.slice(),
   };
 }
 
@@ -317,5 +381,7 @@ export function fingerprint(s: State): string {
   mix(s.setting);
   mix(s.nextElection);
   mix(s.unrest);
+  mix(s.ammo);
+  mix(s.worldTrade);
   return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
 }

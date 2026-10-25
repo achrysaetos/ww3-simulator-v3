@@ -5,8 +5,10 @@ import worldUrl from '../../data-build/out/world.json?url';
 import geometryUrl from '../../data-build/out/geometry.json?url';
 import sitesUrl from '../../data-build/out/sites.json?url';
 import popgridUrl from '../../data-build/out/popgrid.json?url';
+import goodsUrl from '../../data-build/out/goods.json?url';
 import { createSim, type Sim } from '../engine/sim';
-import type { RawWorld } from '../engine/snapshot';
+import { allSites, type RawWorld } from '../engine/snapshot';
+import type { RawGoods } from '../engine/goods';
 import { COMMIT, FORCE, SETTING, STANCE, forceCell, type World } from '../engine/world';
 import { condition } from '../engine/sites';
 import { SIGHT, sight } from '../engine/knowledge';
@@ -27,15 +29,19 @@ import { Flows } from './flows';
 const KM_PER_UNIT = 111;
 
 async function boot() {
-  const [raw, geo, sites, pop] = await Promise.all([
-    fetch(worldUrl).then((r) => r.json() as Promise<RawWorld>),
+  const [world, goods, geo, listed, pop] = await Promise.all([
+    fetch(worldUrl).then((r) => r.json() as Promise<Omit<RawWorld, 'goods'>>),
+    fetch(goodsUrl).then((r) => r.json() as Promise<RawGoods>),
     fetch(geometryUrl).then((r) => r.json() as Promise<Geometry>),
     loadSites(sitesUrl),
     loadPopGrid(popgridUrl),
   ]);
+  const raw: RawWorld = { ...world, goods };
   const params = new URLSearchParams(location.search);
   const playAs = params.get('play') ?? 'CHN';
-  const sim = createSim(raw, sites);
+  const sim = createSim(raw, listed);
+  // The map draws every site the engine knows, LNG terminals from goods.json among them.
+  const sites = allSites(listed, goods);
   sim.player = sim.world.geo.owners.findIndex((o) => o.iso === playAs);
   new Game(sim, geo, raw, sites, pop);
 }

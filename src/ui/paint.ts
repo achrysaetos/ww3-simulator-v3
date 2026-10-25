@@ -5,7 +5,7 @@ import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';
 import type { Group } from './badges';
 import { SIGHT } from '../engine/knowledge';
-import { KIND, cell, moodOf, type Geography, type World, peopleIn } from '../engine/world';
+import { GOOD, GOODS, KIND, cell, moodOf, type Geography, type World, peopleIn } from '../engine/world';
 import { project } from './shapes';
 import { drawGlyph, PLACE_STYLE } from './icons';
 import { INFRA_R, type Place } from './places';
@@ -29,7 +29,8 @@ function condition(w: World, rep: DayReport, r: number): number {
   if (o < 0) return 1;
   const g = w.geo;
   const people = peopleIn(w.state, r);
-  const foodDays = people > 0 ? w.state.amount[cell(r, KIND.food)] / people / g.foodTargetDays[o] : 1;
+  const normal = g.goods.stockDays[o * GOODS + GOOD.food];
+  const foodDays = people > 0 && normal > 0 ? w.state.amount[cell(r, KIND.food)] / people / normal : 1;
   const cap = w.state.amount[cell(r, KIND.capacity)];
   const out = cap > 0 ? rep.output[r] / cap : 1;
   return Math.min(1, foodDays, rep.energyMet[r], moodOf(w, r) / 0.6, out || 1);

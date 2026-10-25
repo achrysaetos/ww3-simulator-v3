@@ -3,7 +3,7 @@ import { createSim, type Sim } from '../src/engine/sim';
 import { throughput } from '../src/engine/laws/contest';
 import { SITE_KINDS, kmToPoint } from '../src/engine/sites';
 import { why, whyOutput } from '../src/engine/why';
-import { FORCE, KIND, cell, forceCell, seatHolder, siteCell, type SiteKind } from '../src/engine/world';
+import { FORCE, GOOD, GOODS, KIND, cell, forceCell, seatHolder, siteCell, type SiteKind } from '../src/engine/world';
 import type { Params } from '../src/engine/rules';
 import { raw, sites } from '../tools/data';
 
@@ -86,15 +86,13 @@ describe('a port', () => {
 });
 
 describe('refineries', () => {
-  it('wrecked, cut the energy a nation imports and makes by the oil share', () => {
+  it('wrecked, stop turning crude into fuel: the nation stops buying crude and its fuel runs down', () => {
     const hit = world(), control = world();
     for (const r of hit.sitesOf('TWN', 'refinery')) hit.wreck(r.id);
-    hit.sim.advance(1);
-    control.sim.advance(1);
-    const energyIn = (w: ReturnType<typeof world>) => w.sim.report().imports[w.twn * 2 + 1];
-    expect(energyIn(hit) / energyIn(control)).toBeCloseTo(1 - hit.sim.params.oilShare, 9);
-    const home = (w: ReturnType<typeof world>) => w.g.regions.reduce((a, r) => a + (w.s.holder[r.id] === w.twn ? w.s.amount[cell(r.id, KIND.energy)] : 0), 0);
-    expect(home(hit)).toBeLessThan(home(control));
+    const crudeIn = (w: ReturnType<typeof world>) => w.sim.advance(10).reduce((a, rep) => a + rep.imports[w.twn * GOODS + GOOD.crude], 0);
+    expect(crudeIn(hit)).toBeLessThan(0.5 * crudeIn(control));
+    const fuel = (w: ReturnType<typeof world>) => w.g.regions.reduce((a, r) => a + (w.s.holder[r.id] === w.twn ? w.s.amount[cell(r.id, KIND.fuel)] : 0), 0);
+    expect(fuel(hit)).toBeLessThan(fuel(control));
   }, 30_000);
 });
 

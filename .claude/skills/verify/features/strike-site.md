@@ -1,10 +1,11 @@
 # Infrastructure: striking and repairing sites
 
-Ports, power plants, refineries, military air bases and naval bases from `data-build/out/sites.json` are things in the engine (`geo.sites`, 2,434 of them). Each has a condition, 1 whole to 0 wrecked, kept as a cell of the world, and carries a share of something the engine models, by its size among the sites it works with:
+Ports, power plants, refineries, military air bases and naval bases from `data-build/out/sites.json`, and LNG terminals from `data-build/out/goods.json`, are things in the engine (`geo.sites`). Each has a condition, 1 whole to 0 wrecked, kept as a cell of the world, and carries a share of something the engine models, by its size among the sites it works with:
 
 - A port carries its share of its district's port capacity (troops landed, fleets supplied) and of the sea lanes that end there. A wrecked port closes those lanes like a blockade.
-- A power plant gives its share of its supply network's generating capacity. Output across the network falls by 0.8 (guess) times the share lost, so wrecking Taizhong Taichung (5.5 of Taiwan's 37 GW) costs every Taiwanese district about 12% of its output.
-- A refinery refines its share of its nation's crude. Oil is 30% (guess) of every nation's energy, home-made or imported, and that share is lost as refining is.
+- A power plant gives its share of its supply network's generating capacity, as far as it gets the coal, gas or fuel it burns. Output across the network falls by 0.8 (guess) times the share lost, so wrecking Taizhong Taichung (5.5 of Taiwan's 37 GW) costs every Taiwanese district about 12% of its output. A plant whose fuel has run out counts as lost the same way.
+- A refinery turns its share of its nation's crude into fuel. A wrecked one stops: the nation stops buying the crude it cannot refine and its fuel runs down.
+- An LNG terminal lands its share of its nation's imported gas; the lanes into its district carry gas only as far as its terminals stand.
 - An air base holds its share of its district's airfields. Air wings there fly that share of their sorties. A strike on one also destroys planes on the ground.
 - A naval base holds its share of its nation's naval base capacity. Ships recover to less readiness as it falls.
 
@@ -16,7 +17,7 @@ Dragging an air wing onto an enemy site's icon strikes that site every day, inst
 - `site-ring` asks `Strike <site> (war with <nation>)` or `Cancel` on a nation at peace. At war the strike starts at once.
 - `site-strike` keeps the strike live (`striking`, with the intent's `site` set) and lowers the site's condition by the damage that gets through air defence, over 1,000 damage for a whole site (guess). The arc and crosshair end on the site.
 - `site-panel` adds to the place panel a `Condition` row (exact for your own sites, `about N%` to the nearest 10% for a foreign site in sight, else `unseen`), a line on what it supplies and how that whole stands now, and for your own damaged sites how long repair takes and what it will cost. Clicking `Condition` opens its why-chain, which names the strike order or the repairs.
-- `site-output-why` makes the region panel's `Output` row explain today's output: the limit that bound it, then a line naming the most damaged power plant on its grid whenever the grid is short.
+- `site-output-why` makes the region panel's `Output` row explain today's output: the limit that bound it, then, whenever the grid is short, a line naming the most damaged power plant or the fuel its plants ran short of, and why that fuel is short.
 - `site-damaged` draws the damage on the map.
 
 ## How to get to it (user POV)

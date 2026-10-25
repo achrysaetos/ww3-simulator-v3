@@ -7,9 +7,9 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await mouse.click(await game(() => window.game.groundPoint('Shanghai')));
   const own = await game(() => window.game.panelText());
   log('panel:', own.replace(/\n/g, ' | '));
-  assert(/Shanghai/.test(own) && /Public mood/.test(own) && /Food in store/.test(own), 'own region panel shows mood and food');
+  assert(/Shanghai/.test(own) && /Public mood/.test(own) && /(^|\n)Food\n?\s*\d+ days/.test(own), 'own region panel shows mood and food in days');
   assert(/Equipment\s+\d[\d.k]* armour/.test(own), 'own forces list their equipment');
-  await page.locator('#panel .row', { hasText: 'Food in store' }).click();
+  await page.locator('#panel .row', { hasText: /^Food/ }).click();
   const whyText = await page.locator('#panel .why').innerText();
   log('why:', whyText);
   assert(whyText.length > 10, 'why-chain opens under the clicked row');
