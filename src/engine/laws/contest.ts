@@ -448,14 +448,18 @@ export function readinessDrift(g: Geography, s: State, P: Params, supplied: Floa
   const O = g.owners.length;
   const bases = new Float64Array(O), unused = new Int32Array(O);
   nationShares(g, s, 'navalbase', bases, unused);
-  for (let i = 0; i < s.readiness.length; i++) {
-    let target = 0.9 * supplied[i];
-    const o = i % O;
-    if (bases[o] < 1) {
-      const c = forceCell(g, Math.floor(i / O), o, 0), ships = s.amount[c + FORCE.ships];
-      if (ships > 0) target *= 1 - P.navalBaseNeed * (1 - bases[o]) * ships / (s.amount[c] + ships + s.amount[c + FORCE.planes]);
+  const amount = s.amount, readiness = s.readiness, forces = forceCell(g, 0, 0, FORCE.troops);
+  const need = P.navalBaseNeed, tau = P.readinessTauDays;
+  for (let i = 0; i < readiness.length; i += O) {
+    for (let o = 0; o < O; o++) {
+      const j = i + o;
+      let target = 0.9 * supplied[j];
+      if (bases[o] < 1) {
+        const c = forces + j * FORCE_KINDS, ships = amount[c + FORCE.ships];
+        if (ships > 0) target *= 1 - need * (1 - bases[o]) * ships / (amount[c] + ships + amount[c + FORCE.planes]);
+      }
+      readiness[j] += (target - readiness[j]) / tau;
     }
-    s.readiness[i] += (target - s.readiness[i]) / P.readinessTauDays;
   }
 }
 
