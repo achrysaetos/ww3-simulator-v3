@@ -105,7 +105,11 @@ function materials(g: Geography, r: number, rate: number, usd: number, report: D
  * passed to another holder stops, its work left standing for whoever builds there next.
  */
 export function finishBuilds(s: State, report: DayReport) {
-  for (const ev of report.builds) s.building[ev.region * BUILDS + BUILD_KINDS.indexOf(ev.kind)] = -1;
+  for (const ev of report.builds) {
+    const i = ev.region * BUILDS + BUILD_KINDS.indexOf(ev.kind);
+    s.building[i] = -1;
+    if (ev.done) s.works[i]++;
+  }
   for (let i = 0; i < s.building.length; i++) {
     const o = s.building[i], r = Math.floor(i / BUILDS);
     if (o < 0 || s.holder[r] === o) continue;

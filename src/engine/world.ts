@@ -303,6 +303,8 @@ export interface Geography {
   readonly beliefSeed: Float64Array;
   /** Per owner: how freely news reaches its people, 0 to 1 (RSF index score / 100); beliefs shift more slowly where it is low. */
   readonly pressFreedom: Float64Array;
+  /** owners x owners: the share of the row nation's people favourable to the column nation at the snapshot, from polls where there are any (statecraft.ts). */
+  readonly favourSeed: Float64Array;
 }
 
 /** Everything that changes. Plain typed arrays so a save, a fork or a fingerprint is a copy. */
@@ -349,6 +351,14 @@ export interface State {
   readonly sown: Float64Array;
   /** Per owner: the day its government last fell, while the crisis that brought it down lasts; -1 otherwise. */
   readonly fellDay: Int32Array;
+  /** owners x owners: the share of the row nation's people favourable to the column nation (statecraft.ts). */
+  readonly favour: Float64Array;
+  /** owners x owners x BANS: 1 where the row nation bans its exports of a good to the column nation; the last is a boycott of all it buys from it. */
+  readonly ban: Uint8Array;
+  /** Per region x BUILDS: how many of each kind have been finished there since the start. */
+  readonly works: Float64Array;
+  /** Per owner x LEDGER: treasury and daily output at the last two monthly marks and at the start (statecraft.ts). */
+  readonly ledger: Float64Array;
 }
 
 export interface World {
@@ -438,6 +448,10 @@ export function cloneState(s: State): State {
     building: s.building.slice(),
     sown: s.sown.slice(),
     fellDay: s.fellDay.slice(),
+    favour: s.favour.slice(),
+    ban: s.ban.slice(),
+    works: s.works.slice(),
+    ledger: s.ledger.slice(),
   };
 }
 
@@ -475,5 +489,8 @@ export function fingerprint(s: State): string {
   mix(s.building);
   mix(s.sown);
   mix(s.fellDay);
+  mix(s.favour);
+  mix(s.ban);
+  mix(s.works);
   return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
 }

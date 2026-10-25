@@ -44,6 +44,7 @@ import { siteOf, siteWord } from './sites';
 import { DEFAULT_SAVINGS, SAVINGS } from './build';
 import { createPicture, intelligence } from './knowledge';
 import { beliefTables } from './beliefs';
+import { BANS, LEDGER, favourSeed } from './statecraft';
 import { GOOD_DEFS, RESERVE, buildGoods, type RawGoods } from './goods';
 
 interface RawRegion {
@@ -272,10 +273,12 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
   const goods = buildGoods({ goods: raw.goods, owners, regions: raw.regions, sites, lanes, homeOwner, foodHome });
   const beliefs = beliefTables(owners.map((o) => o.iso));
 
+  const allied = new Int8Array(O * O);
+  for (const t of ties) if (t.kind === 'ally') allied[t.i * O + t.j] = allied[t.j * O + t.i] = STANCE.ally;
   const geo: Geography = {
     date: raw.date, regions, links, lanes, sites, siteStart, slots, owners, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
     goods: goods.geo, revenueShare, spend0, outputTrend, savings, birthRate, deathRate, exportShare, quality, ...intelligence(owners), electionTerm, capital,
-    beliefSeed: beliefs.seed, pressFreedom: beliefs.press,
+    beliefSeed: beliefs.seed, pressFreedom: beliefs.press, favourSeed: favourSeed(owners.map((o) => o.iso), allied),
   };
 
   const state: State = {
@@ -301,6 +304,10 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     building: new Int32Array(R * BUILDS).fill(-1),
     sown: new Float64Array(R),
     fellDay: new Int32Array(O).fill(-1),
+    favour: geo.favourSeed.slice(),
+    ban: new Uint8Array(O * O * BANS),
+    works: new Float64Array(R * BUILDS),
+    ledger: new Float64Array(O * LEDGER),
   };
   const a = state.amount;
   for (const r of raw.regions) {

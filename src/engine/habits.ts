@@ -24,6 +24,7 @@ import { believed, believedForces, siteSeen, strikeUnseen } from './knowledge';
 import { seaStateIn } from './season';
 import { kmToPoint, progress } from './sites';
 import { national } from './beliefs';
+import { counterMeasures } from './statecraft';
 import { distanceKm, fightingWeight, linkBetween } from './laws/shared';
 import { throughput } from './laws/contest';
 import type { Params } from './rules';
@@ -156,7 +157,7 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
     // war budget, attacks and strikes nothing, and only holds its ground while it sues. For the
     // player's nation this stops only the habits; every order the player gives still goes out.
     const suing = s.fellDay[o] >= 0;
-    if (o !== player) orders.push(...sanctions(w, o), ...(suing ? [] : enterWars(w, o, intents, P, report)), ...plan(w, o, report, P), ...(suing ? [] : reserve(w, o, intents)));
+    if (o !== player) orders.push(...sanctions(w, o), ...counterMeasures(w, o), ...(suing ? [] : enterWars(w, o, intents, P, report)), ...plan(w, o, report, P), ...(suing ? [] : reserve(w, o, intents)));
     if (!atWarWithAnyone(s, O, o)) {
       if (o !== player) orders.push(...aid(w, o, intents).slice(0, MAX_ORDERS));
       continue;

@@ -27,6 +27,7 @@ import { constructionLaws, finishBuilds, investLaws } from './laws/build';
 import { flowLaws } from './laws/flow';
 import { battleLaws, captures, moveLaws, readinessDrift, strikeLaws } from './laws/contest';
 import { politics } from './laws/politics';
+import { favourDrift, keepLedger } from './statecraft';
 import { nationalShares } from './beliefs';
 import { createGoodsDay, holdReserve, resetGoodsDay, type GoodsDay } from './laws/shared';
 import { look } from './knowledge';
@@ -96,6 +97,8 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   finishBuilds(s, report);
   readinessDrift(g, s, P, report.supplied);
   politics(g, s, P, report, intents);
+  favourDrift(g, s);
+  keepLedger(g, s, report);
   for (const it of live) {
     if (isLive(it)) continue;
     report.ended.push({ id: it.id, owner: it.owner, verb: it.verb, origin: it.origin, to: it.path[it.path.length - 1], status: it.status, reason: it.reason });

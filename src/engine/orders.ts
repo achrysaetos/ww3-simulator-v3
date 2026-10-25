@@ -12,6 +12,7 @@ import { buildTerms } from './build';
 import { isBuilt, progress, siteWord, slotOf } from './sites';
 import { strikeUnseen, watch } from './knowledge';
 import type { Params } from './rules';
+import { BANS, banAt, giveMoney } from './statecraft';
 
 export type Verb = 'take' | 'hold' | 'strike' | 'give' | 'move' | 'change' | 'watch';
 
@@ -37,6 +38,10 @@ export type Act =
   | { readonly verb: 'change'; readonly setting: number; readonly value: number }
   | { readonly verb: 'peace'; readonly with: number }
   | { readonly verb: 'trade'; readonly with: number; readonly open: boolean }
+  /** Withhold one good from a nation, or with `good` BOYCOTT stop buying a share of its goods; `on` false lifts it (statecraft.ts). */
+  | { readonly verb: 'ban'; readonly with: number; readonly good: number; readonly on: boolean }
+  /** Give money from the treasury to another nation's; it lands at once. */
+  | { readonly verb: 'aid'; readonly to: number; readonly usd: number }
   /**
    * Enter a war already under way against `against`, fighting beside `beside`, which `against` must be
    * at war with; or, already at war, commit further. Full commitment makes `beside` an ally. Entering
@@ -381,6 +386,23 @@ export function issue(w: World, P: Params, intents: Intent[], order: Order, next
       s.building[act.at * BUILDS + BUILD[act.what]] = order.owner;
       const { cost, time } = buildTerms(act.what);
       return { ok: true, note: `${cost} from the treasury over ${time}` };
+    }
+    case 'ban': {
+      const a = order.owner, b = act.with, i = banAt(O, a, b, act.good);
+      if (a === b || act.good < 0 || act.good >= BANS) return { ok: false, reason: 'nothing to ban there' };
+      if (s.stance[a * O + b] === STANCE.war) return { ok: false, reason: `at war with ${g.owners[b].name}; no trade to ban` };
+      if (s.ban[i] === (act.on ? 1 : 0)) return { ok: false, reason: act.on ? 'already banned' : 'not banned' };
+      s.ban[i] = act.on ? 1 : 0;
+      return { ok: true, note: act.on ? `${g.owners[b].name}'s people will think less of you` : 'lifted' };
+    }
+    case 'aid': {
+      const a = order.owner, b = act.to;
+      if (a === b || b < 0) return { ok: false, reason: 'nobody there to give to' };
+      if (g.owners[a].depth !== 'deep') return { ok: false, reason: 'this nation keeps no books to pay for it' };
+      if (s.stance[a * O + b] === STANCE.war) return { ok: false, reason: `at war with ${g.owners[b].name}` };
+      if (!(act.usd > 0)) return { ok: false, reason: 'nothing to give' };
+      const warmer = giveMoney(g, s, a, b, act.usd);
+      return { ok: true, note: `${Math.round(s.favour[b * O + a] * 100)}% of its people now view you favourably, ${(warmer * 100).toFixed(1)} points more` };
     }
     case 'trade': {
       // Stopping trade cuts both ways: neither buys from the other until it is resumed.

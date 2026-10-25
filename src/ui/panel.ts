@@ -3,7 +3,7 @@
 
 import type { Sim } from '../engine/sim';
 import {
-  BUILDS, BUILD_KINDS, EQUIP_NAMES, GOOD, GOODS, KIND, MUNITIONS, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, equipCell, forceCell, goodKind, munitionKind, seatHolder,
+  BUILDS, BUILD_KINDS, EQUIP_NAMES, GOOD, GOODS, KIND, MUNITIONS, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, equipCell, forceCell, gdp0, goodKind, munitionKind, seatHolder,
   seedOf, shareOf, peopleIn, siteCell, type Belief, type BuildKind, type Geography, type SiteBuildKind,
 } from '../engine/world';
 import { POLLS, nationalShares } from '../engine/beliefs';
@@ -20,6 +20,7 @@ import { BUILD_DEFS, aBuild, buildTerms } from '../engine/build';
 import { buildRefusal } from '../engine/orders';
 import { reservistsLeft } from '../engine/laws/convert';
 import { seaState, seasonWord } from '../engine/season';
+import { BOYCOTT, LEDGER, STATECRAFT, bans, favourSource, sells } from '../engine/statecraft';
 
 /** How the player's nation came to know something and how long ago, as a phrase: 'seen 3 days ago from orbit'. */
 export function seenWhen(how: Look, age: number): string {
@@ -58,6 +59,7 @@ export function panelHtml(sim: Sim, r: number, whyFor: number, header?: string):
       const out = cap > 0 ? rep.output[r] / cap : 0;
       rows.push({ label: 'Output', value: `${Math.round(out * 100)}% of capacity`, cell: cell(r, KIND.capacity), cls: grade(out), why: () => whyOutput(w, sim.params, sim.causes, rep, sim.intents, r) });
       rows.push({ label: 'Output per year', value: `$${fmt(rep.output[r] * 365)}` });
+      rows.push(...worksRows(sim, r));
       rows.push(...buildRows(sim, r));
     }
     if (holder === sim.player) {
@@ -105,6 +107,25 @@ export function panelHtml(sim: Sim, r: number, whyFor: number, header?: string):
 }
 
 type Row = { label: string; value: string; cell?: number; cls?: string; why?: () => WhyStep[] };
+
+/** What was built here since the start and what it adds, so a finished building is seen where it stands. */
+function worksRows(sim: Sim, r: number): Row[] {
+  const s = sim.world.state, rows: Row[] = [];
+  for (let b = 0; b < BUILDS; b++) {
+    const n = s.works[r * BUILDS + b];
+    if (n > 0) rows.push({ label: `Opened here: ${n > 1 ? `${n} × ` : ''}${aBuild(BUILD_KINDS[b]).replace(/^an? /, '')}`, value: worksAdd(sim, BUILD_KINDS[b], n) });
+  }
+  return rows;
+}
+
+/** What `n` finished buildings of a kind add, in plain words. */
+export function worksAdd(sim: Sim, kind: BuildKind, n: number): string {
+  const def = BUILD_DEFS[kind];
+  if (kind === 'factory') return `+$${fmt((n * def.costUsd.value) / sim.params.rebuildCostYears)} output a year`;
+  if (kind === 'arms') return `+$${fmt(n * def.size * 365)} of equipment a year`;
+  const unit = kind === 'power' ? `${fmt(n * def.size)} MW` : kind === 'refinery' ? `${fmt(n * def.size)} barrels a day` : kind === 'terminal' ? `${fmt(n * def.size / 1e6)}m t of LNG a year` : kind === 'port' ? `${n * def.size} berths` : `room for ${n * def.size} wings`;
+  return `+${unit}`;
+}
 
 /** The work under way in a region, each row asking why it stands where it does. */
 function buildRows(sim: Sim, r: number): Row[] {
@@ -191,15 +212,36 @@ function diplomacy(sim: Sim, b: number): string {
   const name = g.owners[b].name;
   if (stance !== STANCE.war) {
     const standing = stance === STANCE.ally ? `${name} is your ally.` : `You are at peace with ${name}.`;
-    const theyStopped = s.embargo[b * O + p] === 1 ? ` ${name} no longer trades with you.` : '';
+    const theyStopped = (s.embargo[b * O + p] === 1 ? ` ${name} no longer trades with you.` : '') + banWords(sim, b, p) + banWords(sim, p, b);
     const weStopped = s.embargo[p * O + b] === 1;
     const button = `<button class="act" data-trade="${b}" data-open="${weStopped ? 1 : 0}">${weStopped ? 'Resume trade' : 'Stop trading'} with ${name}</button>`;
-    return `<div class="sub" style="margin-top:10px">${standing}${theyStopped}</div>${button}`;
+    return `<div class="sub" style="margin-top:10px">${standing}${theyStopped}</div><p class="note">${favourWords(sim, b)}</p>${button}`;
   }
   const theyOffer = s.offers[b * O + p] === 1, weOffer = s.offers[p * O + b] === 1;
   const line = theyOffer ? `${name} offers peace on current lines.` : weOffer ? `You have offered ${name} peace on current lines.` : `You are at war with ${name}.`;
   const button = weOffer ? '' : `<button class="act" data-peace="${b}">${theyOffer ? 'Accept peace' : 'Offer peace on current lines'}</button>`;
   return `<div class="sub bad" style="margin-top:10px">${line}</div>${button}`;
+}
+
+/** One nation's bans on another, as a sentence; '' when there are none. */
+function banWords(sim: Sim, a: number, b: number): string {
+  const g = sim.world.geo, list = bans(g, sim.world.state, a, b);
+  if (!list.length) return '';
+  const goods = list.filter((k) => k !== BOYCOTT).map((k) => GOOD_DEFS[k].name.toLowerCase());
+  const you = a === sim.player, who = you ? 'You' : g.owners[a].name, whom = b === sim.player ? 'you' : g.owners[b].name;
+  const theirs = b === sim.player ? 'your' : `${whom}'s`;
+  const parts: string[] = [];
+  if (goods.length) parts.push(`${who} ${you ? 'withhold' : 'withholds'} ${goods.join(' and ')} from ${whom}`);
+  if (list.includes(BOYCOTT)) parts.push(goods.length ? `and boycott${you ? '' : 's'} ${theirs} goods` : `${who} ${you ? 'boycott' : 'boycotts'} ${theirs} goods`);
+  return ` ${parts.join(' ')}.`;
+}
+
+/** How the nation's people see the player's, now and at the start, with the poll the start comes from. */
+export function favourWords(sim: Sim, b: number): string {
+  const g = sim.world.geo, s = sim.world.state, p = sim.player, O = g.owners.length;
+  const now = s.favour[b * O + p], then = g.favourSeed[b * O + p], src = favourSource(g.owners.map((o) => o.iso), b, p);
+  const moved = Math.abs(now - then) < 0.005 ? '' : `, ${now > then ? 'up' : 'down'} from ${pct(then)} at the start`;
+  return `About ${pct(now)} of ${g.owners[b].name}'s people view your nation favourably${moved} (${src.label}: ${src.source}).`;
 }
 
 export function baseMilitary(sim: Sim, owner: number): number {
@@ -257,10 +299,43 @@ function nationControls(sim: Sim): string {
   const tax = s.setting[p * SETTINGS + SETTING.taxRate];
   const mil = s.setting[p * SETTINGS + SETTING.militaryBudget] / (baseMilitary(sim, p) || 1);
   const keep = s.setting[p * SETTINGS + SETTING.reserve];
-  return `<div class="sub" style="margin-top:10px">Your nation</div>${nationBeliefs(sim)}
+  return `<div class="sub" style="margin-top:10px">Your nation</div>${nationBeliefs(sim)}${nationEconomy(sim)}
     <label><span>${settingLabel(SETTING.taxRate, tax)}</span><input type="range" min="0.05" max="0.5" step="0.01" value="${tax}" data-setting="${SETTING.taxRate}"></label>
     <label><span>${settingLabel(SETTING.militaryBudget, mil)}</span><input type="range" min="0.5" max="4" step="0.1" value="${mil}" data-setting="${SETTING.militaryBudget}"></label>${sim.world.geo.goods.armed[p] ? `
-    <label><span>${settingLabel(SETTING.reserve, keep)}</span><input type="range" min="0" max="0.9" step="0.05" value="${keep}" data-setting="${SETTING.reserve}"></label>` : ''}`;
+    <label><span>${settingLabel(SETTING.reserve, keep)}</span><input type="range" min="0" max="0.9" step="0.05" value="${keep}" data-setting="${SETTING.reserve}"></label>` : ''}${craftLine(sim)}`;
+}
+
+/** What the last month did to output and the treasury, and what has changed since the start, in plain words. */
+function nationEconomy(sim: Sim): string {
+  const s = sim.world.state, p = sim.player, l = p * LEDGER, L = s.ledger;
+  if (s.day < 31) return '';
+  const pc = (a: number, b: number) => (b > 0 ? (a / b - 1) * 100 : 0);
+  const growth = pc(L[l + 1], L[l + 5]), month = L[l] - L[l + 2], lastMonth = pc(L[l + 1], L[l + 3]);
+  const years = Math.max(1 / 12, (s.day - 1) / 365), yearly = L[l + 5] > 0 ? (Math.pow(L[l + 1] / L[l + 5], 1 / years) - 1) * 100 : 0;
+  const mil = s.setting[p * SETTINGS + SETTING.militaryBudget] / (baseMilitary(sim, p) || 1);
+  const lines = [
+    `Output is $${fmt(L[l + 1] * 365)} a year, ${growth >= 0 ? 'up' : 'down'} ${Math.abs(growth).toFixed(1)}% since the start, ${yearly.toFixed(1)}% a year; ${lastMonth >= 0 ? 'up' : 'down'} ${Math.abs(lastMonth).toFixed(2)}% over the last month.`,
+    `The treasury ${month >= 0 ? 'gained' : 'lost'} $${fmt(Math.abs(month))} last month, with taxes at ${pct(s.setting[p * SETTINGS + SETTING.taxRate])} of output and the military budget at ${mil.toFixed(1)} times its peacetime size.`,
+  ];
+  return `<p class="note">${lines.join(' ')}</p>`;
+}
+
+/**
+ * Statecraft chips: the treasury to drag onto another nation as a gift, and each good the nation
+ * sells abroad, or its whole market, to drag onto another nation to withhold or lift.
+ */
+function craftLine(sim: Sim): string {
+  const g = sim.world.geo, p = sim.player, O = g.owners.length;
+  if (g.owners[p].depth !== 'deep') return '';
+  const gift = STATECRAFT.giftShare.value * gdp0(g, p);
+  const chips = [`<button class="craftchip" data-craft="aid" title="Drag onto another nation to give it $${fmt(gift)} from your treasury">$${fmt(gift)}</button>`];
+  for (let k = 0; k < GOODS; k++) {
+    let sold = 0;
+    for (let b = 0; b < O; b++) if (b !== p) sold += sells(g, p, b, k);
+    if (sold > 0) chips.push(`<button class="craftchip" data-craft="ban:${k}" title="Drag onto another nation to stop or resume selling it ${GOOD_DEFS[k].name.toLowerCase()}">${GOOD_DEFS[k].name}</button>`);
+  }
+  chips.push(`<button class="craftchip" data-craft="ban:${BOYCOTT}" title="Drag onto another nation to boycott its goods, or buy them again">Their goods</button>`);
+  return `<div class="build"><span>Give or withhold</span>${chips.join('')}</div>`;
 }
 
 /** A national setting's label, at a slider's value: the tax rate, the military budget against its peacetime size, or the share of guided munitions kept back. */

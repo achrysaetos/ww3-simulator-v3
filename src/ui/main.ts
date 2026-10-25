@@ -9,7 +9,7 @@ import goodsUrl from '../../data-build/out/goods.json?url';
 import { createSim, type Opened, type Sim } from '../engine/sim';
 import { allSites, type RawWorld } from '../engine/snapshot';
 import type { RawGoods } from '../engine/goods';
-import { BUILD, BUILDS, COMMIT, FORCE, KIND, SETTING, STANCE, forceCell, type BuildKind, type SiteBuildKind, type World } from '../engine/world';
+import { BUILD, BUILDS, COMMIT, FORCE, KIND, SETTING, STANCE, forceCell, gdp0, type BuildKind, type SiteBuildKind, type World } from '../engine/world';
 import { national } from '../engine/beliefs';
 import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, lastLook, sight, siteSeen, workSeen } from '../engine/knowledge';
 import { DONE, progress } from '../engine/sites';
@@ -21,7 +21,9 @@ import { commandsFor, type Commands } from './commands';
 import { ARMS, ARM_FORCE, THEATRE_K, anchorsFor, drawBadges, groupForces, type Anchors, type BadgeArm, type Group } from './badges';
 import { buildDots, drawDots, type Dots } from './dots';
 import { COAST, OWNER_INK, SEA, pointAt, buildRail, buildShipping, drawLabels, drawOrders, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
-import { ARM_WORD, baseMilitary, chip, dateOf, fmt, lanesAt, panelHtml, placeHtml, seasonOf, settingLabel, unitHtml, type UnitPick } from './panel';
+import { ARM_WORD, baseMilitary, chip, dateOf, fmt, lanesAt, panelHtml, placeHtml, seasonOf, settingLabel, unitHtml, worksAdd, type UnitPick } from './panel';
+import { BANS, BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
+import { GOOD_DEFS } from '../engine/goods';
 import { INFRA_R, buildPlaces, builtPlace, byShowing, placesShown, type Place } from './places';
 import { BUILD_STYLE, PLACE_STYLE, drawGlyph, type Glyph } from './icons';
 import { loadPopGrid, loadSites, type PopGrid, type RawSites } from './sites';
@@ -99,7 +101,7 @@ class Game {
   /** The built and building sites last added to the places, so they are rebuilt only when that changes. */
   private worksKey = '';
   /** A building chip dragged out of the panel: what it builds, the district it came from, and the pointer. */
-  private buildDrag: { what: BuildKind; from: number; sx: number; sy: number; x: number; y: number; moved: boolean } | null = null;
+  private buildDrag: { what: BuildKind | Craft; from: number; sx: number; sy: number; x: number; y: number; moved: boolean } | null = null;
   private buildHover = -1;
   /** Places as last drawn. */
   private shown: Place[] = [];
@@ -146,6 +148,8 @@ class Game {
   /** How far each nation at war with the player has committed to it, as last told. */
   private commitSeen = new Int8Array(0);
   private cutSeen = new Uint8Array(0);
+  /** Bans other nations hold on the player's, as last told (owner x BANS). */
+  private bansSeen = new Uint8Array(0);
   /** The month of the last autosave check: a new month saves the game. */
   private month: number;
 
@@ -307,7 +311,7 @@ class Game {
       document.body.classList.remove('ordering');
       if (!d) return;
       const at = !d.moved ? d.from : document.elementFromPoint(d.x, d.y) === c ? this.regionAt(d.x, d.y) : -1;
-      if (at >= 0) this.build(at, d.what);
+      if (at >= 0) isCraft(d.what) ? (d.moved ? this.craftDrop(at, d.what).run() : undefined) : this.build(at, d.what);
     });
     addEventListener('keydown', (e) => {
       if (e.key === ' ') { e.preventDefault(); this.setSpeed(this.speed ? 0 : 7); }
@@ -373,6 +377,7 @@ class Game {
     this.stanceSeen = p < 0 ? new Int8Array(0) : s.stance.slice(p * O, p * O + O);
     this.commitSeen = p < 0 ? new Int8Array(0) : Int8Array.from({ length: O }, (_, b) => s.commit[b * O + p]);
     this.cutSeen = p < 0 ? new Uint8Array(0) : Uint8Array.from({ length: O }, (_, b) => s.embargo[b * O + p]);
+    this.bansSeen = p < 0 ? new Uint8Array(0) : Uint8Array.from({ length: O * BANS }, (_, i) => s.ban[banAt(O, Math.floor(i / BANS), p, i % BANS)]);
     this.offersSeen = p < 0 ? new Uint8Array(0) : Uint8Array.from({ length: O }, (_, b) => s.offers[b * O + p]);
   }
 
@@ -596,6 +601,30 @@ class Game {
     this.dirty = true;
   }
 
+  /**
+   * What letting a statecraft chip go over a region does: a gift to the nation holding it, or a ban
+   * on one good (or a boycott) toggled. The tag says it before the drop, the toast after.
+   */
+  private craftDrop(at: number, what: Craft): { tag: string; ok: boolean; run: () => void } {
+    const g = this.sim.world.geo, s = this.sim.world.state, p = this.sim.player, O = g.owners.length, b = s.holder[at];
+    if (b < 0 || b === p) return { tag: 'Drop on another nation', ok: false, run: () => {} };
+    const name = g.owners[b].name;
+    if (what === 'aid') {
+      const usd = STATECRAFT.giftShare.value * gdp0(g, p);
+      return {
+        tag: `Give ${name} $${fmt(usd)} from your treasury`, ok: true,
+        run: () => { const res = this.will({ verb: 'aid', to: b, usd }); this.toast(res.ok ? `Gave ${name} $${fmt(usd)}: ${res.note}.` : `Cannot give ${name} money: ${res.reason}.`, 'order'); this.renderPanel(); },
+      };
+    }
+    const k = Number(what.slice(4)), on = !s.ban[banAt(O, p, b, k)];
+    const thing = k === BOYCOTT ? `${name}'s goods` : GOOD_DEFS[k].name.toLowerCase();
+    const tag = k === BOYCOTT ? `${on ? 'Boycott' : 'Buy again'} ${thing}` : on ? `Stop selling ${name} ${thing}` : `Sell ${name} ${thing} again`;
+    return {
+      tag, ok: true,
+      run: () => { const res = this.will({ verb: 'ban', with: b, good: k, on }); this.toast(res.ok ? `${tag}: ${res.note}.` : `Cannot change trade with ${name}: ${res.reason}.`, 'order'); this.renderPanel(); },
+    };
+  }
+
   private build(at: number, what: BuildKind) {
     const name = this.sim.world.geo.regions[at].name;
     const res = this.will({ verb: 'build', at, what });
@@ -703,6 +732,14 @@ class Game {
         if (b !== p && cut !== this.cutSeen[b]) {
           this.toast(cut ? `${name} stopped trading with you.` : `${name} trades with you again.`);
         }
+        for (let k = 0; b !== p && k < BANS; k++) {
+          const now = s.ban[banAt(O, b, p, k)];
+          if (now === this.bansSeen[b * BANS + k]) continue;
+          const thing = k === BOYCOTT ? 'your goods' : GOOD_DEFS[k].name.toLowerCase();
+          const feel = `${Math.round(s.favour[b * O + p] * 100)}% of its people view you favourably`;
+          this.toast(now ? (k === BOYCOTT ? `${name} boycotts your goods; ${feel}.` : `${name} stops selling you ${thing}; ${feel}.`) : (k === BOYCOTT ? `${name} buys your goods again.` : `${name} sells you ${thing} again.`));
+          if (this.speed > 1) this.setSpeed(1);
+        }
       }
       this.syncRelations();
     }
@@ -742,7 +779,7 @@ class Game {
     for (const ev of rep.builds) {
       if (ev.owner !== p) continue;
       const place = g.regions[ev.region].name;
-      this.toast(ev.done ? `The ${ev.kind === 'arms' ? 'new arms works' : buildWord(ev.kind)} at ${place} ${ev.kind === 'arms' ? 'are' : 'is'} finished.` : `Work on ${aBuild(ev.kind)} at ${place} stopped: the ground was lost.`);
+      this.toast(ev.done ? `The ${ev.kind === 'arms' ? 'new arms works' : buildWord(ev.kind)} at ${place} ${ev.kind === 'arms' ? 'are' : 'is'} open: ${worksAdd(this.sim, ev.kind, 1)}.` : `Work on ${aBuild(ev.kind)} at ${place} stopped: the ground was lost.`, ev.done ? 'order' : 'event');
     }
     for (const c of rep.captures) {
       if (p < 0 || c.from === p || c.to === p || this.seen[c.region]) {
@@ -957,13 +994,19 @@ class Game {
   /** A building chip on its way to the map: the district it would go to, the chip, and what letting go does. */
   private drawBuildDrag(ctx: CanvasRenderingContext2D, px: number, d: NonNullable<Game['buildDrag']>) {
     const g = this.sim.world.geo, r = this.buildHover;
-    const refusal = r >= 0 ? buildRefusal(g, this.sim.world.state, this.sim.player, r, d.what) : null;
-    if (r >= 0 && !refusal) {
+    const refusal = r >= 0 && !isCraft(d.what) ? buildRefusal(g, this.sim.world.state, this.sim.player, r, d.what) : null;
+    if (r >= 0 && !refusal && (!isCraft(d.what) || this.craftDrop(r, d.what).ok)) {
       ctx.fillStyle = 'rgba(29,111,224,0.12)';
       ctx.fill(this.shapes.paths[r]);
       ctx.strokeStyle = 'rgba(29,111,224,0.9)';
       ctx.lineWidth = 2 * px;
       ctx.stroke(this.shapes.paths[r]);
+    }
+    if (isCraft(d.what)) {
+      const drop = r >= 0 ? this.craftDrop(r, d.what) : null;
+      ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+      if (drop) this.pill(drop.tag, d.x, d.y, drop.ok ? '#1f242c' : '#6b7280');
+      return;
     }
     const st = BUILD_STYLE[d.what], dpr = devicePixelRatio;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -1087,6 +1130,13 @@ class Game {
         document.body.classList.add('ordering');
       });
     }
+    for (const el of panel.querySelectorAll<HTMLButtonElement>('button[data-craft]')) {
+      el.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        this.buildDrag = { what: el.dataset.craft as Craft, from: this.selected, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, moved: false };
+        document.body.classList.add('ordering');
+      });
+    }
     for (const el of panel.querySelectorAll<HTMLInputElement>('input[data-setting]')) {
       const k = Number(el.dataset.setting);
       el.addEventListener('input', () => { el.previousElementSibling!.textContent = settingLabel(k, Number(el.value)); });
@@ -1137,7 +1187,11 @@ class Game {
       },
       panelText: () => document.getElementById('panel')!.innerText,
       /** The drag tag beside the pointer as last drawn, or '' when none shows. */
-      tag: () => (this.drag?.from && this.drag.moved ? this.tag.drop?.tag ?? '' : ''),
+      tag: () => {
+        const d = this.buildDrag;
+        if (d?.moved && isCraft(d.what)) return this.buildHover >= 0 ? this.craftDrop(this.buildHover, d.what).tag : '';
+        return this.drag?.from && this.drag.moved ? this.tag.drop?.tag ?? '' : '';
+      },
       setSpeed: (d: number) => this.setSpeed(d),
       advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.advanced(); this.seen = sight(this.sim.world, this.sim.player); this.dirty = true; this.renderPanel(); },
       order: (verb: 'move' | 'take' | 'give', from: string, to: string, arm?: Arm) => this.send(verb, [byName(from)], byName(to), arm),
@@ -1215,3 +1269,7 @@ class Game {
 const capitalise = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 boot();
+
+/** A statecraft chip being dragged: the treasury as a gift, or a good (BOYCOTT: the other nation's goods) to withhold. */
+type Craft = 'aid' | `ban:${number}`;
+const isCraft = (x: BuildKind | Craft): x is Craft => x === 'aid' || x.startsWith('ban:');

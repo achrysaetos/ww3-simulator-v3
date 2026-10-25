@@ -30,6 +30,7 @@ import { POLLS, national } from '../src/engine/beliefs';
 import { STRIKE_SEEN_DAYS, believed, believedForces, lastLook, sight } from '../src/engine/knowledge';
 import { raw, sites } from './data';
 import { SCENARIOS as SHOCKS } from './scenario';
+import { BOYCOTT, bans } from '../src/engine/statecraft';
 
 const LAWS = LAW_NAMES.length;
 const ENERGY = [GOOD.crude, GOOD.fuel, GOOD.gas, GOOD.coal];
@@ -828,6 +829,28 @@ export const SCENARIOS: Record<string, Scenario> = {
       return {
         facts: [`day 0: ${txt(early)}`, `after 90 days of South Korean call-up: ${txt(late)}`],
         bands: [band('Choosing when to strike matters: attacking before the defender mobilises goes measurably better than after', better, `${txt(early)} vs ${txt(late)}`)],
+      };
+    },
+  },
+  statecraft: {
+    criterion: 4,
+    plan: 'South Korea, at peace, stops selling China chips on day 0; against a twin that does not, after 120 days',
+    play() {
+      const run = (banned: boolean) => {
+        const r = new Run('KOR'), kor = r.me, chn = r.o('CHN'), O = r.g.owners.length;
+        if (banned) r.order({ verb: 'ban', with: chn, good: GOOD.chips, on: true });
+        const out = new Float64Array(O);
+        r.step(120, () => { if (r.day > 90) for (let x = 0; x < r.g.regions.length; x++) if (r.s.holder[x] >= 0) out[r.s.holder[x]] += r.rep.output[x]; });
+        return { kor, chn, out, price: r.rep.price[r.g.capital[chn] * GOODS + GOOD.chips], favour: r.s.favour[chn * O + kor], answer: bans(r.g, r.s, chn, kor) };
+      };
+      const base = run(false), lever = run(true);
+      const price = lever.price / base.price, korea = lever.out[lever.kor] / base.out[base.kor], china = lever.out[lever.chn] / base.out[base.chn];
+      return {
+        facts: [`China's chip price x${price.toFixed(3)}, Korea's output x${korea.toFixed(4)}, China's x${china.toFixed(4)}; Chinese favourable to Korea ${pct(base.favour)} -> ${pct(lever.favour)}; China's answer: ${lever.answer.map((x) => (x === BOYCOTT ? 'boycott' : x)).join(', ') || 'none'}`],
+        bands: [
+          band('Peacetime trade terms matter: withholding chips raises the buyer\'s chip price at least 3% and costs the seller 0.5% to 3% of output (Japan\'s 2019 controls cost Japan more sales than Korea output)', price > 1.03 && korea < 0.995 && korea > 0.97, `price x${price.toFixed(3)}, Korea x${korea.toFixed(4)}`),
+          band('The buyer remembers and answers: its people\'s favour falls by at least a third and it answers with a ban or boycott of its own (Korea 2019, China 2017)', lever.favour < (2 / 3) * base.favour && lever.answer.length > 0, `${pct(base.favour)} -> ${pct(lever.favour)}, answer ${lever.answer.length}`),
+        ],
       };
     },
   },

@@ -85,6 +85,6 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(done && done.progress > 0.999 && done.condition === 1, 'the terminal is finished and whole');
   const toasts = await page.locator('#toasts').innerText();
   log('toasts:', toasts.replace(/\n/g, ' | '));
-  assert(toasts.includes('The LNG terminal at New Taipei is finished.'), 'its completion is told once');
+  assert(toasts.includes('The LNG terminal at New Taipei is open: +4m t of LNG a year.'), 'its opening is told once, with what it adds');
   await shot('terminal-built');
 };
