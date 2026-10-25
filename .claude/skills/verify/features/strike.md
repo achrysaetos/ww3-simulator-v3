@@ -1,6 +1,6 @@
 # Air strikes
 
-Air wings are triangles. Dragging one onto an enemy infrastructure icon strikes that site instead (see [Infrastructure](./strike-site.md)). Dragging one onto a hostile region, or onto an enemy force at sea, makes the wing strike that target every day from its base until it gets a new target or runs out of planes. Against a nation at peace, the ring asks first. Damage falls on enemy forces there. Where none stand, it falls on output capacity, down to a dispersed floor of 30% of normal capacity, and on energy stocks, with no floor. Enemy planes in and next to the target shoot back, and only the attacker loses planes. A red dotted arc and a crosshair mark each target under live strikes. All of one nation's strikes on a target share one arc, drawn from where their planes come from on average and thicker the more planes.
+Air wings are triangles. Dragging one onto an enemy infrastructure icon strikes that site instead (see [Infrastructure](./strike-site.md)). Dragging one onto a hostile region, or onto an enemy force at sea, makes the wing strike that target every day from its base until it gets a new target or runs out of planes. Against a nation at peace, the ring asks first. Damage falls on enemy forces there. Where none stand, it falls on output capacity, down to a dispersed floor of 30% of normal capacity, and on energy stocks, with no floor. Enemy planes in and next to the target shoot back, and only the attacker loses planes. A target under live strikes shows a small red jet diving at it, set off to its upper right, and jets fly out to it and back (see [Motion](./motion.md)). Every strike on one target shares the mark, whoever flies it, and the mark carries the count of strike orders when there are several. Targets close together on screen share one mark: within 14 px, and within 48 px at the East Asia view. The red dotted arcs from the bases show only when the player selects the target, a formation standing on it, or an air wing flying the raid. Bases that lie in about the same direction from the target (within 15 degrees) share one arc, drawn from their middle and thicker the more planes.
 
 ## Sub-features
 
@@ -22,7 +22,7 @@ Preconditions:
 
 - **Strike.** Zoom to Quanzhou at k 45, drag China's air wing nearest Taipei onto Taipei, and confirm the ring. Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/strike.cjs`. The toast reads `Air wings striking Taipei every day: war with Taiwan.`.
 - **Damage.** After 10 days, `sim.report().strikes` has an entry with `hit: true` and a positive damage. `hit` is false when the target had no forces and no capacity left above the floor; the attacker still loses planes to air defence then.
-- **Proof.** The `striking` screenshot shows the arc and crosshair, and `log.txt` has the damage.
+- **Proof.** The `striking` screenshot shows the jet mark on Taipei, and `log.txt` has the damage. `window.game.raids()` lists the marks drawn, and `window.game.lines().raids` counts the arcs; `recipes/war-view.cjs` selects a raided target by clicking its ground and logs both.
 
 ## Gotchas
 

@@ -63,6 +63,7 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/places.cjs`
 - `recipes/motion.cjs`
 - `recipes/flows.cjs`
+- `recipes/war-view.cjs` reaches fixed war states through the order shortcut and `advance` (a war over Taiwan at the strait and East Asia views, a raided target before and after clicking it, a blockade close in, the Korean front), screenshots each and logs `lines()` and `raids()`. It asserts that the raided target carries one mark counting its raids, that no arc shows until the target is clicked, and that clicking it draws fewer arcs than raids. Run it before and after a change to how war is drawn.
 - `recipes/frame-time.cjs` measures frame time with the clock at a month a second, at the strait view and the whole East Asia view, then in a war over Taiwan at a week a second, at the strait view and close in. It logs rAF intervals and the work per frame from `frames()`. It asserts nothing. Compare its numbers before and after a change.
 
 `window.game` reference:
@@ -76,6 +77,8 @@ Shipped recipes, one per feature in `features/`:
 - `flows()` returns the flow particles drawn in the last frame: `{ cargo, byNation, supply, stops }`. `byNation` counts cargo particles per lane-holding nation, once for each lane on a shared stretch. `supply` counts supply particles. `stops` lists `{ lane, x, y }` where a hostile fleet stops a lane's traffic.
 - `fronts()` returns `{ fronts, contested }`: the number of front segments drawn and the names of the regions drawn contested.
 - `flashes()` returns how many strike flashes were drawn in the last frame.
+- `lines()` returns the lines the war layer drew in the last frame: `{ raids, lanes, orders }`, the raid arcs, the denied-lane stubs and the segments of the player's order arrows.
+- `raids()` returns the raid marks as last drawn: `{ x, y, wings, planes, targets }`, each mark's target screen point, the strike orders and planes it bundles, and the names of the regions it covers.
 - `frames(reset?)` returns the milliseconds of work in each recent frame; `frames(true)` starts a fresh count.
 - `badges()` returns the force badges as last drawn: `{ owner, arm, total, regions, x, y, moving }`, with `moving` the intent id of a group on the move (-1 for a standing one) and `regions` the names of the regions it covers. `arm` is `army` (a chip with a tank, troops), `fleet` (a ship, ships) or `air` (a jet, planes). `total` is exact even where the drawn label is a fogged estimate, so it cannot prove what the player sees. Forces of one owner and arm within 90 px on screen share a badge (a group on the move never does), so one badge can cover several regions, and overlapping badges are pushed apart, so a badge can sit a little off its regions.
 - `panelText()` returns the panel's text.
@@ -112,7 +115,7 @@ It kills only the process group this skill started on that port and removes `.ve
 - Foreign force badge labels are rounded estimates: two significant figures next to your land or forces, one significant figure and drawn faint where only imaging satellites see (yours or an ally's; China, Japan and South Korea have them, Taiwan and North Korea do not). Foreign forces show only where the player can see, and foreign regions hide their mood, food and output. A missing row is fog, not a bug. Read results about other nations in `Watch the world`.
 - A drag starts only on the player's own badge or on a region holding the player's forces. Anywhere else, a drag pans the map.
 - A drag onto a nation at peace opens the ring, which pauses the clock and offers the act of war, a gift, or Cancel. A drag onto a nation already at war, or an air wing onto enemy forces at sea, orders at once. A drag onto an ally's ground is always a move.
-- The player's nation runs its own war habits (reserves, retakes, air support, sorties) wherever the player has not ordered. Only peace and aid wait for the player. Expect habit arrows and strikes beside yours.
+- The player's nation runs its own war habits (reserves, retakes, air support, sorties) wherever the player has not ordered. Only peace and aid wait for the player. Expect habit columns and strikes beside yours; habits draw no arrow.
 - Toasts keep the last 4 for 7 seconds. Read `#toasts` right after the action.
 - The page loads IBM Plex from Google Fonts. With no network that is a console error, and the run fails.
 - Armies, fleets and air wings are separate badges. Filter `badges()` by `arm` before dragging. Below scale 40, an air wing tucks small and unlabelled against its own army's disc; press it on the triangle, and a press picks the badge whose centre is nearest relative to its size.

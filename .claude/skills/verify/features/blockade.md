@@ -1,12 +1,12 @@
 # Blockade
 
-Dragging a fleet diamond onto a foreign coast spreads the fleet over every sea zone touching that nation's coast within 500 km. In each zone, the share of shipping denied is the hostile navy's strength over itself plus escorts plus a floor (1,500), so a small fleet denies little. Against a nation at peace, the ring asks first, because a blockade starts a war and the target's allies join. The nation's sea lanes close (red lines, darker the more closed), its access to imports falls within days, its output follows, and its stocks start to drain. The defender's AI may sail its fleets against the blockade and strike the blockading ships.
+Dragging a fleet diamond onto a foreign coast spreads the fleet over every sea zone touching that nation's coast within 500 km. In each zone, the share of shipping denied is the hostile navy's strength over itself plus escorts plus a floor (1,500), so a small fleet denies little. Against a nation at peace, the ring asks first, because a blockade starts a war and the target's allies join. The nation's sea lanes close, its access to imports falls within days, its output follows, and its stocks start to drain. The defender's AI may sail its fleets against the blockade and strike the blockading ships.
 
 ## Sub-features
 
 - `blockade-ring` asks through the ring with `Blockade <nation>'s coast (war with <nation>)` against a nation at peace.
 - `blockade-spread` gives one fleet order per sea zone, and the toast names how many zones.
-- `blockade-effect` closes the target's lanes. They show as red lines, the merchant ships on them thin out, and its export access falls.
+- `blockade-effect` closes the target's lanes. The blockade reads as the ring of fleets on the coast: the merchant ships on the lanes thin out, the rest wait in a line before each fleet, the cargo stops there (see [Flows](./flows.md)), and export access falls. No red line runs from a fleet to the port.
 
 ## How to get to it (user POV)
 
@@ -30,5 +30,5 @@ Preconditions:
 - `exportAccess` in the report is the openness of the nation's import lanes, despite its name.
 - Already at war, the drag sails at once with no ring.
 - A refusal toasts `Cannot blockade: not a foreign coast.` or `Cannot blockade: no sea the fleet can reach along that coast.`
-- Red lines show only for lanes the player watches (next to its land or forces; satellites are not enough) and only once a lane is less than 95% open.
+- A lane closed by damage rather than a fleet shows a short red stub, 22 px, into its port, darker the more closed. Stubs show only for lanes the player watches (next to its land or forces; satellites are not enough) and only once a lane is less than 95% open. `window.game.lines().lanes` counts them.
 - Output falls by the nation's export share of the lost access, not one for one. The number of sea zones depends on the region dropped on.
