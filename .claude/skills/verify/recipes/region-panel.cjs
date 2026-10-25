@@ -8,6 +8,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const own = await game(() => window.game.panelText());
   log('panel:', own.replace(/\n/g, ' | '));
   assert(/Shanghai/.test(own) && /Public mood/.test(own) && /Food in store/.test(own), 'own region panel shows mood and food');
+  assert(/Equipment\s+\d[\d.k]* armour/.test(own), 'own forces list their equipment');
   await page.locator('#panel .row', { hasText: 'Food in store' }).click();
   const whyText = await page.locator('#panel .why').innerText();
   log('why:', whyText);
@@ -22,6 +23,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const foreign = await game(() => window.game.panelText());
   log('foreign panel:', foreign.replace(/\n/g, ' | '));
   assert(/Taipei/.test(foreign) && !/Public mood/.test(foreign), 'foreign region hides inner state');
+  assert(!/Equipment/.test(foreign), 'foreign forces show no equipment');
   await shot('foreign');
   const rough = foreign.match(/Taiwan forces\s+about ([\d.]+)(k|m) troops/);
   assert(rough && /^[1-9]0*$/.test(rough[1]), 'China sees Taiwan\'s troops from orbit, to one significant figure');
