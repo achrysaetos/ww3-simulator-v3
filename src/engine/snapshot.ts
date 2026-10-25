@@ -42,7 +42,7 @@ import {
 } from './world';
 import { siteOf, siteWord } from './sites';
 import { DEFAULT_SAVINGS, SAVINGS } from './build';
-import { createPicture, intelligence } from './knowledge';
+import { createPicture } from './knowledge';
 import { beliefTables } from './beliefs';
 import { BANS, LEDGER, favourSeed } from './statecraft';
 import { GOOD_DEFS, RESERVE, buildGoods, type RawGoods } from './goods';
@@ -277,7 +277,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
   for (const t of ties) if (t.kind === 'ally') allied[t.i * O + t.j] = allied[t.j * O + t.i] = STANCE.ally;
   const geo: Geography = {
     date: raw.date, regions, links, lanes, sites, siteStart, slots, owners, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
-    goods: goods.geo, revenueShare, spend0, outputTrend, savings, birthRate, deathRate, exportShare, quality, ...intelligence(owners), electionTerm, capital,
+    goods: goods.geo, revenueShare, spend0, outputTrend, savings, birthRate, deathRate, exportShare, quality, electionTerm, capital,
     beliefSeed: beliefs.seed, pressFreedom: beliefs.press, favourSeed: favourSeed(owners.map((o) => o.iso), allied),
   };
 

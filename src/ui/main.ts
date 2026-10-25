@@ -1198,7 +1198,7 @@ class Game {
       badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, age: gr.age, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1, command: gr.command >= 0 ? this.commands.name[gr.command] : '' })),
       /** The real number of a nation's forces of one kind in a region (0 troops, 1 ships, 2 planes), to check what the player is shown against. */
       truth: (name: string, iso: string, kind = 0) => this.sim.world.state.amount[forceCell(g, byName(name), g.owners.findIndex((o) => o.iso === iso), kind as 0 | 1 | 2)],
-      /** The player's nation's latest look at a region: days ago, and how (LOOK: 1 open sources, 2 orbit, 3 strike, 4 patrols, 5 own ground). */
+      /** The player's nation's latest look at a region: days ago, and how (LOOK: 1 open sources, 2 strike, 3 patrols and radar, 4 own ground). */
       look: (name: string) => { const l = lastLook(this.sim.world, this.sim.player, byName(name)); return { age: this.sim.world.state.day - l.day, how: l.how }; },
       /**
        * Flow particles drawn in the last frame: cargo on the sea lanes by the nation holding each lane's

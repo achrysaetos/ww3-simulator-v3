@@ -2,7 +2,7 @@
 // Then play China and drop an army on its ally North Korea, where the ring asks: move there, or give them away.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
-  // Japan sees Taiwan's forces only as rough counts from orbit, so the proof reads Taipei's panel in the fog-free view.
+  // Japan sees Taiwan's forces only as rough counts from open sources, so the proof reads Taipei's panel in the fog-free view.
   const taipei = async () => {
     await page.selectOption('#who', { label: 'Watch the world' });
     await game(() => window.game.select('Taipei'));

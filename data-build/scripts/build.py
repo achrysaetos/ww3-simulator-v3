@@ -325,8 +325,6 @@ def owners() -> list[dict]:
             day = (datetime.date.fromisoformat(when) - datetime.date(2025, 1, 1)).days
             o["facts"]["nextElectionDay"] = {"value": day, "unit": "days after 1 January 2025", "label": "guess" if o["id"] == "TWN" else "sourced", "source": f"{when}: {source}"}
             o["facts"]["electionTermYears"] = {"value": term, "unit": "years", "label": "sourced", "source": source}
-        if o["id"] in IMAGING_SATELLITES:
-            o["facts"]["imagingSatellites"] = {"value": 1, "unit": "yes", "label": "sourced", "source": IMAGING_SATELLITES[o["id"]]}
     return out
 
 
@@ -340,20 +338,6 @@ ELECTIONS = {
     "KOR": ("2027-03-03", 5, "presidential election, single five-year term (Public Official Election Act); President Yoon had been impeached on 14 December 2024 and his removal was pending"),
     "TWN": ("2028-01-15", 4, "presidential and legislative elections, four-year terms; the Central Election Commission had not yet fixed the January 2028 day (guess for the day)"),
 }
-
-# Nations that ran their own military or government imaging satellites on 1 January 2025. North
-# Korea's Malligyong-1 (November 2023) is left out: South Korea's military judged it was not working.
-IMAGING_SATELLITES = {
-    "USA": "UCS Satellite Database (2023): NRO KH-11 and radar constellations",
-    "CHN": "UCS Satellite Database (2023): Yaogan series, over 100 satellites",
-    "RUS": "UCS Satellite Database (2023): Persona, Bars-M and Kondor-FKA",
-    "JPN": "UCS Satellite Database (2023): Information Gathering Satellites (IGS)",
-    "KOR": "Korea's 425 Project: three military reconnaissance satellites launched by December 2024",
-    "IND": "UCS Satellite Database (2023): Cartosat and RISAT series",
-    "EUU": "UCS Satellite Database (2023): France CSO, Germany SARah, Italy COSMO-SkyMed",
-    "PAK": "UCS Satellite Database (2023): PRSS-1 (2018)",
-}
-
 
 # UN M49 codes for the nations in play; the European Union is the sum of its members.
 M49 = {"CHN": [156], "TWN": [490], "JPN": [392], "KOR": [410], "PRK": [408], "USA": [842], "RUS": [643],

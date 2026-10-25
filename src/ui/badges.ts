@@ -234,7 +234,7 @@ function spread(groups: Group[]) {
 /** How strongly a formation is drawn: whole for what the player counts exactly, faint for what it saw from afar, fading with the sighting's age. */
 export function inkOf(gr: Group): number {
   if (gr.how === LOOK.own) return 1;
-  const far = gr.how <= LOOK.orbit ? 0.8 : 1;
+  const far = gr.how <= LOOK.open ? 0.8 : 1;
   return far * (1 - 0.6 * Math.min(1, gr.age / FADE_DAYS));
 }
 

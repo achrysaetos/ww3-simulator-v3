@@ -1,19 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
 import { buildRefusal, declareWar } from '../src/engine/orders';
-import { LOOK, believed, believedForces, lastLook, sight, workSeen } from '../src/engine/knowledge';
+import { LOOK, believed, lastLook, sight, workSeen } from '../src/engine/knowledge';
 import { progress, slotOf } from '../src/engine/sites';
 import { distanceKm } from '../src/engine/laws/shared';
-import { COMMIT, FORCE, MUNITION, cell, forceCell, munitionKind, seatHolder } from '../src/engine/world';
+import { FORCE, MUNITION, STANCE, cell, forceCell, munitionKind, seatHolder } from '../src/engine/world';
 import { raw, sites } from '../tools/data';
 
-function game(opts: { player?: string; usRevisit?: number; usSharesWithTaiwan?: boolean } = {}) {
+function game(opts: { player?: string } = {}) {
   const sim = createSim(raw, sites, { habits: false });
   const g = sim.world.geo, s = sim.world.state, O = g.owners.length;
   const o = (iso: string) => g.owners.findIndex((x) => x.iso === iso);
   const id = (name: string) => g.regions.find((r) => r.name === name)!.id;
-  if (opts.usRevisit !== undefined) (g.revisit as Float64Array)[o('USA')] = opts.usRevisit;
-  if (opts.usSharesWithTaiwan === false) (g.shares as Uint8Array)[o('USA') * O + o('TWN')] = 0;
   if (opts.player) sim.player = o(opts.player);
   return { sim, g, s, O, o, id };
 }
@@ -34,26 +32,27 @@ function farSea(sim: Sim, watcher: number) {
 
 describe('what a nation knows', () => {
   it('still places a force where its last look saw it after the force has moved', () => {
-    // Taiwan sees China's interior only through US satellites; here they look once, at the start.
-    const { sim, g, s, o, id } = game({ usRevisit: 10_000 });
-    const chn = o('CHN'), twn = o('TWN'), from = id('Changsha');
-    const to = g.links.map((l) => (l.a === from ? l.b : l.b === from ? l.a : -1)).find((v) => v >= 0 && s.holder[v] === chn)!;
-    sim.player = twn;
-    const seenBefore = believed(sim.world, twn, from, chn, FORCE.troops);
-    expect(seenBefore).toBeGreaterThan(0);
-    expect(sight(sim.world, twn)[from]).toBe(LOOK.none);
-    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'move', from, to, share: 1, arm: 'army' } }).ok).toBe(true);
-    sim.advance(20);
-    expect(s.amount[forceCell(g, from, chn, FORCE.troops)]).toBeLessThan(1);
-    expect(believed(sim.world, twn, from, chn, FORCE.troops)).toBe(seenBefore);
-    expect(lastLook(sim.world, twn, from).day).toBe(0);
-    // The twin: daily revisits see the troops gone.
-    const twin = game({ usRevisit: 1 });
-    twin.sim.player = twn;
-    twin.sim.order({ owner: chn, origin: 'will', act: { verb: 'move', from, to, share: 1, arm: 'army' } });
-    twin.sim.advance(20);
-    expect(believed(twin.sim.world, twn, from, chn, FORCE.troops)).toBe(0);
-    expect(twin.sim.world.state.day - lastLook(twin.sim.world, twn, from).day).toBeLessThan(5);
+    // Taiwan sees China's interior only from open sources, taken once at the start.
+    const play = (wingThere: boolean) => {
+      const { sim, g, s, o, id } = game();
+      const chn = o('CHN'), twn = o('TWN'), from = id('Changsha');
+      const to = g.links.map((l) => (l.a === from ? l.b : l.b === from ? l.a : -1)).find((v) => v >= 0 && s.holder[v] === chn)!;
+      if (wingThere) s.amount[forceCell(g, from, twn, FORCE.planes)] = 1;
+      sim.player = twn;
+      const live = sight(sim.world, twn)[from], before = believed(sim.world, twn, from, chn, FORCE.troops);
+      expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'move', from, to, share: 1, arm: 'army' } }).ok).toBe(true);
+      sim.advance(20);
+      return { live, before, gone: s.amount[forceCell(g, from, chn, FORCE.troops)], after: believed(sim.world, twn, from, chn, FORCE.troops), look: lastLook(sim.world, twn, from) };
+    };
+    const blind = play(false), seeing = play(true);
+    expect(blind.live).toBe(LOOK.none);
+    expect(blind.before).toBeGreaterThan(0);
+    expect(blind.gone).toBeLessThan(1);
+    expect(blind.after).toBe(blind.before);
+    expect(blind.look).toEqual({ day: 0, how: LOOK.open });
+    // The twin: a Taiwanese wing in Changsha sees the troops gone.
+    expect(seeing.live).toBe(LOOK.watched);
+    expect(seeing.after).toBe(0);
   }, 60_000);
 
   it('strikes empty sea when the fleet moved after the last look, and stands down once it sees that', () => {
@@ -93,7 +92,7 @@ describe('what a nation knows', () => {
   }, 60_000);
 
   it('refuses a strike at sea on a place the nation has not seen for days', () => {
-    const { sim, g, s, O, o } = game({ usSharesWithTaiwan: false });
+    const { sim, g, s, O, o } = game();
     const chn = o('CHN'), twn = o('TWN');
     const { zone, base } = farSea(sim, twn);
     declareWar(s, O, chn, twn);
@@ -105,62 +104,38 @@ describe('what a nation knows', () => {
     expect(res.ok ? '' : res.reason).toMatch(/has not seen .* for 5 days/);
   }, 60_000);
 
-  it('changes what Taiwan sees when the United States shares its imagery', () => {
-    const fresh = (shares: boolean) => {
-      const { sim, g, o } = game({ player: 'TWN', usSharesWithTaiwan: shares });
-      sim.advance(10);
-      const twn = o('TWN'), taipei = g.capital[twn];
-      const far = g.regions.filter((r) => r.kind === 'land' && g.homeOwner[r.id] === o('CHN') && distanceKm(g, r.id, taipei) > 800);
-      const recent = far.filter((r) => sim.world.state.day - lastLook(sim.world, twn, r.id).day <= 3).length / far.length;
-      const how = lastLook(sim.world, twn, far[0].id).how;
-      return { recent, how };
+  it('sees what its allies see', () => {
+    const play = (allied: boolean) => {
+      const { sim, g, s, O, o } = game({ player: 'JPN' });
+      const jpn = o('JPN'), usa = o('USA');
+      const ally = sight(sim.world, jpn);
+      s.stance[jpn * O + usa] = s.stance[usa * O + jpn] = STANCE.peace;
+      const alone = sight(sim.world, jpn);
+      if (allied) s.stance[jpn * O + usa] = s.stance[usa * O + jpn] = STANCE.ally;
+      sim.advance(3);
+      const byUs = g.regions.filter((r) => ally[r.id] && !alone[r.id]);
+      return { byUs: byUs.length, fresh: byUs.filter((r) => lastLook(sim.world, jpn, r.id).how === LOOK.watched && s.day - lastLook(sim.world, jpn, r.id).day <= 1).length / Math.max(1, byUs.length) };
     };
-    const shared = fresh(true), alone = fresh(false);
-    expect(shared.recent).toBeGreaterThan(0.8);
-    expect(alone.recent).toBe(0);
-    expect(alone.how).toBe(LOOK.open);
+    const allied = play(true), apart = play(false);
+    expect(allied.byUs).toBeGreaterThan(20);
+    expect(allied.fresh).toBe(1);
+    expect(apart.fresh).toBe(0);
   }, 60_000);
 
-  it('keeps the United States out of a war over Taiwan while it has not seen the landing', () => {
-    const play = (revisit: number) => {
-      // China is the player, so only the AI nations around it act on their habits.
-      const sim = createSim(raw, sites);
-      const g = sim.world.geo, s = sim.world.state, O = g.owners.length;
-      const o = (iso: string) => g.owners.findIndex((x) => x.iso === iso);
-      const chn = o('CHN'), twn = o('TWN'), usa = o('USA');
-      for (const iso of ['USA', 'JPN', 'KOR']) (g.revisit as Float64Array)[o(iso)] = revisit;
-      sim.player = chn;
-      const live = sight(sim.world, usa);
-      const target = g.regions.filter((r) => s.holder[r.id] === twn && r.kind === 'land' && !live[r.id])
-        .sort((a, b) => s.amount[forceCell(g, b.id, twn, FORCE.troops)] - s.amount[forceCell(g, a.id, twn, FORCE.troops)])[0].id;
-      declareWar(s, O, chn, twn);
-      sim.advance(1);
-      // A lodgement kept at 20k by landings each night, after the United States' last look.
-      for (let d = 0; d < 14; d++) {
-        s.amount[forceCell(g, target, chn, FORCE.troops)] = Math.max(20_000, s.amount[forceCell(g, target, chn, FORCE.troops)]);
-        sim.advance(1);
-      }
-      return { stance: s.stance[usa * O + chn], commit: s.commit[usa * O + chn], seen: believedForces(sim.world, usa, target, chn) };
-    };
-    const blind = play(10_000), seeing = play(1);
-    expect(blind.seen).toBe(0);
-    expect(blind.commit).toBe(COMMIT.none);
-    expect(seeing.commit).toBe(COMMIT.full);
-  }, 60_000);
   it('sees a foreign building only as far as its last look caught it', () => {
-    const play = (revisit: number) => {
+    const play = (wingThere: boolean) => {
       const { sim, g, s, o } = game();
       const chn = o('CHN'), twn = o('TWN');
-      (g.revisit as Float64Array)[chn] = revisit;
       const live = sight(sim.world, chn);
       const at = g.regions.find((r) => s.holder[r.id] === twn && !live[r.id] && slotOf(g, r.id, 'power') >= 0 && !buildRefusal(g, s, twn, r.id, 'power'))!.id;
+      if (wingThere) s.amount[forceCell(g, at, chn, FORCE.planes)] = 1;
       sim.player = chn;
       expect(sim.order({ owner: twn, origin: 'will', act: { verb: 'build', at, what: 'power' } }).ok).toBe(true);
       sim.advance(60);
       const site = slotOf(g, at, 'power');
       return { truth: progress(g, s, g.sites[site]), seen: workSeen(sim.world, chn, site), own: workSeen(sim.world, twn, site) };
     };
-    const blind = play(10_000), seeing = play(1);
+    const blind = play(false), seeing = play(true);
     expect(blind.truth).toBeGreaterThan(0.04);
     expect(blind.own).toBe(blind.truth);
     expect(blind.seen).toBe(0);

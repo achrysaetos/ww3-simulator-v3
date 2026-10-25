@@ -106,19 +106,18 @@ So a mobilised defender costs an attacker more: the same North Korean assault on
 
 **Looks come from sensors.** Each day, after the reactions, every nation that matters takes its looks (`look`):
 
-- Its own land and the land next to it, the seas two zones out from its coasts and fleets, and two rings around its air wings. These are watched live: troops to two significant figures, within 10%.
-- Satellites. A nation with imaging satellites passes over every Tth region each day, where T is its revisit (USA and China 2 days, Japan 4, South Korea 5, Russia 6, the EU 7, India 8, Pakistan 20, any other with satellites 10; all guesses). Cloud by latitude and month spoils a pass (guesses); half the passes are by radar satellites, which see through it. One significant figure, within 25%.
+- Its own land and whatever lies within reach of its forces, in links (`REACH`, guesses): land and troops one link out, ships and air wings two. These are watched live: troops to two significant figures, within 10%.
 - Strikes. A nation that strikes a region sees it that day, within 20%.
-- Allies. A look is shared at once along the sharing table: the US with Japan and South Korea both ways (GSOMIA 2007, Combined Forces Command 1978, sourced), Japan with South Korea (GSOMIA 2016, sourced), the US to Taiwan and Russia to North Korea (guesses after the Taiwan Relations Act and the 2024 treaty). The panel names the look, not the giver.
+- Allies and partners. A nation records every look its allies (stance `ally`) and partners (the US and Taiwan) take, the same day. The panel names the look, not the giver.
 - Open sources. Every 60 days a nation re-reads each armed nation's munitions stocks to one figure; a nation with no other eyes on a region has only the peacetime open-source figure, within 30%.
 
 Estimates are rounded with deterministic hash noise (`hash01` of watcher, owner, region and day), so the same game gives the same picture and a save holds no seed.
 
-**Only involved nations keep a picture.** The player, every nation at war, and every nation whose ally or partner is at war take daily looks. A nation that becomes involved first takes a peacetime survey: an orbital look everywhere it has satellites or a sharing partner, open sources elsewhere. This keeps a quiet year as cheap as before (`tools/year.ts`).
+**Only involved nations keep a picture.** The player, every nation at war, and every nation whose ally or partner is at war take daily looks. A nation that becomes involved first takes a peacetime survey from open sources everywhere. This keeps a quiet year as cheap as before (`tools/year.ts`).
 
 **Decisions read the picture.** The habits count enemies from `believed`, so battle odds, air defence, air support targets, peace and aid use estimates. A sea zone also counts for the share of its side's food and energy imports that the enemies seen there are closing: air wings weigh a target by strength times one plus ten times that share, and a fleet sorties against the zone it can match that closes the most, so breaking a siege does not hang on which fleet happens to be biggest. The entry rule reacts only to troops a nation has seen on its partner's land, or to land already taken. A strike order is refused at sea or on friendly ground not looked at in 3 days (`strikeUnseen`); enemy-held land is always a target. A strike on a fleet that has sailed away flies, spends its missiles, takes its losses and hits empty sea; the next day the intent stands down, once the picture shows nothing there.
 
-**The player sees the same picture.** Foreign badges and panel rows show the last look, "about 20k troops", with a "Last look" line ("seen 3 days ago from orbit"). Badges fade over 30 days; land not looked at for more than 3 days carries a faint haze that deepens with age. Watch mode, with no nation chosen, shows the truth.
+**The player sees the same picture.** Foreign badges and panel rows show the last look, "about 20k troops", with a "Last look" line ("seen 3 days ago by patrols and radar"). Badges fade over 30 days; land not looked at for more than 3 days carries a faint haze that deepens with age. Watch mode, with no nation chosen, shows the truth.
 
 ## What it deliberately does not do
 

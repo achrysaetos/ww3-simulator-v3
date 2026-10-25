@@ -186,7 +186,7 @@ describe('the region panel', () => {
     const seen = panelHtml(sim, r, -1);
     expect(seen).toContain('<span>Equipment</span><span class="">about ');
     expect(seen).not.toContain('120 armour, 6 air defence');
-    expect(seen).toContain('<span>Last look</span><span class="faint">seen today from orbit</span>');
+    expect(seen).toContain('<span>Last look</span><span class="faint">open sources, today</span>');
   });
 });
 
