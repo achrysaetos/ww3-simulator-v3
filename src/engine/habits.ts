@@ -90,7 +90,11 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
   for (const ev of report.politics) if (ev.kind === 'lost' || ev.kind === 'toppled' || ev.kind === 'coup') newGovernment(w, ev.owner, player, orders);
   for (let o = 0; o < O; o++) {
     if ((s.day + o) % REVIEW_DAYS !== 0) continue;
-    if (o !== player) orders.push(...sanctions(w, o), ...enterWars(w, o, intents, P), ...plan(w, o, report, P));
+    // A government brought down by the crisis it is still in seeks peace: it enters no war, raises no
+    // war budget, attacks and strikes nothing, and only holds its ground while it sues. For the
+    // player's nation this stops only the habits; every order the player gives still goes out.
+    const suing = s.fellDay[o] >= 0;
+    if (o !== player) orders.push(...sanctions(w, o), ...(suing ? [] : enterWars(w, o, intents, P)), ...plan(w, o, report, P));
     if (!atWarWithAnyone(s, O, o)) {
       if (o !== player) orders.push(...aid(w, o, intents).slice(0, MAX_ORDERS));
       continue;
@@ -99,15 +103,15 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
     const full = commitment(s, O, o) === COMMIT.full;
     // A counter-attack goes out whole, so it does not count against the review's other orders.
     const attacks: Order[] = [];
-    if (full) retake(view, attacks);
+    if (full && !suing) retake(view, attacks);
     const mine: Order[] = [];
     if (full) {
-      if (o !== player) warBudget(w, o, P, mine);
+      if (o !== player && !suing) warBudget(w, o, P, mine);
       defend(view, mine);
-      breakBlockade(view, report, mine);
+      if (!suing) breakBlockade(view, report, mine);
     }
-    airSupport(view, intents, mine, full);
-    if (o !== player) peace(w, o, intents, mine);
+    if (!suing) airSupport(view, intents, mine, full);
+    if (o !== player) peace(w, o, intents, mine, suing);
     orders.push(...attacks, ...mine.slice(0, MAX_ORDERS));
   }
   return orders;
@@ -441,10 +445,10 @@ function newGovernment(w: World, o: number, player: number, out: Order[]) {
 /**
  * Peace on current lines, offered or accepted (the same act): when the nation holds none of the
  * enemy's land and has lost none of its own, and neither side is on the way to or striking the
- * other, the war can gain it nothing; when it has lost a quarter of its people to enemy rule or its
- * people have turned against the war, it sues.
+ * other, the war can gain it nothing; when it has lost a quarter of its people to enemy rule, its
+ * people have turned against the war, or its government has fallen over it, it sues.
  */
-function peace(w: World, o: number, intents: readonly Intent[], out: Order[]) {
+function peace(w: World, o: number, intents: readonly Intent[], out: Order[], fallen = false) {
   const g = w.geo, s = w.state, O = g.owners.length;
   let home = 0, lost = 0;
   for (let r = 0; r < g.regions.length; r++) {
@@ -454,7 +458,7 @@ function peace(w: World, o: number, intents: readonly Intent[], out: Order[]) {
     if (s.holder[r] !== o) lost += people;
   }
   const war = warSupport(w, o);
-  const suing = home > 0 ? lost / home > SUE_LOST || (war >= 0 && war < SUE_WAR) : forcesLost(w, o) > SUE_FORCES;
+  const suing = fallen || (home > 0 ? lost / home > SUE_LOST || (war >= 0 && war < SUE_WAR) : forcesLost(w, o) > SUE_FORCES);
   for (let b = 0; b < O; b++) {
     if (s.stance[o * O + b] !== STANCE.war || s.offers[o * O + b]) continue;
     // The war is over in all but name when neither side holds the other's land, no enemy stands on

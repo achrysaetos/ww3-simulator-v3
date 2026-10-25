@@ -299,6 +299,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     picture: createPicture(geo),
     building: new Int32Array(R * BUILDS).fill(-1),
     sown: new Float64Array(R),
+    fellDay: new Int32Array(O).fill(-1),
   };
   const a = state.amount;
   for (const r of raw.regions) {

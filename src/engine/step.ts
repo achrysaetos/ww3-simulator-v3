@@ -94,7 +94,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   captures(g, s, P, intents, report);
   finishBuilds(s, report);
   readinessDrift(g, s, P, report.supplied);
-  politics(g, s, P, report);
+  politics(g, s, P, report, intents);
   for (const it of live) {
     if (isLive(it)) continue;
     report.ended.push({ id: it.id, owner: it.owner, verb: it.verb, origin: it.origin, to: it.path[it.path.length - 1], status: it.status, reason: it.reason });
