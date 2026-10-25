@@ -77,10 +77,12 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
       if (power < worst) { worst = power; limit = report.gridWhy[r]; }
     }
     for (let k = 0; k < G; k++) {
-      const f = 1 - shortageLoss(DEPENDENCE[k], prev.met[r * G + k]);
+      // A good dearer than normal is used as if that much shorter: firms buy normal / price of it.
+      const met = prev.met[r * G + k], bought = gd.price0[k] / prev.price[r * G + k];
+      const f = 1 - shortageLoss(DEPENDENCE[k], Math.min(met, bought));
       if (f >= supply) continue;
       supply = f;
-      if (f < worst) { worst = f; limit = packLimit(LIMIT.input, cell(r, goodKind(k))); }
+      if (f < worst) { worst = f; limit = bought < met ? packLimit(LIMIT.price, r * G + k) : packLimit(LIMIT.input, cell(r, goodKind(k))); }
     }
     const rate = cap * atWork * strikes * exportFactor * occupied * supply;
     rx.begin(LAW.produce, r, rate, limit);
