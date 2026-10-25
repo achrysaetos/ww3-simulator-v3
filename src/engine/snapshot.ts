@@ -44,6 +44,7 @@ import { createPicture } from './knowledge';
 import { beliefTables } from './beliefs';
 import { BANS, LEDGER, favourSeed } from './statecraft';
 import { GOOD_DEFS, buildGoods, type RawGoods } from './goods';
+import { createFormations, seedFormations, type RawFormation } from './formations';
 
 interface RawRegion {
   id: number; name: string; province: string; owner: string; kind: 'land' | 'sea' | 'outside';
@@ -60,6 +61,7 @@ export interface RawWorld {
   regions: RawRegion[];
   links: RawLink[];
   forces: RawForce[];
+  formations: RawFormation[];
   ties: RawTie[];
   trade: RawTrade[];
   /** data-build/out/goods.json, which the boundary that reads the files attaches here. */
@@ -277,6 +279,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     date: raw.date, regions, links, lanes, sites, siteStart, rest, slots, owners, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
     goods: goods.geo, revenueShare, spend0, outputTrend, savings, birthRate, deathRate, exportShare, quality, electionTerm, capital,
     beliefSeed: beliefs.seed, pressFreedom: beliefs.press, favourSeed: favourSeed(owners.map((o) => o.iso), allied),
+    formations: [],
   };
 
   const state: State = {
@@ -306,6 +309,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     ban: new Uint8Array(O * O * BANS),
     works: new Float64Array(R * BUILDS),
     ledger: new Float64Array(O * LEDGER),
+    forms: createFormations(),
   };
   const a = state.amount;
   for (const r of raw.regions) {
@@ -346,6 +350,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
   }
   for (const t of ties) if (t.kind === 'ally') state.stance[t.i * O + t.j] = state.stance[t.j * O + t.i] = STANCE.ally;
   for (const site of sites) a[siteCell(geo, site.id)] = 1;
+  seedFormations(geo, state, raw.formations ?? [], ownerIndex);
   return { geo, state };
 }
 

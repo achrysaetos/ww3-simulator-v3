@@ -31,6 +31,7 @@ import { favourDrift, keepLedger } from './statecraft';
 import { nationalShares } from './beliefs';
 import { createGoodsDay, resetGoodsDay, type GoodsDay } from './laws/shared';
 import { look } from './knowledge';
+import { reconcile } from './formations';
 import { createArmySupply, planSupply, readSupply, supplyLaws, type ArmySupply } from './laws/supply';
 
 export interface StepScratch {
@@ -93,6 +94,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   expectTrade(g, s, P, report);
   sow(g, s, P, report);
   captures(g, s, P, intents, report);
+  reconcile(g, s, carried(intents));
   finishBuilds(s, report);
   readinessDrift(g, s, P, report.supplied);
   politics(g, s, P, report, intents);
@@ -105,6 +107,13 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   s.day++;
   look(g, s, intents, player);
   return report;
+}
+
+/** The formations live orders carry, which stay whole until they arrive. */
+function carried(intents: readonly Intent[]): Set<number> {
+  const out = new Set<number>();
+  for (const it of intents) if (isLive(it)) for (const i of it.forms) out.add(i);
+  return out;
 }
 
 const isCohort = (k: number) => (COHORTS as readonly number[]).includes(k);

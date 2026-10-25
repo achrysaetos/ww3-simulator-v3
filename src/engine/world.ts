@@ -21,6 +21,7 @@
 // the work there has got, 0 to 1: build cell = buildBase + region * BUILDS + build kind.
 
 import type { Picture } from './knowledge';
+import type { FormationDef, Formations } from './formations';
 
 export const KIND = {
   young: 0, working: 1, old: 2, backing: 3,
@@ -298,6 +299,8 @@ export interface Geography {
   readonly pressFreedom: Float64Array;
   /** owners x owners: the share of the row nation's people favourable to the column nation at the snapshot, from polls where there are any (statecraft.ts). */
   readonly favourSeed: Float64Array;
+  /** The named formations of the snapshot: army units from open sources, fleets and air wings by base (formations.ts). */
+  readonly formations: readonly FormationDef[];
 }
 
 /** Everything that changes. Plain typed arrays so a save, a fork or a fingerprint is a copy. */
@@ -352,6 +355,8 @@ export interface State {
   readonly works: Float64Array;
   /** Per owner x LEDGER: treasury and daily output at the last two monthly marks and at the start (statecraft.ts). */
   readonly ledger: Float64Array;
+  /** The formations every force belongs to (formations.ts). */
+  readonly forms: Formations;
 }
 
 export interface World {
@@ -445,6 +450,7 @@ export function cloneState(s: State): State {
     ban: s.ban.slice(),
     works: s.works.slice(),
     ledger: s.ledger.slice(),
+    forms: Object.fromEntries(Object.entries(s.forms).map(([k, v]) => [k, v.slice()])) as unknown as Formations,
   };
 }
 
@@ -485,5 +491,6 @@ export function fingerprint(s: State): string {
   mix(s.favour);
   mix(s.ban);
   mix(s.works);
+  for (const v of Object.values(s.forms)) mix(v);
   return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
 }

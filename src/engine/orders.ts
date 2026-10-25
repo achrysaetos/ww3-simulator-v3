@@ -5,14 +5,15 @@
 // refused with the reason, and nothing happens.
 
 import {
-  BUILD, BUILDS, COMMIT, EQUIP_KINDS, FORCE, GOOD, GOODS, SITE_BUILDS, STANCE, SETTINGS, equipCell, forceCell,
-  type BuildKind, type Commit, type EquipKind, type Geography, type SiteBuildKind, type State, type World,
+  BUILD, BUILDS, COMMIT, EQUIP_KINDS, FORCE, GOOD, GOODS, SITE_BUILDS, STANCE, SETTINGS, forceCell,
+  type BuildKind, type Commit, type Geography, type SiteBuildKind, type State, type World,
 } from './world';
 import { buildTerms } from './build';
 import { isBuilt, progress, siteWord, slotOf } from './sites';
 import { strikeUnseen, watch } from './knowledge';
 import type { Params } from './rules';
 import { BANS, banAt, giveMoney } from './statecraft';
+import { pickShare, reconcile } from './formations';
 
 export type Verb = 'take' | 'hold' | 'strike' | 'give' | 'move' | 'change' | 'watch';
 
@@ -26,10 +27,11 @@ const ARM_KINDS: Record<Arm, readonly number[]> = {
   landing: [FORCE.troops, FORCE.ships],
 };
 
+/** A move of `share` of a place's forces of an arm, or with `formations` of those formations whole (formations.ts). */
 export type Act =
-  | { readonly verb: 'move'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm }
-  | { readonly verb: 'take'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm }
-  | { readonly verb: 'give'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm }
+  | { readonly verb: 'move'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm; readonly formations?: readonly number[] }
+  | { readonly verb: 'take'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm; readonly formations?: readonly number[] }
+  | { readonly verb: 'give'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm; readonly formations?: readonly number[] }
   /** `share` of the fleet sails, all of it when left out. */
   | { readonly verb: 'blockade'; readonly from: number; readonly coast: number; readonly share?: number }
   /** A strike on a place, or with `site` on one site in it (`to` is then the site's region), by `share` of the planes (all when left out). */
@@ -79,10 +81,12 @@ export interface Intent {
   readonly recipient: number;
   /** For a strike aimed at one site, the site; -1 otherwise. */
   readonly site: number;
-  /** Troops, ships and planes this group carries; set from the order's share when it is issued. */
+  /** Troops, ships and planes this group carries: what its formations hold where they stand, refreshed each day. */
   readonly carry: number[];
-  /** Armour, artillery and air defence moving with the troops: the order's share of the kit where it starts. */
+  /** Armour, artillery and air defence moving with the troops: the kit of the formations it carries. */
   readonly kit: number[];
+  /** The formations it carries; carry and kit are their sums where they stand. */
+  forms: number[];
   status: IntentStatus;
   reason: string;
   readonly issuedDay: number;
@@ -232,11 +236,13 @@ export function issue(w: World, P: Params, intents: Intent[], order: Order, next
       // A player's order redirects forces already on the way from the same place. A habit order
       // gives way to it whole. An earlier order of the player's, when this one sends all of a kind,
       // loses those forces, and ends if nothing is left or its troops would be left without ships.
-      for (const it of intents) {
+      // Named formations leave their orders themselves (named below).
+      for (const it of act.formations ? [] : intents) {
         if (it.owner !== order.owner || it.status !== 'moving' || it.path[it.at] !== act.from || order.origin !== 'will') continue;
         if (it.origin === 'will') {
           if (share < 1 || !ARM_KINDS[arm].some((f) => it.carry[f] > 0)) continue;
           for (const f of ARM_KINDS[arm]) it.carry[f] = 0;
+          it.forms = it.forms.filter((i) => !ARM_KINDS[arm].includes(s.forms.arm[i]));
           if (it.carry[FORCE.troops] <= 0) it.kit.fill(0);
           const stranded = it.carry[FORCE.troops] > 0 && it.carry[FORCE.ships] <= 0 && it.path.slice(it.at).some((r) => g.regions[r].kind === 'sea');
           if (it.carry.some((x) => x > 0) && !stranded) continue;
@@ -256,13 +262,14 @@ export function issue(w: World, P: Params, intents: Intent[], order: Order, next
           note = `war with ${g.owners[target].name}`;
         }
       }
-      const carry = [FORCE.troops, FORCE.ships, FORCE.planes].map((f) => (ARM_KINDS[arm].includes(f) ? share * s.amount[forceCell(g, act.from, order.owner, f)] : 0));
+      // Formations named by id are taken as they stand; a share is taken of formations brought up to date with the place.
+      if (!act.formations) reconcile(g, s, busyForms(intents), act.from);
+      const forms = act.formations ? named(g, s, P, intents, order.owner, act.from, arm, act.formations) : picked(s, intents, order.owner, act.from, arm, share);
+      const { carry, kit } = loadOf(s, forms);
       if (carry.every((x) => x <= 0)) return { ok: false, reason: 'no forces there to send' };
-      // Kit goes where its troops go: the same share of the place's equipment as of its troops.
-      const kit = Array.from({ length: EQUIP_KINDS }, (_, e) => (carry[FORCE.troops] > 0 ? share * s.amount[equipCell(g, act.from, order.owner, e as EquipKind)] : 0));
       const intent: Intent = {
         id: nextId(), owner: order.owner, verb: act.verb, origin: order.origin, path, at: 0, progressKm: 0, queued: 0, seaCut: 0, liftCut: 0, recipient: act.verb === 'give' ? recipient : -1, site: -1,
-        carry, kit,
+        carry, kit, forms,
         status: 'moving', reason: '', issuedDay: s.day,
       };
       intents.push(intent);
@@ -277,8 +284,13 @@ export function issue(w: World, P: Params, intents: Intent[], order: Order, next
       const zones = blockadeZones(g, s, act.coast, target);
       const sent: Intent[] = [];
       let reason = 'no sea the fleet can reach along that coast';
+      // Each zone gets an equal part of the fleet.
+      reconcile(g, s, busyForms(intents), act.from);
+      const busy = busyForms(intents, order.owner);
       for (const z of zones) {
-        const res = issue(w, P, intents, { owner: order.owner, origin: order.origin, act: { verb: 'move', from: act.from, to: z, share: (act.share ?? 1) / zones.length, arm: 'fleet' } }, nextId);
+        const formations = pickShare(s.forms, act.from, order.owner, FORCE.ships, (act.share ?? 1) / zones.length, busy);
+        for (const i of formations) busy.add(i);
+        const res = issue(w, P, intents, { owner: order.owner, origin: order.origin, act: { verb: 'move', from: act.from, to: z, share: 1, arm: 'fleet', formations } }, nextId);
         if (res.ok && res.intent) sent.push(res.intent); else if (!res.ok) reason = res.reason;
       }
       if (!sent.length) return { ok: false, reason };
@@ -330,7 +342,7 @@ export function issue(w: World, P: Params, intents: Intent[], order: Order, next
       const note = notes.join(', ');
       const intent: Intent = {
         id: nextId(), owner: order.owner, verb: 'strike', origin: order.origin, path: [act.from, act.to], at: 0, progressKm: 0, queued: 0, seaCut: 0, liftCut: 0, recipient: -1, site: act.site ?? -1,
-        carry: [0, 0, share * planes], kit: [0, 0, 0], status: 'striking', reason: '', issuedDay: s.day,
+        carry: [0, 0, share * planes], kit: [0, 0, 0], forms: [], status: 'striking', reason: '', issuedDay: s.day,
       };
       intents.push(intent);
       return { ok: true, intent, note };
@@ -414,6 +426,51 @@ export function issue(w: World, P: Params, intents: Intent[], order: Order, next
       return { ok: true, note: `${g.owners[b].name} bought ${pct(a, b)}% of your exports, and you bought ${pct(b, a)}% of its` };
     }
   }
+}
+
+/** The formations live orders (of one owner, or of all) are carrying. */
+function busyForms(intents: readonly Intent[], owner = -1): Set<number> {
+  const busy = new Set<number>();
+  for (const it of intents) if ((owner < 0 || it.owner === owner) && it.status === 'moving') for (const i of it.forms) busy.add(i);
+  return busy;
+}
+
+/** `share` of each of the arm's force kinds at a place, as whole formations not already on the way, split for the last of it. */
+function picked(s: State, intents: readonly Intent[], owner: number, from: number, arm: Arm, share: number): number[] {
+  const busy = busyForms(intents, owner);
+  return ARM_KINDS[arm].flatMap((k) => pickShare(s.forms, from, owner, k, share, busy));
+}
+
+/**
+ * The formations a player picked, of the arm, standing there: each leaves any order it was on, which
+ * ends when nothing is left to it. A landing takes as many of the port's ships as it needs to lift them.
+ */
+function named(g: Geography, s: State, P: Params, intents: Intent[], owner: number, from: number, arm: Arm, ids: readonly number[]): number[] {
+  const f = s.forms;
+  const forms = ids.filter((i) => f.alive[i] && f.owner[i] === owner && f.region[i] === from && ARM_KINDS[arm].includes(f.arm[i]));
+  for (const it of intents) {
+    if (it.owner !== owner || it.status !== 'moving' || !it.forms.some((i) => forms.includes(i))) continue;
+    it.forms = it.forms.filter((i) => !forms.includes(i));
+    if (it.forms.length) continue;
+    it.status = 'cancelled';
+    it.reason = 'replaced by a new order';
+  }
+  if (arm !== 'landing' || forms.some((i) => f.arm[i] === FORCE.ships)) return forms;
+  const troops = forms.reduce((a, i) => a + (f.arm[i] === FORCE.troops ? f.people[i] : 0), 0);
+  const ships = s.amount[forceCell(g, from, owner, FORCE.ships)];
+  const busy = busyForms(intents, owner);
+  return [...forms, ...pickShare(f, from, owner, FORCE.ships, ships > 0 ? troops / P.liftPerShip / ships : 0, busy)];
+}
+
+/** What formations carry: people by force kind, and kit. */
+export function loadOf(s: State, forms: readonly number[]): { carry: number[]; kit: number[] } {
+  const f = s.forms, carry = [0, 0, 0], kit = Array<number>(EQUIP_KINDS).fill(0);
+  for (const i of forms) {
+    if (!f.alive[i]) continue;
+    carry[f.arm[i]] += f.people[i];
+    for (let e = 0; e < EQUIP_KINDS; e++) kit[e] += f.kit[i * EQUIP_KINDS + e];
+  }
+  return { carry, kit };
 }
 
 /** Whether an order is an attack on a nation its owner is at peace with, counting the nation that runs a struck base. */

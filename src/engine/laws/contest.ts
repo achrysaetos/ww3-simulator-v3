@@ -1,7 +1,8 @@
 import { type Params } from '../rules';
 import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, buildCell, cell, equipCell, forceCell, peopleIn, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
 import { EQUIP_LIST, KIT } from '../kit';
-import type { Intent } from '../orders';
+import { loadOf, type Intent } from '../orders';
+import { split } from '../formations';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { condition, effectivePorts, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
@@ -9,6 +10,31 @@ import { seaStateIn } from '../season';
 import { ammoOf, atWar, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, forceTotal, friendly, inNationAtWar, linkBetween, strengthOf, type GoodsDay } from './shared';
 import { carryBeliefs } from '../beliefs';
 import { believedEnemies } from '../knowledge';
+
+/** An order carries what its formations hold where they stand today, after yesterday's losses and top-ups. */
+function refreshLoad(s: State, it: Intent, here: number) {
+  const f = s.forms;
+  it.forms = it.forms.filter((i) => f.alive[i] && f.region[i] === here && f.owner[i] === it.owner);
+  const load = loadOf(s, it.forms);
+  for (let k = 0; k < FORCE_KINDS; k++) it.carry[k] = load.carry[k];
+  for (const e of EQUIP_LIST) it.kit[e] = load.kit[e];
+}
+
+/**
+ * The formations go where their people went. Troops the ships could not lift stay behind as a
+ * detachment; a landing's fleet stays in the last sea zone; a gift's formations change hands.
+ */
+function moveForms(s: State, it: Intent, next: number, taker: number, liftShare: number, ashore: boolean) {
+  const f = s.forms, keep: number[] = [];
+  for (const i of it.forms) {
+    if (f.arm[i] === FORCE.ships && ashore) continue;
+    if (f.arm[i] === FORCE.troops && liftShare < 1) split(f, i, f.people[i] * (1 - liftShare));
+    f.region[i] = next;
+    f.owner[i] = taker;
+    keep.push(i);
+  }
+  it.forms = keep;
+}
 
 /**
  * A move intent carries committed forces along its path one region at a time. It advances at
@@ -27,6 +53,7 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
   for (const it of intents) {
     if (it.status !== 'moving') continue;
     const here = it.path[it.at];
+    refreshLoad(s, it, here);
     const present = (f: number) => Math.min(it.carry[f], s.amount[forceCell(g, here, it.owner, f as 0 | 1 | 2)]);
     const left = present(FORCE.troops) + present(FORCE.ships) + present(FORCE.planes);
     if (left <= 0) {
@@ -126,6 +153,7 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
       rx.term(equipCell(g, here, it.owner, e), -amount);
       rx.term(equipCell(g, next, taker, e), amount);
     }
+    moveForms(s, it, next, taker, liftShare, ashore);
     // Readiness travels with the force: merge by weight at arrival.
     const rFrom = here * O + it.owner, rTo = next * O + taker;
     const wTo = forceTotal(g, s, next, taker);
