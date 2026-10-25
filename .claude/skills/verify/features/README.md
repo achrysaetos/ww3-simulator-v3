@@ -24,6 +24,8 @@ This directory is the maintained source for verifying what a player can do on th
 
 - [Region panel and why-chains](./region-panel.md) covers clicking a region, the details shown under fog, and following a row's why-chain.
 - [Places, rail and shipping](./places.md) covers the real sites drawn by zoom, their panels, rail, and merchant ships on the engine's lanes.
+- [Motion](./motion.md) covers formations moving along their paths, landings as boats, sorties, strike flashes, fronts, contested ground and captures, and what pausing stops.
+- [Flows](./flows.md) covers cargo particles on the sea lanes, supply particles to the fronts, and a blockade stopping traffic.
 - [People dots](./people-dots.md) covers the dots that show where civilians live, and how they thin out where people die, flee or are called up.
 - [Drag orders](./drag-order.md) covers dragging forces to move or take, the verb ring for momentous takes, toasts, and the order playing out.
 - [Clock](./clock.md) covers the speed buttons, the space key and pausing.

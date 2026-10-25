@@ -4,14 +4,14 @@ The map draws real sites from `data-build/out/sites.json`: cities (GeoNames), po
 
 Each site shows from a map scale set by its kind and size: cities by population, plants by MW, refineries by barrels a day, ports by harbour size, air bases by class, naval bases by role. Zoomed out, only the great cities show. At the strait overview about 40 places show; zoomed in on Taiwan's west coast about 60, with names for the infrastructure. A mark that would cover a mark that showed earlier is left out until you zoom in further.
 
-Rail comes from the same file, as a hairline from scale 60 and as a grey track with white dashes from 220. Shipping follows the engine's own lanes (`geo.lanes`): a faint dashed track along each lane's sea zones, from the harbour it leaves to the harbour it reaches. Merchant ships sail them. An import lane carries more ships the more its nation trades and the fewer import lanes it has, and every lane carries only the share blockades leave open, so a blockade empties exactly the lanes it denies.
+Rail comes from the same file, as a hairline from scale 60 and as a grey track with white dashes from 220. Shipping follows the engine's own lanes (`geo.lanes`): a faint hairline along each lane's sea zones, from the harbour it leaves to the harbour it reaches, with cargo moving on it as particles (see [Flows](./flows.md)). Merchant ships sail them, and they stand still while the game is paused. An import lane carries more ships the more its nation trades and the fewer import lanes it has, and every lane carries only the share blockades leave open, so a blockade empties exactly the lanes it denies.
 
 ## Sub-features
 
 - `places-zoom` shows more places as you zoom in, and only cities at the whole-region view.
 - `places-panel` opens a place's panel when you press its mark (see `panel-place` in [Region panel](./region-panel.md)).
 - `places-anchor` draws air wings at an air base in their district, and fleets at a naval base or port, when there is one within reach.
-- `shipping-blockade` thins the ships on the blockaded nation's lanes (see [Blockade](./blockade.md)).
+- `shipping-blockade` thins the ships on the blockaded nation's lanes, and lines up waiting ships before the blockading fleet (see [Blockade](./blockade.md) and [Flows](./flows.md)).
 
 ## How to get to it (user POV)
 

@@ -10,6 +10,7 @@ import { project } from './shapes';
 import { drawGlyph, PLACE_STYLE } from './icons';
 import { INFRA_R, type Place } from './places';
 import type { RailLine } from './sites';
+import { detail } from './motion';
 
 /** Soft territory fills: each nation reads as a tint on calm paper. */
 export const OWNER_COLOURS: Record<string, string> = {
@@ -50,10 +51,10 @@ export function regionFill(w: World, rep: DayReport, player: number, r: number):
 }
 
 /**
- * Denied sea lanes as red lines along their sea zones, where the nation watches them, and pulsing
- * rings where battles are fought anywhere it sees at all: fighting is news, an enemy's orders are not.
+ * Denied sea lanes as red lines where the nation watches them: from the hostile fleet that stops
+ * the traffic (`block`) to the port, or the whole lane where damage, not a fleet, closes it.
  */
-export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport, seen: Uint8Array, centre: readonly [number, number][], sh: Shipping, px: number, t: number) {
+export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport, seen: Uint8Array, sh: Shipping, block: Float64Array, px: number) {
   const g = sim.world.geo, s = sim.world.state;
   ctx.lineWidth = 2 * px;
   for (const lane of g.lanes) {
@@ -62,22 +63,19 @@ export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport,
     if (sim.player >= 0 && s.holder[lane.to] !== sim.player && seen[lane.to] < SIGHT.watched) continue;
     ctx.strokeStyle = `rgba(196,82,59,${0.15 + 0.5 * (1 - open)})`;
     ctx.beginPath();
-    path.pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+    let d = 0, started = false;
+    const from = block[lane.id] === Infinity ? 0 : block[lane.id];
+    path.pts.forEach(([x, y], i) => {
+      if (i > 0) d += path.seg[i - 1];
+      if (d < from - 1e-9) return;
+      if (!started) {
+        const [sx, sy] = pointAt(path, from);
+        ctx.moveTo(sx, sy);
+        started = true;
+      }
+      ctx.lineTo(x, y);
+    });
     ctx.stroke();
-  }
-  for (const b of rep.battles) {
-    if (!seen[b.region]) continue;
-    const [x, y] = centre[b.region];
-    const pulse = (t * 0.8) % 1;
-    ctx.strokeStyle = `rgba(196,82,59,${0.9 * (1 - pulse)})`;
-    ctx.lineWidth = 2 * px;
-    ctx.beginPath();
-    ctx.arc(x, y, (8 + 14 * pulse) * px, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(196,82,59,0.9)';
-    ctx.beginPath();
-    ctx.arc(x, y, 3 * px, 0, Math.PI * 2);
-    ctx.fill();
   }
 }
 
@@ -87,21 +85,23 @@ export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport,
  * planes come from on average.
  * Foreign orders show only where the nation watches the ground.
  */
-export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8Array, centre: readonly [number, number][], px: number, t: number) {
+export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8Array, centre: readonly [number, number][], px: number, t: number, travelling: ReadonlyMap<number, readonly [number, number]>) {
   const p = sim.player;
-  const raids = new Map<string, { at: readonly [number, number]; x: number; y: number; planes: number }>();
+  const raids = new Map<string, { owner: number; at: readonly [number, number]; x: number; y: number; planes: number }>();
   for (const it of sim.intents) {
     if (it.status !== 'striking' || !(it.owner === p || p < 0 || Math.max(seen[it.path[0]], seen[it.path[1]]) >= SIGHT.watched)) continue;
     const key = `${it.owner},${it.path[1]},${it.site}`;
     const site = it.site >= 0 ? sim.world.geo.sites[it.site] : null;
     const at = site ? project(site.lon, site.lat) : centre[it.path[1]];
-    const raid = raids.get(key) ?? { at, x: 0, y: 0, planes: 0 };
+    const raid = raids.get(key) ?? { owner: it.owner, at, x: 0, y: 0, planes: 0 };
     const [x, y] = centre[it.path[0]], w = Math.max(1, it.carry[2]);
     raid.x += x * w;
     raid.y += y * w;
     raid.planes += w;
     raids.set(key, raid);
   }
+  const close = detail(1 / px);
+  let n = 0;
   for (const raid of raids.values()) {
     const ax = raid.x / raid.planes, ay = raid.y / raid.planes, [bx, by] = raid.at;
     const mx = (ax + bx) / 2 - (by - ay) * 0.2, my = (ay + by) / 2 + (bx - ax) * 0.2;
@@ -121,13 +121,17 @@ export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8
     ctx.moveTo(bx - 8 * px, by); ctx.lineTo(bx + 8 * px, by);
     ctx.moveTo(bx, by - 8 * px); ctx.lineTo(bx, by + 8 * px);
     ctx.stroke();
+    if (close > 0) drawSorties(ctx, [ax, ay], [mx, my], [bx, by], raid.planes, OWNER_INK[sim.world.geo.owners[raid.owner].iso] ?? '#555', (n++ * 0.37) % 1, t, px, close);
   }
   for (const it of sim.intents) {
     if (it.status !== 'moving') continue;
     const own = it.owner === p || p < 0;
     if (!own && seen[it.path[it.at]] < SIGHT.watched) continue;
-    const pts = it.path.slice(it.at).map((r) => centre[r]);
+    const pts: (readonly [number, number])[] = it.path.slice(it.at).map((r) => centre[r]);
     if (pts.length < 2) continue;
+    // A group on its way draws the rest of its road from where it is now.
+    const now = travelling.get(it.id);
+    if (now) pts[0] = now;
     ctx.strokeStyle = own ? (it.origin === 'will' ? 'rgba(29,111,224,0.9)' : 'rgba(29,111,224,0.45)') : 'rgba(196,82,59,0.85)';
     ctx.fillStyle = ctx.strokeStyle;
     ctx.lineWidth = (it.origin === 'will' ? 2.6 : 1.6) * px;
@@ -147,6 +151,31 @@ export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8
     ctx.closePath();
     ctx.fill();
   }
+}
+
+/** Seconds of motion a sortie takes out to its target and home again. */
+const SORTIE_S = 2.4;
+
+/**
+ * Jets flying a raid's arc out to the target and back, one to three by the raid's size, spaced along
+ * it. They fly on the motion clock, so they hang in the air while the game is paused.
+ */
+function drawSorties(ctx: CanvasRenderingContext2D, a: readonly [number, number], m: readonly [number, number], b: readonly [number, number], planes: number, ink: string, offset: number, t: number, px: number, close: number) {
+  const jets = Math.min(3, 1 + Math.floor(Math.log10(Math.max(1, planes))));
+  ctx.fillStyle = ink;
+  ctx.globalAlpha = 0.5 + 0.5 * close;
+  for (let j = 0; j < jets; j++) {
+    const f = (t / SORTIE_S + offset + j * 0.12) % 1, home = f >= 0.5, u = home ? 2 - 2 * f : 2 * f;
+    const x = (1 - u) ** 2 * a[0] + 2 * u * (1 - u) * m[0] + u * u * b[0], y = (1 - u) ** 2 * a[1] + 2 * u * (1 - u) * m[1] + u * u * b[1];
+    let dx = 2 * (1 - u) * (m[0] - a[0]) + 2 * u * (b[0] - m[0]), dy = 2 * (1 - u) * (m[1] - a[1]) + 2 * u * (b[1] - m[1]);
+    if (home) { dx = -dx; dy = -dy; }
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.atan2(dy, dx) + Math.PI / 2);
+    drawGlyph(ctx, 'jet', 0, 0, (4 + 2 * close) * px);
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
 }
 
 type Box = { x0: number; y0: number; x1: number; y1: number };
@@ -196,6 +225,8 @@ export interface LanePath {
   readonly pts: [number, number][];
   readonly seg: number[];
   readonly total: number;
+  /** Distance along it to each sea zone it crosses, in the lane's order of zones. */
+  readonly zones: number[];
   /** Ships it carries on average while open. */
   readonly ships: number;
 }
@@ -231,34 +262,54 @@ export function buildShipping(g: Geography, centre: readonly [number, number][],
   const lanes = g.lanes.map((l): LanePath | undefined => {
     if (!l.via.length) return undefined;
     const sea = l.via.map((z) => centre[z]);
-    const pts = [...(g.regions[l.from]?.kind === 'land' ? [harbour(l.from, sea[0])] : []), ...sea, harbour(l.to, sea[sea.length - 1])];
-    const seg: number[] = [];
+    const ashore = g.regions[l.from]?.kind === 'land' ? 1 : 0;
+    const pts = [...(ashore ? [harbour(l.from, sea[0])] : []), ...sea, harbour(l.to, sea[sea.length - 1])];
+    const seg: number[] = [], zones: number[] = [];
     let total = 0;
+    if (!ashore) zones.push(0);
     for (let i = 1; i < pts.length; i++) {
       const [ax, ay] = pts[i - 1], [bx, by] = pts[i], d = Math.hypot(bx - ax, by - ay);
       seg.push(d);
       total += d;
+      if (i - ashore < l.via.length) zones.push(total);
       const key = ax < bx || (ax === bx && ay < by) ? `${ax},${ay},${bx},${by}` : `${bx},${by},${ax},${ay}`;
       if (drawn.has(key)) continue;
       drawn.add(key);
       routes.moveTo(ax, ay);
       routes.lineTo(bx, by);
     }
-    return { pts, seg, total, ships: total * (l.purpose === 'import' ? perUnit(g.homeOwner[l.to]) : COASTAL_SHIPS_PER_UNIT) };
+    return { pts, seg, total, zones, ships: total * (l.purpose === 'import' ? perUnit(g.homeOwner[l.to]) : COASTAL_SHIPS_PER_UNIT) };
   });
   return { lanes, routes };
 }
 
+/** The point `d` world units along a lane, and the heading of the leg it is on. */
+export function pointAt(L: LanePath, d: number): [number, number, number] {
+  let i = 0;
+  while (i < L.seg.length - 1 && d > L.seg[i]) { d -= L.seg[i]; i++; }
+  const [ax, ay] = L.pts[i], [bx, by] = L.pts[i + 1];
+  const u = Math.min(1, Math.max(0, d / (L.seg[i] || 1)));
+  return [ax + (bx - ax) * u, ay + (by - ay) * u, Math.atan2(by - ay, bx - ax)];
+}
+
+/** Screen pixels between merchant ships waiting at a blockade, and the longest line drawn on one approach. */
+const QUEUE_PX = 11;
+const QUEUE_MAX = 6;
+
 /**
  * Merchant ships sailing the engine's lanes. Each lane carries ships in proportion to the share of
- * it blockades leave open, so a blockade empties exactly the lanes it denies. Lanes in `lit` are
- * drawn strong. Only ships inside `box` are drawn; returns how many were, per lane.
+ * it blockades leave open, so a blockade empties exactly the lanes it denies. Where a hostile fleet
+ * stands on a lane (`block`, the distance along it, or Infinity), nothing sails past it: the ships
+ * that would have wait in a still line on the approach, longer the more of the lane is denied.
+ * Lanes in `lit` are drawn strong. Only ships inside `box` are drawn; returns how many sail, per
+ * lane, and how many wait.
  */
-export function drawShipping(ctx: CanvasRenderingContext2D, sh: Shipping, open: Float64Array, t: number, px: number, box: Box, lit: ReadonlySet<number>): Uint16Array {
-  ctx.strokeStyle = 'rgba(80,120,160,0.22)';
+export function drawShipping(ctx: CanvasRenderingContext2D, sh: Shipping, open: Float64Array, block: Float64Array, t: number, px: number, box: Box, lit: ReadonlySet<number>): { sailing: Uint16Array; waiting: number } {
+  // The track is a hairline; the cargo moving on it is drawn as particles (flows.ts).
+  ctx.strokeStyle = 'rgba(80,120,160,0.16)';
   ctx.lineWidth = px;
-  ctx.setLineDash([3 * px, 4 * px]);
   ctx.stroke(sh.routes);
+  ctx.setLineDash([3 * px, 4 * px]);
   ctx.strokeStyle = 'rgba(47,116,192,0.75)';
   ctx.lineWidth = 2.2 * px;
   for (const id of lit) {
@@ -270,41 +321,58 @@ export function drawShipping(ctx: CanvasRenderingContext2D, sh: Shipping, open: 
   }
   ctx.setLineDash([]);
   const drawn = new Uint16Array(sh.lanes.length);
-  // Wide views carry fewer ships, so a whole-region view does not read as solid lines.
-  const thin = Math.min(1, 1 / (px * SHIPS_FULL_K));
-  sh.lanes.forEach((L, id) => {
-    if (!L) return;
-    // A lane averaging under one ship carries one or none, decided by its phase, so short lanes stay quiet.
-    const phase = (id * 0.618) % 1, ships = Math.floor(L.ships * open[id] * thin + phase), slots = Math.max(1, Math.ceil(L.ships));
-    for (let j = 0; j < ships; j++) {
-      const back = j % 2 === 1;
-      let f = (j / slots + phase + ((j * 0.618) % 1) * 0.06 + (t * SHIP_SPEED) / L.total) % 1;
-      if (back) f = 1 - f;
-      let d = f * L.total, i = 0;
-      while (i < L.seg.length - 1 && d > L.seg[i]) { d -= L.seg[i]; i++; }
-      const [ax, ay] = L.pts[i], [bx, by] = L.pts[i + 1];
-      const u = Math.min(1, d / (L.seg[i] || 1));
-      const x = ax + (bx - ax) * u, y = ay + (by - ay) * u;
-      if (x < box.x0 || x > box.x1 || y < box.y0 || y > box.y1) continue;
-      drawn[id]++;
-      ctx.save();
-      ctx.translate(x, y);
-      ctx.rotate(Math.atan2(by - ay, bx - ax) + (back ? Math.PI : 0));
+  // Lanes that reach a blockade along the same approach share one line, so it reads as one queue.
+  const queues = new Map<string, number>();
+  let waitingDrawn = 0;
+  const ship = (x: number, y: number, heading: number, wake: boolean, strong: boolean) => {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(heading);
+    if (wake) {
       ctx.strokeStyle = 'rgba(255,255,255,0.85)';
       ctx.lineWidth = 1.4 * px;
       ctx.beginPath();
       ctx.moveTo(-4 * px, 0);
       ctx.lineTo(-14 * px, 0);
       ctx.stroke();
-      ctx.fillStyle = lit.has(id) ? '#2f74c0' : '#55657a';
-      ctx.beginPath();
-      ctx.moveTo(5 * px, 0); ctx.lineTo(2.5 * px, -1.8 * px); ctx.lineTo(-4 * px, -1.8 * px); ctx.lineTo(-4 * px, 1.8 * px); ctx.lineTo(2.5 * px, 1.8 * px);
-      ctx.closePath();
-      ctx.fill();
-      ctx.restore();
     }
+    ctx.fillStyle = strong ? '#2f74c0' : '#55657a';
+    ctx.beginPath();
+    ctx.moveTo(5 * px, 0); ctx.lineTo(2.5 * px, -1.8 * px); ctx.lineTo(-4 * px, -1.8 * px); ctx.lineTo(-4 * px, 1.8 * px); ctx.lineTo(2.5 * px, 1.8 * px);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+  };
+  // Wide views carry fewer ships, so a whole-region view does not read as solid lines.
+  const thin = Math.min(1, 1 / (px * SHIPS_FULL_K));
+  sh.lanes.forEach((L, id) => {
+    if (!L) return;
+    // A lane averaging under one ship carries one or none, decided by its phase, so short lanes stay quiet.
+    const phase = (id * 0.618) % 1, ships = Math.floor(L.ships * open[id] * thin + phase), slots = Math.max(1, Math.ceil(L.ships));
+    let held = 0;
+    for (let j = 0; j < ships; j++) {
+      const back = j % 2 === 1;
+      let f = (j / slots + phase + ((j * 0.618) % 1) * 0.06 + (t * SHIP_SPEED) / L.total) % 1;
+      if (back) f = 1 - f;
+      if (f * L.total > block[id]) { held++; continue; }
+      const [x, y, heading] = pointAt(L, f * L.total);
+      if (x < box.x0 || x > box.x1 || y < box.y0 || y > box.y1) continue;
+      drawn[id]++;
+      ship(x, y, heading + (back ? Math.PI : 0), true, lit.has(id));
+    }
+    if (block[id] === Infinity) return;
+    const [bx, by, heading] = pointAt(L, Math.max(0, block[id] - 1e-6));
+    const key = `${bx.toFixed(3)},${by.toFixed(3)},${heading.toFixed(1)}`;
+    const ahead = queues.get(key) ?? 0, wait = Math.min(QUEUE_MAX - ahead, held + Math.ceil(L.ships * (1 - open[id]) * thin * 0.5));
+    for (let q = ahead; q < ahead + wait; q++) {
+      const [x, y, h] = pointAt(L, Math.max(0, block[id] - (q + 1.5) * QUEUE_PX * px));
+      if (x < box.x0 || x > box.x1 || y < box.y0 || y > box.y1) continue;
+      waitingDrawn++;
+      ship(x, y, h, false, lit.has(id));
+    }
+    queues.set(key, ahead + Math.max(0, wait));
   });
-  return drawn;
+  return { sailing: drawn, waiting: waitingDrawn };
 }
 
 /** Cities as white dots ringed in ink, infrastructure as small coloured chips with a glyph. */
