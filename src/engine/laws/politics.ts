@@ -1,5 +1,6 @@
 import { type Params } from '../rules';
-import { KIND, cell, seedOf, type Geography, type State, peopleIn } from '../world';
+import { KIND, SETTING, SETTINGS, cell, seedOf, type Geography, type State, peopleIn } from '../world';
+import type { Intent } from '../orders';
 import type { DayReport, PoliticalEvent } from '../report';
 import { nationalShares } from '../beliefs';
 import { atWar, inNationAtWar } from './shared';
@@ -11,10 +12,13 @@ import { atWar, inNationAtWar } from './shared';
  * schedule, or puts them off while enemies hold part of it, and its government loses one when
  * backing has fallen well below where polls put it. Any government falls once fewer than
  * collapseLine have backed it for collapseDays; where no elections are held, the generals and the
- * party elite bring it down the same way once few back its war. A new government starts with some
- * people glad of the change and some months' grace; what it does first is the nation's habits' to decide.
+ * party elite bring it down the same way once few back its war. A government falls once a crisis:
+ * the next can fall only after the public has come back near its polls or the war has ended. A new
+ * government starts with some people glad of the change and some months' grace, stands down the
+ * strikes, and puts taxes and the military budget back where they were in peacetime; whom it offers
+ * peace to, and what else it does, is the nation's habits' to decide.
  */
-export function politics(g: Geography, s: State, P: Params, report: DayReport) {
+export function politics(g: Geography, s: State, P: Params, report: DayReport, intents: Intent[]) {
   const O = g.owners.length;
   for (const c of report.captures) {
     const o = c.from;
@@ -38,6 +42,7 @@ export function politics(g: Geography, s: State, P: Params, report: DayReport) {
     }
     const event = (kind: PoliticalEvent['kind']) => report.politics.push({ owner: o, kind });
 
+    if (s.fellDay[o] >= 0 && (!war || backing >= seedOf(g, o, KIND.backing) - P.electionSwing)) s.fellDay[o] = -1;
     const protesting = backing < P.protestLine ? 1 : 0;
     if (protesting !== s.protesting[o]) event(protesting ? 'protests' : 'calm');
     s.protesting[o] = protesting;
@@ -45,7 +50,7 @@ export function politics(g: Geography, s: State, P: Params, report: DayReport) {
     // A new government's grace shows as negative unrest: bad days count it up, good days leave it.
     const elections = g.electionTerm[o] > 0;
     const generals = !elections && war && warSupport < P.coupWar;
-    s.unrest[o] = backing < P.collapseLine || generals ? s.unrest[o] + 1 : Math.min(0, s.unrest[o]);
+    s.unrest[o] = (backing < P.collapseLine || generals) && s.fellDay[o] < 0 ? s.unrest[o] + 1 : Math.min(0, s.unrest[o]);
     const due = s.nextElection[o] >= 0 && s.day >= s.nextElection[o];
     let fell = s.unrest[o] >= P.collapseDays;
     if (fell) {
@@ -64,6 +69,14 @@ export function politics(g: Geography, s: State, P: Params, report: DayReport) {
     }
     if (!fell) continue;
     s.unrest[o] = -P.graceDays;
+    s.fellDay[o] = s.day;
+    s.setting[o * SETTINGS + SETTING.taxRate] = g.revenueShare[o];
+    s.setting[o * SETTINGS + SETTING.militaryBudget] = (g.owners[o].facts.militaryUsd?.value ?? 0) / 365;
+    for (const it of intents) {
+      if (it.owner !== o || it.status !== 'striking') continue;
+      it.status = 'cancelled';
+      it.reason = 'the new government stood the strikes down';
+    }
     for (let r = 0; r < g.regions.length; r++) {
       if (g.homeOwner[r] !== o || s.holder[r] !== o) continue;
       const pp = peopleIn(s, r), c = cell(r, KIND.backing);

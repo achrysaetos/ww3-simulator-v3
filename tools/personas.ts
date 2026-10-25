@@ -244,23 +244,28 @@ const PERSONAS: Record<string, Persona> = {
       const ring = () => g.bases(FORCE.ships, g.r('Taipei'), 1500).forEach((p, i) => g.order({ verb: 'blockade', from: p, coast: coasts[i % coasts.length] }));
       ring();
       g.order({ verb: 'trade', with: twn, open: false });
-      const p0 = g.homePeople(twn);
-      let famineDay = -1;
+      const p0 = g.homePeople(twn), calm = untouched(365);
+      // A twin where China only stops trading, the trade loss alone that published estimates model.
+      const cut = new Game('CHN');
+      cut.order({ verb: 'trade', with: twn, open: false });
+      let famineDay = -1, out = 0, cutOut = 0, calmOut = 0;
       for (let d = 0; d < 365; d++) {
         if (d % 30 === 29) ring();
-        g.step();
+        g.step(); cut.step();
+        out += g.output(twn); cutOut += cut.output(twn); calmOut += calm.reports[d].output.reduce((a, x, r) => a + (calm.g.homeOwner[r] === twn ? x : 0), 0);
         const rep = g.reports.at(-1)!;
         let met = 0, n = 0;
         for (const r of g.held(twn)) { met += rep.foodMet[r]; n++; }
         if (famineDay < 0 && met / n < 0.9) famineDay = g.day;
       }
-      const killed = untouched(365).homePeople(twn) - g.homePeople(twn);
+      const killed = calm.homePeople(twn) - g.homePeople(twn);
       return {
         game: g,
-        facts: [`food shortfall from day ${famineDay}`, `deaths beyond peacetime ${k(killed)} (${pct(killed / p0)})`, `notes: ${g.notes.filter((n) => n.includes('TWN')).slice(0, 3).join('; ')}`],
+        facts: [`food shortfall from day ${famineDay}`, `deaths beyond peacetime ${k(killed)} (${pct(killed / p0)})`, `output over the year ${pct(out / calmOut)} of untouched; with trade stopped and no blockade ${pct(cutOut / calmOut)}`, `notes: ${g.notes.filter((n) => n.includes('TWN')).slice(0, 3).join('; ')}`],
         bands: [
           band('Hunger takes at least 3 months to bite (Taiwan grows about a third of its calories and holds months of rice and fuel stocks)', famineDay < 0 || famineDay > 90, famineDay < 0 ? 'never' : `day ${famineDay}`),
-          band('A year of total blockade kills under 5% (Leningrad lost about a third over 2.5 years with no harvest of its own)', killed / p0 < 0.05, pct(killed / p0)),
+          band('A year of total blockade kills under 5% (Taiwan holds 13 months of rice with its harvest and plans rationing; Germany 1914-19 at 1,000-1,400 kcal lost 0.2-0.3% a year, the Dutch Hunger Winter 0.45% in six months, while famine as IPC defines it, 2 deaths per 10,000 a day, is 7.3% a year)', killed / p0 < 0.05, pct(killed / p0)),
+          band('Trade stopped alone costs 5 to 25% of a year\'s output (Bloomberg Economics 2024: a year of blockade halting Taiwan\'s trade, -12.2%)', cutOut / calmOut > 0.75 && cutOut / calmOut < 0.95, pct(1 - cutOut / calmOut)),
           band('A year of total blockade is felt: some deaths beyond peacetime (Germany 1914-19 lost several hundred thousand to the blockade)', killed / p0 > 0.0005, pct(killed / p0)),
         ],
       };

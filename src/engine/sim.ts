@@ -64,7 +64,7 @@ export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {})
       const out: DayReport[] = [];
       for (let d = 0; d < days; d++) {
         if (habits) {
-          for (const order of decide(world, intents, scratch.report, params, sim.player)) issue(world, intents, order, nextId);
+          for (const order of decide(world, intents, scratch.report, params, sim.player)) issue(world, params, intents, order, nextId);
         }
         out.push(step(world, intents, params, causes, scratch, sim.player));
         // Keep the intent list short: finished intents older than a month are dropped.
@@ -77,7 +77,7 @@ export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {})
     },
     order(order) {
       const bad = malformed(world, order) ?? outOfReach(world, params, order);
-      return bad ? { ok: false, reason: bad } : issue(world, intents, order, nextId);
+      return bad ? { ok: false, reason: bad } : issue(world, params, intents, order, nextId);
     },
     fingerprint: () => fingerprint(world.state),
     save: () => writeSave(world.geo, parts(), sim.player, id),
@@ -118,9 +118,10 @@ function malformed(w: World, order: Order): string | null {
       return place(act.from) && place(act.to) ? (Number.isFinite(act.share) ? null : 'no share given') : 'no such place';
     case 'strike':
       if (!place(act.from) || !place(act.to)) return 'no such place';
+      if (act.share !== undefined && !Number.isFinite(act.share)) return 'no share given';
       if (act.site === undefined) return null;
       return Number.isInteger(act.site) && act.site >= 0 && act.site < w.geo.sites.length ? (w.geo.sites[act.site].region === act.to ? null : 'that site is not in that place') : 'no such site';
-    case 'blockade': return place(act.from) && place(act.coast) ? null : 'no such place';
+    case 'blockade': return place(act.from) && place(act.coast) ? (act.share === undefined || Number.isFinite(act.share) ? null : 'no share given') : 'no such place';
     case 'hold': return place(act.at) ? null : 'no such place';
     case 'peace': case 'trade': return nation(act.with) ? null : 'no such nation';
     case 'enter':

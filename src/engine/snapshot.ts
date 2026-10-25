@@ -154,6 +154,13 @@ export function allSites(raw: RawSites, goods: RawGoods): RawSites {
 const WORLD_GATEWAY = { lon: 104.75, lat: 4.75 };
 /** guess: share of output that keeps running with export lanes cut, when exports are not known. */
 const DEFAULT_EXPORT_SHARE = 0.2;
+/**
+ * Share of a nation's gross exports that is value its own economy added; the rest is imported parts
+ * and materials, which a cut lane stops as well, so output loses only this share of the exports.
+ * Japan is sourced (85.2%, OECD-WTO TiVA 2009, via RIETI); the rest are recalled from later TiVA
+ * editions (China near 80% by 2018 after 67% in 2009, Korea near 65%, Taiwan near 60%) or guessed.
+ */
+const EXPORT_VALUE_ADDED: Readonly<Record<string, number>> = { JPN: 0.85, CHN: 0.8, KOR: 0.65, TWN: 0.6, PRK: 0.8 };
 const DEFAULT_REVENUE_SHARE = 0.2;
 const START_READINESS = 0.8;
 export const START_TREASURY_DAYS = 30;
@@ -232,7 +239,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     // people at the snapshot, so that output grows at the sourced rate while people age on their own.
     outputTrend[i] = (fact(i, 'gdpGrowthPct', 0) / 100 - workingGrowth(shares, deathRate[i * COHORTS.length + 1])) / 365;
     savings[i] = (SAVINGS[o.iso] ?? DEFAULT_SAVINGS).value;
-    exportShare[i] = gdp > 0 && owners[i].facts.exportsUsd ? Math.min(0.8, fact(i, 'exportsUsd', 0) / gdp) : DEFAULT_EXPORT_SHARE;
+    exportShare[i] = gdp > 0 && owners[i].facts.exportsUsd ? Math.min(0.8, fact(i, 'exportsUsd', 0) / gdp) * (EXPORT_VALUE_ADDED[o.iso] ?? 0.8) : DEFAULT_EXPORT_SHARE;
     quality[i] = fact(i, 'quality', 0.8);
     electionTerm[i] = fact(i, 'electionTermYears', 0) * 365.25;
     if (o.facts.capitalRegion) capital[i] = o.facts.capitalRegion.value;
@@ -292,6 +299,8 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     worldTrade: Float64Array.from({ length: GOODS }, (_, k) => owners.reduce((a, o) => a + (o.depth === 'deep' ? goods.geo.net0[o.id * GOODS + k] : 0), 0)),
     picture: createPicture(geo),
     building: new Int32Array(R * BUILDS).fill(-1),
+    sown: new Float64Array(R),
+    fellDay: new Int32Array(O).fill(-1),
   };
   const a = state.amount;
   for (const r of raw.regions) {
@@ -412,6 +421,46 @@ function buildAdjacency(R: number, links: readonly Link[]) {
  * Shortest sea paths (Dijkstra over sea zones) from one zone to every zone, remembered per start
  * zone because many coastal regions share their first zone.
  */
+/** A binary heap of ids keyed by distance, the lower id first on equal distance. */
+class MinHeap {
+  private keys: number[] = [];
+  private ids: number[] = [];
+  get size() { return this.ids.length; }
+  private less(a: number, b: number) {
+    return this.keys[a] < this.keys[b] || (this.keys[a] === this.keys[b] && this.ids[a] < this.ids[b]);
+  }
+  private swap(a: number, b: number) {
+    [this.keys[a], this.keys[b]] = [this.keys[b], this.keys[a]];
+    [this.ids[a], this.ids[b]] = [this.ids[b], this.ids[a]];
+  }
+  push(key: number, id: number) {
+    this.keys.push(key);
+    this.ids.push(id);
+    for (let i = this.ids.length - 1; i > 0;) {
+      const up = (i - 1) >> 1;
+      if (!this.less(i, up)) break;
+      this.swap(i, up);
+      i = up;
+    }
+  }
+  pop(): number {
+    const top = this.ids[0], last = this.ids.length - 1;
+    this.swap(0, last);
+    this.keys.pop();
+    this.ids.pop();
+    for (let i = 0; ;) {
+      const l = 2 * i + 1, r = l + 1;
+      let m = i;
+      if (l < last && this.less(l, m)) m = l;
+      if (r < last && this.less(r, m)) m = r;
+      if (m === i) break;
+      this.swap(i, m);
+      i = m;
+    }
+    return top;
+  }
+}
+
 function seaRouter(regions: readonly Region[], links: readonly Link[]) {
   const n = regions.length;
   const nbr: number[][] = Array.from({ length: n }, () => []);
@@ -421,7 +470,6 @@ function seaRouter(regions: readonly Region[], links: readonly Link[]) {
     nbr[l.a].push(l.b); len[l.a].push(l.km);
     nbr[l.b].push(l.a); len[l.b].push(l.km);
   }
-  const zones = regions.filter((r) => r.kind === 'sea').map((r) => r.id);
   const memo = new Map<number, { dist: Float64Array; pathTo: (to: number) => number[] | null }>();
   return (from: number) => {
     const known = memo.get(from);
@@ -430,15 +478,16 @@ function seaRouter(regions: readonly Region[], links: readonly Link[]) {
     const prev = new Int32Array(n).fill(-1);
     const done = new Uint8Array(n);
     dist[from] = 0;
-    // A few hundred zones: a linear scan is simpler than a heap and fast enough at load.
-    for (;;) {
-      let u = -1;
-      for (const i of zones) if (!done[i] && dist[i] < Infinity && (u < 0 || dist[i] < dist[u])) u = i;
-      if (u < 0) break;
+    // Zones settle nearest first, ties to the lowest id, so the paths do not depend on the heap.
+    const heap = new MinHeap();
+    heap.push(0, from);
+    while (heap.size > 0) {
+      const u = heap.pop();
+      if (done[u] || regions[u].kind !== 'sea') continue;
       done[u] = 1;
       for (let k = 0; k < nbr[u].length; k++) {
         const v = nbr[u][k], d = dist[u] + len[u][k];
-        if (d < dist[v]) { dist[v] = d; prev[v] = u; }
+        if (d < dist[v]) { dist[v] = d; prev[v] = u; heap.push(d, v); }
       }
     }
     const pathTo = (to: number): number[] | null => {

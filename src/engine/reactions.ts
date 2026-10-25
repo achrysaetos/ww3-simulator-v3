@@ -66,8 +66,8 @@ export const LAW_NAMES = ['production', 'farming', 'oil, gas and coal extraction
   'raising forces', 'interest on debt', 'calling up reservists', 'army supply', 'making equipment', 'repairs',
   'refining', 'power plants', 'chip making', 'exports', 'the rest of the world', 'other trade', 'making munitions', 'firing munitions', 'sea and air lift', 'desertion', 'construction'] as const;
 
-/** Cells that may go negative: a treasury below zero is debt. */
-const mayGoNegative = (g: Geography, c: number) => c < g.regions.length * KINDS + g.owners.length * KINDS && c % KINDS === KIND.money;
+/** Cells that may go negative are the money cells below this: a treasury below zero is debt. */
+const seatCells = (g: Geography) => g.regions.length * KINDS + g.owners.length * KINDS;
 
 /** Daily reaction buffer, reused across days. */
 export class Reactions {
@@ -156,27 +156,28 @@ export function createCauses(cells: number): Causes {
 /** Shared inputs are split in proportion: each reaction runs at the smallest share it gets of any input. */
 export function ration(g: Geography, s: State, sc: StepScratch) {
   const { rx, demand, ratio } = sc;
-  for (let i = 0; i < rx.n; i++) {
-    const rate = rx.rate[i];
-    for (let t = rx.termStart[i]; t < rx.termStart[i + 1]; t++) {
-      const d = rate * rx.termCoef[t];
-      if (d < 0) demand[rx.termCell[t]] -= d;
+  const n = rx.n, rates = rx.rate, start = rx.termStart, cells = rx.termCell, coefs = rx.termCoef, amount = s.amount, seats = seatCells(g);
+  for (let i = 0; i < n; i++) {
+    const rate = rates[i];
+    for (let t = start[i], end = start[i + 1]; t < end; t++) {
+      const d = rate * coefs[t];
+      if (d < 0) demand[cells[t]] -= d;
     }
   }
-  for (let i = 0; i < rx.n; i++) {
+  for (let i = 0; i < n; i++) {
     let scale = 1, bind = -1;
-    const rate = rx.rate[i];
-    for (let t = rx.termStart[i]; t < rx.termStart[i + 1]; t++) {
-      const c = rx.termCell[t];
-      if (rate * rx.termCoef[t] >= 0 || mayGoNegative(g, c)) continue;
+    const rate = rates[i];
+    for (let t = start[i], end = start[i + 1]; t < end; t++) {
+      const c = cells[t];
+      if (rate * coefs[t] >= 0 || (c < seats && c % KINDS === KIND.money)) continue;
       const dm = demand[c];
-      const avail = Math.max(0, s.amount[c]);
+      const avail = Math.max(0, amount[c]);
       const r = dm > avail ? avail / dm : 1;
       ratio[c] = r;
       if (r < scale) { scale = r; bind = c; }
     }
     if (scale < 1) {
-      rx.rate[i] = rate * scale;
+      rates[i] = rate * scale;
       if (bind >= 0 && scale < 0.999) rx.limit[i] = packLimit(LIMIT.input, bind);
     }
   }
@@ -186,13 +187,14 @@ export function ration(g: Geography, s: State, sc: StepScratch) {
 export function apply(g: Geography, s: State, sc: StepScratch, causes: Causes) {
   const { rx, demand, ratio, causeMag } = sc;
   const day = s.day;
-  for (let i = 0; i < rx.n; i++) {
-    const rate = rx.rate[i];
+  const n = rx.n, rates = rx.rate, start = rx.termStart, cells = rx.termCell, coefs = rx.termCoef, amount = s.amount, seats = seatCells(g);
+  for (let i = 0; i < n; i++) {
+    const rate = rates[i];
     if (rate === 0) continue;
-    for (let t = rx.termStart[i]; t < rx.termStart[i + 1]; t++) {
-      const c = rx.termCell[t];
-      const d = rate * rx.termCoef[t];
-      s.amount[c] += d;
+    for (let t = start[i], end = start[i + 1]; t < end; t++) {
+      const c = cells[t];
+      const d = rate * coefs[t];
+      amount[c] += d;
       const mag = d < 0 ? -d : d;
       if (mag > causeMag[c]) {
         causeMag[c] = mag;
@@ -204,13 +206,11 @@ export function apply(g: Geography, s: State, sc: StepScratch, causes: Causes) {
       }
     }
   }
-  for (let i = 0; i < rx.n; i++) {
-    for (let t = rx.termStart[i]; t < rx.termStart[i + 1]; t++) {
-      const c = rx.termCell[t];
-      demand[c] = 0;
-      ratio[c] = 1;
-      causeMag[c] = 0;
-      if (s.amount[c] < 0 && !mayGoNegative(g, c)) s.amount[c] = 0;
-    }
+  for (let t = start[0], end = n > 0 ? start[n] : 0; t < end; t++) {
+    const c = cells[t];
+    demand[c] = 0;
+    ratio[c] = 1;
+    causeMag[c] = 0;
+    if (amount[c] < 0 && !(c < seats && c % KINDS === KIND.money)) amount[c] = 0;
   }
 }

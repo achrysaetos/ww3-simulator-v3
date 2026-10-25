@@ -89,9 +89,12 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
       if (!known && look.how === LOOK.none) continue;
       const base = forceCell(g, r.id, o, 0);
       for (const arm of ARMS) {
+        // Most regions hold none of most owners' forces: those are passed over before a key is built.
+        const here = known ? s.amount[base + ARM_FORCE[arm]] : believed(w, player, r.id, o, ARM_FORCE[arm]);
+        if (here < 1) continue;
         // A convoy is drawn apart where the player watches it; elsewhere the sighting already left it out or never saw it go.
         const gone = known || live ? (away.get(`${r.id},${o},${arm}`) ?? 0) : 0;
-        const total = (known ? s.amount[base + ARM_FORCE[arm]] : believed(w, player, r.id, o, ARM_FORCE[arm])) - gone;
+        const total = here - gone;
         if (total < 1) continue;
         const [ax, ay] = anchors[arm]?.[r.id] ?? [x, y];
         parts.push({ r: r.id, o, arm, total, sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, how: known ? LOOK.own : look.how, age: known ? 0 : s.day - look.day });

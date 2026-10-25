@@ -80,7 +80,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   planSupply(g, s, P, sc.supply);
   flowLaws(g, s, P, sc.supply, sc.goods, report, rx);
   supplyLaws(g, sc.supply, rx);
-  moveLaws(g, s, P, intents, rx);
+  moveLaws(g, s, P, intents, rx, prev.supplied);
   battleLaws(g, s, P, report, rx, sc.goods);
   strikeLaws(g, s, P, intents, report, rx, sc.goods);
   holdReserve(g, s, sc.goods, rx);
@@ -91,10 +91,11 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   readCompletion(g, s, sc, report);
   readAmmo(g, s, sc);
   expectTrade(g, s, P, report);
+  sow(g, s, P, report);
   captures(g, s, P, intents, report);
   finishBuilds(s, report);
   readinessDrift(g, s, P, report.supplied);
-  politics(g, s, P, report);
+  politics(g, s, P, report, intents);
   for (const it of live) {
     if (isLive(it)) continue;
     report.ended.push({ id: it.id, owner: it.owner, verb: it.verb, origin: it.origin, to: it.path[it.path.length - 1], status: it.status, reason: it.reason });
@@ -161,6 +162,20 @@ function expectTrade(g: Geography, s: State, P: Params, report: DayReport) {
     let net = 0;
     for (let o = 0; o < O; o++) net += report.imports[o * GOODS + k] - report.exports[o * GOODS + k];
     s.worldTrade[k] += (net - s.worldTrade[k]) / P.worldAdjustDays;
+  }
+}
+
+/**
+ * Farmers turn spare land over to staple crops while food costs twice its 2024 price or more, and
+ * back to their usual crops as it falls, a growing season each way: fallow paddies, orchards and
+ * vegetable plots go to rice and sweet potatoes, as Taiwan plans for a blockade.
+ */
+function sow(g: Geography, s: State, P: Params, report: DayReport) {
+  const step = 1 / P.sowDays, dear = 2 * g.goods.price0[GOOD.food];
+  for (let r = 0; r < g.regions.length; r++) {
+    if (g.regions[r].kind !== 'land' || s.holder[r] < 0) continue;
+    const x = s.sown[r] + (report.price[r * GOODS + GOOD.food] >= dear ? step : -step);
+    s.sown[r] = Math.max(0, Math.min(1, x));
   }
 }
 

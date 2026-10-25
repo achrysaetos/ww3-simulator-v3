@@ -1,5 +1,5 @@
 import { type Params } from '../rules';
-import { FORCE, forceCell, type Geography, type State } from '../world';
+import { FORCE, FORCE_KINDS, forceCell, type Geography, type State } from '../world';
 import type { DayReport } from '../report';
 import { atWar, friendly, tradeCut } from './shared';
 import { regionShare } from '../sites';
@@ -12,12 +12,14 @@ export function navalDenial(g: Geography, s: State, P: Params): Float64Array {
   const R = g.regions.length, O = g.owners.length;
   const out = new Float64Array(R * O);
   const strength = new Float64Array(O);
+  const amount = s.amount, readiness = s.readiness, quality = g.quality, forces = forceCell(g, 0, 0, FORCE.troops);
   for (let z = 0; z < R; z++) {
     if (g.regions[z].kind !== 'sea') continue;
     let any = false;
     for (let o = 0; o < O; o++) {
-      const ships = s.amount[forceCell(g, z, o, FORCE.ships)] + 0.5 * s.amount[forceCell(g, z, o, FORCE.planes)];
-      strength[o] = ships * g.quality[o] * s.readiness[z * O + o];
+      const c = forces + (z * O + o) * FORCE_KINDS;
+      const ships = amount[c + FORCE.ships] + 0.5 * amount[c + FORCE.planes];
+      strength[o] = ships * quality[o] * readiness[z * O + o];
       if (strength[o] > 0) any = true;
     }
     if (!any) continue;

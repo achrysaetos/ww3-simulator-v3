@@ -288,7 +288,7 @@ export interface Geography {
   /** Per owner: births per civilian per day; per owner x age group: deaths per person per day. */
   readonly birthRate: Float64Array;
   readonly deathRate: Float64Array;
-  /** Per owner: share of output that depends on export lanes. */
+  /** Per owner: share of output that depends on export lanes: the value its own economy adds to its exports, against its output. */
   readonly exportShare: Float64Array;
   readonly quality: Float64Array;
   /** Per owner: days between its imaging satellites' looks at any one place, 0 for none (knowledge.ts). */
@@ -345,6 +345,10 @@ export interface State {
   readonly picture: Picture;
   /** Per region x BUILDS: the owner building there, paying from its treasury, or -1. */
   readonly building: Int32Array;
+  /** Per region: share of its spare farmland turned over to staple crops since food grew dear, 0 to 1. */
+  readonly sown: Float64Array;
+  /** Per owner: the day its government last fell, while the crisis that brought it down lasts; -1 otherwise. */
+  readonly fellDay: Int32Array;
 }
 
 export interface World {
@@ -432,6 +436,8 @@ export function cloneState(s: State): State {
     worldTrade: s.worldTrade.slice(),
     picture: { day: s.picture.day.slice(), how: s.picture.how.slice(), who: s.picture.who.slice(), amount: s.picture.amount.slice(), site: s.picture.site.slice(), work: s.picture.work.slice(), stock: s.picture.stock.slice(), stockDay: s.picture.stockDay.slice(), watching: s.picture.watching.slice() },
     building: s.building.slice(),
+    sown: s.sown.slice(),
+    fellDay: s.fellDay.slice(),
   };
 }
 
@@ -467,5 +473,7 @@ export function fingerprint(s: State): string {
   mix(s.picture.who);
   mix(s.picture.amount);
   mix(s.building);
+  mix(s.sown);
+  mix(s.fellDay);
   return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
 }
