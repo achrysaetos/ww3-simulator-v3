@@ -1,6 +1,7 @@
 // Playing Taiwan: press the LNG terminal chip in New Taipei's panel to build there, drag the power
 // plant chip onto Taichung, see a refusal on Chinese ground, then watch the terminal rise on the map,
 // read its panel and why-chain, and see it finish.
+// Run with the query play=TWN.
 const assert = require('assert');
 const TERMINAL = 'New Taipei LNG terminal';
 module.exports = async ({ page, game, shot, log, mouse }) => {
