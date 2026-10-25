@@ -19,6 +19,7 @@ export interface Shapes {
 
 const LON0 = 118, LAT0 = 32, COS0 = Math.cos((LAT0 * Math.PI) / 180);
 export const project = (lon: number, lat: number): [number, number] => [(lon - LON0) * COS0, -(lat - LAT0)];
+export const unproject = (x: number, y: number): [number, number] => [x / COS0 + LON0, LAT0 - y];
 
 export function buildShapes(g: Geography, geometry: Geometry): Shapes {
   const paths: Path2D[] = [], centre: [number, number][] = [], borders: Shapes['borders'] = [];

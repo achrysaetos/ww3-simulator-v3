@@ -35,6 +35,7 @@ import { loadPopGrid, loadSites, type PopGrid, type RawSites } from './sites';
 import { Flashes, Trips, motionRate, type Convoy } from './motion';
 import { Fronts } from './fronts';
 import { Flows } from './flows';
+import { drawWeather } from './weather';
 import { drawRaidMarks, drawRaids, gatherRaids, markBox, markRaids, type Raid, type RaidMark } from './raids';
 import { downloadSave, pickSave, readAutosave, writeAutosave } from './saves';
 
@@ -102,6 +103,7 @@ class Game {
   private flashesDrawn = 0;
   /** Lines the war layer drew in the last frame: raid arcs, denied-lane segments, order segments. */
   private linesDrawn = { raids: 0, lanes: 0, orders: 0 };
+  private weatherDrawn = 0;
   /** Raid marks as last drawn. */
   private raidMarks: RaidMark[] = [];
   /** Every real place, in the order they show as you zoom in. */
@@ -903,6 +905,8 @@ class Game {
     ctx.setTransform(this.k * dpr, 0, 0, this.k * dpr, this.tx * dpr, this.ty * dpr);
     const px = 1 / this.k;
     const rep = this.sim.report();
+    const [vx0, vy0, vx1, vy1] = this.viewBox();
+    this.weatherDrawn = drawWeather(ctx, s.day, this.k, this.t, { x0: vx0, y0: vy0, x1: vx1, y1: vy1 });
     for (const r of g.regions) {
       if (r.kind === 'sea') continue;
       ctx.fillStyle = regionFill(w, rep, this.sim.player, r.id);
@@ -1444,6 +1448,7 @@ class Game {
       flashes: () => this.flashesDrawn,
       /** Lines the war layer drew in the last frame: raid arcs, denied-lane segments and order segments. */
       lines: () => ({ ...this.linesDrawn }),
+      weather: () => this.weatherDrawn,
       /** Raid marks as last drawn: each target's screen point, the strike orders and planes it bundles, its targets, and whether it is selected. */
       raids: () => this.raidMarks.map((m) => ({ x: m.x * this.k + this.tx, y: m.y * this.k + this.ty, wings: m.wings, planes: Math.round(m.planes), targets: m.targets.map((r) => g.regions[r].name), lit: m.lit })),
       /** Groups on the move as last drawn, at their screen points along their paths. */
