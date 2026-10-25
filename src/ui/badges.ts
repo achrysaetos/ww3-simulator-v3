@@ -81,7 +81,10 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
     for (let o = 0; o < O; o++) {
       const base = forceCell(g, r.id, o, 0);
       for (const arm of ARMS) {
-        const total = s.amount[base + ARM_FORCE[arm]] - (away.get(`${r.id},${o},${arm}`) ?? 0);
+        // Most regions hold none of most owners' forces: those are passed over before a key is built.
+        const here = s.amount[base + ARM_FORCE[arm]];
+        if (here < 1) continue;
+        const total = here - (away.get(`${r.id},${o},${arm}`) ?? 0);
         if (total < 1) continue;
         const [ax, ay] = anchors[arm]?.[r.id] ?? [x, y];
         parts.push({ r: r.id, o, arm, total, sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, seen: seen[r.id] });
