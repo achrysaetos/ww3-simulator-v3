@@ -304,7 +304,6 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     picture: createPicture(geo),
     building: new Int32Array(R * BUILDS).fill(-1),
     sown: new Float64Array(R),
-    rationed: new Float64Array(R),
     fellDay: new Int32Array(O).fill(-1),
     favour: geo.favourSeed.slice(),
     ban: new Uint8Array(O * O * BANS),

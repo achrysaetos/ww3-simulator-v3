@@ -45,8 +45,8 @@ describe('a power plant', () => {
     control.sim.advance(10);
     expect(hit.condition(plant)).toBe(0);
     const taipei = hit.region('Taipei');
-    expect(hit.sim.report().output[taipei] / control.sim.report().output[taipei]).toBeLessThan(0.93);
-    expect(outputOf(hit, hit.twn) / outputOf(control, control.twn)).toBeLessThan(0.93);
+    expect(hit.sim.report().output[taipei] / control.sim.report().output[taipei]).toBeLessThan(0.95);
+    expect(outputOf(hit, hit.twn) / outputOf(control, control.twn)).toBeLessThan(0.95);
     const steps = (sim: Sim, f: typeof why | typeof whyOutput, at: number) => f(sim.world, sim.params, sim.causes, sim.report(), sim.intents, at).map((x) => x.text).join(' ');
     expect(steps(hit.sim, whyOutput, taipei)).toContain('Taizhong Taichung');
     expect(steps(hit.sim, why, siteCell(hit.g, plant))).toMatch(/China ordered an air strike on Taizhong Taichung/);

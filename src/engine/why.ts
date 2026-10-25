@@ -13,7 +13,7 @@ import { BUILD_DEFS, aBuild, buildWord } from './build';
 import { POLLS } from './beliefs';
 import { EDGE_DEPENDENCE, GOOD_DEFS, MUNITION_DEFS } from './goods';
 import { STATECRAFT, banAt, exportLoss, importCut } from './statecraft';
-import { DONE, condition, exportOutputLost, gridShares, powerLoss, regionShare, siteWord, worstIn } from './sites';
+import { DONE, condition, gridShares, powerLoss, regionShare, siteWord, worstIn } from './sites';
 import { WEATHER_TEXT, seaStateIn } from './season';
 import type { Intent } from './orders';
 
@@ -55,7 +55,7 @@ export function whyOutput(w: World, P: Params, causes: Causes, report: DayReport
   const net = report.network[r] >= 0 ? report.network[r] : r;
   const gw = unpackLimit(report.gridWhy[r]);
   if (grid[net] < 0.995 && worst[net] >= 0 && report.gridWhy[r] !== report.outputLimit[r]) {
-    const loss = `Its grid has ${Math.round(grid[net] * 100)}% of its generating capacity, which costs ${Math.round(powerLoss(P, grid[net], exportOutputLost(g, P, report, Math.max(0, w.state.holder[r])), w.state.rationed[net]) * 100)}% of output`;
+    const loss = `Its grid has ${Math.round(grid[net] * 100)}% of its generating capacity, which costs ${Math.round(powerLoss(P, grid[net]) * 100)}% of output`;
     if (gw.kind === LIMIT.input) {
       const fr = Math.floor(gw.index / KINDS), k = (gw.index % KINDS) - KIND.food;
       chain.push({ text: `${loss}: its ${KIND_NAMES[goodKind(k)]}-fired plants got ${Math.round(report.burnMet[fr * GOODS + k] * 100)}% of the ${KIND_NAMES[goodKind(k)]} they burn.`, region: fr });

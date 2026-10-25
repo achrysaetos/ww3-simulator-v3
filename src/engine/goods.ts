@@ -15,7 +15,6 @@
 import {
   GOOD, GOODS, MUNITIONS, type Fact, type GoodsGeo, type Label, type Lane, type Owner, type Site,
 } from './world';
-import { dependence, homeUse } from './users';
 
 const fact = (value: number, unit: string, label: Label, source: string): Fact => ({ value, unit, label, source });
 
@@ -25,7 +24,7 @@ export interface GoodDef {
   readonly name: string;
   /** The unit its price is shown in. */
   readonly priceUnit: string;
-  /** Share of output lost for each share of the good's need not met (the economy's use of it); for fuel, gas and coal, of the output their users cannot keep going (users.ts servedOutput). */
+  /** Share of output lost with none of the good's need met (the economy's use of it); a partial shortfall costs less than its share of this (shortageLoss). */
   readonly dependence: Fact;
   /** Share of the use outside power plants that is people at home and on the road rather than the economy. */
   readonly homeShare: Fact;
@@ -60,8 +59,8 @@ export const GOOD_DEFS: readonly GoodDef[] = [
   },
   {
     key: 'refinedFuel', name: 'Fuel', priceUnit: 'US$/bbl',
-    dependence: dependence('fuel'),
-    homeShare: homeUse('fuel'),
+    dependence: fact(0.3, 'share', 'guess', 'trucks, boats and tractors stop and naphtha crackers lose their feedstock, about a third of output in transport and industry; services keep most of theirs'),
+    homeShare: fact(0.35, 'share', 'guess', 'private cars, heating oil and LPG, near a third of oil use in IEA balances for Japan, Korea and Taiwan'),
     powerShare: fact(0.03, 'share', 'guess', 'little oil is burnt for power outside Japan\'s peaking plants'), plantFuels: ['oil'],
     basket: fact(0.3, 'weight', 'guess', 'petrol and heating fuel in household budgets, weighted up for how loudly a fuel price shock is felt'),
     boxShare: fact(0.27, 'share', 'guess', 'the box\'s refineries run about 22 of the world\'s 83 million barrels a day (China 15, Japan and Korea about 3 each, recalled)'),
@@ -69,8 +68,8 @@ export const GOOD_DEFS: readonly GoodDef[] = [
   },
   {
     key: 'gas', name: 'Gas', priceUnit: 'US$/t',
-    dependence: dependence('gas'),
-    homeShare: homeUse('gas'),
+    dependence: fact(0.24, 'share', 'guess', 'industrial heat and feedstock, and the exhaust abatement fabs may not run without; kitchens and boilers switch to electricity or oil where they can'),
+    homeShare: fact(0.25, 'share', 'guess', 'city gas for cooking and heating, a quarter to a third of gas outside power in Japan and Korea'),
     powerShare: fact(0.5, 'share', 'guess', 'Taiwan burns about 80% of its gas for power, Japan about 65%, Korea about 45% and China about 20% (IEA balances)'), plantFuels: ['gas'],
     basket: fact(0.15, 'weight', 'guess', 'household gas bills'),
     boxShare: fact(0.06, 'share', 'guess', 'China produces about 240 of the world\'s 4,100 bcm (IEA, recalled); Japan, Korea and Taiwan almost none'),
@@ -78,8 +77,8 @@ export const GOOD_DEFS: readonly GoodDef[] = [
   },
   {
     key: 'coal', name: 'Coal', priceUnit: 'US$/t',
-    dependence: dependence('coal'),
-    homeShare: homeUse('coal'),
+    dependence: fact(0.12, 'share', 'guess', 'blast furnaces and cement kilns stop; electric-arc steel and the rest of the economy do not'),
+    homeShare: fact(0.03, 'share', 'guess', 'a little household heating in north China and North Korea'),
     powerShare: fact(0.6, 'share', 'guess', 'China and Japan burn about 55 to 60% of their coal for power, Taiwan and Korea more (IEA balances)'), plantFuels: ['coal'],
     basket: fact(0, 'weight', 'guess', 'households feel coal through electricity, whose price is not modelled'),
     boxShare: fact(0.53, 'share', 'guess', 'China mines about 4.7 of the world\'s 8.8 Gt (IEA Coal 2024, recalled)'),
@@ -98,6 +97,13 @@ export const GOOD_DEFS: readonly GoodDef[] = [
 /** Per good: output's dependence on it, and its weight in the living-cost basket, as flat arrays for the daily laws. */
 export const DEPENDENCE = Float64Array.from(GOOD_DEFS, (d) => d.dependence.value);
 export const BASKET = Float64Array.from(GOOD_DEFS, (d) => d.basket.value);
+
+/**
+ * Share of output lost with `met` of a need met, for a good or the grid whose loss with none is
+ * `dependence`. The loss grows with the square of the shortfall: the first shortages fall on the
+ * users who can best do without, and the deep ones on those who cannot.
+ */
+export const shortageLoss = (dependence: number, met: number) => dependence * (1 - Math.max(0, Math.min(1, met))) ** 1.5;
 
 /**
  * Leading-edge logic chips (phone, PC and server processors, AI accelerators) are a part of the

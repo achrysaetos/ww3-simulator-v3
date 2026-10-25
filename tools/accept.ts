@@ -686,7 +686,7 @@ export const SCENARIOS: Record<string, Scenario> = {
           band('Taiwan\'s energy stocks match its reserves at the start: gas 8 to 16 days, coal 30 to 50, oil 90 to 160 (Taiwan MOEA: 11, 40, 146)', stock.gas > 8 && stock.gas < 16 && stock.coal > 30 && stock.coal < 50 && stock.oil > 90 && stock.oil < 160, `${stock.gas.toFixed(1)}, ${stock.coal.toFixed(1)}, ${stock.oil.toFixed(1)}`),
           twnLoss > 0.06 && twnLoss < 0.25
             ? band(`A year of blockade costs Taiwan 6 to 25% of its first-year output (${BLOOMBERG}: 12.2%)`, true, pct(twnLoss))
-            : notBuilt(`A year of blockade costs Taiwan 6 to 25% of its first-year output (${BLOOMBERG}: 12.2%)`, `${pct(twnLoss)}: lost exports cost a quarter of output from day 3; once gas (day 18) and coal (day 50) run out and, near day 200, crude, imports land 1 to 3% of each good, so even rationed by user (users.ts) gas still costs about 15% of the output made and fuel about 25%, with services served first; Bloomberg's figure does not model energy cut off`),
+            : notBuilt(`A year of blockade costs Taiwan 6 to 25% of its first-year output (${BLOOMBERG}: 12.2%)`, `${pct(twnLoss)}: lost exports cost a third of output from day 3; once gas (day 17) and coal (day 50) run out and, near day 200, crude, imports land 1 to 3% of each good, so the grid and each good cost near their whole dependence (goods.ts shortageLoss); Bloomberg's figure does not model energy cut off`),
           band(`A year of blockading Taiwan costs China 6 to 12% of its first-year output (${BLOOMBERG}: 8.9%, mostly from losing Taiwan's chips)`, chnLoss > 0.06 && chnLoss < 0.12, pct(chnLoss)),
         ],
       };

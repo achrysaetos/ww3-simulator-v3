@@ -95,7 +95,6 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   readAmmo(g, s, sc);
   expectTrade(g, s, P, report);
   sow(g, s, P, report);
-  rationPower(g, s, P, sc.goods.grid);
   captures(g, s, P, intents, report);
   finishBuilds(s, report);
   readinessDrift(g, s, P, report.supplied);
@@ -186,15 +185,6 @@ function sow(g: Geography, s: State, P: Params, report: DayReport) {
     if (g.regions[r].kind !== 'land' || s.holder[r] < 0) continue;
     const x = s.sown[r] + (report.price[r * GOODS + GOOD.food] >= dear ? step : -step);
     s.sown[r] = Math.max(0, Math.min(1, x));
-  }
-}
-
-/** A grid short of capacity moves from rolling blackouts toward rationing by output per kWh, over rationDays, and back once whole. */
-function rationPower(g: Geography, s: State, P: Params, grid: Float64Array) {
-  const step = 1 / P.rationDays;
-  for (let r = 0; r < g.regions.length; r++) {
-    const x = s.rationed[r] + (grid[r] < 0.995 ? step : -step);
-    s.rationed[r] = Math.max(0, Math.min(1, x));
   }
 }
 

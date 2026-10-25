@@ -4,13 +4,12 @@ import {
   type EquipKind, type Geography, type State,
 } from '../world';
 import { EQUIP_LIST, KIT } from '../kit';
-import { DEPENDENCE, EDGE_DEPENDENCE, MUNITION_DEFS } from '../goods';
+import { DEPENDENCE, EDGE_DEPENDENCE, MUNITION_DEFS, shortageLoss } from '../goods';
 import { LAW, LIMIT, packLimit, type Law, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { people, setting, willingToServe, workFactor, type GoodsDay } from './shared';
 import { carryBeliefs } from '../beliefs';
-import { CARRIER_OF, economyNeedShare, needShare, servedOutput } from '../users';
-import { condition, exportOutputLost, gridShares, powerLoss, isBuilt, regionShare, siteSize, sizeIn, slotOf, standing, worstIn } from '../sites';
+import { condition, gridShares, powerLoss, isBuilt, regionShare, siteSize, sizeIn, slotOf, standing, worstIn } from '../sites';
 
 /**
  * Production and use. Each region makes output from its capacity, as far as its people, protests,
@@ -58,11 +57,11 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
     // Workers on building sites are not at their usual jobs.
     const atWork = reg.working0 > 0 ? Math.min(1.2, Math.max(0, s.amount[cell(r, KIND.working)] - prev.builders[r]) / reg.working0) : 0;
     const strikes = workFactor(g, s, P, r);
-    const exportsLost = exportOutputLost(g, P, report, o), exportFactor = 1 - exportsLost;
+    const exportFactor = 1 - g.exportShare[o] * (1 - report.exportAccess[o]); // the value added in exports lost
     const occupied = reg.people0 > 0 && g.owners[o].depth === 'deep' ? 1 : 0.5; // a foreign holder runs it at half
     const cap = s.amount[cell(r, KIND.capacity)];
     const net = prev.network[r] >= 0 ? prev.network[r] : r;
-    const power = 1 - powerLoss(P, grid[net], exportsLost, s.rationed[net]);
+    const power = 1 - powerLoss(P, grid[net]);
 
     let limit = packLimit(LIMIT.capacity, r), worst = 1;
     if (atWork < worst) { worst = atWork; limit = packLimit(LIMIT.labour, r); }
@@ -78,8 +77,7 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
       if (power < worst) { worst = power; limit = report.gridWhy[r]; }
     }
     for (let k = 0; k < G; k++) {
-      const c = CARRIER_OF[k], met = prev.met[r * G + k];
-      const f = c ? servedOutput(c, met * needShare(c, exportsLost), met, exportsLost, goodRationed(g, prev, r, k)) : 1 - DEPENDENCE[k] * (1 - met);
+      const f = 1 - shortageLoss(DEPENDENCE[k], prev.met[r * G + k]);
       if (f >= supply) continue;
       supply = f;
       if (f < worst) { worst = f; limit = packLimit(LIMIT.input, cell(r, goodKind(k))); }
@@ -140,11 +138,9 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
       day.need[r * G + GOOD.food] += eat;
     }
     const newPlant = slotOf(g, r, 'power');
-    // The economy's fuel, gas and coal go to its users at work: those idled by lost exports draw none.
-    const working = cap * atWork * strikes * occupied;
+    // The economy's fuel, gas, coal and chips go to the output still sold: makers idled by lost exports draw none.
+    const economy = cap * atWork * strikes * occupied * exportFactor;
     for (let k = GOOD.fuel; k < G; k++) {
-      const c = CARRIER_OF[k];
-      const economy = c ? working * economyNeedShare(c, exportsLost) : prev.output[r];
       const use = gd.perDollar[o * G + k] * economy + gd.perPerson[o * G + k] * pp;
       if (use > 0) {
         day.useRx[r * G + k] = rx.begin(LAW.use, r, use, packLimit(LIMIT.capacity, r));
@@ -189,14 +185,6 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
     }
   }
 }
-
-/**
- * How far region r has moved from cutting every user of good k by the same share to rationing it by
- * user (users.ts servedOutput): from none at its 2024 price to whole once its price has doubled, the
- * same mark at which food goes on ration cards.
- */
-const goodRationed = (g: Geography, prev: DayReport, r: number, k: number) =>
-  Math.max(0, Math.min(1, prev.price[r * GOODS + k] / g.goods.price0[k] - 1));
 
 /** guess: readiness of forces arriving from outside the map, trained units that have just crossed an ocean. */
 const LIFT_READINESS = 0.8;

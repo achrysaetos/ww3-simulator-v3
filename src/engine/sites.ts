@@ -16,8 +16,7 @@ import type { RawSite } from './snapshot';
 import { BUILD, GOODS, SITE_BUILDS, buildCell, siteCell, type Fact, type Geography, type Site, type SiteBuildKind, type SiteKind, type State } from './world';
 import { BUILD_DEFS } from './build';
 import type { Params } from './rules';
-import type { DayReport } from './report';
-import { servedOutput } from './users';
+import { shortageLoss } from './goods';
 
 const fact = (value: number, unit: string, label: Fact['label'], source: string): Fact => ({ value, unit, label, source });
 
@@ -226,15 +225,7 @@ export function kmToPoint(g: Geography, r: number, lon: number, lat: number): nu
   return Math.hypot((a.lon - lon) * Math.cos((((a.lat + lat) / 2) * Math.PI) / 180), a.lat - lat) * 111;
 }
 
-/** Share of a region's output its holder loses with its exports: their value added, less what it sells at home instead. */
-export function exportOutputLost(g: Geography, P: Params, report: DayReport, o: number): number {
-  return g.exportShare[o] * (1 - report.exportAccess[o]) * (1 - P.exportRedirect);
-}
-
-/**
- * Share of output a grid at `supply` of its capacity costs, after rationing and standby generators.
- * Rolling blackouts cut every user by the capacity lost, whatever exporters no longer draw.
- */
-export function powerLoss(P: Params, supply: number, exportsLost: number, rationed: number): number {
-  return P.powerDependence * (1 - servedOutput('power', supply, supply, exportsLost, rationed));
+/** Share of output a grid at `supply` of its capacity costs, on the same curve as a good's shortage. */
+export function powerLoss(P: Params, supply: number): number {
+  return shortageLoss(P.powerDependence, supply);
 }
