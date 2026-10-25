@@ -4,9 +4,16 @@ import { EQUIP_LIST, KIT } from '../kit';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { moodPer, people, setting } from './shared';
+import { gridShares, nationShares } from '../sites';
 
 export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, report: DayReport, rx: Reactions) {
   const R = g.regions.length;
+  // Output needs electricity from the plants of its supply network (as yesterday drew it), and the
+  // oil share of the energy a nation produces passes through its refineries.
+  const grid = new Float64Array(R), gridWorst = new Int32Array(R);
+  gridShares(g, s, prev.network, grid, gridWorst);
+  const refined = new Float64Array(g.owners.length), refineryWorst = new Int32Array(g.owners.length);
+  nationShares(g, s, 'refinery', refined, refineryWorst);
   for (let r = 0; r < R; r++) {
     const reg = g.regions[r];
     const o = s.holder[r];
@@ -18,12 +25,15 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
     const exportFactor = 1 - g.exportShare[o] * (1 - report.exportAccess[o]);
     const occupied = reg.people0 > 0 && g.owners[o].depth === 'deep' ? 1 : 0.5; // a foreign holder runs it at half
     const cap = s.amount[cell(r, KIND.capacity)];
+    const net = prev.network[r] >= 0 ? prev.network[r] : r;
+    const power = 1 - P.powerDependence * (1 - grid[net]);
 
     let limit = packLimit(LIMIT.capacity, r), worst = 1;
     if (labour < worst) { worst = labour; limit = packLimit(LIMIT.labour, r); }
     if (exportFactor < worst) { worst = exportFactor; limit = packLimit(LIMIT.exports, o); }
     if (moodFactor < worst) { worst = moodFactor; limit = packLimit(LIMIT.mood, r); }
-    const rate = cap * labour * moodFactor * exportFactor * occupied;
+    if (power < worst && gridWorst[net] >= 0) { worst = power; limit = packLimit(LIMIT.site, gridWorst[net]); }
+    const rate = cap * labour * moodFactor * exportFactor * occupied * power;
     rx.begin(LAW.produce, r, rate, limit);
     rx.term(cell(r, KIND.energy), -g.energyPerDollar[o]);
     rx.term(cell(seatHolder(g, o), KIND.money), setting(s, o, SETTING.taxRate));
@@ -33,9 +43,12 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
       rx.begin(LAW.farm, r, farmRate, labour < 1 ? packLimit(LIMIT.labour, r) : packLimit(LIMIT.capacity, r));
       rx.term(cell(r, KIND.food), 1);
     }
-    const mineRate = g.mine[r] * Math.min(1, labour);
+    const refining = 1 - P.oilShare * (1 - refined[o]);
+    const mineRate = g.mine[r] * Math.min(1, labour) * refining;
     if (mineRate > 0) {
-      rx.begin(LAW.mine, r, mineRate, labour < 1 ? packLimit(LIMIT.labour, r) : packLimit(LIMIT.capacity, r));
+      const why = refining < Math.min(1, labour) && refineryWorst[o] >= 0 ? packLimit(LIMIT.site, refineryWorst[o])
+        : labour < 1 ? packLimit(LIMIT.labour, r) : packLimit(LIMIT.capacity, r);
+      rx.begin(LAW.mine, r, mineRate, why);
       rx.term(cell(r, KIND.energy), 1);
     }
     if (pp > 0) {

@@ -1,9 +1,10 @@
 import { type Params } from '../rules';
-import { COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, cell, equipCell, forceCell, type Geography, type State } from '../world';
+import { COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, cell, equipCell, forceCell, siteCell, type Geography, type State } from '../world';
 import { EQUIP_LIST, KIT } from '../kit';
 import type { Intent } from '../orders';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
+import { condition, effectivePorts, kmToPoint, nationShares, regionShare } from '../sites';
 import { atWar, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, forceTotal, friendly, linkBetween, strengthOf } from './shared';
 
 /**
@@ -18,7 +19,7 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
   const linkOf = (it: Intent) => (it.at < it.path.length - 1 ? linkBetween(g, it.path[it.at], it.path[it.at + 1]) : -1);
   for (const it of intents) {
     const l = it.status === 'moving' ? linkOf(it) : -1;
-    if (l >= 0 && Number.isFinite(throughput(g, P, l))) waiting.set(l, (waiting.get(l) ?? 0) + it.carry[FORCE.troops]);
+    if (l >= 0 && Number.isFinite(throughput(g, s, P, l))) waiting.set(l, (waiting.get(l) ?? 0) + it.carry[FORCE.troops]);
   }
   for (const it of intents) {
     if (it.status !== 'moving') continue;
@@ -52,7 +53,7 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
     it.progressKm += speed;
     // The column streams through the link at its share of what the link carries; the tail must be
     // through before the group counts as across.
-    const link = linkBetween(g, here, next), cap = link >= 0 ? throughput(g, P, link) : Infinity;
+    const link = linkBetween(g, here, next), cap = link >= 0 ? throughput(g, s, P, link) : Infinity;
     const troops = present(FORCE.troops);
     if (Number.isFinite(cap) && troops > 0) {
       it.queued += (cap * troops) / Math.max(troops, waiting.get(link) ?? troops);
@@ -71,7 +72,7 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
       const step = hopKm(g, a, b);
       if (it.progressKm < km + step || barred(b)) break;
       if (!flying && g.regions[a].kind !== g.regions[b].kind) break;
-      if (troops > throughput(g, P, linkBetween(g, a, b))) break; // a column bigger than a day's passage queues again
+      if (troops > throughput(g, s, P, linkBetween(g, a, b))) break; // a column bigger than a day's passage queues again
       km += step;
       reach++;
     }
@@ -211,17 +212,21 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
  */
 export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[], report: DayReport, rx: Reactions) {
   const O = g.owners.length;
+  const wrecking = new Map<number, number>();
   for (const it of intents) {
     if (it.verb !== 'strike' || it.status !== 'striking') continue;
-    const base = it.path[0], target = it.path[1], o = it.owner;
+    const base = it.path[0], target = it.path[1], o = it.owner, aim = it.site;
     const planes = Math.min(it.carry[FORCE.planes], s.amount[forceCell(g, base, o, FORCE.planes)]);
     if (planes <= 0) { it.status = 'impossible'; it.reason = 'no planes left at the base'; continue; }
-    if (distanceKm(g, base, target) > P.airRangeKm) { it.status = 'impossible'; it.reason = 'the target is out of range'; continue; }
+    const km = aim >= 0 ? kmToPoint(g, base, g.sites[aim].lon, g.sites[aim].lat) : distanceKm(g, base, target);
+    if (km > P.airRangeKm) { it.status = 'impossible'; it.reason = 'the target is out of range'; continue; }
     const holder = s.holder[target];
     const enemyLand = holder >= 0 && atWar(s, O, o, holder);
-    const enemies = enemyForcesAt(g, s, target, o);
+    const enemies = aim >= 0 ? 0 : enemyForcesAt(g, s, target, o);
+    if (aim >= 0 && !enemyLand) { it.status = 'impossible'; it.reason = 'its holder is no longer an enemy'; continue; }
     if (!enemyLand && enemies <= 0) { it.status = 'impossible'; it.reason = 'nothing hostile left there'; continue; }
-    const sortie = planes * g.quality[o] * s.readiness[base * O + o];
+    // A wing flies as many sorties as its region's air bases can launch.
+    const sortie = planes * g.quality[o] * s.readiness[base * O + o] * (1 - P.sortieBase * (1 - regionShare(g, s, base, 'airbase')));
     if (sortie <= 0) continue;
     let defence = 0, defender = -1, most = 0;
     const defendFrom = (r: number, w: number) => {
@@ -239,6 +244,12 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
     }
     const why = packLimit(LIMIT.order, it.id);
     const damage = P.strikePower * sortie * (sortie / (sortie + defence));
+    if (aim >= 0) {
+      const hit = siteStrike(g, s, P, aim, damage, why, wrecking, rx);
+      lossesToDefence(g, P, base, o, sortie, defence, defender, rx);
+      report.strikes.push({ from: base, to: target, site: aim, owner: o, damage, hit });
+      continue;
+    }
     const onForces = enemies <= 0 ? 0 : enemyLand ? P.strikeOnForces : 1;
     let hit = false;
     if (onForces > 0) {
@@ -273,13 +284,39 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
         rx.term(cell(target, KIND.mood), -P.strikeKill * wrecked * s.amount[cell(target, KIND.mood)]);
       }
     }
-    if (defence > 0) {
-      const loss = P.airDefence * Math.min(sortie, defence);
-      rx.begin(LAW.strike, base, loss, packLimit(LIMIT.enemy, defender));
-      rx.term(forceCell(g, base, o, FORCE.planes), -1);
-    }
-    report.strikes.push({ from: base, to: target, owner: o, damage, hit });
+    lossesToDefence(g, P, base, o, sortie, defence, defender, rx);
+    report.strikes.push({ from: base, to: target, site: -1, owner: o, damage, hit });
   }
+}
+
+/** Where the target is defended, the attacker loses a share of the smaller air force. */
+function lossesToDefence(g: Geography, P: Params, base: number, o: number, sortie: number, defence: number, defender: number, rx: Reactions) {
+  if (defence <= 0) return;
+  rx.begin(LAW.strike, base, P.airDefence * Math.min(sortie, defence), packLimit(LIMIT.enemy, defender));
+  rx.term(forceCell(g, base, o, FORCE.planes), -1);
+}
+
+/**
+ * A strike aimed at one site wrecks it in proportion to the damage that gets through, out of what
+ * today's earlier strikes on it left (`wrecking` counts those). At an air base it also catches planes
+ * of the base's holder on the ground, in the base's share of the region's airfields. Returns whether
+ * anything was left to hit.
+ */
+function siteStrike(g: Geography, s: State, P: Params, aim: number, damage: number, why: number, wrecking: Map<number, number>, rx: Reactions): boolean {
+  const site = g.sites[aim], left = condition(g, s, aim) - (wrecking.get(aim) ?? 0);
+  if (left <= 0) return false;
+  const wrecked = Math.min(left, damage / P.siteHardness);
+  wrecking.set(aim, (wrecking.get(aim) ?? 0) + wrecked);
+  rx.begin(LAW.strike, site.region, wrecked, why);
+  rx.term(siteCell(g, aim), -1);
+  const holder = s.holder[site.region];
+  if (site.kind === 'airbase' && holder >= 0) {
+    let fields = 0;
+    for (let i = g.siteStart[site.region]; i < g.siteStart[site.region + 1]; i++) if (g.sites[i].kind === 'airbase') fields += g.sites[i].size;
+    const planes = forceCell(g, site.region, holder, FORCE.planes);
+    if (s.amount[planes] > 0) rx.term(planes, -P.planesOnGround * (site.size / fields) * s.amount[planes]);
+  }
+  return true;
 }
 
 /** Where a beaten side retreats: the neighbouring region held by it or an ally with most of its own forces. */
@@ -352,9 +389,23 @@ export function captures(g: Geography, s: State, P: Params, intents: Intent[], r
   }
 }
 
-/** Readiness settles toward how well each force was supplied today. */
-export function readinessDrift(s: State, P: Params, supplied: Float64Array) {
-  for (let i = 0; i < s.readiness.length; i++) s.readiness[i] += (0.9 * supplied[i] - s.readiness[i]) / P.readinessTauDays;
+/**
+ * Readiness settles toward how well each force was supplied today. Ships settle lower as their
+ * nation's naval bases are wrecked, in the share of the group that is ships.
+ */
+export function readinessDrift(g: Geography, s: State, P: Params, supplied: Float64Array) {
+  const O = g.owners.length;
+  const bases = new Float64Array(O), unused = new Int32Array(O);
+  nationShares(g, s, 'navalbase', bases, unused);
+  for (let i = 0; i < s.readiness.length; i++) {
+    let target = 0.9 * supplied[i];
+    const o = i % O;
+    if (bases[o] < 1) {
+      const c = forceCell(g, Math.floor(i / O), o, 0), ships = s.amount[c + FORCE.ships];
+      if (ships > 0) target *= 1 - P.navalBaseNeed * (1 - bases[o]) * ships / (s.amount[c] + ships + s.amount[c + FORCE.planes]);
+    }
+    s.readiness[i] += (target - s.readiness[i]) / P.readinessTauDays;
+  }
 }
 
 /**
@@ -362,12 +413,12 @@ export function readinessDrift(s: State, P: Params, supplied: Float64Array) {
  * along the border. Between land and sea: the ports on the land side, and the beaches along the
  * coast for a landing. Between sea zones, ships are not held up.
  */
-export function throughput(g: Geography, P: Params, l: number): number {
+export function throughput(g: Geography, s: State, P: Params, l: number): number {
   const link = g.links[l];
   if (link.kind === 'land') return P.roadPerDay * link.roads + P.railPerDay * link.rails + P.offRoadPerKm * link.borderKm;
   if (link.kind === 'coast') {
     const land = g.regions[link.a].kind === 'sea' ? link.b : link.a;
-    return P.portPerDay * g.regions[land].ports + P.beachPerKm * link.borderKm;
+    return P.portPerDay * effectivePorts(g, s, land) + P.beachPerKm * link.borderKm;
   }
   return Infinity;
 }

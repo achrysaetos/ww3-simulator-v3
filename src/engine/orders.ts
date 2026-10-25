@@ -22,7 +22,8 @@ export type Act =
   | { readonly verb: 'take'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm }
   | { readonly verb: 'give'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm }
   | { readonly verb: 'blockade'; readonly from: number; readonly coast: number }
-  | { readonly verb: 'strike'; readonly from: number; readonly to: number }
+  /** A strike on a place, or with `site` on one site in it (`to` is then the site's region). */
+  | { readonly verb: 'strike'; readonly from: number; readonly to: number; readonly site?: number }
   | { readonly verb: 'hold'; readonly at: number }
   | { readonly verb: 'change'; readonly setting: number; readonly value: number }
   | { readonly verb: 'peace'; readonly with: number }
@@ -50,6 +51,8 @@ export interface Intent {
   queued: number;
   /** For a gift, the nation it is for; -1 otherwise. */
   readonly recipient: number;
+  /** For a strike aimed at one site, the site; -1 otherwise. */
+  readonly site: number;
   /** Troops, ships and planes this group carries; set from the order's share when it is issued. */
   readonly carry: number[];
   /** Armour, artillery and air defence moving with the troops: the order's share of the kit where it starts. */
@@ -206,7 +209,7 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       // Kit goes where its troops go: the same share of the place's equipment as of its troops.
       const kit = Array.from({ length: EQUIP_KINDS }, (_, e) => (carry[FORCE.troops] > 0 ? share * s.amount[equipCell(g, act.from, order.owner, e as EquipKind)] : 0));
       const intent: Intent = {
-        id: nextId(), owner: order.owner, verb: act.verb, origin: order.origin, path, at: 0, progressKm: 0, queued: 0, recipient: act.verb === 'give' ? recipient : -1,
+        id: nextId(), owner: order.owner, verb: act.verb, origin: order.origin, path, at: 0, progressKm: 0, queued: 0, recipient: act.verb === 'give' ? recipient : -1, site: -1,
         carry, kit,
         status: 'moving', reason: '', issuedDay: s.day,
       };
@@ -240,6 +243,9 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       const planes = s.amount[forceCell(g, act.from, order.owner, FORCE.planes)];
       if (planes <= 0) return { ok: false, reason: 'no air wing there' };
       const target = s.holder[act.to];
+      if (act.site !== undefined && (target === order.owner || (target >= 0 && s.stance[order.owner * O + target] === STANCE.ally))) {
+        return { ok: false, reason: target === order.owner ? 'it is your own' : `it belongs to ${g.owners[target].name}, an ally` };
+      }
       let note = '';
       if (target >= 0 && target !== order.owner && s.stance[order.owner * O + target] === STANCE.peace) {
         declareWar(s, O, order.owner, target);
@@ -252,7 +258,7 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
         }
       }
       const intent: Intent = {
-        id: nextId(), owner: order.owner, verb: 'strike', origin: order.origin, path: [act.from, act.to], at: 0, progressKm: 0, queued: 0, recipient: -1,
+        id: nextId(), owner: order.owner, verb: 'strike', origin: order.origin, path: [act.from, act.to], at: 0, progressKm: 0, queued: 0, recipient: -1, site: act.site ?? -1,
         carry: [0, 0, planes], kit: [0, 0, 0], status: 'striking', reason: '', issuedDay: s.day,
       };
       intents.push(intent);

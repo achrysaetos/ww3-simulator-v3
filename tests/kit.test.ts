@@ -1,17 +1,15 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
-import type { RawWorld } from '../src/engine/snapshot';
 import { EQUIP, FORCE, KIND, SETTING, SETTINGS, STANCE, cell, equipCell, forceCell, seatHolder, type EquipKind } from '../src/engine/world';
 import { EQUIP_LIST, KIT } from '../src/engine/kit';
 import { why } from '../src/engine/why';
 import { panelHtml } from '../src/ui/panel';
 import { distanceKm } from '../src/engine/laws/shared';
+import { raw, sites } from '../tools/data';
 
-const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 
 function world() {
-  const sim = createSim(raw, { habits: false });
+  const sim = createSim(raw, sites, { habits: false });
   const g = sim.world.geo, s = sim.world.state;
   // Each test places the kit and arms works it needs, so the real ones are cleared first.
   for (const r of g.regions) {

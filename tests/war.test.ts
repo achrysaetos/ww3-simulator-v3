@@ -1,12 +1,11 @@
-import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
 import { declareWar, findPath, findSafePath } from '../src/engine/orders';
-import type { RawWorld } from '../src/engine/snapshot';
 import { reservistsLeft } from '../src/engine/laws/convert';
 import { distanceKm } from '../src/engine/laws/shared';
 import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, equipCell, forceCell, gdp0, moodOf, seatHolder, peopleIn } from '../src/engine/world';
 import { EQUIP_LIST } from '../src/engine/kit';
+import { raw, sites } from '../tools/data';
 
 /** China's biggest air wing within range of a target: real bases, wherever the data puts them. */
 function airBase(sim: Sim, target: number): number {
@@ -15,10 +14,9 @@ function airBase(sim: Sim, target: number): number {
     .sort((a, b) => s.amount[forceCell(g, b.id, chn, FORCE.planes)] - s.amount[forceCell(g, a.id, chn, FORCE.planes)])[0].id;
 }
 
-const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 
 function china(): { sim: Sim; chn: number; twn: number; id: (name: string) => number } {
-  const sim = createSim(raw);
+  const sim = createSim(raw, sites);
   const g = sim.world.geo;
   const chn = g.owners.findIndex((o) => o.iso === 'CHN'), twn = g.owners.findIndex((o) => o.iso === 'TWN');
   sim.player = chn;
@@ -387,7 +385,7 @@ describe('politics', () => {
 
   it('holds an election on its real date, and a government the public has turned on loses it', () => {
     for (const [swing, kind] of [[0.1, 'held'], [-1, 'lost']] as const) {
-      const sim = createSim(raw, { params: { electionSwing: swing } });
+      const sim = createSim(raw, sites, { params: { electionSwing: swing } });
       const jpn = iso(sim, 'JPN');
       const events = sim.advance(201).flatMap((rep, day) => rep.politics.map((e) => ({ ...e, day })));
       expect(events).toEqual([{ owner: jpn, kind, day: 200 }]);
@@ -397,7 +395,7 @@ describe('politics', () => {
 
   it('brings down a government its people stay turned against; the new one offers peace, even for the player, but never accepts for them', () => {
     const run = (collapseMood: number) => {
-      const sim = createSim(raw, { params: { collapseMood, collapseDays: 10 } });
+      const sim = createSim(raw, sites, { params: { collapseMood, collapseDays: 10 } });
       const g = sim.world.geo, O = g.owners.length, s = sim.world.state;
       const chn = iso(sim, 'CHN'), twn = iso(sim, 'TWN');
       sim.player = twn;
@@ -415,7 +413,7 @@ describe('reservists and sanctions, by who started it', () => {
   const iso = (sim: Sim, code: string) => sim.world.geo.owners.findIndex((o) => o.iso === code);
 
   it('call up every reservist the nation can arm within callUpDays when money is no object, and no more', () => {
-    const sim = createSim(raw, { params: { reservistCostUsd: 1 } });
+    const sim = createSim(raw, sites, { params: { reservistCostUsd: 1 } });
     const g = sim.world.geo, s = sim.world.state, O = g.owners.length;
     const twn = iso(sim, 'TWN'), chn = iso(sim, 'CHN');
     sim.player = twn;
@@ -429,7 +427,7 @@ describe('reservists and sanctions, by who started it', () => {
   }, 30_000);
 
   it('do not sanction the victim when the partner is the one who attacked', () => {
-    const sim = createSim(raw);
+    const sim = createSim(raw, sites);
     const g = sim.world.geo, s = sim.world.state, O = g.owners.length;
     const twn = iso(sim, 'TWN'), chn = iso(sim, 'CHN'), usa = iso(sim, 'USA');
     sim.player = twn;
@@ -456,7 +454,7 @@ describe('supply', () => {
 describe('people in uniform', () => {
   it('come out of the working-age civilians of the regions they join in, so a call-up leaves the nation\'s people unchanged', () => {
     const count = (raise: boolean) => {
-      const sim = createSim(raw, { habits: false });
+      const sim = createSim(raw, sites, { habits: false });
       const g = sim.world.geo, s = sim.world.state, O = g.owners.length;
       const twn = g.owners.findIndex((o) => o.iso === 'TWN'), chn = g.owners.findIndex((o) => o.iso === 'CHN');
       declareWar(s, O, chn, twn);

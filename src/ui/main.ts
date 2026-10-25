@@ -8,6 +8,7 @@ import popgridUrl from '../../data-build/out/popgrid.json?url';
 import { createSim, type Sim } from '../engine/sim';
 import type { RawWorld } from '../engine/snapshot';
 import { FORCE, SETTING, STANCE, forceCell, type World } from '../engine/world';
+import { condition } from '../engine/sites';
 import { SIGHT, sight } from '../engine/knowledge';
 import type { DayReport } from '../engine/report';
 import type { Act, Arm, Issued } from '../engine/orders';
@@ -31,7 +32,7 @@ async function boot() {
   ]);
   const params = new URLSearchParams(location.search);
   const playAs = params.get('play') ?? 'CHN';
-  const sim = createSim(raw);
+  const sim = createSim(raw, sites);
   sim.player = sim.world.geo.owners.findIndex((o) => o.iso === playAs);
   new Game(sim, geo, raw, sites, pop);
 }
@@ -72,6 +73,8 @@ class Game {
   /** Force badges as last drawn: one per owner per screen cell, so a national view stays readable. */
   private groups: Group[] = [];
   private hover = -1;
+  /** The enemy site under an air wing being dragged, which letting go strikes. */
+  private hoverSite: Place | null = null;
   private seen: Uint8Array;
   private dirty = true;
   private offersSeen = new Uint8Array(0);
@@ -82,7 +85,7 @@ class Game {
   constructor(private readonly sim: Sim, geometry: Geometry, private readonly raw: RawWorld, private readonly sites: RawSites, pop: PopGrid) {
     const g = sim.world.geo;
     this.shapes = buildShapes(g, geometry);
-    this.places = buildPlaces(sites.sites);
+    this.places = buildPlaces(sites.sites, g);
     const bases = (kinds: Place['kind'][]) => this.places.filter((p) => kinds.includes(p.kind)).map((p) => ({ region: p.site.region, x: p.x, y: p.y }));
     this.anchors = { air: anchorsFor(g, this.shapes.centre, bases(['airbase'])), fleet: anchorsFor(g, this.shapes.centre, bases(['navalbase', 'port'])) };
     const harbours = new Map<number, [number, number]>();
@@ -196,6 +199,7 @@ class Game {
         this.dirty = true;
       } else {
         this.hover = this.regionAt(e.clientX, e.clientY);
+        this.hoverSite = d.from?.arm === 'air' ? this.strikableAt(e.clientX, e.clientY) : null;
       }
       d.x = e.clientX;
       d.y = e.clientY;
@@ -208,10 +212,13 @@ class Game {
       if (!d.moved) {
         this.pickAt(e.clientX, e.clientY);
       } else if (d.from) {
+        const site = d.from.arm === 'air' ? this.strikableAt(e.clientX, e.clientY) : null;
         const to = this.regionAt(e.clientX, e.clientY);
-        if (to >= 0 && d.from.regions.some((r) => r !== to)) this.dragOrder(d.from, to, e.clientX, e.clientY);
+        if (site) this.siteOrder(d.from, site, e.clientX, e.clientY);
+        else if (to >= 0 && d.from.regions.some((r) => r !== to)) this.dragOrder(d.from, to, e.clientX, e.clientY);
       }
       this.hover = -1;
+      this.hoverSite = null;
       this.dirty = true;
     });
     for (const b of document.querySelectorAll<HTMLButtonElement>('#bar button[data-speed]')) {
@@ -297,9 +304,22 @@ class Game {
     this.select(this.regionAt(px, py));
   }
 
+  /** An engine site under the pointer that the player could strike: one held by a nation that is not the player's or an ally's. */
+  private strikableAt(px: number, py: number): Place | null {
+    const place = this.placeAt(px, py);
+    if (!place || place.siteId < 0) return null;
+    const s = this.sim.world.state, p = this.sim.player, O = this.sim.world.geo.owners.length;
+    const holder = s.holder[place.site.region];
+    return holder >= 0 && holder !== p && s.stance[p * O + holder] !== STANCE.ally ? place : null;
+  }
+
   /** What letting go here would do, in the words the toast will use, shown beside the pointer while dragging. */
-  private verbFor(group: Group, to: number): string {
+  private verbFor(group: Group, to: number, site: Place | null): string {
     const w = this.sim.world, g = w.geo, p = this.sim.player, O = g.owners.length;
+    if (site) {
+      const holder = w.state.holder[site.site.region];
+      return `Strike ${site.site.name}${w.state.stance[p * O + holder] === STANCE.war ? '' : ' · means war'}`;
+    }
     if (to < 0 || group.regions.every((r) => r === to)) return '';
     const holder = w.state.holder[to];
     const stance = holder >= 0 ? w.state.stance[p * O + holder] : STANCE.peace;
@@ -345,6 +365,29 @@ class Game {
       { label: `Give these forces to ${g.owners[holder].name}`, run: () => this.send('give', from, to, group.arm) },
       { label: 'Cancel', run: () => undefined },
     ]);
+  }
+
+  /** An air wing dropped on an enemy site strikes that site; on a nation at peace the ring asks first. */
+  private siteOrder(group: Group, place: Place, px: number, py: number) {
+    const w = this.sim.world, g = w.geo, p = this.sim.player, O = g.owners.length;
+    const holder = w.state.holder[place.site.region];
+    const strike = () => this.strikeSite(group.regions, place);
+    if (w.state.stance[p * O + holder] === STANCE.war) return strike();
+    this.showRing(px, py, [
+      { label: `Strike ${place.site.name} (war with ${g.owners[holder].name})`, danger: true, run: strike },
+      { label: 'Cancel', run: () => undefined },
+    ]);
+  }
+
+  private strikeSite(from: readonly number[], place: Place) {
+    let sent = 0, reason = '', note = '';
+    for (const r of from) {
+      const res = this.will({ verb: 'strike', from: r, to: place.site.region, site: place.siteId });
+      if (res.ok) { sent++; note ||= res.note; } else reason ||= res.reason;
+    }
+    if (sent) this.toast(`Air wings striking ${place.site.name} every day${note ? `: ${note}` : ''}.`);
+    else this.toast(`Cannot strike ${place.site.name}: ${reason}.`);
+    this.dirty = true;
   }
 
   private enemiesAt(r: number): boolean {
@@ -613,13 +656,20 @@ class Game {
     this.shipsDrawn = drawShipping(ctx, this.shipping, rep.laneOpen, this.t, px, { x0, y0, x1, y1 }, lit);
     drawWar(ctx, this.sim, rep, this.seen, this.shapes.centre, this.shipping, px, this.t);
     drawIntents(ctx, this.sim, this.seen, this.shapes.centre, px, this.t);
-    drawPlaces(ctx, this.shown, px, pl);
+    drawPlaces(ctx, this.shown, px, (id) => condition(g, w.state, id), pl);
     drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, this.shown);
     drawBadges(ctx, w, this.sim.player, this.groups, px, selGroup);
     if (this.drag?.from && this.drag.moved) {
       const { x: fx, y: fy } = this.drag.from;
       const [hx, hy] = this.toWorld(this.drag.x, this.drag.y);
-      if (this.hover >= 0) {
+      const site = this.hoverSite;
+      if (site) {
+        ctx.strokeStyle = '#b23a26';
+        ctx.lineWidth = 2.5 * px;
+        ctx.beginPath();
+        ctx.arc(site.x, site.y, (site.radius + 5) * px, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (this.hover >= 0) {
         ctx.fillStyle = 'rgba(29,111,224,0.12)';
         ctx.fill(this.shapes.paths[this.hover]);
         ctx.strokeStyle = 'rgba(29,111,224,0.9)';
@@ -636,7 +686,7 @@ class Game {
       ctx.stroke();
       ctx.setLineDash([]);
       ctx.lineDashOffset = 0;
-      const verb = this.verbFor(this.drag.from, this.hover);
+      const verb = this.verbFor(this.drag.from, this.hover, site);
       if (verb) {
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
         ctx.font = '600 12px "Inter", system-ui, sans-serif';
@@ -729,7 +779,10 @@ class Game {
       regionId: byName,
       select: (name: string) => this.select(byName(name)),
       /** Places as last drawn, with their screen points. */
-      places: () => this.shown.map((p) => ({ name: p.site.name, kind: p.kind, region: g.regions[p.site.region].name, x: p.x * this.k + this.tx, y: p.y * this.k + this.ty })),
+      places: () => this.shown.map((p) => ({
+        name: p.site.name, kind: p.kind, region: g.regions[p.site.region].name, x: p.x * this.k + this.tx, y: p.y * this.k + this.ty,
+        siteId: p.siteId, condition: p.siteId >= 0 ? condition(g, this.sim.world.state, p.siteId) : null,
+      })),
       /** Merchant ships drawn on screen in the last frame: all of them, and by the nation holding each lane's end. */
       ships: () => {
         const byNation: Record<string, number> = {};

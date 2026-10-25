@@ -29,6 +29,7 @@ This directory is the maintained source for verifying what a player can do on th
 - [Clock](./clock.md) covers the speed buttons, the space key and pausing.
 - [Blockade](./blockade.md) covers dragging a fleet onto a foreign coast and the closing of its sea lanes.
 - [Air strikes](./strike.md) covers air wings striking forces or industry every day, and AI air support.
+- [Infrastructure](./strike-site.md) covers striking a port, power plant, refinery, air base or naval base by dragging onto its icon, what each supplies, damage on the map and repairs.
 - [Gifts of forces](./give.md) covers giving forces to a nation at peace through the ring, and AI aid to partners at war.
 - [Peace](./peace.md) covers offering and accepting peace on current lines from the panel, and AI offers.
 - [Trade](./trade.md) covers trade stopping in war or by choice from the panel, what it costs each side, and AI sanctions.

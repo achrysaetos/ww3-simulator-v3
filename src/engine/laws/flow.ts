@@ -4,6 +4,7 @@ import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { people } from './shared';
 import type { ArmySupply } from './supply';
+import { nationShares } from '../sites';
 
 // A region's share of the network's stocks counts the forces drawing on it, so supplies flow to the front.
 function foodScale(g: Geography, s: State, sup: ArmySupply, r: number, o: number) {
@@ -68,6 +69,9 @@ export function flowLaws(g: Geography, s: State, P: Params, sup: ArmySupply, rep
     laneOpenSum[o] += report.laneOpen[lane.id];
     laneCount[o]++;
   }
+  // Imported crude reaches the economy only as far as the nation's refineries can refine it.
+  const refined = new Float64Array(O), refineryWorst = new Int32Array(O);
+  nationShares(g, s, 'refinery', refined, refineryWorst);
   for (const lane of g.lanes) {
     if (lane.purpose !== 'import') continue;
     const o = s.holder[lane.to];
@@ -84,9 +88,11 @@ export function flowLaws(g: Geography, s: State, P: Params, sup: ArmySupply, rep
     for (const k of [KIND.food, KIND.energy] as const) {
       const perLane = laneOpenSum[o] > 0 ? wanted(k) / laneOpenSum[o] : 0;
       // Shippers and their insurers shun a contested lane, so what it can carry shrinks with how open it is.
-      const rate = open * Math.min(perLane, normal(k) * P.laneHeadroom * open);
+      const refining = k === KIND.energy ? 1 - P.oilShare * (1 - refined[o]) : 1;
+      const rate = open * Math.min(perLane, normal(k) * P.laneHeadroom * open) * refining;
       if (rate <= 0) continue;
-      const limit = open < 0.999 ? packLimit(LIMIT.lane, lane.id) : packLimit(LIMIT.stock, o);
+      const limit = refining < Math.min(open, 0.999) && refineryWorst[o] >= 0 ? packLimit(LIMIT.site, refineryWorst[o])
+        : open < 0.999 ? packLimit(LIMIT.lane, lane.id) : packLimit(LIMIT.stock, o);
       rx.begin(LAW.import, lane.to, rate, limit);
       rx.term(cell(lane.to, k), 1);
       report.imports[o * 2 + (k === KIND.food ? 0 : 1)] += rate;

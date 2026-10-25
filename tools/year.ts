@@ -3,22 +3,21 @@
 //
 //   npx tsx tools/year.ts [days] [--json out.json]
 
-import { readFileSync, writeFileSync } from 'node:fs';
+import { writeFileSync } from 'node:fs';
 import { createSim } from '../src/engine/sim';
-import type { RawWorld } from '../src/engine/snapshot';
 import { KIND, cell, moodOf, peopleIn } from '../src/engine/world';
 import { checkYear, type YearRun } from '../src/engine/harness';
+import { raw, sites } from './data';
 
 const days = Number(process.argv[2] ?? 365);
 const jsonOut = process.argv.includes('--json') ? process.argv[process.argv.indexOf('--json') + 1] : null;
-const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 
 const t0 = performance.now();
-const sim = createSim(raw);
+const sim = createSim(raw, sites);
 const run: YearRun = { sim, days, reports: [] };
 run.reports = sim.advance(days);
 const ms = performance.now() - t0;
-const again = createSim(raw);
+const again = createSim(raw, sites);
 again.advance(days);
 
 const result = checkYear(run);

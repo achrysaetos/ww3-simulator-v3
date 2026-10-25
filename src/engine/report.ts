@@ -4,6 +4,7 @@ import type { Intent, IntentStatus } from './orders';
 /** What the day produced, per region and per owner, for the map and the harness. */
 export interface DayReport {
   readonly output: Float64Array; // per region, US$ today
+  readonly outputLimit: Float64Array; // per region, the packed limit that bound its production today
   readonly foodMet: Float64Array; // per region, share of food need met today
   readonly energyMet: Float64Array; // per region, share of production's energy met today
   readonly laneOpen: Float64Array; // per lane, share of capacity not denied
@@ -14,8 +15,8 @@ export interface DayReport {
   readonly imports: Float64Array; // per owner x 2 (food, energy) today
   readonly captures: { region: number; from: number; to: number; order: number }[];
   readonly battles: { region: number; sides: number[]; losses: number }[];
-  /** Each strike today; `hit` is false when nothing it could damage was left. */
-  readonly strikes: { from: number; to: number; owner: number; damage: number; hit: boolean }[];
+  /** Each strike today; `site` is the site aimed at or -1, and `hit` is false when nothing it could damage was left. */
+  readonly strikes: { from: number; to: number; site: number; owner: number; damage: number; hit: boolean }[];
   /** Intents that stopped being live today: arrived, or ended with a reason. */
   readonly ended: EndedOrder[];
   readonly politics: PoliticalEvent[];
@@ -54,6 +55,7 @@ export function emptyReport(g: Geography): DayReport {
   const R = g.regions.length, O = g.owners.length;
   return {
     output: new Float64Array(R),
+    outputLimit: new Float64Array(R),
     foodMet: new Float64Array(R).fill(1),
     energyMet: new Float64Array(R).fill(1),
     laneOpen: new Float64Array(g.lanes.length).fill(1),

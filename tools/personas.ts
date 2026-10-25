@@ -6,14 +6,12 @@
 //
 // Every band is a guess anchored on a named historical case; the anchors are in each band's text.
 
-import { readFileSync } from 'node:fs';
 import { createSim, type Sim } from '../src/engine/sim';
-import type { RawWorld } from '../src/engine/snapshot';
 import type { DayReport } from '../src/engine/report';
 import type { Act } from '../src/engine/orders';
 import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, forceCell, moodOf, seatHolder, peopleIn } from '../src/engine/world';
+import { raw, sites } from './data';
 
-const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 
 /** A game under way, with the helpers a persona plays through. */
 export class Game {
@@ -23,7 +21,7 @@ export class Game {
   /** Day each region first changed hands, and to whom. */
   readonly taken = new Map<number, { day: number; to: number }>();
   constructor(player: string) {
-    this.sim = createSim(raw);
+    this.sim = createSim(raw, sites);
     this.sim.player = this.o(player);
   }
   get g() { return this.sim.world.geo; }

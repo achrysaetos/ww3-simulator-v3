@@ -21,7 +21,7 @@ import { emptyReport, snapshotReport, type DayReport } from './report';
 import { lanesOpen, navalDenial } from './laws/sea';
 import { convertLaws } from './laws/convert';
 import { changeLaws } from './laws/change';
-import { peopleLaws } from './laws/people';
+import { peopleLaws, repairLaws } from './laws/people';
 import { flowLaws } from './laws/flow';
 import { battleLaws, captures, moveLaws, readinessDrift, strikeLaws } from './laws/contest';
 import { politics } from './laws/politics';
@@ -64,6 +64,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   convertLaws(g, s, P, prev, report, rx);
   changeLaws(g, s, P, prev, rx);
   peopleLaws(g, s, P, prev, rx);
+  repairLaws(g, s, P, prev, rx);
   planSupply(g, s, P, sc.supply);
   flowLaws(g, s, P, sc.supply, report, rx);
   supplyLaws(g, sc.supply, rx);
@@ -76,7 +77,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   apply(g, s, sc, causes);
   readCompletion(sc, report);
   captures(g, s, P, intents, report);
-  readinessDrift(s, P, report.supplied);
+  readinessDrift(g, s, P, report.supplied);
   politics(g, s, P, report);
   for (const it of live) {
     if (isLive(it)) continue;
@@ -96,6 +97,7 @@ function readCompletion(sc: StepScratch, report: DayReport) {
     const met = rx.want[i] > 0 ? rx.rate[i] / rx.want[i] : 1;
     if (law === LAW.produce) {
       report.output[r] = rx.rate[i];
+      report.outputLimit[r] = rx.limit[i];
       report.energyMet[r] = Math.min(report.energyMet[r], met);
     } else if (law === LAW.homes) {
       report.energyMet[r] = Math.min(report.energyMet[r], met);
