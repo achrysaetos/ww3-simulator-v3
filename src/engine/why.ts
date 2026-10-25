@@ -12,6 +12,7 @@ import {
 import { BUILD_DEFS, aBuild, buildWord } from './build';
 import { POLLS } from './beliefs';
 import { GOOD_DEFS } from './goods';
+import { STATECRAFT, banAt, exportLoss, importCut } from './statecraft';
 import { DONE, condition, gridShares, regionShare, siteWord, worstIn } from './sites';
 import { WEATHER_TEXT, seaStateIn } from './season';
 import type { Intent } from './orders';
@@ -40,6 +41,14 @@ export function whyOutput(w: World, P: Params, causes: Causes, report: DayReport
     const next = explain(w, P, report, intents, lim, steps);
     return next < 0 ? steps : follow(w, P, causes, report, intents, steps, next);
   })();
+  // Works finished here are part of its capacity; name them, so a new factory is seen in the chain.
+  const s = w.state;
+  for (let b = 0; b < BUILDS; b++) {
+    const n = s.works[r * BUILDS + b], kind = BUILD_KINDS[b];
+    if (!(n > 0) || (kind !== 'factory' && kind !== 'arms')) continue;
+    const adds = kind === 'factory' ? `$${((n * BUILD_DEFS.factory.costUsd.value) / P.rebuildCostYears / 1e9).toFixed(2)}bn of output a year, ${(((n * BUILD_DEFS.factory.costUsd.value) / P.rebuildCostYears / 365 / Math.max(1, cap)) * 100).toFixed(1)}% of its capacity` : `$${((n * BUILD_DEFS.arms.size * 365) / 1e9).toFixed(2)}bn of equipment a year`;
+    chain.push({ text: `${n > 1 ? `${n} new ${buildWord(kind)}s` : `The new ${buildWord(kind)}`} opened here ${n > 1 ? 'add' : 'adds'} ${adds} (its cost over the capital-output ratio).`, region: r });
+  }
   // A damaged grid holds output back even where something else binds harder; say so.
   const grid = new Float64Array(g.regions.length), worst = new Int32Array(g.regions.length);
   gridShares(g, w.state, report.network, report.burnMet, grid, worst);
@@ -135,7 +144,9 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
     case LIMIT.exports: {
       const o = lim.index, lost = report.marketsLost[o];
       steps.push({ text: `${g.owners[o].name}'s exports are ${Math.round((1 - report.exportAccess[o]) * 100)}% cut.` });
-      if (lost > 0.005) steps.push({ text: `Nations at war with it or no longer trading with it used to buy ${Math.round(lost * 100)}% of them (sourced, UN Comtrade 2023).` });
+      const banned = exportLoss(g, s, o);
+      if (lost - banned > 0.005) steps.push({ text: `Nations at war with it or no longer trading with it used to buy ${Math.round((lost - banned) * 100)}% of them (sourced, UN Comtrade 2023).` });
+      if (banned > 0.001) steps.push({ text: `Goods it withholds from other nations, and boycotts of its own, take ${(banned * 100).toFixed(1)}% of them (guess; a boycott stops ${Math.round(STATECRAFT.boycottShare.value * 100)}% of what the boycotting nation bought).` });
       const lane = g.lanes.find((l) => l.purpose === 'import' && s.holder[l.to] === lim.index && report.laneOpen[l.id] < 0.99);
       if (lane) next = laneStep(w, P, lane.id, steps);
       break;
@@ -281,6 +292,12 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
     case LIMIT.stock:
       steps.push({ text: `${g.owners[lim.index].name} is buying abroad to cover what it does not make and to keep its stocks full.` });
       break;
+    case LIMIT.ban: {
+      const o = Math.floor(lim.index / GOODS), k = lim.index % GOODS, O = g.owners.length;
+      const by = g.owners.filter((a) => s.ban[banAt(O, a.id, o, k)]).map((a) => a.name);
+      steps.push({ text: `${by.join(' and ')} no longer ${by.length > 1 ? 'sell' : 'sells'} ${g.owners[o].name} ${GOOD_DEFS[k].name.toLowerCase()}, about ${Math.round(importCut(g, s, o, k) * 100)}% of what it bought abroad; it buys the rest elsewhere at the world price (guess: a seller's ${GOOD_DEFS[k].name.toLowerCase()} go to buyers as its exports go, or as its chips go, sourced).` });
+      break;
+    }
   }
   return next;
 }
