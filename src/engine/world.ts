@@ -183,6 +183,8 @@ export interface GoodsGeo {
   readonly worldStock: Float64Array;
   /** Per good: what the rest of the world can add to or hold back from its sales a day at once, and grow them by each year. */
   readonly worldSpare: Float64Array;
+  /** Per owner: its share of the world's leading-edge (sub-10 nm) logic chips, which no one else can make in its place. */
+  readonly edge: Float64Array;
   /** Per owner x munition: made per day in peacetime, counting only what serves in the region. */
   readonly munitionsMade: Float64Array;
   /** Per owner x munition: the stock at the snapshot, against which a reserve is kept. */
@@ -345,6 +347,8 @@ export interface State {
   readonly ammo: Float64Array;
   /** Per good: the box's net purchase from the rest of the world per day, as the rest of the world has come to expect it. */
   readonly worldTrade: Float64Array;
+  /** Per owner: days of its normal use of leading-edge chips it holds (laws/edge.ts). */
+  readonly edge: Float64Array;
   /** What each nation has seen of the others, and when (knowledge.ts). */
   readonly picture: Picture;
   /** Per region x BUILDS: the owner building there, paying from its treasury, or -1. */
@@ -446,6 +450,7 @@ export function cloneState(s: State): State {
     protesting: s.protesting.slice(),
     ammo: s.ammo.slice(),
     worldTrade: s.worldTrade.slice(),
+    edge: s.edge.slice(),
     picture: { day: s.picture.day.slice(), how: s.picture.how.slice(), who: s.picture.who.slice(), amount: s.picture.amount.slice(), site: s.picture.site.slice(), work: s.picture.work.slice(), stock: s.picture.stock.slice(), stockDay: s.picture.stockDay.slice(), watching: s.picture.watching.slice() },
     building: s.building.slice(),
     sown: s.sown.slice(),
@@ -485,6 +490,7 @@ export function fingerprint(s: State): string {
   mix(s.protesting);
   mix(s.ammo);
   mix(s.worldTrade);
+  mix(s.edge);
   mix(s.picture.day);
   mix(s.picture.who);
   mix(s.picture.amount);

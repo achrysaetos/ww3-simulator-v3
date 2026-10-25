@@ -155,6 +155,8 @@ export interface GoodsDay {
   readonly netStock: Float64Array;
   readonly netNeed: Float64Array;
   readonly exportDraw: Float64Array;
+  /** Per owner: share of its need of leading-edge chips met today (edge.ts). */
+  readonly edgeMet: Float64Array;
 }
 
 export function createGoodsDay(g: Geography): GoodsDay {
@@ -163,6 +165,7 @@ export function createGoodsDay(g: Geography): GoodsDay {
     need: new Float64Array(R * GOODS), made: new Float64Array(O * GOODS), trend: new Float64Array(O), grid: new Float64Array(R),
     useRx: new Int32Array(R * GOODS), burnRx: new Int32Array(R * GOODS), trade: [], fire: [], fireWant: new Float64Array(O * MUNITIONS),
     netStock: new Float64Array(R * GOODS), netNeed: new Float64Array(R * GOODS), exportDraw: new Float64Array(R * GOODS),
+    edgeMet: new Float64Array(O).fill(1),
   };
 }
 

@@ -89,7 +89,7 @@ export const GOOD_DEFS: readonly GoodDef[] = [
     dependence: fact(0.25, 'share', 'guess', 'electronics, cars and machinery, about a quarter of manufacturing; the 2021 chip shortage cut world car output about 10% on a much smaller shortfall'),
     homeShare: fact(0, 'share', 'guess', 'chips are counted where industry uses them'), powerShare: fact(0, 'share', 'guess', 'none'), plantFuels: [],
     basket: fact(0, 'weight', 'guess', 'none'),
-    boxShare: fact(0.73, 'share', 'guess', 'China, Taiwan, Korea and Japan hold about three quarters of the world\'s wafer capacity (Knometa Research and SEMI, recalled), Taiwan alone about 60% of foundry output and about 90% of the leading edge; the production in goods.json sums to US$465bn of WSTS\'s US$627bn of 2024 chip sales, 74%'),
+    boxShare: fact(0.74, 'share', 'sourced', 'recalled, not fetched: SIA/BCG \'Emerging Resilience\' 2024, world wafer capacity in 2022: China 24%, Korea 19%, Taiwan 18%, Japan 13%, the shares goods.json makes each nation\'s chip production from; Taiwan also makes about 60% of foundry output and 92% of the leading edge'),
     spare: fact(0.1, 'share', 'guess', 'fabs in the US, Europe, Israel and Singapore ran near 80% of capacity in 2024; a new fab takes two to three years'),
   },
 ];
@@ -97,6 +97,14 @@ export const GOOD_DEFS: readonly GoodDef[] = [
 /** Per good: output's dependence on it, and its weight in the living-cost basket, as flat arrays for the daily laws. */
 export const DEPENDENCE = Float64Array.from(GOOD_DEFS, (d) => d.dependence.value);
 export const BASKET = Float64Array.from(GOOD_DEFS, (d) => d.basket.value);
+
+/**
+ * Leading-edge logic chips (phone, PC and server processors, AI accelerators) are a part of the
+ * chips good that only their makers can supply: Taiwan makes 92% and Korea 8% (goods.json
+ * advancedShare, SIA/BCG). The products built around them stop without them however many other
+ * chips there are.
+ */
+export const EDGE_DEPENDENCE = fact(0.07, 'share', 'guess', 'share of output lost with no leading-edge chips at all: phones, computers, servers and network gear, and the services run on new ones; China\'s computer, communication and electronics manufacturing is about a tenth of its industrial revenue (NBS, recalled), less in value added');
 
 /**
  * Share of its snapshot stock of missiles and interceptors a nation holds back from daily fighting
@@ -126,7 +134,7 @@ export const MUNITION_DEFS: readonly MunitionDef[] = [
 // goods.json, as the data build writes it.
 
 interface RawFact { value: number; unit: string; label: string; source: string; low?: number; high?: number }
-interface RawFlows { production: RawFact; consumption: RawFact; imports: RawFact; exports: RawFact; stock: RawFact }
+interface RawFlows { production: RawFact; consumption: RawFact; imports: RawFact; exports: RawFact; stock: RawFact; advancedShare?: RawFact }
 export interface RawPlace {
   good: string; owner: string; role: 'refinery' | 'lngTerminal' | 'oilReserve' | 'fab';
   name: string; lon: number; lat: number; region: number; share: RawFact;
@@ -341,7 +349,7 @@ export function buildGoods(input: GoodsInput): GoodsBuilt {
   const armsAt = Int32Array.from(regions.filter((r) => (r.arms ?? 0) > 0).map((r) => r.id));
 
   return {
-    geo: { price0, stockDays, perDollar, perPerson, use0, net0, lane0, bill0, made, refine, burn, burnPerMW, perBpd, laneShare, world, worldStock, worldSpare, munitionsMade, munitionStock0: munitionStock, munitionCost: munitionCost(raw), armed, arms0, armsAt },
+    geo: { price0, stockDays, perDollar, perPerson, use0, net0, lane0, bill0, made, refine, burn, burnPerMW, perBpd, laneShare, world, worldStock, worldSpare, edge: Float64Array.from(owners, (o) => num(raw.nations[o.iso]?.chips?.advancedShare)), munitionsMade, munitionStock0: munitionStock, munitionCost: munitionCost(raw), armed, arms0, armsAt },
     munitionStock,
   };
 }
