@@ -6,10 +6,11 @@ import type { DayReport } from './report';
 import { navalDenial, worstZone } from './laws/sea';
 import type { Params } from './rules';
 import {
-  EQUIP_KINDS, EQUIP_NAMES, FORCE_KINDS, FORCE_NAMES, GOOD, GOODS, KIND, KINDS, KIND_NAMES, cell, equipBase, forceBase, goodKind, siteBase, siteCell, type World,
+  BUILDS, BUILD_KINDS, EQUIP_KINDS, EQUIP_NAMES, FORCE_KINDS, FORCE_NAMES, GOOD, GOODS, KIND, KINDS, KIND_NAMES, buildBase, cell, equipBase, forceBase, goodKind, siteBase, siteCell, type World,
 } from './world';
+import { BUILD_DEFS, aBuild, buildWord } from './build';
 import { GOOD_DEFS } from './goods';
-import { condition, gridShares, regionShare, siteWord, worstIn } from './sites';
+import { DONE, condition, gridShares, regionShare, siteWord, worstIn } from './sites';
 import type { Intent } from './orders';
 
 export interface WhyStep {
@@ -165,6 +166,16 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
     case LIMIT.trend:
       steps.push({ text: `This follows ${g.owners[lim.index]?.name ?? 'the nation'}'s real trend (sourced).` });
       break;
+    case LIMIT.build: {
+      const r = Math.floor(lim.index / BUILDS), kind = BUILD_KINDS[lim.index % BUILDS], def = BUILD_DEFS[kind], o = s.building[lim.index];
+      const who = o >= 0 ? g.owners[o].name : g.owners[s.holder[r]]?.name ?? 'Its holder';
+      const finished = s.amount[buildBase(g) + lim.index] >= DONE;
+      steps.push({
+        text: `${who} ${finished ? 'built' : 'is building'} ${aBuild(kind)} at ${g.regions[r].name}: about ${Math.round(def.days.value / 30.4)} months of work (${def.days.label}) for $${(def.costUsd.value / 1e9).toFixed(1)}bn (${def.costUsd.label}) from its treasury, with steel, cement, fuel and machinery from the region.`,
+        region: r,
+      });
+      break;
+    }
     case LIMIT.invest:
       steps.push({ text: `${g.owners[lim.index].name}'s people and firms invest ${Math.round(g.savings[lim.index] * 100)}% of what they make (sourced); new capacity costs about ${P.rebuildCostYears} years of the output it adds, and old capacity wears out.` });
       break;
@@ -283,7 +294,11 @@ function mainNetwork(w: World, report: DayReport, owner: number): number {
 
 export function describeCell(w: World, c: number): string {
   const g = w.geo;
-  const fb = forceBase(g), eb = equipBase(g), sb = siteBase(g);
+  const fb = forceBase(g), eb = equipBase(g), sb = siteBase(g), bb = buildBase(g);
+  if (c >= bb) {
+    const r = Math.floor((c - bb) / BUILDS), kind = BUILD_KINDS[(c - bb) % BUILDS];
+    return `the work on the ${buildWord(kind)} at ${g.regions[r].name}`;
+  }
   if (c >= sb) {
     const site = g.sites[c - sb];
     return `the condition of ${site.name}`;

@@ -8,7 +8,7 @@
 //   laws/supply    forces eat and burn fuel where they are supplied from
 //   laws/contest   battles on land and at sea, captures   (Lanchester, linear)
 //   laws/change    people, mood                           (growth and relaxation)
-//   laws/build     investment, wear, rebuilding
+//   laws/build     investment, wear, rebuilding, construction
 //   laws/sea       sea control and which lanes are open
 //   laws/politics  elections and governments falling
 //
@@ -23,7 +23,7 @@ import { lanesOpen, navalDenial } from './laws/sea';
 import { convertLaws } from './laws/convert';
 import { changeLaws } from './laws/change';
 import { peopleLaws, repairLaws } from './laws/people';
-import { investLaws } from './laws/build';
+import { constructionLaws, finishBuilds, investLaws } from './laws/build';
 import { flowLaws } from './laws/flow';
 import { battleLaws, captures, moveLaws, readinessDrift, strikeLaws } from './laws/contest';
 import { politics } from './laws/politics';
@@ -70,7 +70,8 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   convertLaws(g, s, P, prev, report, rx, sc.goods);
   changeLaws(g, s, P, prev, rx);
   peopleLaws(g, s, P, prev, rx);
-  investLaws(g, s, P, prev, rx);
+  investLaws(g, s, P, prev, report, rx, sc.goods);
+  constructionLaws(g, s, P, prev, report, rx, sc.goods);
   repairLaws(g, s, P, prev, rx);
   planSupply(g, s, P, sc.supply);
   flowLaws(g, s, P, sc.supply, sc.goods, report, rx);
@@ -86,6 +87,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   readAmmo(g, s, sc);
   expectTrade(g, s, P, report);
   captures(g, s, P, intents, report);
+  finishBuilds(s, report);
   readinessDrift(g, s, P, report.supplied);
   politics(g, s, P, report);
   for (const it of live) {

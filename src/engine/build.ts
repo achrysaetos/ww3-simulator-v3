@@ -69,6 +69,12 @@ export const BUILD_DEFS: Record<BuildKind, BuildDef> = {
   },
 };
 
+/** A kind of building as a word inside a sentence: lower case, except an acronym such as LNG. */
+export const buildWord = (kind: BuildKind) => (/^[A-Z]{2}/.test(BUILD_DEFS[kind].label) ? BUILD_DEFS[kind].label : BUILD_DEFS[kind].label.toLowerCase());
+
+/** The same with its article: 'a power plant', 'an LNG terminal', 'new arms works'. */
+export const aBuild = (kind: BuildKind) => (kind === 'arms' ? 'new arms works' : `${/^(?:[aeiou]|LNG)/i.test(buildWord(kind)) ? 'an' : 'a'} ${buildWord(kind)}`);
+
 /** What a dollar of building takes besides money: steel and cement (as the coal that makes them), fuel, machinery, and hands. */
 export const CONSTRUCTION = {
   coal: fact(1.9e-4, 'tonnes of coal per US$', 'guess', 'about 0.2 t of steel and 0.4 t of cement per US$1,000 of construction (China makes about 1bn t of steel and 2bn t of cement a year for about US$5tn of building), at 0.7 t of coking coal per tonne of steel and 0.12 t per tonne of cement'),

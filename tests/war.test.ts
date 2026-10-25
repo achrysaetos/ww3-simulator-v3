@@ -297,10 +297,11 @@ describe('the treasury', () => {
     calm.sim.advance(10);
     struck.sim.advance(10);
     const lostRevenue = 10 * 0.5 * g.regions[taipei].output0 * g.revenueShare[struck.twn];
-    // Lost taxes plus the public share of rebuilding: about 0.4% of the gap a day at three years of output.
+    // Lost taxes, a little more for the workers away rebuilding, plus the public share of rebuilding as
+    // fast as a fifth of Taipei's workers can at three years of output: about 1.2 + 1.3.
     const ratio = (money(calm.sim, calm.twn) - money(struck.sim, struck.twn)) / lostRevenue;
-    expect(ratio).toBeGreaterThan(4);
-    expect(ratio).toBeLessThan(7);
+    expect(ratio).toBeGreaterThan(2);
+    expect(ratio).toBeLessThan(3.5);
   });
 
   it('keeps no books for a nation modelled only in part', () => {

@@ -157,6 +157,10 @@ export interface GoodsGeo {
   readonly refine: Float64Array;
   /** Per region x good: what its power plants burn when whole. */
   readonly burn: Float64Array;
+  /** Per region x good: what a plant there burns per MW, as its region's plants of that fuel do, or else its nation's. */
+  readonly burnPerMW: Float64Array;
+  /** Per owner: barrels of crude its refineries run per barrel a day of their capacity. */
+  readonly perBpd: Float64Array;
   /** Per lane x good: share of its destination nation's trade in the good that crosses it. */
   readonly laneShare: Float64Array;
   /** The owner whose seat is the world market (the rest of the world), or -1. */

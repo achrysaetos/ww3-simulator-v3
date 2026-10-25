@@ -1,10 +1,10 @@
 import { type Params } from '../rules';
-import { COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, MUNITION, cell, equipCell, forceCell, siteCell, type Geography, type State } from '../world';
+import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, MUNITION, buildCell, cell, equipCell, forceCell, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
 import { EQUIP_LIST, KIT } from '../kit';
 import type { Intent } from '../orders';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
-import { condition, effectivePorts, kmToPoint, nationShares, regionShare, siteSize, sizeIn } from '../sites';
+import { condition, effectivePorts, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
 import { ammoOf, atWar, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, forceTotal, friendly, linkBetween, strengthOf, type GoodsDay } from './shared';
 
 /**
@@ -322,12 +322,15 @@ function lossesToDefence(g: Geography, P: Params, base: number, o: number, sorti
  * anything was left to hit. A base another nation runs (a US base in Japan) holds that nation's planes.
  */
 function siteStrike(g: Geography, s: State, P: Params, aim: number, damage: number, why: number, wrecking: Map<number, number>, rx: Reactions): boolean {
-  const site = g.sites[aim], left = condition(g, s, aim) - (wrecking.get(aim) ?? 0);
+  // A site still being built loses work done instead of condition.
+  const site = g.sites[aim], building = !isBuilt(g, s, site);
+  const left = (building ? progress(g, s, site) : condition(g, s, aim)) - (wrecking.get(aim) ?? 0);
   if (left <= 0) return false;
   const wrecked = Math.min(left, damage / P.siteHardness);
   wrecking.set(aim, (wrecking.get(aim) ?? 0) + wrecked);
   rx.begin(LAW.strike, site.region, wrecked, why);
-  rx.term(siteCell(g, aim), -1);
+  rx.term(building ? buildCell(g, site.region, BUILD[site.kind as SiteBuildKind]) : siteCell(g, aim), -1);
+  if (building) return true;
   const owner = site.operator >= 0 ? site.operator : s.holder[site.region];
   if (site.kind === 'airbase' && owner >= 0) {
     const planes = forceCell(g, site.region, owner, FORCE.planes);

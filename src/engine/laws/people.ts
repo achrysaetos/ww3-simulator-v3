@@ -1,6 +1,6 @@
 import { type Params } from '../rules';
 import { COHORTS, FORCE, KIND, cell, forceCell, seatHolder, siteCell, type Geography, type State } from '../world';
-import { SITE_KINDS, condition, siteSize } from '../sites';
+import { SITE_KINDS, condition, siteSize, standing } from '../sites';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { atWar, forceTotal, isOccupied, moodPer, people } from './shared';
@@ -65,8 +65,8 @@ export function peopleLaws(g: Geography, s: State, P: Params, prev: DayReport, r
  */
 export function repairLaws(g: Geography, s: State, P: Params, prev: DayReport, rx: Reactions) {
   const struck = new Set(prev.strikes.map((x) => x.site));
-  for (const site of g.sites) {
-    const o = s.holder[site.region], gap = 1 - condition(g, s, site.id);
+  for (const id of standing(g, s, 'all')) {
+    const site = g.sites[id], o = s.holder[site.region], gap = 1 - condition(g, s, id);
     if (gap <= 0 || o < 0 || o !== g.homeOwner[site.region] || g.owners[o].depth !== 'deep' || struck.has(site.id)) continue;
     rx.begin(LAW.repair, site.region, Math.min(gap, P.repairPerDay), packLimit(LIMIT.crews, o));
     rx.term(siteCell(g, site.id), 1);

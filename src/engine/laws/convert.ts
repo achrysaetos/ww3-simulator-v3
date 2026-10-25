@@ -8,7 +8,7 @@ import { DEPENDENCE, MUNITION_DEFS } from '../goods';
 import { LAW, LIMIT, packLimit, type Law, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { moodPer, people, setting, type GoodsDay } from './shared';
-import { condition, gridShares, regionShare, worstIn } from '../sites';
+import { condition, gridShares, isBuilt, regionShare, siteSize, sizeIn, slotOf, standing, worstIn } from '../sites';
 
 /**
  * Production and use. Each region makes output from its capacity, as far as its people, mood,
@@ -21,8 +21,11 @@ import { condition, gridShares, regionShare, worstIn } from '../sites';
 export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, report: DayReport, rx: Reactions, day: GoodsDay) {
   const R = g.regions.length, O = g.owners.length, G = GOODS, gd = g.goods;
   // Output needs electricity from the plants of its supply network, as yesterday drew and fuelled them.
-  const grid = day.grid, gridWorst = new Int32Array(R);
-  gridShares(g, s, prev.network, prev.burnMet, grid, gridWorst);
+  // Plants built since the snapshot share its demand with the rest, so each burns less.
+  const grid = day.grid, gridWorst = new Int32Array(R), load = new Float64Array(R);
+  gridShares(g, s, prev.network, prev.burnMet, grid, gridWorst, load);
+  // Refineries built since the snapshot share the nation's refining with the rest in the same way.
+  const refineries = refineLoad(g, s);
   // A nation's trend output against the snapshot's: its capacity as it would stand undamaged (what
   // investment has built, counting what strikes wrecked) times the working-age people it still holds.
   // Its spending, wells, mines, refineries and plants keep pace with it.
@@ -49,6 +52,8 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
     if (reg.kind !== 'land' || o < 0 || g.owners[o].depth !== 'deep' && reg.people0 === 0) continue;
     const pp = people(s, r);
     const labour = reg.working0 > 0 ? Math.min(1.2, s.amount[cell(r, KIND.working)] / reg.working0) : 0;
+    // Workers on building sites are not at their usual jobs.
+    const atWork = reg.working0 > 0 ? Math.min(1.2, Math.max(0, s.amount[cell(r, KIND.working)] - prev.builders[r]) / reg.working0) : 0;
     const mood = moodPer(s, r);
     const moodFactor = Math.max(0.2, Math.min(1.1, 1 - P.moodWork * (P.moodBase - mood) / P.moodBase));
     const exportFactor = 1 - g.exportShare[o] * (1 - report.exportAccess[o]);
@@ -58,7 +63,7 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
     const power = 1 - P.powerDependence * (1 - grid[net]);
 
     let limit = packLimit(LIMIT.capacity, r), worst = 1;
-    if (labour < worst) { worst = labour; limit = packLimit(LIMIT.labour, r); }
+    if (atWork < worst) { worst = atWork; limit = packLimit(LIMIT.labour, r); }
     if (exportFactor < worst) { worst = exportFactor; limit = packLimit(LIMIT.exports, o); }
     if (moodFactor < worst) { worst = moodFactor; limit = packLimit(LIMIT.mood, r); }
     // The scarcest supply binds: the grid, or a good that industry ran short of yesterday.
@@ -76,7 +81,7 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
       supply = f;
       if (f < worst) { worst = f; limit = packLimit(LIMIT.input, cell(r, goodKind(k))); }
     }
-    const rate = cap * labour * moodFactor * exportFactor * occupied * supply;
+    const rate = cap * atWork * moodFactor * exportFactor * occupied * supply;
     rx.begin(LAW.produce, r, rate, limit);
     rx.term(cell(seatHolder(g, o), KIND.money), setting(s, o, SETTING.taxRate));
     armsLive[o] += s.amount[cell(r, KIND.arms)] * power;
@@ -100,8 +105,13 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
       }
     }
     make(rx, day, r, o, LAW.fab, GOOD.chips, gd.made[r * G + GOOD.chips] * trend * hands * occupied * power, power < 0.999 && gridWorst[net] >= 0 ? packLimit(LIMIT.site, gridWorst[net]) : why);
-    if (gd.refine[r] > 0) {
-      const whole = regionShare(g, s, r, 'refinery'), runs = gd.refine[r] * fuelUse[nation] * whole;
+    const newRefinery = slotOf(g, r, 'refinery');
+    if (gd.refine[r] > 0 || (newRefinery >= 0 && isBuilt(g, s, g.sites[newRefinery]))) {
+      const sized = sizeIn(g, s, r, 'refinery');
+      // Refineries run their share of the nation's crude by barrels a day standing; where no source
+      // sizes a nation's refineries, they run its crude by people.
+      const whole = regionShare(g, s, r, 'refinery');
+      const runs = fuelUse[nation] * (sized > 0 ? gd.perBpd[nation] * sized * whole * refineries[nation] : gd.refine[r]);
       if (runs > 0) {
         rx.begin(LAW.refine, r, runs, whole < 0.999 ? packLimit(LIMIT.site, worstIn(g, s, r, 'refinery')) : packLimit(LIMIT.capacity, r));
         rx.term(cell(r, KIND.crude), -1);
@@ -120,6 +130,7 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
       rx.term(cell(r, KIND.food), -1);
       day.need[r * G + GOOD.food] += eat;
     }
+    const newPlant = slotOf(g, r, 'power');
     for (let k = GOOD.fuel; k < G; k++) {
       const use = gd.perDollar[o * G + k] * prev.output[r] + gd.perPerson[o * G + k] * pp;
       if (use > 0) {
@@ -127,7 +138,8 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
         rx.term(cell(r, goodKind(k)), -1);
         day.need[r * G + k] += use;
       }
-      const burn = gd.burn[r * G + k] > 0 ? gd.burn[r * G + k] * trend * plantsWhole(g, s, r, k) : 0;
+      const burn = gd.burn[r * G + k] > 0 || (newPlant >= 0 && g.sites[newPlant].good === k && isBuilt(g, s, g.sites[newPlant]))
+        ? gd.burnPerMW[r * G + k] * plantsStanding(g, s, r, k) * trend * load[net] : 0;
       if (burn > 0) {
         day.burnRx[r * G + k] = rx.begin(LAW.burn, r, burn, packLimit(LIMIT.capacity, r));
         rx.term(cell(r, goodKind(k)), -1);
@@ -189,16 +201,34 @@ function lift(g: Geography, s: State, o: number, rx: Reactions) {
   s.readiness[i] = (s.readiness[i] * here + LIFT_READINESS * rate) / (here + rate);
 }
 
-/** Share of a region's plants burning a good that stand whole, by size. */
-function plantsWhole(g: Geography, s: State, r: number, k: number): number {
-  let whole = 0, now = 0;
+/** MW of a region's plants burning a good that stand, by their condition, a plant built there among them. */
+function plantsStanding(g: Geography, s: State, r: number, k: number): number {
+  let mw = 0;
   for (let i = g.siteStart[r]; i < g.siteStart[r + 1]; i++) {
     const site = g.sites[i];
-    if (site.kind !== 'power' || site.good !== k) continue;
-    whole += site.size;
-    now += site.size * condition(g, s, i);
+    if (site.kind === 'power' && site.good === k) mw += site.size * condition(g, s, i);
   }
-  return whole > 0 ? now / whole : 1;
+  const b = slotOf(g, r, 'power');
+  if (b >= 0 && g.sites[b].good === k) mw += siteSize(g, s, g.sites[b]) * condition(g, s, b);
+  return mw;
+}
+
+/**
+ * Per nation: the share of its refineries' capacity each runs at, below 1 where refineries built
+ * since the snapshot add to what its snapshot refineries could already refine. A refinery counts for
+ * the nation whose people live where it stands.
+ */
+function refineLoad(g: Geography, s: State): Float64Array {
+  const O = g.owners.length, base = new Float64Array(O), now = new Float64Array(O);
+  for (const id of standing(g, s, 'refinery')) {
+    const site = g.sites[id];
+    const n = g.homeOwner[site.region] >= 0 ? g.homeOwner[site.region] : s.holder[site.region];
+    if (n < 0) continue;
+    base[n] += site.size;
+    now[n] += siteSize(g, s, site) * condition(g, s, site.id);
+  }
+  for (let o = 0; o < O; o++) now[o] = now[o] > base[o] && base[o] > 0 ? base[o] / now[o] : 1;
+  return now;
 }
 
 /**

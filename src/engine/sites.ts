@@ -81,45 +81,75 @@ export const slotOf = (g: Geography, r: number, kind: SiteBuildKind) => g.slots[
 /** Size lost to damage, the measure of which site matters most when several are hit. */
 const lost = (g: Geography, s: State, site: Site) => siteSize(g, s, site) * (1 - condition(g, s, site.id));
 
-/** Calls `f` with each site of a kind in region r, real ones first, then the one a nation can build there. */
-function eachIn(g: Geography, r: number, kind: SiteKind, f: (site: Site) => void) {
-  for (let i = g.siteStart[r]; i < g.siteStart[r + 1]; i++) if (g.sites[i].kind === kind) f(g.sites[i]);
-  const b = kind === 'navalbase' ? -1 : g.slots[r * SITE_BUILDS + BUILD[kind]];
-  if (b >= 0) f(g.sites[b]);
+interface KindIndex {
+  /** The real sites of the kind. */
+  readonly real: Int32Array;
+  /** The buildable sites of the kind and, beside each, its construction cell. */
+  readonly slots: Int32Array;
+  readonly cells: Int32Array;
 }
+const kindIndex = new WeakMap<Geography, Map<SiteKind | 'all', KindIndex>>();
+
+function indexOf(g: Geography, kind: SiteKind | 'all'): KindIndex {
+  let byKind = kindIndex.get(g);
+  if (!byKind) kindIndex.set(g, (byKind = new Map()));
+  let ix = byKind.get(kind);
+  if (!ix) {
+    const of = (x: Site) => kind === 'all' || x.kind === kind;
+    const n = g.siteStart[g.regions.length], slots = g.sites.slice(n).filter(of);
+    ix = {
+      real: Int32Array.from(g.sites.slice(0, n).filter(of).map((x) => x.id)),
+      slots: Int32Array.from(slots.map((x) => x.id)),
+      cells: Int32Array.from(slots.map((x) => buildCell(g, x.region, BUILD[x.kind as SiteBuildKind]))),
+    };
+    byKind.set(kind, ix);
+  }
+  return ix;
+}
+
+/** Ids of the sites that stand, of one kind or of every kind: the real ones, then those built since. */
+export function standing(g: Geography, s: State, kind: SiteKind | 'all'): Iterable<number> {
+  const { real, slots, cells } = indexOf(g, kind);
+  let built: number[] | null = null;
+  for (let i = 0; i < slots.length; i++) if (s.amount[cells[i]] >= DONE) (built ??= []).push(slots[i]);
+  return built ? [...real, ...built] : real;
+}
+
+/** The buildable site of a kind in region r as a site id, or -1 (none for naval bases). */
+const slotIn = (g: Geography, r: number, kind: SiteKind) => (kind === 'navalbase' ? -1 : g.slots[r * SITE_BUILDS + BUILD[kind]]);
 
 /** The share of region r's capacity of a kind its sites still give: 1 where it has none of that kind. */
 export function regionShare(g: Geography, s: State, r: number, kind: SiteKind): number {
   let whole = 0, now = 0;
-  eachIn(g, r, kind, (site) => {
-    const size = siteSize(g, s, site);
-    whole += size;
-    now += size * condition(g, s, site.id);
-  });
+  for (let i = g.siteStart[r]; i < g.siteStart[r + 1]; i++) {
+    const site = g.sites[i];
+    if (site.kind !== kind) continue;
+    whole += site.size;
+    now += site.size * condition(g, s, i);
+  }
+  const b = slotIn(g, r, kind), size = b >= 0 ? siteSize(g, s, g.sites[b]) : 0;
+  if (size > 0) { whole += size; now += size * condition(g, s, b); }
   return whole > 0 ? now / whole : 1;
 }
 
 /** The size of all standing sites of a kind in region r, damaged or not. */
 export function sizeIn(g: Geography, s: State, r: number, kind: SiteKind): number {
   let size = 0;
-  eachIn(g, r, kind, (site) => { size += siteSize(g, s, site); });
-  return size;
-}
-
-/** Whether region r has a standing site of a kind, damaged or not. */
-export function hasSite(g: Geography, s: State, r: number, kind: SiteKind): boolean {
-  let any = false;
-  eachIn(g, r, kind, (site) => { if (isBuilt(g, s, site)) any = true; });
-  return any;
+  for (let i = g.siteStart[r]; i < g.siteStart[r + 1]; i++) if (g.sites[i].kind === kind) size += g.sites[i].size;
+  const b = slotIn(g, r, kind);
+  return b >= 0 ? size + siteSize(g, s, g.sites[b]) : size;
 }
 
 /** The site of a kind in region r that has lost the most, or -1. */
 export function worstIn(g: Geography, s: State, r: number, kind: SiteKind): number {
   let best = -1, most = 0;
-  eachIn(g, r, kind, (site) => {
-    const l = lost(g, s, site);
-    if (l > most) { most = l; best = site.id; }
-  });
+  const b = slotIn(g, r, kind);
+  for (let i = g.siteStart[r]; i < g.siteStart[r + 1]; i++) {
+    if (g.sites[i].kind !== kind) continue;
+    const l = lost(g, s, g.sites[i]);
+    if (l > most) { most = l; best = i; }
+  }
+  if (b >= 0 && lost(g, s, g.sites[b]) > most) best = b;
   return best;
 }
 
@@ -147,10 +177,8 @@ export function gridShares(g: Geography, s: State, network: Int32Array, burnMet:
   share.fill(0);
   worst.fill(-1);
   load?.fill(0);
-  for (const site of g.sites) {
-    if (site.kind !== 'power') continue;
-    const size = siteSize(g, s, site);
-    if (size <= 0) continue;
+  for (const id of standing(g, s, 'power')) {
+    const site = g.sites[id], size = siteSize(g, s, site);
     const net = network[site.region] >= 0 ? network[site.region] : site.region;
     const working = plantShare(g, s, burnMet, site);
     whole[net] += site.size;
@@ -176,10 +204,8 @@ export function nationShares(g: Geography, s: State, kind: SiteKind, share: Floa
   const home = new Float64Array(O), most = new Float64Array(O);
   share.fill(0);
   worst.fill(-1);
-  for (const site of g.sites) {
-    if (site.kind !== kind) continue;
-    const size = siteSize(g, s, site);
-    if (size <= 0) continue;
+  for (const id of standing(g, s, kind)) {
+    const site = g.sites[id], size = siteSize(g, s, site);
     const h = g.homeOwner[site.region], o = s.holder[site.region];
     if (o >= 0) share[o] += size * condition(g, s, site.id);
     if (h < 0) continue;
