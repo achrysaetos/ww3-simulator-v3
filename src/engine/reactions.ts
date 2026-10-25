@@ -30,6 +30,7 @@ export const LIMIT = {
   crews: 24, // index: owner repairing a site as fast as its crews can
   world: 25, // index: good the rest of the world cannot supply any faster
   price: 26, // index: region * GOODS + good whose price rose most
+  weather: 27, // index: order id whose landing or sea lift the season's seas cut
 } as const;
 export type LimitKind = (typeof LIMIT)[keyof typeof LIMIT];
 export const packLimit = (kind: LimitKind, index: number) => {

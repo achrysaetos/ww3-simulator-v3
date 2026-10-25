@@ -5,6 +5,7 @@ import type { Intent } from '../orders';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { condition, effectivePorts, kmToPoint, nationShares, regionShare } from '../sites';
+import { seaStateIn } from '../season';
 import { ammoOf, atWar, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, forceTotal, friendly, linkBetween, strengthOf, type GoodsDay } from './shared';
 
 /**
@@ -88,14 +89,23 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
       continue;
     }
     // The group moves what it carries, less any losses where it stands. Troops cross water only
-    // as far as the ships moving with them can lift.
-    let liftShare = 1;
+    // as far as the ships moving with them can lift, and they embark only what the season's seas allow.
+    let liftShare = 1, slowBeach = false;
     if (g.regions[next].kind === 'sea' && present(FORCE.troops) > 0) {
-      liftShare = Math.min(1, (present(FORCE.ships) * P.liftPerShip) / present(FORCE.troops));
+      const room = (present(FORCE.ships) * P.liftPerShip) / present(FORCE.troops);
+      liftShare = Math.min(1, room);
+      if (g.regions[here].kind === 'land') {
+        const seas = Math.min(1, room * seaStateIn(g, next, s.day).share);
+        it.seaCut = liftShare > 0 ? 1 - seas / liftShare : 0;
+        liftShare = seas;
+      }
+    } else if (link >= 0 && g.links[link].kind === 'coast' && troops > cap) {
+      slowBeach = seaStateIn(g, here, s.day).share < 0.9;
     }
     // Ships stay at sea on a landing: they stop in the last sea zone and the troops go on without them.
     const ashore = g.regions[next].kind !== 'sea' && present(FORCE.troops) > 0;
-    rx.begin(LAW.move, next, 1, packLimit(LIMIT.order, it.id));
+    const weatherBound = (atSea && it.seaCut >= 0.1) || slowBeach;
+    rx.begin(LAW.move, next, 1, packLimit(weatherBound ? LIMIT.weather : LIMIT.order, it.id));
     let moved = 0;
     for (let f = 0; f < FORCE_KINDS; f++) {
       const amount = f === FORCE.ships && ashore ? 0 : present(f) * (f === FORCE.troops ? liftShare : 1);
@@ -435,14 +445,16 @@ export function readinessDrift(g: Geography, s: State, P: Params, supplied: Floa
 /**
  * Troops a link can pass in a day. Over land: its roads and railways, and a trickle across country
  * along the border. Between land and sea: the ports on the land side, and the beaches along the
- * coast for a landing. Between sea zones, ships are not held up.
+ * coast for a landing as far as the season's seas allow; harbours are sheltered. Between sea zones,
+ * ships are not held up.
  */
 export function throughput(g: Geography, s: State, P: Params, l: number): number {
   const link = g.links[l];
   if (link.kind === 'land') return P.roadPerDay * link.roads + P.railPerDay * link.rails + P.offRoadPerKm * link.borderKm;
   if (link.kind === 'coast') {
     const land = g.regions[link.a].kind === 'sea' ? link.b : link.a;
-    return P.portPerDay * effectivePorts(g, s, land) + P.beachPerKm * link.borderKm;
+    const sea = land === link.a ? link.b : link.a;
+    return P.portPerDay * effectivePorts(g, s, land) + P.beachPerKm * link.borderKm * seaStateIn(g, sea, s.day).share;
   }
   return Infinity;
 }

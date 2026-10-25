@@ -65,6 +65,10 @@ Three candidate designs were sketched in parallel (`docs/arena/`). The cross-jud
 
 So a mobilised defender costs an attacker more: the same North Korean assault on Suwon loses 76k on day 0 and 113k after 90 days of South Korean call-up (accept `timing`). As a check against the 3:1 rule, with equal quality and no kit, an attack takes open farmland from 2:1, high mountains from 2.5:1, and a dense city held at its full width not at all within 30 days, even at 4:1.
 
+## Seasons at sea
+
+**The date sets what can cross.** `src/engine/season.ts` gives each sea zone a climate (the Taiwan Strait belt, the northern seas, the South China Sea) by its latitude and longitude, and each climate a month-by-month share of a calm day's beach landings and sea lift, eased between month centres. Troops embarking from land onto the sea get that share of their ships' lift, and beaches pass that share of their calm-day rate; harbours are sheltered and pass their full rate. The Taiwan Strait allows 30% in January and 95% in April, with typhoons from July to September and the plum rains in May and June (guesses after Easton, The Chinese Invasion Threat, 2017, recalled). A landing cut by the season records it as its cause, so the why-chain says, for example, that heavy seas from the winter monsoon kept 70% of the troops from embarking. The date bar names the season in the strait, or in the Yellow Sea for the Koreas.
+
 ## What it deliberately does not do
 
 No per-topic modules. No unit smaller than a region. No scores or meters. No random number generator with state.
