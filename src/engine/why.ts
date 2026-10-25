@@ -12,6 +12,7 @@ import {
 import { POLLS } from './beliefs';
 import { GOOD_DEFS } from './goods';
 import { condition, gridShares, regionShare, siteWord, worstIn } from './sites';
+import { WEATHER_TEXT, seaStateIn } from './season';
 import type { Intent } from './orders';
 
 export interface WhyStep {
@@ -205,6 +206,17 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
       const what = it && it.site >= 0 ? `an air strike on ${g.sites[it.site].name}` : it ? `forces to ${it.verb === 'give' ? 'be given away at' : it.verb} ${g.regions[it.path[it.path.length - 1]].name}` : '';
       steps.push({ text: it ? `${g.owners[it.owner].name} ordered ${what} on day ${it.issuedDay}.` : `An order moved forces here.` });
       break;
+    }
+    case LIMIT.weather: {
+      const it = intents.find((i) => i.id === lim.index);
+      const zone = it?.path.find((r) => g.regions[r].kind === 'sea');
+      if (it && zone !== undefined) {
+        const st = seaStateIn(g, zone, s.day - 1);
+        steps.push({ text: it.seaCut >= 0.1
+          ? `In ${st.sea}, ${WEATHER_TEXT[st.weather]} kept ${Math.round(it.seaCut * 100)}% of the troops from embarking (guess).`
+          : `In ${st.sea}, ${WEATHER_TEXT[st.weather]} slowed landing over open beaches to ${Math.round(st.share * 100)}% of a calm day's pace (guess).`, region: zone });
+      }
+      return explain(w, P, report, intents, { kind: LIMIT.order, index: lim.index }, steps);
     }
     case LIMIT.site: {
       const site = g.sites[lim.index], left = condition(g, s, site.id);

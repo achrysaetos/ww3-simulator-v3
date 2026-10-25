@@ -39,6 +39,7 @@ export const LIMIT = {
   opinion: 33, // index: the cell of another belief that moved this one
   draft: 34, // index: owner whose people do not answer the call-up because few back the war
   idle: 35, // index: region producing less than its people could
+  weather: 36, // index: order id whose landing or sea lift the season's seas cut
 } as const;
 export type LimitKind = (typeof LIMIT)[keyof typeof LIMIT];
 export const packLimit = (kind: LimitKind, index: number) => {

@@ -22,6 +22,7 @@
   #bar { position: fixed; top: 16px; left: 16px; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; max-width: calc(100vw - 32px);
     background: var(--panel); border-radius: 14px; padding: 5px; box-shadow: 0 2px 12px rgba(20,30,45,0.12), 0 0 0 1px var(--line); }
   #date { font-weight: 600; min-width: 112px; padding: 0 10px; font-variant-numeric: tabular-nums; }
+  #season { color: var(--muted); font-size: 11.5px; padding-right: 6px; margin-left: -6px; white-space: nowrap; }
   #bar button:focus-visible, #bar select:focus-visible, #panel .row:focus-visible, #ring button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   #bar button, #bar select { font: inherit; font-size: 12px; border: 0; background: transparent; border-radius: 9px; padding: 5px 9px; cursor: pointer; color: var(--ink); }
   #bar button:hover, #bar select:hover { background: rgba(31,36,44,0.06); }
@@ -78,6 +79,7 @@
 <canvas id="map"></canvas>
 <div id="bar">
   <span id="date">1 Jan 2025</span>
+  <span id="season"></span>
   <button data-speed="0" title="Pause (space)">❚❚</button>
   <button data-speed="1" title="A day a second">▶</button>
   <button data-speed="7" title="A week a second">▶▶</button>

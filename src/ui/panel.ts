@@ -17,10 +17,17 @@ import type { Site, SiteSource } from './sites';
 import { goodDays, why, whyBelief, whyGood, whyOutput, type WhyStep } from '../engine/why';
 import { SITE_KINDS, condition, gridShares, nationShares, regionShare, siteWord } from '../engine/sites';
 import { reservistsLeft } from '../engine/laws/convert';
+import { seaState, seasonWord } from '../engine/season';
 
 /** A game day as a calendar date. */
 export function dateOf(day: number): string {
   return new Date(Date.UTC(2025, 0, 1 + day)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+/** The sea a nation would cross, and a few words on its season for the date bar: the Taiwan Strait, or the Yellow Sea for the Koreas. */
+export function seasonOf(day: number, iso: string): { text: string; title: string } {
+  const st = iso === 'KOR' || iso === 'PRK' ? seaState(37.5, 125, day) : seaState(24, 119.5, day);
+  return { text: seasonWord(st), title: `${st.sea.replace(/^the /, '')}: beach landings and sea lift at ${Math.round(st.share * 100)}% of a calm day` };
 }
 
 /** The panel's markup for region r, with the why-chain open under the row for cell whyFor. */
