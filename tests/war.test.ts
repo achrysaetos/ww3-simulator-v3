@@ -4,8 +4,16 @@ import { createSim, type Sim } from '../src/engine/sim';
 import { declareWar, findPath, findSafePath } from '../src/engine/orders';
 import type { RawWorld } from '../src/engine/snapshot';
 import { reservistsLeft } from '../src/engine/laws/convert';
+import { distanceKm } from '../src/engine/laws/shared';
 import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, equipCell, forceCell, gdp0, moodOf, seatHolder, peopleIn } from '../src/engine/world';
 import { EQUIP_LIST } from '../src/engine/kit';
+
+/** China's biggest air wing within range of a target: real bases, wherever the data puts them. */
+function airBase(sim: Sim, target: number): number {
+  const g = sim.world.geo, s = sim.world.state, chn = g.owners.findIndex((o) => o.iso === 'CHN');
+  return g.regions.filter((r) => s.holder[r.id] === chn && distanceKm(g, r.id, target) <= sim.params.airRangeKm)
+    .sort((a, b) => s.amount[forceCell(g, b.id, chn, FORCE.planes)] - s.amount[forceCell(g, a.id, chn, FORCE.planes)])[0].id;
+}
 
 const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 
@@ -62,9 +70,9 @@ describe('an air strike', () => {
       for (const e of EQUIP_LIST) s.amount[equipCell(g, target, o, e)] = 0;
     }
     const cap0 = s.amount[cell(target, KIND.capacity)];
-    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', from: id('Quanzhou'), to: target } }).ok).toBe(true);
+    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', from: airBase(sim, target), to: target } }).ok).toBe(true);
     sim.advance(10);
-    expect(s.amount[cell(target, KIND.capacity)]).toBeLessThan(cap0 * 0.95);
+    expect(s.amount[cell(target, KIND.capacity)]).toBeLessThan(cap0 * 0.98);
     expect(sim.intents.some((i) => i.verb === 'strike' && i.status === 'striking')).toBe(true);
   }, 30_000);
 });

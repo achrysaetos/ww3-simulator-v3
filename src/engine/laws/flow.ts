@@ -30,17 +30,23 @@ export function flowLaws(g: Geography, s: State, P: Params, sup: ArmySupply, rep
     totStock[c * 2 + 1] += s.amount[cell(r, KIND.energy)];
     totScale[c * 2 + 1] += energyScale(g, s, sup, r, o);
   }
-  for (let r = 0; r < R; r++) {
-    const c = net[r];
-    if (c < 0) continue;
-    const o = s.holder[r];
-    const limit = packLimit(LIMIT.network, c);
-    for (const [k, scale, j] of [[KIND.food, foodScale(g, s, sup, r, o), 0], [KIND.energy, energyScale(g, s, sup, r, o), 1]] as const) {
-      const fair = (totStock[c * 2 + j] / totScale[c * 2 + j]) * scale;
-      const rate = P.marketShare * (fair - s.amount[cell(r, k)]);
-      if (Math.abs(rate) < 1e-9) continue;
-      rx.begin(LAW.market, r, rate, limit);
-      rx.term(cell(r, k), 1);
+  // One reaction per network and good, so that if rationing scales a draining region's share it
+  // scales every region's matching inflow with it, and the network only ever moves what it has.
+  const members: number[] = [];
+  for (let r = 0; r < R; r++) if (net[r] >= 0) members.push(r);
+  members.sort((a, b) => net[a] - net[b]);
+  for (const [k, j] of [[KIND.food, 0], [KIND.energy, 1]] as const) {
+    let open = -1;
+    for (const r of members) {
+      const c = net[r], o = s.holder[r];
+      const scale = j === 0 ? foodScale(g, s, sup, r, o) : energyScale(g, s, sup, r, o);
+      const delta = P.marketShare * ((totStock[c * 2 + j] / totScale[c * 2 + j]) * scale - s.amount[cell(r, k)]);
+      if (Math.abs(delta) < 1e-9) continue;
+      if (open !== c) {
+        rx.begin(LAW.market, R + o, 1, packLimit(LIMIT.network, c));
+        open = c;
+      }
+      rx.term(cell(r, k), delta);
     }
   }
   // Imports: each nation buys what it does not make, plus enough to rebuild its stocks, and the

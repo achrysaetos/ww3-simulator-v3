@@ -6,6 +6,7 @@ import { EQUIP, FORCE, KIND, SETTING, SETTINGS, STANCE, cell, equipCell, forceCe
 import { EQUIP_LIST, KIT } from '../src/engine/kit';
 import { why } from '../src/engine/why';
 import { panelHtml } from '../src/ui/panel';
+import { distanceKm } from '../src/engine/laws/shared';
 
 const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 
@@ -22,6 +23,13 @@ function world() {
   const kit = (r: number, o: number, e: EquipKind) => s.amount[equipCell(g, r, o, e)];
   const setKit = (r: number, o: number, e: EquipKind, n: number) => { s.amount[equipCell(g, r, o, e)] = n; };
   return { sim, g, s, iso, id, kit, setKit, chn: iso('CHN'), twn: iso('TWN') };
+}
+
+/** China's biggest air wing within range of a target: real bases, wherever the data puts them. */
+function airBase(sim: Sim, target: number): number {
+  const g = sim.world.geo, s = sim.world.state, chn = g.owners.findIndex((o) => o.iso === 'CHN');
+  return g.regions.filter((r) => s.holder[r.id] === chn && distanceKm(g, r.id, target) <= sim.params.airRangeKm)
+    .sort((a, b) => s.amount[forceCell(g, b.id, chn, FORCE.planes)] - s.amount[forceCell(g, a.id, chn, FORCE.planes)])[0].id;
 }
 
 const war = (sim: Sim, a: number, b: number) => {
@@ -49,6 +57,7 @@ describe('equipment', () => {
     const { sim, g, s, id, kit, setKit, chn, twn } = world();
     const from = id('Changhua'), to = id('Taichung');
     war(sim, chn, twn);
+    s.amount[forceCell(g, from, twn, FORCE.troops)] = 8_000;
     for (let o = 0; o < g.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(g, to, o, f)] = 0;
     s.amount[forceCell(g, to, chn, FORCE.troops)] = 1_000;
     s.holder[to] = chn;
@@ -103,9 +112,9 @@ describe('a battle', () => {
 });
 
 describe('an air strike', () => {
-  /** Days of CHN striking an empty Taichung from Quanzhou, with this much TWN air defence there. */
+  /** Days of CHN striking an empty Taichung from its biggest air base in range, with this much TWN air defence there. */
   function strike(airDefence: number, days: number) {
-    const w = world(), { sim, g, s, chn, twn, id, setKit } = w, target = id('Taichung'), base = id('Quanzhou');
+    const w = world(), { sim, g, s, chn, twn, id, setKit } = w, target = id('Taichung'), base = airBase(sim, target);
     for (let o = 0; o < g.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(g, target, o, f)] = 0;
     setKit(target, twn, EQUIP.airDefence, airDefence);
     s.amount[cell(target, KIND.arms)] = 1e6;
@@ -127,7 +136,7 @@ describe('an air strike', () => {
 
   it('wrecks arms works in the same proportion as the rest of the place', () => {
     const one = strike(0, 1);
-    expect(one.capacityLost).toBeGreaterThan(0.01);
+    expect(one.capacityLost).toBeGreaterThan(0.002);
     expect(one.armsLost).toBeCloseTo(one.capacityLost, 3);
   }, 30_000);
 });

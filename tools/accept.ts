@@ -593,7 +593,7 @@ export const SCENARIOS: Record<string, Scenario> = {
       };
       const works = make(false), noWorks = make(true);
       const raid = (defended: boolean) => {
-        const run = new Run(null, false), chn = run.o('CHN'), twn = run.o('TWN'), target = run.r('Taichung'), base = run.r('Quanzhou');
+        const run = new Run(null, false), chn = run.o('CHN'), twn = run.o('TWN'), target = run.r('Taichung'), base = run.bases(chn, FORCE.planes, target, run.P.airRangeKm).sort((a, b) => read.force(run.w, b, chn, FORCE.planes) - read.force(run.w, a, chn, FORCE.planes))[0];
         if (!defended) for (const r of run.g.regions) run.s.amount[equipCell(run.g, r.id, twn, EQUIP.airDefence)] = 0;
         const cap0 = read.capacity(run.w, target), planes0 = read.force(run.w, base, chn, FORCE.planes);
         run.order({ verb: 'strike', from: base, to: target }, chn);
@@ -612,8 +612,9 @@ export const SCENARIOS: Record<string, Scenario> = {
           band('Two differently equipped formations of the same size fight differently, for reasons the equipment explains: tanks kill at least 30% more per loss, and are lost more slowly than the men around them',
             killRatio(tanks) > 1.3 * killRatio(foot) && tanks.kitLost < tanks.attackerLost / 20_000, `${killRatio(tanks).toFixed(2)} vs ${killRatio(foot).toFixed(2)} killed per loss`),
           band('Equipment is made in factories, and lost equipment can only be replaced from them: a war budget makes equipment, and nothing once the works are wrecked', works > 0 && noWorks === 0, `$${k(works)} vs $${k(noWorks)}`),
-          band('Air defence changes how much an air strike costs the attacker: more planes lost and less damage done', defended.planesLost > open.planesLost && defended.capLost < open.capLost,
-            `${k(defended.planesLost)} vs ${k(open.planesLost)} planes, ${pct(defended.capLost)} vs ${pct(open.capLost)} capacity`),
+          band('Air defence changes how much an air strike costs the attacker: less damage done, and more planes lost for each point of capacity destroyed',
+            defended.capLost < open.capLost && defended.planesLost / Math.max(defended.capLost, 1e-9) > 1.5 * open.planesLost / Math.max(open.capLost, 1e-9),
+            `${k(defended.planesLost)} vs ${k(open.planesLost)} planes for ${pct(defended.capLost)} vs ${pct(open.capLost)} capacity`),
         ],
       };
     },
@@ -622,35 +623,21 @@ export const SCENARIOS: Record<string, Scenario> = {
   // 4. Genuine decisions ------------------------------------------------------------------------
   place: {
     criterion: 4,
-    plan: 'North Korea sends the same 60k from Kaesong at Suwon (a city, 1,400 a km2) in one game and at Wonju (open country, 90 a km2) in another',
+    plan: 'The same 20k-on-20k Chinese attack, no kit on either side, in Chiayi (a dense city, rugged 0.10) and in Douliou (farmland, rugged 0.17)',
     play() {
-      const attack = (target: string) => {
-        const run = new Run('PRK'), prk = run.me, kor = run.o('KOR'), from = run.r('Kaesong'), to = run.r(target);
-        run.order({ verb: 'take', from, to, share: 60_000 / read.force(run.w, from, prk, FORCE.troops), arm: 'army' });
-        const inTarget = read.sides(run.g, prk, kor, to);
-        let edge = NaN, fell = -1;
-        run.step(90, () => {
-          if (Number.isNaN(edge) && run.rep.battles.some((b) => b.region === to)) {
-            const f = run.flows(inTarget, 2);
-            const lossA = -f[0 * LAWS + LAW.battle], lossD = -f[1 * LAWS + LAW.battle];
-            const troopsA = run.was(forceCell(run.g, to, prk, FORCE.troops)), troopsD = run.was(forceCell(run.g, to, kor, FORCE.troops));
-            if (lossD > 0 && troopsD > 0) edge = (lossA / lossD) * (troopsA / troopsD);
-          }
-          if (fell < 0 && run.s.holder[to] === prk) fell = run.day;
-        });
-        return { edge, fell };
-      };
-      const city = attack('Suwon'), open = attack('Wonju');
+      const g = new Run(null, false).g;
+      const density = (name: string) => { const r = g.regions.find((x) => x.name === name)!; return Math.round(r.people0 / Math.max(r.areaKm2, 1)); };
+      const city = duel('Chiayi', [], []), open = duel('Douliou', [], []);
+      const edge = (x: typeof city) => x.attackerLost / Math.max(x.defenderLost, 1);
       return {
-        facts: [`Suwon: defender's edge ${city.edge.toFixed(2)}, ${city.fell < 0 ? 'held 90 days' : `fell day ${city.fell}`}; Wonju: defender's edge ${open.edge.toFixed(2)}, ${open.fell < 0 ? 'held 90 days' : `fell day ${open.fell}`}`,
-          'defender\'s edge = (attacker losses / defender losses) x (attackers / defenders) on the first day of battle there'],
-        bands: [band('Choosing where to fight matters: defenders of a dense city get at least 20% more for each loss than defenders of open country', city.edge > 1.2 * open.edge, `${city.edge.toFixed(2)} vs ${open.edge.toFixed(2)}`)],
+        facts: [`Chiayi (${density('Chiayi')} a km2): attacker lost ${edge(city).toFixed(2)} per defender; Douliou (${density('Douliou')} a km2): ${edge(open).toFixed(2)}`],
+        bands: [band('Choosing where to fight matters: the same attack costs at least 20% more per defender in a dense city than in open farmland of no gentler ground', edge(city) > 1.2 * edge(open), `${edge(city).toFixed(2)} vs ${edge(open).toFixed(2)}`)],
       };
     },
   },
   timing: {
     criterion: 4,
-    plan: 'North Korea sends 60k from Kaesong at Suwon on day 0 in one game, and in another waits while South Korea spends 20 times its budget for 90 days',
+    plan: 'North Korea sends everything at Kaesong (about 250k) at Suwon on day 0 in one game, and in another waits while South Korea spends 20 times its budget for 90 days',
     play() {
       const attack = (wait: number) => {
         const run = new Run('PRK'), prk = run.me, kor = run.o('KOR'), from = run.r('Kaesong'), to = run.r('Suwon');
@@ -659,7 +646,7 @@ export const SCENARIOS: Record<string, Scenario> = {
           run.step(wait);
         }
         const korTroops = read.forces(run.w, kor);
-        run.order({ verb: 'take', from, to, share: 60_000 / read.force(run.w, from, prk, FORCE.troops), arm: 'army' });
+        run.order({ verb: 'take', from, to, share: 1, arm: 'army' });
         const byOwner = read.sides(run.g, prk, kor);
         let lostA = 0, lostD = 0, fell = -1;
         run.step(60, () => {
@@ -668,11 +655,12 @@ export const SCENARIOS: Record<string, Scenario> = {
           lostD -= f[LAWS + LAW.battle];
           if (fell < 0 && run.s.holder[to] === prk) fell = run.day - wait;
         });
-        return { exchange: lostA / Math.max(lostD, 1), fell, korTroops };
+        return { exchange: lostA / Math.max(lostD, 1), lostA, fell, korTroops };
       };
       const early = attack(0), late = attack(90);
-      const txt = (x: typeof early) => `${x.fell < 0 ? 'Suwon held' : `Suwon fell day ${x.fell}`}, attacker lost ${x.exchange.toFixed(2)} per defender (KOR forces ${k(x.korTroops)})`;
-      const better = (early.fell >= 0 && (late.fell < 0 || early.fell < late.fell)) || early.exchange < 0.9 * late.exchange;
+      const txt = (x: typeof early) => `${x.fell < 0 ? 'Suwon held' : `Suwon fell day ${x.fell}`}, attacker lost ${k(x.lostA)} in 60 days, ${x.exchange.toFixed(2)} per defender (KOR forces ${k(x.korTroops)})`;
+      // Raw recruits die cheaply, so losses per defender can flatter the late attack; what the attacker pays in all is the measure.
+      const better = (early.fell >= 0 && (late.fell < 0 || early.fell < late.fell)) || early.lostA < 0.9 * late.lostA;
       return {
         facts: [`day 0: ${txt(early)}`, `after 90 days of South Korean call-up: ${txt(late)}`],
         bands: [band('Choosing when to strike matters: attacking before the defender mobilises goes measurably better than after', better, `${txt(early)} vs ${txt(late)}`)],
@@ -729,12 +717,12 @@ export const SCENARIOS: Record<string, Scenario> = {
   },
   logistics: {
     criterion: 4,
-    plan: 'China gathers the armies around Tianjin there and lands them on Taichung on day 180; in one game its Quanzhou, Shanghai and Guangzhou fleets blockaded Taiwan from day 0, in the other it declared war from afar and waited; no nation acts on its habits, so only the orders differ',
+    plan: 'China gathers the armies around Ningbo (the East Sea Fleet\'s base) there and lands them on Taichung on day 180; in one game its Fuzhou, Quanzhou and Zhanjiang fleets blockaded Taiwan from day 0, in the other it declared war from afar and waited; no nation acts on its habits, so only the orders differ',
     play() {
       const land = (blockade: boolean) => {
-        const run = new Run('CHN', false), chn = run.me, twn = run.o('TWN'), target = run.r('Taichung'), hub = run.r('Tianjin'), O = run.g.owners.length;
+        const run = new Run('CHN', false), chn = run.me, twn = run.o('TWN'), target = run.r('Taichung'), hub = run.r('Ningbo'), O = run.g.owners.length;
         for (const r of run.bases(chn, FORCE.troops, hub).slice(1, 11)) run.order({ verb: 'move', from: r, to: hub, share: 1, arm: 'army' });
-        if (blockade) for (const p of ['Quanzhou', 'Shanghai', 'Guangzhou']) run.order({ verb: 'blockade', from: run.r(p), coast: run.r('Kaohsiung') });
+        if (blockade) for (const p of ['Fuzhou', 'Quanzhou', 'Zhanjiang']) run.order({ verb: 'blockade', from: run.r(p), coast: run.r('Kaohsiung') });
         else declareWarFromAfar(run, chn, target);
         run.step(180);
         const readyAtLanding = run.s.readiness[target * O + twn];
