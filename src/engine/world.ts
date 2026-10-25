@@ -183,6 +183,8 @@ export interface GoodsGeo {
   readonly worldStock: Float64Array;
   /** Per owner x munition: made per day in peacetime, counting only what serves in the region. */
   readonly munitionsMade: Float64Array;
+  /** Per owner x munition: the stock at the snapshot, against which a reserve is kept. */
+  readonly munitionStock0: Float64Array;
   /** Per munition: US$ a unit, weighted by the box's stocks of the types it counts. */
   readonly munitionCost: Float64Array;
   /** Per owner: 1 where open sources give its munitions, so that running short of them matters. */
@@ -239,9 +241,9 @@ export const COMMIT = { none: 0, limited: 1, full: 2 } as const;
 export type Commit = (typeof COMMIT)[keyof typeof COMMIT];
 
 /** Owner-level settings: laws and policies. Changed with the `change` verb. */
-export const SETTING = { taxRate: 0, militaryBudget: 1 } as const;
-export const SETTINGS = 2;
-export const SETTING_NAMES = ['tax rate', 'military budget'] as const;
+export const SETTING = { taxRate: 0, militaryBudget: 1, reserve: 2 } as const;
+export const SETTINGS = 3;
+export const SETTING_NAMES = ['tax rate', 'military budget', 'munitions reserve'] as const;
 
 /** Things that never change after load. */
 export interface Geography {

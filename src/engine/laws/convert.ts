@@ -158,9 +158,10 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
       rx.begin(LAW.spend, seatHolder(g, o), spend, packLimit(LIMIT.trend, o));
       rx.term(cell(seatHolder(g, o), KIND.money), -1);
     }
-    // Arms works make munitions at their peacetime pace, as far as they stand and have power; the
-    // peacetime budget already pays for it. A nation whose works lie outside the map makes its share.
-    const works = gd.arms0[o] > 0 ? Math.min(1, armsLive[o] / gd.arms0[o]) : 1;
+    // Arms works make munitions at their peacetime pace for each of the snapshot's works standing with
+    // power, so works lost make less and works built make more; the peacetime budget pays for the
+    // snapshot's share. A nation whose works lie outside the map makes its share.
+    const works = gd.arms0[o] > 0 ? armsLive[o] / gd.arms0[o] : 1;
     if (gd.armed[o]) {
       for (let m = 0; m < MUNITIONS; m++) {
         makeMunition(g, s, o, m, gd.munitionsMade[o * MUNITIONS + m] * works, 0, works < 0.999 ? packLimit(LIMIT.arms, o) : packLimit(LIMIT.trend, o), rx);

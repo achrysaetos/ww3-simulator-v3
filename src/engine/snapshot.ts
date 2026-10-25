@@ -44,7 +44,7 @@ import { siteOf, siteWord } from './sites';
 import { DEFAULT_SAVINGS, SAVINGS } from './build';
 import { createPicture, intelligence } from './knowledge';
 import { beliefTables } from './beliefs';
-import { GOOD_DEFS, buildGoods, type RawGoods } from './goods';
+import { GOOD_DEFS, RESERVE, buildGoods, type RawGoods } from './goods';
 
 interface RawRegion {
   id: number; name: string; province: string; owner: string; kind: 'land' | 'sea' | 'outside';
@@ -317,6 +317,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     for (let m = 0; m < MUNITIONS; m++) a[cell(seatHolder(geo, o.id), munitionKind(m))] = goods.munitionStock[o.id * MUNITIONS + m];
     state.setting[o.id * SETTINGS + SETTING.taxRate] = revenueShare[o.id];
     state.setting[o.id * SETTINGS + SETTING.militaryBudget] = fact(o.id, 'militaryUsd', 0) / 365;
+    state.setting[o.id * SETTINGS + SETTING.reserve] = RESERVE.value;
   }
   for (const f of raw.forces) {
     const o = ownerIndex.get(f.owner);

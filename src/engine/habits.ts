@@ -24,6 +24,7 @@ import type { Params } from './rules';
 import type { DayReport } from './report';
 import { findSafePath, type Intent, type Order } from './orders';
 import { plan } from './plans';
+import { RESERVE } from './goods';
 import { COMMIT, FORCE, KIND, SETTING, SETTINGS, STANCE, cell, commitment, debtYears, forceCell, seatHolder, seedOf, type Commit, type Geography, type State, type World, peopleIn } from './world';
 
 // Every constant below is a guess: judgement about how governments behave, not data.
@@ -94,7 +95,7 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
   for (const ev of report.politics) if (ev.kind === 'lost' || ev.kind === 'toppled' || ev.kind === 'coup') newGovernment(w, ev.owner, player, orders);
   for (let o = 0; o < O; o++) {
     if ((s.day + o) % REVIEW_DAYS !== 0) continue;
-    if (o !== player) orders.push(...sanctions(w, o), ...enterWars(w, o, intents, P), ...plan(w, o, report, P));
+    if (o !== player) orders.push(...sanctions(w, o), ...enterWars(w, o, intents, P), ...plan(w, o, report, P), ...reserve(w, o, intents));
     if (!atWarWithAnyone(s, O, o)) {
       if (o !== player) orders.push(...aid(w, o, intents).slice(0, MAX_ORDERS));
       continue;
@@ -255,6 +256,18 @@ function warBudget(w: World, o: number, P: Params, out: Order[]) {
   if (base > 0 && Math.abs(now - want) > 0.01 * want) {
     out.push({ owner: o, origin: 'habit', act: { verb: 'change', setting: SETTING.militaryBudget, value: want } });
   }
+}
+
+/**
+ * A nation keeps its reserve of guided munitions for the decisive battle and spends it there: once an
+ * enemy stands on its home land, or its own troops are on their way to take enemy land.
+ */
+function reserve(w: World, o: number, intents: readonly Intent[]): Order[] {
+  const s = w.state, O = w.geo.owners.length;
+  let decisive = intents.some((it) => it.owner === o && it.verb === 'take' && it.status === 'moving');
+  for (let e = 0; e < O && !decisive; e++) decisive = s.stance[o * O + e] === STANCE.war && invades(w, o, e, o);
+  const want = decisive ? 0 : RESERVE.value;
+  return Math.abs(s.setting[o * SETTINGS + SETTING.reserve] - want) > 1e-9 ? [{ owner: o, origin: 'habit', act: { verb: 'change', setting: SETTING.reserve, value: want } }] : [];
 }
 
 /**

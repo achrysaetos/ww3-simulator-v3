@@ -658,22 +658,26 @@ export const SCENARIOS: Record<string, Scenario> = {
       bases.forEach((b, i) => run.order({ verb: 'strike', from: b.id, to: targets[i % targets.length] }));
       const stock = (o: number, m: number) => s.amount[cell(seatHolder(g, o), munitionKind(m))];
       const missiles0 = stock(chn, MUNITION.missiles), interceptors0 = stock(twn, MUNITION.interceptors);
-      let low = -1, dry = -1, early = 0, late = 0;
+      // Both keep the reserve every nation starts with: a share of the snapshot stock they do not fire.
+      const floor = (o: number, m: number) => s.setting[o * SETTINGS + SETTING.reserve] * g.goods.munitionStock0[o * M + m];
+      let low = -1, dry = -1, early = 0, late = 0, least = Infinity;
       run.step(60, () => {
-        if (low < 0 && stock(chn, MUNITION.missiles) < 0.1 * missiles0) low = run.day;
-        if (dry < 0 && stock(twn, MUNITION.interceptors) < 1) dry = run.day;
+        least = Math.min(least, stock(chn, MUNITION.missiles) - floor(chn, MUNITION.missiles));
+        if (low < 0 && stock(chn, MUNITION.missiles) < floor(chn, MUNITION.missiles) + 0.05 * missiles0) low = run.day;
+        if (dry < 0 && stock(twn, MUNITION.interceptors) < floor(twn, MUNITION.interceptors) + 0.05 * interceptors0) dry = run.day;
         if (low < 0) early = Math.max(early, s.ammo[chn * M + MUNITION.missiles]);
         if (run.day > low + 3 && low > 0) late = s.ammo[chn * M + MUNITION.missiles];
       });
       return {
         facts: [
-          `${bases.length} bases; China's missiles ${k(missiles0)} -> ${k(stock(chn, MUNITION.missiles))}, below a tenth from day ${low}; Taiwan's interceptors ${k(interceptors0)} -> ${k(stock(twn, MUNITION.interceptors))}, gone from day ${dry}`,
-          `China fired ${pct(late)} of the missiles it wanted once they ran low (${pct(early)} before)`,
+          `${bases.length} bases; China's missiles ${k(missiles0)} -> ${k(stock(chn, MUNITION.missiles))}, at its reserve of ${k(floor(chn, MUNITION.missiles))} from day ${low}; Taiwan's interceptors ${k(interceptors0)} -> ${k(stock(twn, MUNITION.interceptors))}, at its reserve from day ${dry}`,
+          `China fired ${pct(late)} of the missiles it wanted once at its reserve (${pct(early)} before)`,
         ],
         bands: [
-          band('Heavy strikes use up China\'s missiles in weeks, not days or years: below a tenth between day 15 and day 60', low >= 15 && low <= 60, low < 0 ? 'never' : `day ${low}`),
-          band('Out of missiles, China fires only what its works make: under a fifth of what its strikes want', low > 0 && late < 0.2, pct(late)),
-          band('Taiwan\'s interceptors run out before China\'s missiles', dry > 0 && (low < 0 || dry < low), `day ${dry} vs day ${low}`),
+          band('Heavy strikes draw China\'s missiles down to the reserve it keeps in weeks, not days or years: within 5% of it between day 10 and day 60', low >= 10 && low <= 60, low < 0 ? 'never' : `day ${low}`),
+          band('The reserve holds: China never fires the missiles it keeps back', least > -1, `${k(least)} above the reserve at the least`),
+          band('At its reserve, China fires only what its works make: under a fifth of what its strikes want', low > 0 && late < 0.2, pct(late)),
+          band('Taiwan\'s interceptors reach its reserve before China\'s missiles reach China\'s', dry > 0 && (low < 0 || dry < low), `day ${dry} vs day ${low}`),
         ],
       };
     },
