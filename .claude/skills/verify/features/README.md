@@ -23,7 +23,7 @@ This directory is the maintained source for verifying what a player can do on th
 ## Features
 
 - [What the player's nation knows](./fog.md) covers foreign forces shown as last seen, with their age, the haze over land not looked at lately, and strikes refused or ended for want of a look.
-- [Region panel and why-chains](./region-panel.md) covers clicking a region, the details shown under fog, and following a row's why-chain.
+- [Region panel and why-chains](./region-panel.md) covers clicking a region, the details shown under fog, following a row's why-chain, and the tax, budget and munitions reserve sliders.
 - [Places, rail and shipping](./places.md) covers the real sites drawn by zoom, their panels, rail, and merchant ships on the engine's lanes.
 - [Commands and zoom](./commands.md) covers forces drawn one mark per real command zoomed out, garrisons behind the lines in between, and every formation at the strait view.
 - [Motion](./motion.md) covers formations moving along their paths, landings as boats, sorties, strike flashes, fronts, contested ground and captures, and what pausing stops.
@@ -37,8 +37,8 @@ This directory is the maintained source for verifying what a player can do on th
 - [Air strikes](./strike.md) covers air wings striking forces or industry every day, and AI air support.
 - [Infrastructure](./strike-site.md) covers striking a port, power plant, refinery, LNG terminal, air base or naval base by dragging onto its icon, what each supplies, damage on the map and repairs.
 - [Gifts of forces](./give.md) covers giving forces to a nation at peace through the ring, and AI aid to partners at war.
-- [Peace](./peace.md) covers offering and accepting peace on current lines from the panel, and AI offers.
-- [Trade](./trade.md) covers trade stopping in war or by choice from the panel, what it costs each side, and AI sanctions.
+- [Peace](./peace.md) covers offering and accepting peace on current lines from the panel, and AI offers, including talks once a front stands still.
+- [Trade](./trade.md) covers trade stopping in war or by choice from the panel, what it costs each side, AI sanctions, and nations entering a war under way (the United States in full, Japan's bases).
 - [Beliefs](./beliefs.md) covers what each region's people believe, shown in plain words with the poll behind each share, what moves those shares, and protests, desertion and slow call-ups when they fall.
 - [Politics](./politics.md) covers election dates in the panel, elections held, lost or put off, governments falling to unrest, and the new government's peace offer.
 - [Saved games](./save.md) covers the autosave, continuing from the help card, saving and opening a file, and refusing a save from another build.

@@ -1,5 +1,5 @@
 // Zoomed out, a nation's forces at home draw one mark per command and arm, named; in between, a
-// nation at peace keeps its garrisons behind the lines in one mark per command; close in, every
+// nation keeps its garrisons behind the lines in one mark per command; close in, every
 // formation shows. Pressing a command's mark names it, and dragging it orders the whole command.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {

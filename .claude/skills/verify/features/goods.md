@@ -8,7 +8,7 @@ A good's price in a network rises as its days of stock fall below what the natio
 
 - `goods-rows` shows goods in the region panel as days left at today's use, with `price +N%` once the price is more than 5% above 2024's. `Food`, `Fuel` and `Gas` always show; `Crude oil`, `Coal` and `Chips` only when short or dear. Rows turn amber and red as days run low (see [Region panel](./region-panel.md)).
 - `goods-why` opens a good's why-chain: days left against the days the nation normally keeps and its price, then why it is short, such as `Taiwan is landing 1% of the gas it normally imports.` and the lane or terminal that cut it.
-- `goods-munitions` lists `Missiles`, `Interceptors` and `Shells` in the nation section of your own regions' panels, with `ran short` when yesterday's firing outran the stock.
+- `goods-munitions` lists `Missiles`, `Interceptors` and `Shells` in the nation section of your own regions' panels, with `ran short` when yesterday's firing outran the stock, or `the rest kept in reserve` when missiles or interceptors are down to the reserve set by the `Keep in reserve` slider (see `panel-own` in [Region panel](./region-panel.md)). An AI nation spends its reserve once an enemy stands on its home land or its own take is under way.
 - `goods-terminal` draws LNG terminals as teal drops. Pressing one says what it receives a year and what share of the nation's LNG it lands, how its district's terminals stand now and how many days of gas the district has left.
 - `goods-blockade` runs a nation's gas dry in about two weeks of blockade, its oil in months. Not only in the browser: `npx tsx tools/accept.ts energy-blockade` and `npx tsx tools/accept.ts munitions` measure the timings.
 

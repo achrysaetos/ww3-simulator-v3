@@ -32,7 +32,7 @@ Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/
 6. It checks that `fronts().fronts` grows.
 7. It adds two takes with `order` and steps the days with `advance` until a Korean region is listed in `fronts().contested`.
 
-On 2026-10-25 the landing moved from (700, 450) to (703, 453) between two frames 100 ms apart, at sea as boats. Paused, it stayed at (778, 511). One strike flash was drawn. Three front segments appeared by day 12, and Wonju was contested on day 39.
+On 2026-10-25 the landing moved from (700, 450) to (738, 496) between two frames, at sea as boats. Paused, it stayed at (832, 511). One strike flash was drawn. Three front segments appeared by day 13, and Wonju was contested on day 40.
 
 ## Gotchas
 

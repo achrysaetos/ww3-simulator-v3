@@ -26,7 +26,7 @@ Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/
 3. It runs a week a second for 3 seconds and reads `flows()` again.
 4. It zooms in on a stop and reads `ships().waiting`.
 
-On 2026-10-25, cargo into Taiwan fell from 582 to 133, and 44 lanes had a stop. Near the stop, 17 ships were waiting and 3 were sailing.
+On 2026-10-25, cargo into Taiwan fell from 611 to 171, and 48 lanes had a stop. Near the stop, 15 ships were waiting and 4 were sailing.
 
 ## Gotchas
 

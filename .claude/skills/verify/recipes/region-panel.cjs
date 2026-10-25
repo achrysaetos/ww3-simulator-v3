@@ -19,14 +19,16 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const moneyWhy = await page.locator('#panel .why').innerText();
   log('treasury why:', moneyWhy);
   assert(moneyWhy.length > 10, 'the treasury row explains itself');
+  // Taipei is a few pixels across at scale 60, where a press lands on Taiwan's garrison mark; zoom in to reach its ground.
+  await game(() => window.game.zoomTo('Taipei', 120));
   await mouse.click(await game(() => window.game.groundPoint('Taipei')));
   const foreign = await game(() => window.game.panelText());
   log('foreign panel:', foreign.replace(/\n/g, ' | '));
-  assert(/Taipei|Taiwan/.test(foreign) && !/back the government/.test(foreign), 'foreign place hides inner state');
+  assert(/Taipei · Taiwan/.test(foreign) && /(^|\n)People/.test(foreign) && !/back the government/.test(foreign), 'foreign region shows its people and hides inner state');
+  assert(/You are at peace with Taiwan\./.test(foreign), 'the diplomacy line follows');
   assert(!/Equipment\s*\|?\s*\d/.test(foreign), 'foreign equipment shows only as a rough count');
   await shot('foreign');
-  // Clicking Taipei lands on Taiwan's army chip: its panel gives the count China can see.
-  const rough = foreign.match(/(?:Taiwan forces\s+about |~)([\d.]+)(k|m)\s*\|?\s*troops/);
+  const rough = foreign.match(/Taiwan forces\s+about ([\d.]+)(k|m) troops/);
   assert(rough && /^[1-9]0*$/.test(rough[1]), 'China sees Taiwan\'s troops from orbit, to one significant figure');
   await page.selectOption('#who', { label: 'Play Taiwan' });
   await game(() => window.game.select('Chengdu'));

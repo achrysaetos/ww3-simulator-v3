@@ -1,6 +1,6 @@
 # People dots
 
-The map draws each region's civilians as small warm dots, scattered where the WorldPop population grid (`data-build/out/popgrid.json`, people per 0.1 degree cell) says people live. At the starting view one dot stands for about 250k people; zoomed in, each dot stands for fewer, down to 40k. The dots stay in place from frame to frame. The number drawn follows the region's civilians, so dots vanish where people die, flee or join the forces, and appear where refugees arrive (up to twice the region's starting people).
+The map draws each region's civilians as small warm dots, scattered where the WorldPop population grid (`data-build/out/popgrid.json`, people per 0.1 degree cell) says people live. Zoomed out to the whole map one dot stands for about 250k people; zoomed in, each dot stands for fewer, down to 40k, which the strait view at the start already reaches. The dots stay in place from frame to frame. The number drawn follows the region's civilians, so dots vanish where people die, flee or join the forces, and appear where refugees arrive (up to twice the region's starting people).
 
 ## Sub-features
 

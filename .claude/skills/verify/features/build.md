@@ -3,7 +3,7 @@
 A nation can build on ground it holds: a power plant, a refinery, an LNG terminal (only where a sea lane lands), a port (only on a coast), an air base, a factory or arms works. Each takes its build time, its cost from the treasury a day's share at a time, and coal (for steel and cement), fuel, chips and workers from the district. A district builds one of each kind at a time.
 
 - A finished power plant, refinery, LNG terminal, port or air base is an engine site like the snapshot's (`geo.sites`, with a condition), so it can be struck and repaired. A built power plant or refinery shares the load of its grid or nation; a built LNG terminal lands about 4 Mt of gas a year more through the lanes into its district; a built port adds landing capacity.
-- A factory adds capacity, and arms works add equipment, when finished.
+- A factory adds capacity, and arms works add equipment and munitions, when finished.
 - An enemy air wing dropped on a site being built sets the work back, and the crews stand down the next day.
 - Nations on their habits build under the same rules: power plants and refineries where they lost them, an LNG terminal when gas runs short, arms works at full war.
 
