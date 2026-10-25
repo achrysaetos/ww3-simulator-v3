@@ -2,7 +2,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
 import type { RawWorld } from '../src/engine/snapshot';
-import { EQUIP, FORCE, KIND, STANCE, cell, equipCell, forceCell, type EquipKind } from '../src/engine/world';
+import { EQUIP, FORCE, KIND, SETTING, SETTINGS, STANCE, cell, equipCell, forceCell, seatHolder, type EquipKind } from '../src/engine/world';
+import { EQUIP_LIST, KIT } from '../src/engine/kit';
+import { why } from '../src/engine/why';
 
 const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 
@@ -121,5 +123,36 @@ describe('an air strike', () => {
     const one = strike(0, 1);
     expect(one.capacityLost).toBeGreaterThan(0.01);
     expect(one.armsLost).toBeCloseTo(one.capacityLost, 3);
+  }, 30_000);
+});
+
+describe('arms works', () => {
+  /** CHN with US$50M a day of arms works in Shanghai, at this multiple of its peacetime budget for ten days. */
+  function produce(budget: number) {
+    const w = world(), { sim, g, s, chn, id } = w;
+    s.amount[cell(id('Shanghai'), KIND.arms)] = 5e7;
+    s.amount[cell(seatHolder(g, chn), KIND.reservists)] = 0;
+    s.setting[chn * SETTINGS + SETTING.militaryBudget] *= budget;
+    sim.advance(10);
+    let value = 0;
+    for (const r of g.regions) for (const e of EQUIP_LIST) value += s.amount[equipCell(g, r.id, chn, e)] * KIT[e].cost.value;
+    const armour = g.regions.find((r) => s.amount[equipCell(g, r.id, chn, EQUIP.armour)] > 0)?.id ?? -1;
+    return { value, armour, why: armour >= 0 ? why(sim.world, sim.params, sim.causes, sim.report(), sim.intents, equipCell(g, armour, chn, EQUIP.armour)) : [] };
+  }
+
+  it('turn a war budget into equipment, no faster than the works can make it', () => {
+    const war = produce(3);
+    expect(war.value).toBeGreaterThan(0.9 * 10 * 5e7);
+    expect(war.value).toBeLessThanOrEqual(10 * 5e7 * 1.0001);
+  }, 30_000);
+
+  it('make nothing at the peacetime budget', () => {
+    expect(produce(1).value).toBe(0);
+  }, 30_000);
+
+  it('are named in the why-chain of new equipment', () => {
+    const text = produce(3).why.map((st) => st.text).join(' ');
+    expect(text).toMatch(/making equipment/);
+    expect(text).toMatch(/arms works are making all the equipment they can/);
   }, 30_000);
 });

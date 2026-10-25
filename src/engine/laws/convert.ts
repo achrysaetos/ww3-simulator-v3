@@ -1,5 +1,6 @@
 import { type Params } from '../rules';
-import { FORCE_KINDS, KIND, SETTING, cell, debtYears, forceCell, gdp0, seatHolder, type Geography, type State } from '../world';
+import { FORCE, FORCE_KINDS, KIND, SETTING, cell, debtYears, equipCell, forceCell, gdp0, seatHolder, type EquipKind, type Geography, type State } from '../world';
+import { EQUIP_LIST, KIT } from '../kit';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { moodPer, people, setting } from './shared';
@@ -74,7 +75,8 @@ export function reservistsLeft(g: Geography, s: State, P: Params, o: number): nu
  * Military spending above the snapshot's budget raises forces. It calls up trained reservists
  * first, which is fast and cheap, then pays for new recruits in the services' current proportions.
  * Both join where each service already stands at home. Recruits are capped per day: soldiers take
- * months to train and ships and aircraft years to build, whatever the budget.
+ * months to train and ships and aircraft years to build, whatever the budget. What is left buys
+ * heavy equipment.
  */
 function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number, rx: Reactions) {
   const cost = [P.troopCostUsd, P.shipCostUsd, P.planeCostUsd];
@@ -105,7 +107,48 @@ function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number
   rx.begin(LAW.build, seatHolder(g, o), rate, rate < extra ? packLimit(LIMIT.training, o) : packLimit(LIMIT.budget, o));
   rx.term(cell(seatHolder(g, o), KIND.money), -1);
   join(g, s, o, total.map((x) => x / personnel / perPerson), total, rate, P.recruitReadiness, rx);
+  makeKit(g, s, o, extra - rate, rx);
 }
+
+/**
+ * War money left after raising forces buys heavy equipment from the arms works in the nation's hands,
+ * up to what they can make in a day, each drawing the energy its output needs. The works make the
+ * kind the army is furthest short of against its doctrine (KIT perThousand), and the new kit joins
+ * the forces at home where troops stand. A works with no energy in store makes nothing that day.
+ * At the peacetime budget nothing is made: upkeep and replacement are already in that budget.
+ */
+function makeKit(g: Geography, s: State, o: number, money: number, rx: Reactions) {
+  if (money <= 0) return;
+  let troops = 0, homeTroops = 0, works = 0;
+  const kit = [0, 0, 0];
+  for (let r = 0; r < g.regions.length; r++) {
+    const t = s.amount[forceCell(g, r, o, FORCE.troops)];
+    troops += t;
+    if (s.holder[r] === o && g.homeOwner[r] === o) homeTroops += t;
+    for (const e of EQUIP_LIST) kit[e] += s.amount[equipCell(g, r, o, e)];
+    if (s.holder[r] === o && powered(g, s, r, o)) works += s.amount[cell(r, KIND.arms)];
+  }
+  if (works <= 0 || homeTroops <= 0) return;
+  let short: EquipKind = EQUIP_LIST[0], least = Infinity;
+  for (const e of EQUIP_LIST) {
+    const ratio = kit[e] / (troops * KIT[e].perThousand.value);
+    if (ratio < least) { least = ratio; short = e; }
+  }
+  const rate = Math.min(money, works);
+  rx.begin(LAW.equip, seatHolder(g, o), rate, rate < money ? packLimit(LIMIT.arms, o) : packLimit(LIMIT.budget, o));
+  rx.term(cell(seatHolder(g, o), KIND.money), -1);
+  for (let r = 0; r < g.regions.length; r++) {
+    if (s.holder[r] !== o) continue;
+    const arms = s.amount[cell(r, KIND.arms)];
+    if (arms > 0 && powered(g, s, r, o)) rx.term(cell(r, KIND.energy), (-arms / works) * g.energyPerDollar[o]);
+    const t = s.amount[forceCell(g, r, o, FORCE.troops)];
+    if (t > 0 && g.homeOwner[r] === o) rx.term(equipCell(g, r, o, short), t / homeTroops / KIT[short].cost.value);
+  }
+}
+
+/** An arms works runs today only with a day's energy for its full output in store. */
+const powered = (g: Geography, s: State, r: number, o: number) =>
+  s.amount[cell(r, KIND.arms)] > 0 && s.amount[cell(r, KIND.energy)] >= s.amount[cell(r, KIND.arms)] * g.energyPerDollar[o];
 
 /**
  * Terms adding `perUnit[f]` of each service per unit of the reaction, spread over home regions in
