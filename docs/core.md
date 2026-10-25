@@ -29,6 +29,8 @@ Topics are rows in `src/engine/rules.ts`. A new kind of thing is a new row, neve
 
 **Determinism.** Fixed loop order, no random state (noise is a hash of seed, place and day), and only `+ - * / sqrt min max` inside the step.
 
+**Saves are generic over the state.** `src/engine/save.ts` walks the sim's changing parts field by field: `State`, `Causes` (so why-chains survive), yesterday's `DayReport` (today's laws read it) and the intents, plus the player and the next order id. Typed arrays are stored as runs of one value, about 1 MB a game. A new field in any of these, typed array or plain data, is saved with no edit to the serializer; a `Map` or class instance throws on save. A save is refused unless its format number, a hash of the geography and the layout of every field (names, array types, lengths) match the running build, so a new kind or site that changes `cellCount` makes older saves fail with a message instead of loading shifted. Two things are not checked and need `SAVE_FORMAT` bumped: a change in what an intent's fields mean, and state kept anywhere else (a closure in `createSim`, a scratch buffer that lives across days). `tests/save.test.ts` runs 100 days, saves, loads into a fresh sim and runs 100 more against 200 straight; it fails on any such missed state.
+
 ## Synthesis decision
 
 Three candidate designs were sketched in parallel (`docs/arena/`). The cross-judge and I both found the same core in all three: struct-of-arrays cells, topics as rule rows, one dominant cause per cell, per-owner pictures behind a read-only view, and one order type with the player's will over habits.
@@ -56,4 +58,4 @@ Three candidate designs were sketched in parallel (`docs/arena/`). The cross-jud
 
 ## What it deliberately does not do
 
-No per-topic modules. No unit smaller than a region. No scores or meters. No random number generator with state.
+No per-topic modules. No unit smaller than a region. No scores or meters. No random number generator with state, so a save holds no seed.

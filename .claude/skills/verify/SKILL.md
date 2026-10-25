@@ -5,7 +5,7 @@ description: Drive the world simulation's map (a canvas web page built with Vite
 
 # Verify the world map
 
-The game is one page: a canvas map of East Asia (`#map`), a top bar (`#bar`: `#date`, speed buttons `button[data-speed="0|1|7|30"]`, nation picker `select#who`), a details panel (`#panel`, rows `.row`, why-chain `.why`), a verb ring (`#ring`, momentous choice `button.danger`) and toasts (`#toasts`). Regions are drawn on the canvas, so they have no DOM handles. The page exposes `window.game` for that: it maps region names to screen points and reads state, and recipes click and drag at those points with the real mouse.
+The game is one page: a canvas map of East Asia (`#map`), a top bar (`#bar`: `#date`, speed buttons `button[data-speed="0|1|7|30"]`, nation picker `select#who`, save `#save` and open `#open`), a details panel (`#panel`, rows `.row`, why-chain `.why`), a verb ring (`#ring`, momentous choice `button.danger`) and toasts (`#toasts`). Regions are drawn on the canvas, so they have no DOM handles. The page exposes `window.game` for that: it maps region names to screen points and reads state, and recipes click and drag at those points with the real mouse.
 
 Engine-only checks do not need this skill. Run `npm run year` (the believable-year gate) and `npx tsx tools/scenario.ts <name>` for those.
 
@@ -60,6 +60,7 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/politics.cjs`
 - `recipes/nation-picker.cjs`
 - `recipes/help.cjs`
+- `recipes/save.cjs`
 - `recipes/people-dots.cjs`
 - `recipes/places.cjs`
 - `recipes/motion.cjs`
