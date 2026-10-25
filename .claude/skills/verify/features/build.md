@@ -31,7 +31,7 @@ Preconditions:
 - **Finished.** It fast-forwards 250 more days and checks the place's progress is 1, its condition whole, and the finishing toast.
 - **Proof.** Screenshots `build-line`, `drag-refused`, `drag-tag`, `terminal-rising`, `terminal-panel` and `terminal-built`; `log.txt` has the chip titles, toasts, the place's progress and the why-chain.
 
-Engine proofs, outside the browser: `npx vitest run tests/build.test.ts` (a terminal ends a gas shortage only once built, a strike sets the work back and its why names the strike, a factory adds capacity only when finished, a port adds landing capacity, refusals); `npx vitest run tests/plans.test.ts` (nations on their habits); `npx tsx tools/accept.ts construction`.
+Engine proofs, outside the browser: `npx vitest run tests/build.test.ts` (a terminal ends a gas shortage only once built, a strike sets the work back and its why names the strike, a factory adds capacity only when finished, a port adds landing capacity, refusals); `npx vitest run tests/plans.test.ts` (nations on their habits).
 
 ## Gotchas
 

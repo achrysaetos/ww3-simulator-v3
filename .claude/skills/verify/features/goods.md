@@ -10,7 +10,7 @@ A good's price in a network rises as its days of stock fall below what the natio
 - `goods-why` opens a good's why-chain: days left against the days the nation normally keeps and its price, then why it is short, such as `Taiwan is landing 1% of the gas it normally imports.` and the lane or terminal that cut it.
 - `goods-munitions` lists `Munitions $N` in the nation section of your own regions' panels, with `ran short` when yesterday's firing outran the stock. Strikes, fleets and air defence all fire from it. An AI nation's strike campaigns keep 30% of its starting munitions back until an enemy stands on its home land or its own take is under way; the player keeps nothing back.
 - `goods-terminal` draws LNG terminals as teal drops. Pressing one says what it receives a year and what share of the nation's LNG it lands, how its district's terminals stand now and how many days of gas the district has left.
-- `goods-blockade` runs a nation's gas dry in about two weeks of blockade, its oil in months. Not only in the browser: `npx tsx tools/accept.ts energy-blockade` and `npx tsx tools/accept.ts munitions` measure the timings.
+- `goods-blockade` runs a nation's gas dry in about two weeks of blockade, its oil in months. Not only in the browser: `npx tsx tools/sanity.ts` checks both timings in its `blockade` and `munitions` games.
 
 ## How to get to it (user POV)
 

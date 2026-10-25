@@ -73,7 +73,7 @@ Three candidate designs were sketched in parallel (`docs/arena/`). The cross-jud
 - It holds the kit. The front fields the kit first, as far as its men can crew it, so reservists added behind the front never thin out the tanks and guns that fight.
 - It pursues. A side that breaks loses `retreatLoss` times `1 + fresh enemy depth / its own men`, up to `pursuitMax` times, as fresh reserves counter-attack it on the way out.
 
-So a mobilised defender costs an attacker more: the same North Korean assault on Suwon loses 76k on day 0 and 113k after 90 days of South Korean call-up (accept `timing`). As a check against the 3:1 rule, with equal quality and no kit, an attack takes open farmland from 2:1, high mountains from 2.5:1, and a dense city held at its full width not at all within 30 days, even at 4:1.
+So a mobilised defender costs an attacker more: the same North Korean assault on Suwon loses 76k on day 0 and 113k after 90 days of South Korean call-up. As a check against the 3:1 rule, with equal quality and no kit, an attack takes open farmland from 2:1, high mountains from 2.5:1, and a dense city held at its full width not at all within 30 days, even at 4:1.
 
 ## Seasons at sea
 
@@ -124,3 +124,5 @@ Estimates are rounded with deterministic hash noise (`hash01` of watcher, owner,
 ## What it deliberately does not do
 
 No per-topic modules. No unit smaller than a region. No scores or meters. No random number generator with state, so a save holds no seed.
+
+Not built yet, and not checked: wounded who return to civilian life, demobilisation, roads and railways built in the game, decoys and feints, and refugees going home after peace.
