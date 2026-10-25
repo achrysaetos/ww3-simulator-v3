@@ -3,7 +3,8 @@
 // marks would overlap on screen, the one that shows earlier wins.
 
 import type { Site } from './sites';
-import type { Geography } from '../engine/world';
+import type { Geography, Site as EngineSite, SiteBuildKind } from '../engine/world';
+import { BUILD_DEFS } from '../engine/build';
 import { project } from './shapes';
 
 export type PlaceKind = 'city' | 'port' | 'power' | 'refinery' | 'terminal' | 'airbase' | 'airport' | 'navalbase';
@@ -57,8 +58,27 @@ export function buildPlaces(sites: readonly Site[], g: Geography): Place[] {
       const minK = kind === 'city' ? minKOf(site) : Math.max(INFRA_MIN_K, minKOf(site));
       return { site, siteId: engineId.get(i) ?? -1, kind, x, y, minK, radius: site.kind === 'city' ? cityRadius(site.population) : INFRA_R };
     })
-    .sort((a, b) => a.minK - b.minK || a.site.lon - b.site.lon || a.site.lat - b.site.lat);
+    .sort(byShowing);
 }
+
+/** Sites built in the game show from the scale where district names do, ahead of most real infrastructure, so new work is never hidden. */
+const BUILT_MIN_K = 40;
+
+/** A site a nation is building or has built, as a place drawn like the real ones of its kind. */
+export function builtPlace(site: EngineSite, g: Geography): Place {
+  const size = BUILD_DEFS[site.kind as SiteBuildKind].size;
+  const base = { name: site.name, lon: site.lon, lat: site.lat, owner: g.owners[g.homeOwner[site.region]]?.iso ?? '', region: site.region, src: 'built' };
+  const raw: Site = site.kind === 'power' ? { ...base, kind: 'power', mw: size, fuel: 'gas' }
+    : site.kind === 'refinery' ? { ...base, kind: 'refinery', bpd: size }
+      : site.kind === 'terminal' ? { ...base, kind: 'lng_terminal', tonnes: size }
+        : site.kind === 'port' ? { ...base, kind: 'port', harbour: 'medium' }
+          : { ...base, kind: 'airport', class: 'base', military: true };
+  const [x, y] = project(site.lon, site.lat);
+  return { site: raw, siteId: site.id, kind: kindOf(raw), x, y, minK: BUILT_MIN_K, radius: INFRA_R };
+}
+
+/** The order places show in as you zoom in. */
+export const byShowing = (a: Place, b: Place) => a.minK - b.minK || a.site.lon - b.site.lon || a.site.lat - b.site.lat;
 
 export interface View { k: number; tx: number; ty: number; w: number; h: number }
 

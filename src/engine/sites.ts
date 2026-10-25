@@ -155,7 +155,7 @@ export function worstIn(g: Geography, s: State, r: number, kind: SiteKind): numb
 
 /** Region r's ports, a built port among them, scaled by the condition of the port sites that make them up. */
 export function effectivePorts(g: Geography, s: State, r: number): number {
-  const b = g.slots[r * SITE_BUILDS + BUILD.port];
+  const b = slotOf(g, r, 'port');
   return (g.regions[r].ports + (b >= 0 && isBuilt(g, s, g.sites[b]) ? 1 : 0)) * regionShare(g, s, r, 'port');
 }
 

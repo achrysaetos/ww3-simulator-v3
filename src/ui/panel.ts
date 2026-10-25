@@ -3,17 +3,20 @@
 
 import type { Sim } from '../engine/sim';
 import {
-  EQUIP_NAMES, GOOD, GOODS, KIND, MUNITIONS, SETTING, SETTINGS, STANCE, cell, debtYears, equipCell, forceCell, goodKind, moodOf, munitionKind, seatHolder, peopleIn, siteCell, type Geography,
+  BUILDS, BUILD_KINDS, EQUIP_NAMES, GOOD, GOODS, KIND, MUNITIONS, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, equipCell, forceCell, goodKind, moodOf, munitionKind, seatHolder,
+  peopleIn, siteCell, type BuildKind, type Geography, type SiteBuildKind,
 } from '../engine/world';
 import { GOOD_DEFS, MUNITION_DEFS } from '../engine/goods';
 import { EQUIP_LIST } from '../engine/kit';
 import { SIGHT, estimate } from '../engine/knowledge';
-import { drawGlyph, PLACE_STYLE, type Glyph } from './icons';
+import { BUILD_STYLE, drawGlyph, PLACE_STYLE, type Glyph } from './icons';
 import { ARM_FORCE, type BadgeArm } from './badges';
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
 import { goodDays, why, whyGood, whyOutput, type WhyStep } from '../engine/why';
-import { SITE_KINDS, condition, gridShares, nationShares, regionShare, siteWord } from '../engine/sites';
+import { SITE_KINDS, condition, gridShares, isBuilt, nationShares, progress, regionShare, siteSize, siteWord } from '../engine/sites';
+import { BUILD_DEFS, aBuild, buildTerms } from '../engine/build';
+import { buildRefusal } from '../engine/orders';
 import { reservistsLeft } from '../engine/laws/convert';
 
 /** A game day as a calendar date. */
@@ -42,6 +45,7 @@ export function panelHtml(sim: Sim, seen: Uint8Array, r: number, whyFor: number,
       const out = cap > 0 ? rep.output[r] / cap : 0;
       rows.push({ label: 'Output', value: `${Math.round(out * 100)}% of capacity`, cell: cell(r, KIND.capacity), cls: grade(out), why: () => whyOutput(w, sim.params, sim.causes, rep, sim.intents, r) });
       rows.push({ label: 'Output per year', value: `$${fmt(rep.output[r] * 365)}` });
+      rows.push(...buildRows(sim, r));
     }
     if (holder === sim.player) {
       const money = s.amount[cell(seatHolder(g, holder), KIND.money)];
@@ -83,12 +87,43 @@ export function panelHtml(sim: Sim, seen: Uint8Array, r: number, whyFor: number,
     if (row.cell !== undefined && row.cell === whyFor) html += whyHtml(row.why ? row.why() : why(w, sim.params, sim.causes, rep, sim.intents, row.cell));
   }
   if (!rows.length) html += `<div class="sub">${visible ? 'Nothing here.' : 'Your nation cannot see here.'}</div>`;
-  if (sim.player >= 0 && holder === sim.player) html += nationControls(sim);
+  if (sim.player >= 0 && holder === sim.player) html += buildLine(sim, r) + nationControls(sim);
   else if (sim.player >= 0 && holder >= 0) html += diplomacy(sim, holder);
   return html;
 }
 
 type Row = { label: string; value: string; cell?: number; cls?: string; why?: () => WhyStep[] };
+
+/** The work under way in a region, each row asking why it stands where it does. */
+function buildRows(sim: Sim, r: number): Row[] {
+  const s = sim.world.state, rows: Row[] = [];
+  for (let b = 0; b < BUILDS; b++) {
+    if (s.building[r * BUILDS + b] < 0) continue;
+    rows.push(buildRow(sim, r, BUILD_KINDS[b], `Building ${aBuild(BUILD_KINDS[b])}`));
+  }
+  return rows;
+}
+
+/** How far the work on one building has come and when it should open at its full pace. */
+function buildRow(sim: Sim, r: number, kind: BuildKind, label: string): Row {
+  const s = sim.world.state, c = buildCell(sim.world.geo, r, BUILD_KINDS.indexOf(kind)), done = Math.min(1, s.amount[c]);
+  const opens = dateOf(s.day + Math.ceil((1 - done) * BUILD_DEFS[kind].days.value)).replace(/^\d+ /, '');
+  return { label, value: `${Math.floor(done * 100)}% · opens about ${opens}`, cell: c };
+}
+
+/**
+ * What the player can build in a region it holds, one chip a kind: press one to build here, or drag
+ * it onto another district of yours.
+ */
+function buildLine(sim: Sim, r: number): string {
+  const g = sim.world.geo, s = sim.world.state, p = sim.player;
+  if (g.regions[r].kind !== 'land' || g.owners[p].depth !== 'deep') return '';
+  const chips = BUILD_KINDS.filter((k) => !buildRefusal(g, s, p, r, k)).map((k) => {
+    const { cost, time } = buildTerms(k), st = BUILD_STYLE[k];
+    return `<button class="buildchip" data-build="${k}" title="${BUILD_DEFS[k].label} · ${cost}, ${time}" aria-label="Build ${aBuild(k)}">${chip(st.glyph, st.colour)}</button>`;
+  });
+  return chips.length ? `<div class="build"><span>Build</span>${chips.join('')}</div>` : '';
+}
 
 /** The goods people feel (food, fuel, gas) always; the others only where they run short or dear. */
 const ALWAYS_SHOWN = [GOOD.food, GOOD.fuel, GOOD.gas];
@@ -286,11 +321,12 @@ export function placeHtml(sim: Sim, seen: Uint8Array, place: Place, source: Site
       break;
   }
   if (place.siteId >= 0) text = siteHint(sim, place.siteId);
+  const siteBlock = place.siteId >= 0 ? siteHtml(sim, seen, place.siteId, whyFor) : '';
   const credit = source ? ` <span class="credit">${esc(source.name)}, ${esc(source.license || 'compiled by hand')}.</span>` : '';
-  const header = head(chip(style.glyph, style.colour), esc(site.name), `${style.label} · ${nation}`) + `<p class="note">${describe(site)}${credit}</p>` +
-    (place.siteId >= 0 ? siteHtml(sim, seen, place.siteId, whyFor) : '') +
-    facts(list) + hint(text) + `<div class="section">District · ${g.regions[r].name}</div>`;
-  return panelHtml(sim, seen, r, whyFor, header);
+  const header = head(chip(style.glyph, style.colour), esc(site.name), `${style.label} · ${nation}`) + `<p class="note">${place.siteId >= 0 && !isBuilt(g, s, g.sites[place.siteId]) ? 'When finished: ' : ''}${describe(site)}${credit}</p>` +
+    siteBlock + facts(list) + hint(text) + `<div class="section">District · ${g.regions[r].name}</div>`;
+  // A site being built and its district's row share the work's cell; its why-chain opens once, under the site.
+  return panelHtml(sim, seen, r, siteBlock.includes('class="why"') ? -1 : whyFor, header);
 }
 
 /**
@@ -300,6 +336,12 @@ export function placeHtml(sim: Sim, seen: Uint8Array, place: Place, source: Site
 function siteHtml(sim: Sim, seen: Uint8Array, id: number, whyFor: number): string {
   const w = sim.world, g = w.geo, s = w.state, P = sim.params, site = g.sites[id], r = site.region;
   const own = s.holder[r] === sim.player || sim.player < 0, left = condition(g, s, id), c = siteCell(g, id);
+  if (!isBuilt(g, s, site)) {
+    if (!own && !seen[r]) return '';
+    const row = buildRow(sim, r, site.kind as SiteBuildKind, s.building[r * BUILDS + BUILD_KINDS.indexOf(site.kind as SiteBuildKind)] >= 0 ? 'Being built' : 'Work stopped');
+    if (!own) row.value = `about ${Math.round(progress(g, s, site) * 10) * 10}%`;
+    return `<div class="row" data-cell="${row.cell}"><span>${row.label}</span><span>${row.value}</span></div>${whyFor === row.cell ? whyHtml(why(w, P, sim.causes, sim.report(), sim.intents, row.cell!)) : ''}`;
+  }
   const value = own ? `${Math.round(left * 100)}%` : seen[r] > 0 ? `about ${Math.round(left * 10) * 10}%` : 'unseen';
   const cls = !own && !seen[r] ? '' : left >= 0.9 ? 'ok' : left >= 0.5 ? 'warn' : 'bad';
   let html = `<div class="row" data-cell="${c}"><span>Condition</span><span class="${cls}">${value}</span></div>`;
@@ -318,7 +360,8 @@ function supplies(sim: Sim, id: number): string {
   const w = sim.world, g = w.geo, s = w.state, P = sim.params, rep = sim.report(), site = g.sites[id], r = site.region;
   const pct = (x: number) => `${Math.round(x * 100)}%`;
   const place = g.regions[r].name, home = g.homeOwner[r], nation = home >= 0 ? g.owners[home].name : place;
-  const sameKind = (test: (i: number) => boolean) => g.sites.reduce((a, x) => a + (x.kind === site.kind && test(x.region) ? x.size : 0), 0);
+  const sameKind = (test: (i: number) => boolean) => g.sites.reduce((a, x) => a + (x.kind === site.kind && test(x.region) ? siteSize(g, s, x) : 0), 0);
+  const size = siteSize(g, s, site);
   switch (site.kind) {
     case 'power': {
       const net = rep.network[r] >= 0 ? rep.network[r] : r;
@@ -328,32 +371,32 @@ function supplies(sim: Sim, id: number): string {
       const districts = g.regions.filter((x) => inNet(x.id)).length;
       const gw = (mw: number) => (mw >= 1000 ? `${(mw / 1000).toFixed(1)} GW` : `${Math.round(mw)} MW`);
       const total = sameKind(inNet), loss = P.powerDependence * (1 - grid[net]);
-      return `Gives ${pct(site.size / total)} of the generating capacity (${gw(site.size)} of ${gw(total)}) of the ${districts} district${districts === 1 ? '' : 's'} on its grid. ` +
+      return `Gives ${pct(size / total)} of the generating capacity (${gw(size)} of ${gw(total)}) of the ${districts} district${districts === 1 ? '' : 's'} on its grid. ` +
         `That grid has ${pct(grid[net])} of its capacity now${loss > 0.005 ? `, which costs them ${pct(loss)} of their output` : ''}.`;
     }
     case 'port': {
-      const share = site.size / sameKind((x) => x === r), now = regionShare(g, s, r, 'port');
+      const share = size / sameKind((x) => x === r), now = regionShare(g, s, r, 'port');
       const what = g.regions[r].ports > 0 ? `${place}'s port capacity, which lands troops and supplies fleets, and of the sea lanes into it` : `the sea lanes into ${place}`;
       return `Carries ${pct(share)} of ${what}. They run at ${pct(now)} now.`;
     }
     case 'refinery': {
       const shares = new Float64Array(g.owners.length), worst = new Int32Array(g.owners.length);
       nationShares(g, s, 'refinery', shares, worst);
-      const share = site.size / sameKind((x) => g.homeOwner[x] === home), now = home >= 0 ? shares[home] : 1;
+      const share = size / sameKind((x) => g.homeOwner[x] === home), now = home >= 0 ? shares[home] : 1;
       return `Refines ${pct(share)} of ${nation}'s crude into fuel. ${nation}'s refining runs at ${pct(now)} now; ${place} has ${daysOf(sim, r, GOOD.fuel)} of fuel left.`;
     }
     case 'terminal': {
-      const share = site.size / sameKind((x) => g.homeOwner[x] === home), now = regionShare(g, s, r, 'terminal');
+      const share = size / sameKind((x) => g.homeOwner[x] === home), now = regionShare(g, s, r, 'terminal');
       return `Lands ${pct(share)} of ${nation}'s LNG. The terminals at ${place} run at ${pct(now)} now; ${place} has ${daysOf(sim, r, GOOD.gas)} of gas left.`;
     }
     case 'airbase': {
-      const share = site.size / sameKind((x) => x === r), now = regionShare(g, s, r, 'airbase');
+      const share = size / sameKind((x) => x === r), now = regionShare(g, s, r, 'airbase');
       return `Holds ${pct(share)} of the airfields in ${place}. Air wings there fly ${pct(1 - P.sortieBase * (1 - now))} of their sorties now. A strike on it also catches planes on the ground.`;
     }
     case 'navalbase': {
       const shares = new Float64Array(g.owners.length), worst = new Int32Array(g.owners.length);
       nationShares(g, s, 'navalbase', shares, worst);
-      const share = site.size / sameKind((x) => g.homeOwner[x] === home), now = home >= 0 ? shares[home] : 1;
+      const share = size / sameKind((x) => g.homeOwner[x] === home), now = home >= 0 ? shares[home] : 1;
       return `Holds ${pct(share)} of ${nation}'s naval base capacity, now at ${pct(now)}. Its ships recover to ${pct(1 - P.navalBaseNeed * (1 - now))} of the readiness their supply allows.`;
     }
   }
@@ -364,6 +407,7 @@ function siteHint(sim: Sim, id: number): string {
   const s = sim.world.state, g = sim.world.geo, holder = s.holder[g.sites[id].region], p = sim.player, O = g.owners.length;
   const label = siteWord(g.sites[id].kind);
   if (p < 0) return `Pick a nation to strike or defend its ${label}s.`;
+  if (!isBuilt(g, s, g.sites[id])) return holder === p ? 'Being built. Enemy jets within reach can strike the work and set it back.' : `Drag an air wing onto it to set the work back${holder >= 0 && s.stance[p * O + holder] !== STANCE.war ? '. That means war' : ''}.`;
   if (holder === p) return `Your ${label}. Enemy jets within reach can strike it; repairs take months and treasury money.`;
   if (holder >= 0 && s.stance[p * O + holder] === STANCE.ally) return `An ally's ${label}.`;
   return `Drag an air wing onto it to strike it${holder >= 0 && s.stance[p * O + holder] !== STANCE.war ? '. That means war' : ''}.`;

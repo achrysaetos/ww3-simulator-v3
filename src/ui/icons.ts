@@ -2,8 +2,9 @@
 // filled or stroked silhouette in the context's current colours.
 
 import type { PlaceKind } from './places';
+import type { BuildKind } from '../engine/world';
 
-export type Glyph = 'tank' | 'ship' | 'jet' | 'anchor' | 'bolt' | 'drop' | 'plane' | 'star';
+export type Glyph = 'tank' | 'ship' | 'jet' | 'anchor' | 'bolt' | 'drop' | 'plane' | 'star' | 'factory';
 
 type Ctx = CanvasRenderingContext2D;
 
@@ -65,6 +66,9 @@ export function drawGlyph(ctx: Ctx, g: Glyph, x: number, y: number, s: number) {
       ctx.fill();
       return;
     }
+    case 'factory':
+      poly(ctx, x, y, s, [-0.9, 0.8, -0.9, -0.2, -0.45, 0.15, -0.45, -0.2, 0, 0.15, 0, -0.2, 0.45, 0.15, 0.45, -0.9, 0.85, -0.9, 0.85, 0.8]);
+      return;
     case 'star': {
       const pts: number[] = [];
       for (let i = 0; i < 10; i++) {
@@ -86,4 +90,15 @@ export const PLACE_STYLE: Record<Exclude<PlaceKind, 'city'>, { glyph: Glyph; col
   airbase: { glyph: 'plane', colour: '#5d6670', label: 'Air base' },
   airport: { glyph: 'plane', colour: '#8f9aa6', label: 'Airport' },
   navalbase: { glyph: 'star', colour: '#3c5878', label: 'Naval base' },
+};
+
+/** The chip for each kind of building: a site's is its place's, and the works that are not sites get their own. */
+export const BUILD_STYLE: Record<BuildKind, { glyph: Glyph; colour: string }> = {
+  power: PLACE_STYLE.power,
+  refinery: PLACE_STYLE.refinery,
+  terminal: PLACE_STYLE.terminal,
+  port: PLACE_STYLE.port,
+  airbase: PLACE_STYLE.airbase,
+  factory: { glyph: 'factory', colour: '#6a5f86' },
+  arms: { glyph: 'tank', colour: '#7d5a44' },
 };

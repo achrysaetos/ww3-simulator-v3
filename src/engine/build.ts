@@ -75,6 +75,12 @@ export const buildWord = (kind: BuildKind) => (/^[A-Z]{2}/.test(BUILD_DEFS[kind]
 /** The same with its article: 'a power plant', 'an LNG terminal', 'new arms works'. */
 export const aBuild = (kind: BuildKind) => (kind === 'arms' ? 'new arms works' : `${/^(?:[aeiou]|LNG)/i.test(buildWord(kind)) ? 'an' : 'a'} ${buildWord(kind)}`);
 
+/** What it costs and how long it takes, as words: '$0.4bn' and 'about 12 months'. */
+export function buildTerms(kind: BuildKind): { cost: string; time: string } {
+  const def = BUILD_DEFS[kind], months = Math.round(def.days.value / 30.4);
+  return { cost: `$${(def.costUsd.value / 1e9).toFixed(1)}bn`, time: `about ${months < 24 ? `${months} months` : `${Math.round(months / 12)} years`}` };
+}
+
 /** What a dollar of building takes besides money: steel and cement (as the coal that makes them), fuel, machinery, and hands. */
 export const CONSTRUCTION = {
   coal: fact(1.9e-4, 'tonnes of coal per US$', 'guess', 'about 0.2 t of steel and 0.4 t of cement per US$1,000 of construction (China makes about 1bn t of steel and 2bn t of cement a year for about US$5tn of building), at 0.7 t of coking coal per tonne of steel and 0.12 t per tonne of cement'),

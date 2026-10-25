@@ -39,3 +39,4 @@ This directory is the maintained source for verifying what a player can do on th
 - [Politics](./politics.md) covers election dates in the panel, elections held, lost or put off, governments falling to unrest, and the new government's peace offer.
 - [Nation picker](./nation-picker.md) covers switching which nation you play, or watching with no fog.
 - [Help card](./help.md) covers the card that opens every page and the ways to close it.
+- [Building](./build.md) covers the district panel's `Build` line, pressing or dragging a chip onto your ground, sites rising on the map, their panels and why-chains, and the finishing toast.

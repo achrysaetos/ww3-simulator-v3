@@ -1,7 +1,8 @@
 // What a nation builds by itself where no player steps in, under the same rules and orders as the
 // player. A nation starts at most one building a review, never two of a kind at once, and only while
-// its debt is well within what lenders bear. It rebuilds power plants and refineries it has lost, adds an LNG terminal when its gas runs
-// short, and at full war on a war budget it builds arms works. Every threshold here is a guess.
+// its debt is well within what lenders bear. It rebuilds power plants and refineries it has lost,
+// adds an LNG terminal when its gas runs short, and at full war on a war budget it builds arms works.
+// Every threshold here is a guess.
 
 import { buildRefusal, type Order } from './orders';
 import type { Params } from './rules';

@@ -7,7 +7,7 @@ import {
   BUILD, BUILDS, COMMIT, EQUIP_KINDS, FORCE, GOOD, GOODS, SITE_BUILDS, STANCE, SETTINGS, equipCell, forceCell,
   type BuildKind, type Commit, type EquipKind, type Geography, type SiteBuildKind, type State, type World,
 } from './world';
-import { BUILD_DEFS } from './build';
+import { buildTerms } from './build';
 import { isBuilt, progress, siteWord, slotOf } from './sites';
 
 export type Verb = 'take' | 'hold' | 'strike' | 'give' | 'move' | 'change' | 'watch';
@@ -337,8 +337,8 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       const why = buildRefusal(g, s, order.owner, act.at, act.what);
       if (why) return { ok: false, reason: why };
       s.building[act.at * BUILDS + BUILD[act.what]] = order.owner;
-      const def = BUILD_DEFS[act.what], months = Math.round(def.days.value / 30.4);
-      return { ok: true, note: `$${(def.costUsd.value / 1e9).toFixed(1)}bn from the treasury over about ${months < 24 ? `${months} months` : `${Math.round(months / 12)} years`}` };
+      const { cost, time } = buildTerms(act.what);
+      return { ok: true, note: `${cost} from the treasury over ${time}` };
     }
     case 'trade': {
       // Stopping trade cuts both ways: neither buys from the other until it is resumed.
