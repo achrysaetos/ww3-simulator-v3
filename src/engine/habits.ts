@@ -24,7 +24,7 @@ import type { Params } from './rules';
 import type { DayReport } from './report';
 import { findSafePath, type Intent, type Order } from './orders';
 import { plan } from './plans';
-import { COMMIT, FORCE, KIND, SETTING, SETTINGS, STANCE, cell, commitment, debtYears, forceCell, seatHolder, type Commit, type Geography, type State, type World, peopleIn } from './world';
+import { COMMIT, FORCE, GOOD, GOODS, KIND, SETTING, SETTINGS, STANCE, cell, commitment, debtYears, forceCell, seatHolder, type Commit, type Geography, type State, type World, peopleIn } from './world';
 
 // Every constant below is a guess: judgement about how governments behave, not data.
 
@@ -75,6 +75,14 @@ const THREAT_KM = 500;
  * over a blockade line: China's opening strikes in published wargames come from dozens of bases. A guess.
  */
 const CAMPAIGN_WINGS = 5;
+/**
+ * How much more a strike is worth against a force closing its side's food and energy lanes than
+ * against a force of the same size elsewhere, for a force closing all of them. A siege is broken at
+ * sea (Malta's convoys 1942, the Berlin airlift 1948); a guess.
+ */
+const LIFELINE_WEIGHT = 10;
+/** The goods a blockade starves a nation of. */
+const LIFELINE_GOODS = [GOOD.food, GOOD.crude, GOOD.fuel, GOOD.gas, GOOD.coal] as const;
 
 export function decide(w: World, intents: readonly Intent[], report: DayReport, P: Params, player: number): Order[] {
   const g = w.geo, s = w.state, O = g.owners.length;
@@ -87,7 +95,7 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
       if (o !== player) orders.push(...aid(w, o, intents).slice(0, MAX_ORDERS));
       continue;
     }
-    const view = new View(w, o, intents, P);
+    const view = new View(w, o, intents, P, report);
     const full = commitment(s, O, o) === COMMIT.full;
     // A counter-attack goes out whole, so it does not count against the review's other orders.
     const attacks: Order[] = [];
@@ -124,8 +132,13 @@ class View {
   readonly incoming = new Map<number, number>();
   /** Per owner: 1 for this nation, its allies, and nations at peace with it fighting one of its enemies. */
   readonly cause: Uint8Array;
+  /**
+   * Per sea zone: the share of its side's normal food and energy imports, at 2024 prices, carried by
+   * lanes through it that enemies it has seen there are closing.
+   */
+  readonly lifeline: Float64Array;
 
-  constructor(w: World, readonly owner: number, intents: readonly Intent[], readonly P: Params) {
+  constructor(w: World, readonly owner: number, intents: readonly Intent[], readonly P: Params, report: DayReport) {
     this.w = w;
     this.g = w.geo;
     this.s = w.state;
@@ -155,6 +168,19 @@ class View {
         }
       }
     }
+    this.lifeline = new Float64Array(R);
+    const gd = this.g.goods;
+    let whole = 0;
+    for (const lane of this.g.lanes) {
+      const o = this.s.holder[lane.to];
+      if (lane.purpose !== 'import' || o < 0 || this.cause[o] !== 1 || this.g.owners[o].depth !== 'deep') continue;
+      let worth = 0;
+      for (const k of LIFELINE_GOODS) worth += gd.laneShare[lane.id * GOODS + k] * gd.lane0[o * GOODS + k] * gd.price0[k];
+      whole += worth;
+      const shut = worth * (1 - report.laneOpen[lane.id]);
+      if (shut > 0) for (const z of lane.via) if (this.enemies[z] > 0) this.lifeline[z] += shut;
+    }
+    if (whole > 0) for (let r = 0; r < R; r++) this.lifeline[r] /= whole;
     for (const it of intents) {
       if (it.owner !== owner || it.status !== 'moving') continue;
       if (it.origin === 'will') {
@@ -323,24 +349,26 @@ function defend(v: View, out: Order[]) {
 /** If a lane to its own or an ally's ports is closed by an enemy navy it can match, the nation's fleets sail there. */
 function breakBlockade(v: View, report: DayReport, out: Order[]) {
   const { g, s } = v;
-  let worst = -1, worstEnemy = 0;
+  const fleets = g.regions.filter((r) => v.own(r.id, FORCE.ships) > 0 && !v.busy.has(r.id) && v.enemies[r.id] === 0).map((r) => r.id);
+  const total = fleets.reduce((a, r) => a + v.own(r, FORCE.ships), 0);
+  // The fleet it can match that closes the most of its food and energy, or failing that the largest it can match.
+  let worst = -1;
   for (const lane of g.lanes) {
     if (!side(s, g.owners.length, v.owner, s.holder[lane.to]) || report.laneOpen[lane.id] > 0.8) continue;
     for (const z of lane.via) {
-      if (v.enemies[z] > worstEnemy && !v.incoming.has(z)) { worstEnemy = v.enemies[z]; worst = z; }
+      if (v.enemies[z] <= 0 || v.incoming.has(z) || total * RESERVE_SHARE * v.P.shipWeight < SORTIE_ODDS * v.enemies[z]) continue;
+      if (worst < 0 || v.lifeline[z] > v.lifeline[worst] || (v.lifeline[z] === v.lifeline[worst] && v.enemies[z] > v.enemies[worst])) worst = z;
     }
   }
   if (worst < 0) return;
-  const fleets = g.regions.filter((r) => v.own(r.id, FORCE.ships) > 0 && !v.busy.has(r.id) && v.enemies[r.id] === 0).map((r) => r.id);
-  const total = fleets.reduce((a, r) => a + v.own(r, FORCE.ships), 0);
-  if (total * RESERVE_SHARE * v.P.shipWeight < SORTIE_ODDS * worstEnemy) return;
   for (const r of fleets) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', from: r, to: worst, share: RESERVE_SHARE, arm: 'fleet' } });
 }
 
 /**
  * Idle air wings strike the biggest enemy force they can see within range that stands on friendly
  * ground or in the seas next to it, such as invaders or a blockading fleet, or on or off the land of
- * a nation fighting the same enemy. They never strike land held by a nation at peace with theirs.
+ * a nation fighting the same enemy. A fleet closing their side's food and energy lanes counts for more
+ * by the share of them it closes. They never strike land held by a nation at peace with theirs.
  */
 function airSupport(v: View, intents: readonly Intent[], out: Order[], full: boolean) {
   const { g, s } = v;
@@ -361,6 +389,7 @@ function airSupport(v: View, intents: readonly Intent[], out: Order[], full: boo
     if (near && !strikeUnseen(v.w, v.owner, r)) targets.push(r);
   }
   if (!targets.length) return;
+  const worth = (t: number) => v.enemies[t] * (1 + LIFELINE_WEIGHT * v.lifeline[t]);
   for (let r = 0; r < g.regions.length; r++) {
     const planes = v.own(r, FORCE.planes);
     if (planes * v.P.planeWeight < MIN_SEND || striking.has(r) || v.busy.has(r) || !v.canFlyFrom(r)) continue;
@@ -368,7 +397,7 @@ function airSupport(v: View, intents: readonly Intent[], out: Order[], full: boo
     let best = -1;
     for (const t of targets) {
       if (distanceKm(v.g, r, t) > v.P.airRangeKm || v.airDefence(t) >= planes) continue;
-      if (best < 0 || v.enemies[t] > v.enemies[best]) best = t;
+      if (best < 0 || worth(t) > worth(best)) best = t;
     }
     if (best >= 0) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'strike', from: r, to: best } });
   }
