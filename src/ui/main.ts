@@ -19,9 +19,9 @@ import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { ARMS, ARM_FORCE, anchorsFor, drawBadges, groupForces, type Anchors, type BadgeArm, type Group } from './badges';
 import { buildDots, drawDots, type Dots } from './dots';
 import { COAST, OWNER_INK, SEA, pointAt, buildRail, buildShipping, drawIntents, drawLabels, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
-import { baseMilitary, dateOf, lanesAt, panelHtml, placeHtml, unitHtml, type UnitPick } from './panel';
+import { baseMilitary, chip, dateOf, lanesAt, panelHtml, placeHtml, unitHtml, type UnitPick } from './panel';
 import { INFRA_R, buildPlaces, builtPlace, byShowing, placesShown, type Place } from './places';
-import { BUILD_STYLE, PLACE_STYLE, drawGlyph } from './icons';
+import { BUILD_STYLE, PLACE_STYLE, drawGlyph, type Glyph } from './icons';
 import { loadPopGrid, loadSites, type PopGrid, type RawSites } from './sites';
 import { Flashes, Trips, motionRate, type Convoy } from './motion';
 import { Fronts } from './fronts';
@@ -923,6 +923,7 @@ class Game {
       this.dirty = true;
     });
     for (const el of panel.querySelectorAll<HTMLButtonElement>('button[data-build]')) {
+      el.innerHTML = chip(el.dataset.glyph as Glyph, el.dataset.colour!);
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         this.buildDrag = { what: el.dataset.build as BuildKind, from: this.selected, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, moved: false };

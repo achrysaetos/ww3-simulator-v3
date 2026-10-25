@@ -113,14 +113,14 @@ function buildRow(sim: Sim, r: number, kind: BuildKind, label: string): Row {
 
 /**
  * What the player can build in a region it holds, one chip a kind: press one to build here, or drag
- * it onto another district of yours.
+ * it onto another district of yours. The page paints each chip's glyph (chip), so this stays plain markup.
  */
 function buildLine(sim: Sim, r: number): string {
   const g = sim.world.geo, s = sim.world.state, p = sim.player;
   if (g.regions[r].kind !== 'land' || g.owners[p].depth !== 'deep') return '';
   const chips = BUILD_KINDS.filter((k) => !buildRefusal(g, s, p, r, k)).map((k) => {
     const { cost, time } = buildTerms(k), st = BUILD_STYLE[k];
-    return `<button class="buildchip" data-build="${k}" title="${BUILD_DEFS[k].label} · ${cost}, ${time}" aria-label="Build ${aBuild(k)}">${chip(st.glyph, st.colour)}</button>`;
+    return `<button class="buildchip" data-build="${k}" data-glyph="${st.glyph}" data-colour="${st.colour}" title="${BUILD_DEFS[k].label} · ${cost}, ${time}" aria-label="Build ${aBuild(k)}"></button>`;
   });
   return chips.length ? `<div class="build"><span>Build</span>${chips.join('')}</div>` : '';
 }
@@ -206,7 +206,7 @@ const fmt = (x: number) => x >= 1e9 ? `${(x / 1e9).toFixed(1)}bn` : x >= 1e6 ? `
 
 const chipCache = new Map<string, string>();
 /** A glyph on a coloured disc as an image, the same mark the map draws. */
-function chip(glyph: Glyph, colour: string): string {
+export function chip(glyph: Glyph, colour: string): string {
   const key = `${glyph}${colour}`;
   let url = chipCache.get(key);
   if (!url) {
