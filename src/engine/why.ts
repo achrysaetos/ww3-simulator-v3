@@ -57,7 +57,9 @@ export function whyBelief(w: World, P: Params, causes: Causes, report: DayReport
     steps.push({ text: `Who people feel they belong to changes over generations, not in a war's span; it moves only as people move (${poll ? `${poll.loyalty.label}: ${poll.loyalty.source}` : 'guess'}).` });
     return steps;
   }
-  const next = explain(w, P, report, intents, unpackLimit(report.opinionLimit[r * 2 + (b === KIND.war ? 1 : 0)]), steps);
+  // Before the first day has run, nothing has pulled on it yet: it stands where the polls put it.
+  const lim = unpackLimit(report.opinionLimit[r * 2 + (b === KIND.war ? 1 : 0)]);
+  const next = explain(w, P, report, intents, lim.kind === LIMIT.none ? { kind: LIMIT.polls, index: cell(r, b) } : lim, steps);
   return next < 0 ? steps : follow(w, P, causes, report, intents, steps, next);
 }
 

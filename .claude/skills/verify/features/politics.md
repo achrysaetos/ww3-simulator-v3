@@ -1,11 +1,11 @@
 # Politics
 
-A deep nation's government can change hands. Japan, South Korea and Taiwan hold elections on their real schedules (Japan 20 July 2025, South Korea 3 March 2027, Taiwan mid-January 2028). A government loses one when national mood is well below its settled level, and an election is put off for a year while enemies hold part of the nation. Any government, China's and North Korea's included, falls once its people have stayed turned against it (national mood under a quarter) for about three months. A new government gets a lift in mood and about six months' grace, and offers peace to every enemy. For the player's nation it only offers: where an enemy's offer already stands, it leaves the choice to accept with the player. Ordinary swings between parties are not modelled, so at peace every election keeps the government.
+A deep nation's government can change hands. Japan, South Korea and Taiwan hold elections on their real schedules (Japan 20 July 2025, South Korea 3 March 2027, Taiwan mid-January 2028). A government loses one when backing for it has fallen ten points below where the polls put it at the start, and an election is put off for a year while enemies hold part of the nation. Any government, China's and North Korea's included, falls once fewer than 15% have backed it for about three months; where no elections are held (China, North Korea) the generals remove a government whose war fewer than 30% back, after the same three months. A new government wins over a tenth of its people, gets about six months' grace, and offers peace to every enemy. What moves those shares is in [Beliefs](./beliefs.md). For the player's nation it only offers: where an enemy's offer already stands, it leaves the choice to accept with the player. Ordinary swings between parties are not modelled, so at peace every election keeps the government.
 
 ## Sub-features
 
 - **Next election row.** Your own region's panel shows `Next election <date>` for a nation that holds elections.
-- **Turned public row.** While the public is turned against the government, the panel shows `Government  the public has turned against it` in red.
+- **Turned public line.** While the public (or the generals) are turned against the government, the `Your nation` section says how many more days it can last.
 - **Toasts.** Every election, loss, postponement and fall raises a toast. Those about your nation, and an enemy's government losing or falling, slow the clock to a day a second.
 - **New government's offer.** A fallen government's successor offers peace to every enemy the next day.
 
@@ -24,7 +24,7 @@ Preconditions:
 
 ## Gotchas
 
-- A fall needs months of a miserable public, which takes a long war or a long blockade. The engine tests drive it with a lowered `collapseMood`; the browser recipe does not.
+- A fall needs months of a miserable public, which takes a long war or a long blockade. The engine tests drive it with a raised `collapseLine`; the browser recipe does not.
 - The toasts list keeps only the latest few. Read them straight after `advance`.
-- Other toasts: `<nation> held its election; the government stays.`, `<nation>'s government lost the election.`, `<nation>'s election is put off while enemies hold its land.`, `<nation>'s government fell: its people turned against it.` At war, a loss or fall adds `The new government offers peace to its enemies.` (`every enemy` for yours).
+- Other toasts: `<nation> held its election; the government stays.`, `<nation>'s government lost the election.`, `<nation>'s election is put off while enemies hold its land.`, `<nation>'s government fell: its people turned against it.`, `<nation>'s generals removed the government over a war its people no longer back.` At war, a loss or fall adds `The new government offers peace to its enemies.` (`every enemy` for yours).
 - The panel rows show only on the player's own regions.

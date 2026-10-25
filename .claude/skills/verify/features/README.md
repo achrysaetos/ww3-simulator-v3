@@ -35,6 +35,7 @@ This directory is the maintained source for verifying what a player can do on th
 - [Gifts of forces](./give.md) covers giving forces to a nation at peace through the ring, and AI aid to partners at war.
 - [Peace](./peace.md) covers offering and accepting peace on current lines from the panel, and AI offers.
 - [Trade](./trade.md) covers trade stopping in war or by choice from the panel, what it costs each side, and AI sanctions.
+- [Beliefs](./beliefs.md) covers what each region's people believe, shown in plain words with the poll behind each share, what moves those shares, and protests, desertion and slow call-ups when they fall.
 - [Politics](./politics.md) covers election dates in the panel, elections held, lost or put off, governments falling to unrest, and the new government's peace offer.
 - [Nation picker](./nation-picker.md) covers switching which nation you play, or watching with no fog.
 - [Help card](./help.md) covers the card that opens every page and the ways to close it.

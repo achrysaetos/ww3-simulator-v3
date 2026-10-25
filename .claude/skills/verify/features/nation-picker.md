@@ -19,8 +19,8 @@ Preconditions:
 - `doctor.sh` passes.
 
 - **Run.** `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/nation-picker.cjs`.
-- **Switch.** It selects `Play Taiwan` and clicks Taipei. The panel shows `Public mood` and the tax slider.
-- **Watch.** It selects `Watch the world`, clicks Taipei, and the panel shows `Public mood` with no nation controls or diplomacy line. A drag from a Chinese badge gives no order.
+- **Switch.** It selects `Play Taiwan` and clicks Taipei. The panel shows `N% back the government` and the tax slider.
+- **Watch.** It selects `Watch the world`, clicks Taipei, and the panel shows `N% back the government` with no nation controls or diplomacy line. A drag from a Chinese badge gives no order.
 - **Proof.** Panel text and the intent count in `log.txt`, and a screenshot after each switch.
 
 ## Gotchas
