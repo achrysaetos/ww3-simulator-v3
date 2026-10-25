@@ -33,6 +33,7 @@ export const PARAM_DEFS = {
   graceDays: p(180, 'guess', 'days a new government is given before an unhappy public can bring it down too; Russia\'s provisional government lasted eight months in 1917'),
   honeymoon: p(0.1, 'guess', 'share of people who come to back a new government, glad of the change'),
   postponeDays: p(365, 'guess', 'how long an election is put off while enemies hold part of the nation, as Ukraine did from 2024'),
+  blameAttacked: p(0.25, 'guess', 'share of hardship at home people blame on their own government while it defends against a war it did not start; the rest they lay at the attacker\'s door. Britain under the Blitz and rationing kept Churchill above 78% approval (Gallup 1940-41), Ukraine under grid strikes in the winter of 2022-23 kept trust in Zelensky above 80% (KIIS), Leningrad and Sarajevo held through years of siege, while Sri Lanka\'s government, with no enemy to blame, fell four months after fuel and power ran short in 2022'),
   costHunger: p(0.6, 'guess', 'share backing the government lost per unit of unmet food need'),
   costEnergy: p(0.25, 'guess', 'share backing the government lost per unit of unmet energy need: the least of the grid\'s capacity and the fuel people get'),
   costPrices: p(0.15, 'guess', 'share backing the government lost as what a household pays for food, fuel and gas doubles, and no more past that (hunger and power cuts carry the rest); the 2022 price surge cost governments across Asia and Europe several points of approval'),

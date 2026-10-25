@@ -1184,7 +1184,7 @@ export const SCENARIOS: Record<string, Scenario> = {
   },
   'besieged-public': {
     criterion: 6,
-    plan: 'Twin worlds: China blockades Taiwan for 260 days, as written, with no rally, and with people who do not blame their government for hardship',
+    plan: 'Twin worlds: China blockades Taiwan for 260 days, as written, with no rally, and with people who blame their own government for the hardship as much as if no enemy had caused it',
     play() {
       const game = (params: Partial<Params>) => {
         const run = new Run('CHN', true, params), twn = run.o('TWN');
@@ -1197,20 +1197,20 @@ export const SCENARIOS: Record<string, Scenario> = {
         });
         return { war, backing, events };
       };
-      const real = game({}), flat = game({ rally: 0 }), stoic = game({ costHunger: 0, costEnergy: 0, costWork: 0, hungerWar: 0 });
+      const real = game({}), flat = game({ rally: 0 }), blaming = game({ blameAttacked: 1 });
       const seed = POLLS.TWN.war.value, peak = Math.max(...real.war.slice(0, 30)), flatPeak = Math.max(...flat.war.slice(0, 30));
       const fell = (x: typeof real) => x.events.some((e) => e.startsWith('toppled'));
       return {
         facts: [
           `backing for the war: poll ${pct(seed)}, peak in the first month ${pct(peak)} (no rally ${pct(flatPeak)}), day 90 ${pct(real.war[89])}, day 220 ${pct(real.war[219])}`,
-          `backing for the government: day 90 ${pct(real.backing[89])}, day 220 ${pct(real.backing[219])}; with no blame for hardship ${pct(stoic.backing[219])}`,
-          `Taiwan's political turns: ${real.events.join(', ') || 'none'}; with no blame for hardship: ${stoic.events.join(', ') || 'none'}`,
+          `backing for the government: day 90 ${pct(real.backing[89])}, day 220 ${pct(real.backing[219])}; blaming their government ${pct(blaming.backing[219])}`,
+          `Taiwan's political turns: ${real.events.join(', ') || 'none'}; blaming their government: ${blaming.events.join(', ') || 'none'}`,
         ],
         bands: [
           band('An attacked public rallies: backing for the war rises above its poll in the first month, and does not without the rally (Mueller 1970)', peak > seed + 0.02 && flatPeak < peak - 0.02, `${pct(seed)} -> ${pct(peak)}, no rally ${pct(flatPeak)}`),
           band('It holds while food lasts: within 10 points of its poll after three months of blockade (London 1940, Leningrad 1941)', real.war[89] > seed - 0.1, pct(real.war[89])),
           band('Hunger then wears it down: at least 10 points lower by day 220 than on day 90', real.war[219] < real.war[89] - 0.1, `${pct(real.war[89])} -> ${pct(real.war[219])}`),
-          band('Protests spread and the government falls under siege; people who did not blame it for hardship would have kept it', real.events.some((e) => e.startsWith('protests')) && fell(real) && !fell(stoic), `${fell(real) ? 'fell' : 'stood'} vs ${fell(stoic) ? 'fell' : 'stood'}`),
+          band('The government stands through the siege, its people blaming the attacker (Britain 1940-41, Leningrad, Sarajevo, Ukraine under grid strikes 2022-23); had they blamed it as if no enemy had caused the hardship, it would fall (Sri Lanka 2022)', !fell(real) && fell(blaming), `${fell(real) ? 'fell' : 'stood'} vs ${fell(blaming) ? 'fell' : 'stood'}`),
         ],
       };
     },

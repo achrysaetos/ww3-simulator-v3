@@ -69,18 +69,18 @@ describe('a war\'s casualties', () => {
 });
 
 describe('a besieged Taiwan', () => {
-  it('rallies when attacked and holds while its food lasts, then turns as hunger bites; a twin that does not blame hardship keeps its government', () => {
+  it('rallies when attacked and holds while its food lasts, then turns as hunger bites; its government stands because people blame the attacker, and would fall if they blamed it instead', () => {
     const real = play('blockade-taiwan', 260, 'TWN'), noRally = play('blockade-taiwan', 30, 'TWN', { rally: 0 });
     const seed = 0.678, peak = Math.max(...real.war.slice(0, 30));
     expect(peak).toBeGreaterThan(seed + 0.02);
     expect(Math.max(...noRally.war)).toBeLessThan(peak - 0.02);
     expect(real.war[89]).toBeGreaterThan(seed - 0.1);
     expect(real.war[219]).toBeLessThan(real.war[89] - 0.1);
-    expect(real.events.some((e) => e.endsWith(':protests'))).toBe(true);
-    expect(real.events.some((e) => e.endsWith(':toppled'))).toBe(true);
-    const sated = play('blockade-taiwan', 260, 'TWN', { costHunger: 0, costEnergy: 0, costWork: 0, hungerWar: 0 });
-    expect(sated.events.some((e) => e.endsWith(':toppled'))).toBe(false);
-    expect(sated.backing[219]).toBeGreaterThan(real.backing[219] + 0.1);
+    expect(real.events.some((e) => e.endsWith(':toppled'))).toBe(false);
+    const blaming = play('blockade-taiwan', 260, 'TWN', { blameAttacked: 1 });
+    expect(blaming.events.some((e) => e.endsWith(':protests'))).toBe(true);
+    expect(blaming.events.some((e) => e.endsWith(':toppled'))).toBe(true);
+    expect(real.backing[219]).toBeGreaterThan(blaming.backing[219] + 0.1);
   }, 180_000);
 });
 
