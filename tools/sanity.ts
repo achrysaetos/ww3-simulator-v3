@@ -22,7 +22,7 @@ import { bans } from '../src/engine/statecraft';
 import { raw, sites } from './data';
 import { SCENARIOS as SHOCKS } from './scenario';
 
-export interface Check { readonly claim: string; readonly pass: boolean; readonly got: string }
+interface Check { readonly claim: string; readonly pass: boolean; readonly got: string }
 const check = (claim: string, pass: boolean, got: string | number): Check => ({ claim, pass, got: String(got) });
 const pct = (x: number) => `${(x * 100).toFixed(1)}%`;
 const day = (d: number) => (d < 0 ? 'never' : `day ${d}`);
@@ -230,12 +230,11 @@ function fog(): Check[] {
     declareWar(s, g.owners.length, chn, twn);
     s.amount[forceCell(g, zone, chn, FORCE.ships)] = 5_000;
     game.sim.player = twn;
-    const seen = believed(game.sim.world, twn, zone, chn, FORCE.ships);
     if (moved) { s.amount[forceCell(g, next, chn, FORCE.ships)] = 5_000; s.amount[forceCell(g, zone, chn, FORCE.ships)] = 0; }
     game.order({ verb: 'strike', from: base, to: zone });
     game.step(1);
     const later = believed(game.sim.world, twn, next, chn, FORCE.ships);
-    return { seen, later, sunk: 5_000 - game.force(zone, chn, FORCE.ships) - (moved ? game.force(next, chn, FORCE.ships) : 0) };
+    return { later, sunk: 5_000 - game.force(zone, chn, FORCE.ships) - (moved ? game.force(next, chn, FORCE.ships) : 0) };
   };
   const picture = (allied: boolean) => {
     const game = new Game(null, false), g = game.g, s = game.s, O = g.owners.length, jpn = game.o('JPN'), usa = game.o('USA');
@@ -304,22 +303,18 @@ function terrain(): Check[] {
     hills > 1.1 * plain, `${hills.toFixed(2)} vs ${plain.toFixed(2)} attackers lost per defender`)];
 }
 
-export const GAMES: Record<string, () => Check[]> = { quietYear, blockade, munitions, bombing, usBase, invasion, stalledFront, fog, chipBan, callUp, terrain };
+const GAMES: Record<string, () => Check[]> = { quietYear, blockade, munitions, bombing, usBase, invasion, stalledFront, fog, chipBan, callUp, terrain };
 
-function main() {
-  let failed = 0, total = 0;
-  for (const [name, play] of Object.entries(GAMES)) {
-    const t0 = performance.now();
-    const checks = play();
-    console.log(`\n${name} (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
-    for (const c of checks) {
-      total++;
-      if (!c.pass) failed++;
-      console.log(`  ${c.pass ? 'ok  ' : 'FAIL'} ${c.claim}: ${c.got}`);
-    }
+let failed = 0, total = 0;
+for (const [name, play] of Object.entries(GAMES)) {
+  const t0 = performance.now();
+  const checks = play();
+  console.log(`\n${name} (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
+  for (const c of checks) {
+    total++;
+    if (!c.pass) failed++;
+    console.log(`  ${c.pass ? 'ok  ' : 'FAIL'} ${c.claim}: ${c.got}`);
   }
-  console.log(`\n${total - failed}/${total} sanity checks pass`);
-  process.exit(failed ? 1 : 0);
 }
-
-if (process.argv[1]?.endsWith('sanity.ts')) main();
+console.log(`\n${total - failed}/${total} sanity checks pass`);
+process.exit(failed ? 1 : 0);
