@@ -110,18 +110,23 @@ function unpack(p: Packed): unknown {
 
 /**
  * A typed array as runs of one value: most cells hold nothing, or the same as their neighbour, so
- * this keeps a save small enough for browser storage. Runs compare with Object.is, so -0 stays -0.
+ * this keeps a save small enough for browser storage. Runs compare the elements' bits, so -0 stays
+ * -0; arrays of 4- and 8-byte elements compare through one Uint32 view, which keeps the loop fast.
  */
 function packArray(a: TypedArray): Packed {
-  const Ctor = TYPED[a.constructor.name];
+  const wide = a.BYTES_PER_ELEMENT >= 4;
+  const words = wide ? new Uint32Array(a.buffer, a.byteOffset, a.byteLength >> 2) : new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
+  const W = wide ? a.BYTES_PER_ELEMENT >> 2 : a.BYTES_PER_ELEMENT;
+  const len = new Uint32Array(a.length), val = new (wide ? Uint32Array : Uint8Array)(words.length);
   let k = 0;
-  for (let i = 0; i < a.length; i++) if (i === 0 || !Object.is(a[i], a[i - 1])) k++;
-  const len = new Uint32Array(k), val = new Ctor(k);
-  for (let i = 0, j = -1; i < a.length; i++) {
-    if (i === 0 || !Object.is(a[i], a[i - 1])) val[++j] = a[i];
-    len[j]++;
+  for (let i = 0; i < a.length; i++) {
+    let same = i > 0;
+    for (let w = 0; same && w < W; w++) same = words[i * W + w] === words[(i - 1) * W + w];
+    if (same) { len[k - 1]++; continue; }
+    for (let w = 0; w < W; w++) val[k * W + w] = words[i * W + w];
+    len[k++] = 1;
   }
-  return { $: a.constructor.name, n: a.length, len: toBase64(len), val: toBase64(val) };
+  return { $: a.constructor.name, n: a.length, len: toBase64(len.subarray(0, k)), val: toBase64(val.subarray(0, k * W)) };
 }
 
 function unpackArray(p: { readonly [k: string]: Packed }): TypedArray {
