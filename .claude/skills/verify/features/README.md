@@ -7,6 +7,7 @@ This directory is the maintained source for verifying what a player can do on th
 - Start the server with `.claude/skills/verify/scripts/serve.sh`. Only drive an instance that `doctor.sh` reports as ours, with a build that matches the checkout.
 - Every recipe loads a fresh page, so it starts on 1 Jan 2025 from the sourced snapshot. Nothing persists between runs: each drive opens a new browser, so no autosave carries over.
 - The default player is China (`?play=CHN`).
+- Engine changes pass `npm run check` (types, unit tests, year, personas, fuzz, sanity) before any recipe is worth driving.
 
 ## Driving conventions
 

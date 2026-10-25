@@ -7,7 +7,7 @@ description: Drive the world simulation's map (a canvas web page built with Vite
 
 The game is one page: a canvas map of East Asia (`#map`), a top bar (`#bar`: `#date`, speed buttons `button[data-speed="0|1|7|30"]`, nation picker `select#who`, save `#save` and open `#open`), a details panel (`#panel`, rows `.row`, why-chain `.why`), a verb ring (`#ring`, momentous choice `button.danger`) and toasts (`#toasts`). Regions are drawn on the canvas, so they have no DOM handles. The page exposes `window.game` for that: it maps region names to screen points and reads state, and recipes click and drag at those points with the real mouse.
 
-Engine-only checks do not need this skill. Run `npm run year` (the believable-year gate) and `npx tsx tools/scenario.ts <name>` for those.
+Engine-only checks do not need this skill. Run `npm run check`, the one gate: types, unit tests, the believable year (`tools/year.ts`), personas, fuzz (20 games of 120 days) and the sanity checks (`tools/sanity.ts`, outcomes a player would notice, with wide bands), one after another, in about two and a half minutes. It prints one line per step and exits non-zero on any failure. `npx tsx tools/scenario.ts <name>` plays a single shock.
 
 ## Launch
 
