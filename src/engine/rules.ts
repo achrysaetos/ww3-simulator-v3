@@ -65,7 +65,6 @@ export const PARAM_DEFS = {
   restockDays: p(60, 'guess', 'days a nation takes to rebuild its stocks of a good to target by trading'),
   worldAdjustDays: p(365, 'guess', 'days the rest of the world takes to grow or cut its supply to what the box now buys: new fields, mines and fabs take years, and oil supply barely answers price within a year'),
   worldRestockDays: p(30, 'guess', 'days the rest of the world takes to bring the world market\'s stocks back to normal, as far as its spare capacity allows'),
-  worldSlack: p(0.1, 'guess', 'share of the box\'s normal trade in a good the rest of the world can add or hold back: OPEC spare capacity is 3 to 5% of world oil, and chip fabs run near full'),
   priceElasticity: p(1, 'guess', 'how steeply a price rises as stocks fall below normal: half the normal days of stock doubles it; oil doubled in 1973 and again in 1979 on supply cuts under a tenth'),
   priceCap: p(10, 'guess', 'most a price can rise above normal however scarce the good: past this, goods are rationed rather than priced'),
   priceFloor: p(0.5, 'guess', 'least a price can fall to however much is in store'),

@@ -181,6 +181,8 @@ export interface GoodsGeo {
   readonly world: number;
   /** Per good: the world market's normal stock. */
   readonly worldStock: Float64Array;
+  /** Per good: what the rest of the world can add to or hold back from its sales a day at once, and grow them by each year. */
+  readonly worldSpare: Float64Array;
   /** Per owner x munition: made per day in peacetime, counting only what serves in the region. */
   readonly munitionsMade: Float64Array;
   /** Per owner x munition: the stock at the snapshot, against which a reserve is kept. */

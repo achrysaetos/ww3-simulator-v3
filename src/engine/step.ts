@@ -158,13 +158,17 @@ function readCompletion(g: Geography, s: State, sc: StepScratch, report: DayRepo
   }
 }
 
-/** The rest of the world comes to expect what the box buys from it, over worldAdjustDays. */
+/**
+ * The rest of the world comes to expect what the box buys from it, over worldAdjustDays, but builds
+ * or closes no more than its spare capacity of a good in that time.
+ */
 function expectTrade(g: Geography, s: State, P: Params, report: DayReport) {
   const O = g.owners.length;
   for (let k = 0; k < GOODS; k++) {
     let net = 0;
     for (let o = 0; o < O; o++) net += report.imports[o * GOODS + k] - report.exports[o * GOODS + k];
-    s.worldTrade[k] += (net - s.worldTrade[k]) / P.worldAdjustDays;
+    const most = g.goods.worldSpare[k] / P.worldAdjustDays;
+    s.worldTrade[k] += Math.max(-most, Math.min(most, (net - s.worldTrade[k]) / P.worldAdjustDays));
   }
 }
 

@@ -135,7 +135,7 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
       break;
     }
     case LIMIT.world:
-      steps.push({ text: `The rest of the world cannot ship ${KIND_NAMES[goodKind(lim.index)]} any faster: it has about ${Math.round(P.worldSlack * 100)}% to spare over the region's normal trade (guess).` });
+      steps.push({ text: `The rest of the world cannot ship ${KIND_NAMES[goodKind(lim.index)]} any faster: it can add only about ${Math.round(GOOD_DEFS[lim.index].spare.value * 100)}% to what it makes, and it makes ${Math.round((1 - GOOD_DEFS[lim.index].boxShare.value) * 100)}% of the world's (guesses).` });
       break;
     case LIMIT.labour:
       steps.push({ text: `Fewer people are left in ${g.regions[lim.index].name} to work.`, region: lim.index });
