@@ -80,7 +80,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await page.locator('#panel .row', { hasText: 'back the government' }).click();
   const whyNow = await page.locator('#panel .why').innerText();
   log('why now:', whyNow);
-  assert(/short of food|fallen off|energy|back the war|costs \d+% more/.test(whyNow), 'the why-chain names what turned people against the government');
+  assert(/short of food|fallen off|energy|back the war|costs \d+% more|ran short/.test(whyNow), 'the why-chain names what turned people against the government');
   await shot('protests');
 
   await page.selectOption('#who', { label: 'Play China' });

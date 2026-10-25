@@ -355,7 +355,7 @@ export interface State {
   readonly building: Int32Array;
   /** Per region: share of its spare farmland turned over to staple crops since food grew dear, 0 to 1. */
   readonly sown: Float64Array;
-  /** Per region heading a supply network: how far its grid has moved from rolling blackouts to rationing by output per kWh, 0 to 1 (sites.ts gridOutput). */
+  /** Per region heading a supply network: how far its grid has moved from rolling blackouts to rationing by output per kWh, 0 to 1 (users.ts servedOutput). */
   readonly rationed: Float64Array;
   /** Per owner: the day its government last fell, while the crisis that brought it down lasts; -1 otherwise. */
   readonly fellDay: Int32Array;

@@ -17,6 +17,7 @@ import { BUILD, GOODS, SITE_BUILDS, buildCell, siteCell, type Fact, type Geograp
 import { BUILD_DEFS } from './build';
 import type { Params } from './rules';
 import type { DayReport } from './report';
+import { servedOutput } from './users';
 
 const fact = (value: number, unit: string, label: Fact['label'], source: string): Fact => ({ value, unit, label, source });
 
@@ -225,77 +226,15 @@ export function kmToPoint(g: Geography, r: number, lon: number, lat: number): nu
   return Math.hypot((a.lon - lon) * Math.cos((((a.lat + lat) / 2) * Math.PI) / 180), a.lat - lat) * 111;
 }
 
-/** A kind of electricity user: its share of a nation's electricity and of its output, and whether it makes the exports a blockade or a lost market idles. */
-interface PowerUser {
-  readonly name: string;
-  readonly power: Fact;
-  readonly output: Fact;
-  readonly exports: boolean;
-}
-
-/**
- * Electricity users in the order a rationed grid serves them, most output per kWh first; homes add
- * no output and go last. Taiwan's shares stand in for every nation's.
- */
-export const POWER_USERS: readonly PowerUser[] = [
-  { name: 'services', exports: false,
-    power: fact(0.2, 'share of electricity', 'guess', 'Taiwan MOEA Energy Statistics put services near a fifth of electricity sold (recalled, not checked)'),
-    output: fact(0.62, 'share of output', 'guess', 'Taiwan DGBAS national accounts put services near 62% of GDP (recalled, not checked)') },
-  { name: 'fabs and electronics', exports: true,
-    power: fact(0.2, 'share of electricity', 'guess', 'TSMC alone used about 8% of Taiwan\'s electricity in 2023, near 16% of industry\'s (sourced: S&P Global Ratings 2024, as reported); the rest of the electronic parts industry about as much again'),
-    output: fact(0.16, 'share of output', 'guess', 'electronic parts and computers near half of manufacturing, which is about a third of Taiwan\'s GDP') },
-  { name: 'farms, transport and the energy industry', exports: false,
-    power: fact(0.07, 'share of electricity', 'guess', 'what MOEA lists besides industry, services and homes: power plants\' and refineries\' own use, rail, farms (recalled)'),
-    output: fact(0.04, 'share of output', 'guess', 'farming about 1.5% of GDP, utilities and transport the rest') },
-  { name: 'other industry', exports: true,
-    power: fact(0.35, 'share of electricity', 'guess', 'industry near 55% of Taiwan\'s electricity (MOEA, recalled) less fabs and electronics: petrochemicals, steel, cement, paper'),
-    output: fact(0.18, 'share of output', 'guess', 'the rest of industry and construction') },
-  { name: 'homes', exports: false,
-    power: fact(0.18, 'share of electricity', 'guess', 'households near 18% of electricity sold (MOEA, recalled)'),
-    output: fact(0, 'share of output', 'guess', 'homes add no output; going without power is hardship, which people feel through the energy they get') },
-];
-
-const EXPORTERS_OUTPUT = POWER_USERS.reduce((a, u) => a + (u.exports ? u.output.value : 0), 0);
-
-/**
- * The share of the output still made (after lost exports) that a grid at `supply` of its
- * generating capacity can power. `exportsLost` is the share of output lost with exports, which
- * idles exporters and their power use. `rationed` is how far the nation has moved from rolling
- * blackouts, which cut every user by the capacity lost, to a scheme that serves users by output per
- * kWh out of what the idled exporters no longer draw.
- */
-export function gridOutput(supply: number, exportsLost: number, rationed: number): number {
-  if (supply >= 1) return 1;
-  const blackouts = supply;
-  if (rationed <= 0) return blackouts;
-  const exporting = Math.max(0, 1 - exportsLost / EXPORTERS_OUTPUT);
-  let need = 0, made = 0;
-  for (const u of POWER_USERS) {
-    const k = u.exports ? exporting : 1;
-    need += u.power.value * k;
-    made += u.output.value * k;
-  }
-  let left = supply, served = 0;
-  if (supply >= need) served = made;
-  else {
-    for (const u of POWER_USERS) {
-      const k = u.exports ? exporting : 1, p = u.power.value * k;
-      const take = Math.min(left, p);
-      served += p > 0 ? (u.output.value * k * take) / p : 0;
-      left -= take;
-      if (left <= 0) break;
-    }
-  }
-  const priority = made > 0 ? served / made : 1;
-  return blackouts + rationed * (priority - blackouts);
-}
-
 /** Share of a region's output its holder loses with its exports: their value added, less what it sells at home instead. */
 export function exportOutputLost(g: Geography, P: Params, report: DayReport, o: number): number {
   return g.exportShare[o] * (1 - report.exportAccess[o]) * (1 - P.exportRedirect);
 }
 
-/** Share of output a grid at `supply` of its capacity costs, after rationing and standby generators. */
+/**
+ * Share of output a grid at `supply` of its capacity costs, after rationing and standby generators.
+ * Rolling blackouts cut every user by the capacity lost, whatever exporters no longer draw.
+ */
 export function powerLoss(P: Params, supply: number, exportsLost: number, rationed: number): number {
-  return P.powerDependence * (1 - gridOutput(supply, exportsLost, rationed));
+  return P.powerDependence * (1 - servedOutput('power', supply, supply, exportsLost, rationed));
 }
