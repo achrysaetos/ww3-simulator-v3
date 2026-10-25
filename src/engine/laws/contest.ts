@@ -402,6 +402,10 @@ function enemyHeld(g: Geography, s: State, r: number, o: number): number {
  */
 export function captures(g: Geography, s: State, P: Params, intents: Intent[], report: DayReport) {
   const O = g.owners.length;
+  // Only an enemy takes ground: with no war anywhere, nothing changes hands.
+  let war = false;
+  for (let o = 0; o < O && !war; o++) war = inNationAtWar(s, O, o);
+  if (!war) return;
   for (const b of report.battles) {
     const r = b.region;
     if (g.regions[r].kind !== 'land') continue;
