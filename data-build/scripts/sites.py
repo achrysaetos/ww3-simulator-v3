@@ -1,7 +1,7 @@
 """Real places on the map: cities, ports, power plants, refineries, airports, naval bases and rail lines
-in the five deep nations, each tied to the region it stands in.
+in the five deep nations, each tied to the region it stands in; and a gridded population layer.
 
-Called from build.py, which owns the regions. Writes out/sites.json.
+Called from build.py, which owns the regions. Writes out/sites.json and out/popgrid.json.
 """
 
 import csv
@@ -13,6 +13,8 @@ import zipfile
 from pathlib import Path
 
 import geopandas as gpd
+import numpy as np
+import rasterio
 from shapely.geometry import Point
 from shapely.ops import unary_union
 from shapely.strtree import STRtree
@@ -29,6 +31,8 @@ CITY_MIN_PEOPLE = 50_000     # guess: keeps about 2,100 cities, every town a pla
 POWER_MIN_MW = 100.0         # guess: drops rooftop-scale solar and small hydro
 SNAP_KM = 25.0               # a coastal site just off its region's simplified outline still belongs to it
 SAME_SITE_KM = 3.0           # an airport within this distance of a Wikidata air base is that air base
+POP_CELL_DEG = 0.1           # about 10 km cells
+POP_MIN_CELL = 50            # cells with fewer people are left out
 RAIL_SIMPLIFY_DEG = 0.01
 
 SOURCES = {
@@ -352,3 +356,42 @@ def build(regions_wgs: gpd.GeoDataFrame) -> list[dict]:
     print(f"sites {counts}; rails {len(rail)}; dropped {len(raw) - len(sites)}; refineries unplaced {missed}")
     return sites
 
+
+def popgrid(totals: dict[str, float]) -> None:
+    """WorldPop 2020 1 km people summed into POP_CELL_DEG cells over the deep nations, each nation scaled
+    to its snapshot total, so the dots on the map add up to the regions' people."""
+    x0, y0 = 72.0, 4.0
+    nx = int(round((150.0 - x0) / POP_CELL_DEG))
+    grid: dict[int, float] = {}
+    for iso, total in totals.items():
+        with rasterio.open(CACHE / "worldpop" / f"{iso}.tif") as src:
+            a = src.read(1).astype("float64")
+            if src.nodata is not None:
+                a[a == src.nodata] = 0
+            a[~np.isfinite(a) | (a < 0)] = 0
+            t = src.transform
+        rows, cols = np.nonzero(a)
+        vals = a[rows, cols]
+        lon = t.c + (cols + 0.5) * t.a
+        lat = t.f + (rows + 0.5) * t.e
+        ci = np.floor((lon - x0) / POP_CELL_DEG).astype(np.int64)
+        cj = np.floor((lat - y0) / POP_CELL_DEG).astype(np.int64)
+        key = cj * nx + ci
+        sums = np.bincount(key - key.min(), weights=vals)
+        scale = total / vals.sum()
+        for k in np.nonzero(sums)[0]:
+            kk = int(k + key.min())
+            grid[kk] = grid.get(kk, 0.0) + float(sums[k]) * scale
+    keys = sorted(k for k, v in grid.items() if v >= POP_MIN_CELL)
+    kept = sum(grid[k] for k in keys)
+    doc = {
+        "source": "WorldPop Global_2000_2020_1km, people per pixel, unconstrained, 2020 (https://www.worldpop.org), CC BY 4.0",
+        "vintage": "2020 grid, each nation scaled to its 2024 total in world.json (World Bank SP.POP.TOTL; Taiwan from its Ministry of the Interior)",
+        "label": "measured",
+        "cellDeg": POP_CELL_DEG, "originLon": x0, "originLat": y0, "columns": nx,
+        "note": f"cell index = row * columns + column, from the south-west corner; people per cell rounded to 10; cells under {POP_MIN_CELL} people left out ({sum(grid.values()) - kept:,.0f} people)",
+        "cells": keys,
+        "people": [int(round(grid[k], -1)) for k in keys],
+    }
+    (OUT / "popgrid.json").write_text(json.dumps(doc, separators=(",", ":")))
+    print(f"popgrid {len(keys)} cells, {kept:,.0f} people")

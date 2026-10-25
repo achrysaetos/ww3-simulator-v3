@@ -1,5 +1,5 @@
 // Real places for drawing: data-build/out/sites.json (cities, ports, power plants, refineries,
-// airports, naval bases, rail lines).
+// airports, naval bases, rail lines) and data-build/out/popgrid.json (people per ~10 km cell).
 // The map only draws these; the engine never reads them.
 
 import type { Label } from '../engine/world';
@@ -51,6 +51,20 @@ export interface RawSites {
   readonly rails: readonly RailLine[];
 }
 
+export interface PopGrid {
+  readonly source: string;
+  readonly vintage: string;
+  readonly label: Label;
+  readonly cellDeg: number;
+  readonly originLon: number;
+  readonly originLat: number;
+  readonly columns: number;
+  /** Cell keys, row * columns + column, counted from the south-west corner. */
+  readonly cells: readonly number[];
+  /** People in each cell, in the same order. */
+  readonly people: readonly number[];
+}
+
 export function parseSites(raw: unknown): RawSites {
   const r = raw as RawSites;
   if (!r || !Array.isArray(r.sites) || !Array.isArray(r.rails) || typeof r.sources !== 'object') {
@@ -61,6 +75,24 @@ export function parseSites(raw: unknown): RawSites {
   return r;
 }
 
+export function parsePopGrid(raw: unknown): PopGrid {
+  const g = raw as PopGrid;
+  if (!g || !Array.isArray(g.cells) || !Array.isArray(g.people) || g.cells.length !== g.people.length) {
+    throw new Error('popgrid.json: cells and people must be arrays of the same length');
+  }
+  return g;
+}
+
+/** The centre of a population cell, as [lon, lat]. */
+export function cellCentre(g: PopGrid, key: number): [number, number] {
+  const col = key % g.columns, row = Math.floor(key / g.columns);
+  return [g.originLon + (col + 0.5) * g.cellDeg, g.originLat + (row + 0.5) * g.cellDeg];
+}
+
 export async function loadSites(url: string): Promise<RawSites> {
   return parseSites(await fetch(url).then((r) => r.json()));
+}
+
+export async function loadPopGrid(url: string): Promise<PopGrid> {
+  return parsePopGrid(await fetch(url).then((r) => r.json()));
 }

@@ -760,6 +760,7 @@ def main() -> None:
             pop[i] = pop_raw[i] / ps * pop_total
             gdp[i] = gdp_raw[i] / gs * gdp_total if gs > 0 else pop[i] / pop_total * gdp_total
     sites.build(wgs)
+    sites.popgrid({iso: by_owner[iso]["facts"]["population"]["value"] for iso in DEEP})
     port_counts = ports(regions)
     link_rows = links(regions)
     energy = energy_facts()
