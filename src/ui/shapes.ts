@@ -12,6 +12,8 @@ export interface Shapes {
   readonly centre: [number, number][];
   /** Per region: its bounding box in world coordinates, [x0, y0, x1, y1]. */
   readonly bounds: [number, number, number, number][];
+  /** Per region: every vertex of its outline, flat [x, y, x, y, ...]. */
+  readonly outline: Float32Array[];
   readonly borders: { link: number; path: Path2D }[];
 }
 
@@ -21,6 +23,7 @@ export const project = (lon: number, lat: number): [number, number] => [(lon - L
 export function buildShapes(g: Geography, geometry: Geometry): Shapes {
   const paths: Path2D[] = [], centre: [number, number][] = [], borders: Shapes['borders'] = [];
   const bounds: Shapes['bounds'] = [];
+  const vertices: number[][] = g.regions.map(() => []);
   for (const r of g.regions) {
     paths[r.id] = new Path2D();
     centre[r.id] = project(r.lon, r.lat);
@@ -35,6 +38,7 @@ export function buildShapes(g: Geography, geometry: Geometry): Shapes {
     const polys = (f.geometry.type === 'Polygon' ? [f.geometry.coordinates] : f.geometry.coordinates) as number[][][][];
     for (const poly of polys) for (const ring of poly) {
       trace(paths[f.id], ring, bounds[f.id]);
+      for (const [lon, lat] of ring) vertices[f.id].push(...project(lon, lat));
       paths[f.id].closePath();
     }
   }
@@ -43,7 +47,7 @@ export function buildShapes(g: Geography, geometry: Geometry): Shapes {
     for (const line of lineStrings(b.geometry)) trace(p, line);
     borders.push({ link: b.link, path: p });
   }
-  return { paths, centre, bounds, borders };
+  return { paths, centre, bounds, outline: vertices.map((v) => Float32Array.from(v)), borders };
 }
 
 function lineStrings(geom: { type: string; coordinates: unknown }): number[][][] {

@@ -3,6 +3,8 @@
 
 import worldUrl from '../../data-build/out/world.json?url';
 import geometryUrl from '../../data-build/out/geometry.json?url';
+import sitesUrl from '../../data-build/out/sites.json?url';
+import popgridUrl from '../../data-build/out/popgrid.json?url';
 import { createSim, type Sim } from '../engine/sim';
 import type { RawWorld } from '../engine/snapshot';
 import { FORCE, SETTING, STANCE, forceCell, type World } from '../engine/world';
@@ -10,25 +12,28 @@ import { SIGHT, sight } from '../engine/knowledge';
 import type { DayReport } from '../engine/report';
 import type { Act, Arm, Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
-import { ARMS, ARM_FORCE, drawBadges, groupForces, type Anchors, type BadgeArm, type Group } from './badges';
+import { ARMS, ARM_FORCE, anchorsFor, drawBadges, groupForces, type Anchors, type BadgeArm, type Group } from './badges';
 import { buildDots, drawDots, type Dots } from './dots';
-import { COAST, INFRA_R, OWNER_INK, SEA, cityRadius, cityShown, drawIntents, drawLabels, drawPlaces, drawRail, drawShipping, drawWar, infraShown, regionFill } from './paint';
-import { baseMilitary, dateOf, panelHtml, placeHtml, unitHtml, type UnitPick } from './panel';
-import { PLACES, type Place } from './mockup-places';
+import { COAST, OWNER_INK, SEA, buildRail, buildShipping, drawIntents, drawLabels, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
+import { baseMilitary, dateOf, lanesAt, panelHtml, placeHtml, unitHtml, type UnitPick } from './panel';
+import { buildPlaces, placesShown, type Place } from './places';
+import { loadPopGrid, loadSites, type PopGrid, type RawSites } from './sites';
 
 /** Kilometres per world unit: the projection keeps a degree of latitude as one unit. */
 const KM_PER_UNIT = 111;
 
 async function boot() {
-  const [raw, geo] = await Promise.all([
+  const [raw, geo, sites, pop] = await Promise.all([
     fetch(worldUrl).then((r) => r.json() as Promise<RawWorld>),
     fetch(geometryUrl).then((r) => r.json() as Promise<Geometry>),
+    loadSites(sitesUrl),
+    loadPopGrid(popgridUrl),
   ]);
   const params = new URLSearchParams(location.search);
   const playAs = params.get('play') ?? 'CHN';
   const sim = createSim(raw);
   sim.player = sim.world.geo.owners.findIndex((o) => o.iso === playAs);
-  new Game(sim, geo, raw);
+  new Game(sim, geo, raw, sites, pop);
 }
 
 class Game {
@@ -39,16 +44,20 @@ class Game {
   private readonly bctx = this.base.getContext('2d')!;
   /** Seconds of ambient animation: ships sail and columns march even while paused, faster when running. */
   private t = 0;
-  /** Each mockup place with the region it stands in. */
-  private readonly places: { place: Place; r: number }[];
+  /** Every real place, in the order they show as you zoom in. */
+  private readonly places: Place[];
+  /** Places as last drawn. */
+  private shown: Place[] = [];
   private pickPlace: Place | null = null;
   private pickUnit: UnitPick | null = null;
-  private readonly anchors: Anchors = {
-    air: PLACES.filter((p) => p.kind === 'airbase').map((p) => project(p.lon, p.lat)),
-    fleet: PLACES.filter((p) => p.kind === 'navalbase' || p.kind === 'port').map((p) => project(p.lon, p.lat)),
-  };
+  private readonly anchors: Anchors;
   private readonly shapes: Shapes;
   private readonly dots: Dots;
+  private readonly rail: Rail;
+  private readonly shipping: Shipping;
+  private shipsDrawn: Uint16Array = new Uint16Array(0);
+  /** Milliseconds of work in each recent frame, for measuring. */
+  private work: number[] = [];
   private k = 1;
   /** The scale that frames the whole map, the yardstick for zoom. */
   private fitK = 1;
@@ -70,10 +79,28 @@ class Game {
   private stanceSeen = new Int8Array(0);
   private cutSeen = new Uint8Array(0);
 
-  constructor(private readonly sim: Sim, geometry: Geometry, private readonly raw: RawWorld) {
-    this.shapes = buildShapes(sim.world.geo, geometry);
-    this.places = PLACES.map((place) => ({ place, r: this.regionOf(place) }));
-    this.dots = buildDots(sim.world, this.shapes, PLACES.filter((p) => p.kind === 'city').map((p) => ({ lon: p.lon, lat: p.lat, pop: p.pop ?? 0 })));
+  constructor(private readonly sim: Sim, geometry: Geometry, private readonly raw: RawWorld, private readonly sites: RawSites, pop: PopGrid) {
+    const g = sim.world.geo;
+    this.shapes = buildShapes(g, geometry);
+    this.places = buildPlaces(sites.sites);
+    const bases = (kinds: Place['kind'][]) => this.places.filter((p) => kinds.includes(p.kind)).map((p) => ({ region: p.site.region, x: p.x, y: p.y }));
+    this.anchors = { air: anchorsFor(g, this.shapes.centre, bases(['airbase'])), fleet: anchorsFor(g, this.shapes.centre, bases(['navalbase', 'port'])) };
+    const harbours = new Map<number, [number, number]>();
+    for (const p of this.places) if (p.kind === 'port' && !harbours.has(p.site.region)) harbours.set(p.site.region, [p.x, p.y]);
+    // A lane lands at the district's main port, or else at the point of its outline nearest the sea it comes from.
+    this.shipping = buildShipping(g, this.shapes.centre, (r, [sx, sy]) => {
+      const port = harbours.get(r);
+      if (port) return port;
+      const v = this.shapes.outline[r];
+      let best: [number, number] = this.shapes.centre[r], bd = Infinity;
+      for (let i = 0; i < v.length; i += 2) {
+        const d = (v[i] - sx) ** 2 + (v[i + 1] - sy) ** 2;
+        if (d < bd) { bd = d; best = [v[i], v[i + 1]]; }
+      }
+      return best;
+    });
+    this.rail = buildRail(sites.rails);
+    this.dots = buildDots(sim.world, this.shapes, geometry, pop);
     this.seen = sight(sim.world, sim.player);
     this.fit();
     this.wire();
@@ -97,30 +124,12 @@ class Game {
     this.dirty = true;
   }
 
-  private regionOf(p: Place): number {
-    const [x, y] = project(p.lon, p.lat), g = this.sim.world.geo;
-    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
-    let best = -1, bd = Infinity;
-    for (const r of g.regions) {
-      if (r.kind !== 'land') continue;
-      const [x0, y0, x1, y1] = this.shapes.bounds[r.id];
-      if (x >= x0 && x <= x1 && y >= y0 && y <= y1 && this.ctx.isPointInPath(this.shapes.paths[r.id], x, y)) return r.id;
-      const d = Math.hypot(this.shapes.centre[r.id][0] - x, this.shapes.centre[r.id][1] - y);
-      if (d < bd) { bd = d; best = r.id; }
-    }
-    return best;
-  }
-
   /** The place whose mark is under the pointer, nearest first. */
-  private placeAt(px: number, py: number): { place: Place; r: number } | null {
-    let hit: { place: Place; r: number } | null = null, best = Infinity;
-    for (const it of this.places) {
-      const p = it.place, shown = cityShown(p, this.k) || infraShown(p, this.k);
-      if (!shown) continue;
-      const [x, y] = project(p.lon, p.lat);
-      const d = Math.hypot(x * this.k + this.tx - px, y * this.k + this.ty - py);
-      const reach = (p.kind === 'city' ? cityRadius(p) : INFRA_R) + 4;
-      if (d <= reach && d < best) { best = d; hit = it; }
+  private placeAt(px: number, py: number): Place | null {
+    let hit: Place | null = null, best = Infinity;
+    for (const p of this.shown) {
+      const d = Math.hypot(p.x * this.k + this.tx - px, p.y * this.k + this.ty - py);
+      if (d <= p.radius + 4 && d < best) { best = d; hit = p; }
     }
     return hit;
   }
@@ -134,6 +143,11 @@ class Game {
       if (d <= gr.radius + 4 && d / gr.radius < best) { best = d / gr.radius; hit = gr; }
     }
     return hit;
+  }
+
+  /** The world box on screen, [x0, y0, x1, y1]. */
+  private viewBox(): [number, number, number, number] {
+    return [-this.tx / this.k, -this.ty / this.k, (innerWidth - this.tx) / this.k, (innerHeight - this.ty) / this.k];
   }
 
   private toWorld(px: number, py: number): [number, number] {
@@ -264,13 +278,13 @@ class Game {
     if (hit) return hit;
     // Pressing an air base, naval base or port picks up what is based there; elsewhere, the district's forces.
     const place = this.placeAt(px, py);
-    const r = place ? place.r : this.regionAt(px, py);
+    const r = place ? place.site.region : this.regionAt(px, py);
     if (r < 0) return null;
     const g = this.sim.world.geo, a = this.sim.world.state.amount;
-    const prefer: BadgeArm[] = place?.place.kind === 'airbase' ? ['air'] : place && ['port', 'navalbase'].includes(place.place.kind) ? ['fleet'] : [];
+    const prefer: BadgeArm[] = place?.kind === 'airbase' ? ['air'] : place && ['port', 'navalbase'].includes(place.kind) ? ['fleet'] : [];
     const arm = [...prefer, ...ARMS].find((k) => a[forceCell(g, r, p, ARM_FORCE[k])] > 0);
     if (!arm) return null;
-    const [x, y] = place ? project(place.place.lon, place.place.lat) : this.shapes.centre[r];
+    const [x, y] = place ? [place.x, place.y] : this.shapes.centre[r];
     return { owner: p, arm, regions: [r], total: a[forceCell(g, r, p, ARM_FORCE[arm])], sight: SIGHT.own, x, y, sx: px, sy: py, radius: 0 };
   }
 
@@ -279,7 +293,7 @@ class Game {
     const gr = this.groupAt(px, py);
     if (gr) return this.selectUnit({ owner: gr.owner, arm: gr.arm, regions: gr.regions });
     const place = this.placeAt(px, py);
-    if (place) return this.selectPlace(place.place, place.r);
+    if (place) return this.selectPlace(place);
     this.select(this.regionAt(px, py));
   }
 
@@ -416,6 +430,7 @@ class Game {
   // ------------------------------------------------------------ clock
 
   private frame = (now: number) => {
+    const t0 = performance.now();
     const dt = Math.min(0.25, (now - this.last) / 1000);
     this.last = now;
     this.t += dt * (this.speed > 0 ? 3 : 1);
@@ -433,6 +448,7 @@ class Game {
     }
     if (this.dirty) this.renderBase();
     this.renderOverlay();
+    if (this.work.push(performance.now() - t0) > 2000) this.work.shift();
     requestAnimationFrame(this.frame);
   };
 
@@ -526,8 +542,8 @@ class Game {
       if (s.holder[l.a] !== s.holder[l.b]) ctx.stroke(b.path);
     }
     ctx.setLineDash([]);
-    drawDots(ctx, w, this.dots, 1.6 * px, 250_000 * (this.fitK / this.k) ** 2);
-    drawRail(ctx, this.k, px);
+    drawDots(ctx, w, this.dots, 1.6 * px, 250_000 * (this.fitK / this.k) ** 2, this.viewBox());
+    drawRail(ctx, this.rail, this.k, px);
     if (this.selected >= 0) {
       ctx.fillStyle = 'rgba(29,111,224,0.07)';
       ctx.fill(this.shapes.paths[this.selected]);
@@ -543,7 +559,7 @@ class Game {
     const u = this.pickUnit, pl = this.pickPlace;
     let ring: [number, number] | null = null;
     if (u?.arm === 'air' && sel) ring = [sel.x, sel.y];
-    if (pl?.kind === 'airbase') ring = project(pl.lon, pl.lat);
+    if (pl?.kind === 'airbase') ring = [pl.x, pl.y];
     if (ring) {
       const rad = this.sim.params.airRangeKm / KM_PER_UNIT;
       ctx.fillStyle = 'rgba(29,111,224,0.05)';
@@ -579,32 +595,26 @@ class Game {
 
   /** Everything that moves or sits on top: shipping, orders, battles, places, formations, names, the drag. */
   private renderOverlay() {
-    const ctx = this.ctx, w = this.sim.world, g = w.geo, s = w.state;
+    const ctx = this.ctx, w = this.sim.world, g = w.geo;
     const dpr = devicePixelRatio;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(this.base, 0, 0);
     ctx.setTransform(this.k * dpr, 0, 0, this.k * dpr, this.tx * dpr, this.ty * dpr);
     const px = 1 / this.k;
     const rep = this.sim.report();
-    const open = { TWN: 0, CHN: 0 }, count = { TWN: 0, CHN: 0 };
-    for (const lane of g.lanes) {
-      const reg = g.regions[lane.to], iso = s.holder[lane.to] >= 0 ? g.owners[s.holder[lane.to]].iso : '';
-      if ((iso !== 'TWN' && iso !== 'CHN') || reg.lon < 115 || reg.lon > 123.5 || reg.lat < 21.5 || reg.lat > 31) continue;
-      open[iso] += rep.laneOpen[lane.id];
-      count[iso]++;
-    }
-    const share = { TWN: count.TWN ? open.TWN / count.TWN : 1, CHN: count.CHN ? open.CHN / count.CHN : 1 };
-    const lit = this.pickPlace && ['port', 'navalbase'].includes(this.pickPlace.kind) ? project(this.pickPlace.lon, this.pickPlace.lat) : undefined;
+    const pl = this.pickPlace;
+    const lit = new Set(pl && ['port', 'navalbase'].includes(pl.kind) ? lanesAt(g, pl.site) : []);
+    const [x0, y0, x1, y1] = this.viewBox();
+    this.shown = placesShown(this.places, { k: this.k, tx: this.tx, ty: this.ty, w: innerWidth, h: innerHeight });
     this.groups = groupForces(w, this.sim.player, this.seen, this.shapes.centre, { k: this.k, tx: this.tx, ty: this.ty }, this.anchors);
     const u = this.pickUnit;
     const selGroup = u ? this.groups.find((gr) => gr.owner === u.owner && gr.arm === u.arm && gr.regions.some((r) => u.regions.includes(r))) : null;
     this.drawReach(ctx, px, selGroup);
-    drawShipping(ctx, this.t, px, share, lit);
-    drawWar(ctx, this.sim, rep, this.seen, this.shapes.centre, px, this.t);
+    this.shipsDrawn = drawShipping(ctx, this.shipping, rep.laneOpen, this.t, px, { x0, y0, x1, y1 }, lit);
+    drawWar(ctx, this.sim, rep, this.seen, this.shapes.centre, this.shipping, px, this.t);
     drawIntents(ctx, this.sim, this.seen, this.shapes.centre, px, this.t);
-    const placeList = this.places.map((p) => p.place);
-    drawPlaces(ctx, placeList, this.k, px, this.pickPlace);
-    drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, placeList);
+    drawPlaces(ctx, this.shown, px, pl);
+    drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, this.shown);
     drawBadges(ctx, w, this.sim.player, this.groups, px, selGroup);
     if (this.drag?.from && this.drag.moved) {
       const { x: fx, y: fy } = this.drag.from;
@@ -654,8 +664,8 @@ class Game {
     this.dirty = true;
   }
 
-  private selectPlace(place: Place, r: number) {
-    this.select(r);
+  private selectPlace(place: Place) {
+    this.select(place.site.region);
     this.pickPlace = place;
     this.renderPanel();
   }
@@ -671,7 +681,7 @@ class Game {
     const r = this.selected, u = this.pickUnit;
     if (r < 0 && !u) { panel.style.display = 'none'; return; }
     panel.innerHTML = u ? unitHtml(this.sim, this.seen, u, OWNER_INK[this.sim.world.geo.owners[u.owner].iso] ?? '#6b7280')
-      : this.pickPlace ? placeHtml(this.sim, this.seen, this.pickPlace, r, this.whyFor)
+      : this.pickPlace ? placeHtml(this.sim, this.seen, this.pickPlace, this.sites.sources[this.pickPlace.site.src], lanesAt(this.sim.world.geo, this.pickPlace.site), this.whyFor)
         : panelHtml(this.sim, this.seen, r, this.whyFor);
     panel.style.display = 'block';
     panel.querySelector('.close')!.addEventListener('click', () => this.select(-1));
@@ -718,11 +728,21 @@ class Game {
       day: () => this.sim.world.state.day,
       regionId: byName,
       select: (name: string) => this.select(byName(name)),
-      /** Mockup places with their screen points at the current view. */
-      places: () => this.places.map(({ place, r }) => {
-        const [x, y] = project(place.lon, place.lat);
-        return { name: place.name, kind: place.kind, region: g.regions[r].name, x: x * this.k + this.tx, y: y * this.k + this.ty };
-      }),
+      /** Places as last drawn, with their screen points. */
+      places: () => this.shown.map((p) => ({ name: p.site.name, kind: p.kind, region: g.regions[p.site.region].name, x: p.x * this.k + this.tx, y: p.y * this.k + this.ty })),
+      /** Merchant ships drawn on screen in the last frame: all of them, and by the nation holding each lane's end. */
+      ships: () => {
+        const byNation: Record<string, number> = {};
+        let total = 0;
+        this.shipsDrawn.forEach((n, id) => {
+          const h = this.sim.world.state.holder[g.lanes[id].to], iso = h >= 0 ? g.owners[h].iso : 'none';
+          byNation[iso] = (byNation[iso] ?? 0) + n;
+          total += n;
+        });
+        return { total, byNation };
+      },
+      /** Milliseconds of work per recent frame; `reset` starts a fresh count. */
+      frames: (reset = false) => (reset ? void (this.work = []) : [...this.work]),
       zoomToPoint: (lon: number, lat: number, k: number) => {
         const [x, y] = project(lon, lat);
         this.k = k;

@@ -2,12 +2,13 @@
 // that has one, and the nation-level controls that belong there (settings at home, peace abroad).
 
 import type { Sim } from '../engine/sim';
-import { EQUIP_NAMES, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, equipCell, forceCell, moodOf, seatHolder, peopleIn } from '../engine/world';
+import { EQUIP_NAMES, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, equipCell, forceCell, moodOf, seatHolder, peopleIn, type Geography } from '../engine/world';
 import { EQUIP_LIST } from '../engine/kit';
 import { SIGHT, estimate } from '../engine/knowledge';
 import { drawGlyph, PLACE_STYLE, type Glyph } from './icons';
 import { ARM_FORCE, type BadgeArm } from './badges';
-import type { Place } from './mockup-places';
+import type { Place } from './places';
+import type { Site, SiteSource } from './sites';
 import { why } from '../engine/why';
 import { reservistsLeft } from '../engine/laws/convert';
 
@@ -165,22 +166,50 @@ function forceSeen(sim: Sim, seen: Uint8Array, regions: readonly number[], o: nu
   return sight ? estimate(x, sight) : null;
 }
 
+/** Names come from open datasets; keep them text. */
+const esc = (t: string) => t.replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]!);
+
+/** Within this many degrees, a district counts as the place's surroundings (the engine lands lanes on district centres). */
+const NEAR_DEG = 0.6;
+
+/** The engine lanes that serve a place: those ending or starting in its district, else in districts close by. */
+export function lanesAt(g: Geography, site: Site): number[] {
+  const at = (r: number) => g.regions[r]?.kind === 'land';
+  const own = g.lanes.filter((l) => l.via.length && (l.to === site.region || (at(l.from) && l.from === site.region)));
+  if (own.length) return own.map((l) => l.id);
+  const near = (t: number) => Math.hypot((g.regions[t].lon - site.lon) * 0.85, g.regions[t].lat - site.lat) < NEAR_DEG;
+  return g.lanes.filter((l) => l.via.length && at(l.to) && near(l.to)).map((l) => l.id);
+}
+
+/** One line on what the place is, from its source's size measure. */
+function describe(site: Site): string {
+  switch (site.kind) {
+    case 'city': return `${fmt(site.population)} people${site.seat === 'capital' ? ', the national capital' : site.seat === 'province' ? ', a provincial capital' : ''}.`;
+    case 'port': return `A ${site.harbour} harbour.`;
+    case 'power': return `${site.mw >= 1000 ? `${(site.mw / 1000).toFixed(1)} GW` : `${Math.round(site.mw)} MW`} of ${site.fuel}.`;
+    case 'refinery': return site.bpd ? `${fmt(site.bpd)} barrels of crude a day.` : 'An oil refinery.';
+    case 'airport': return [
+      site.military ? (site.class === 'base' ? 'A military air base' : `A ${site.class} airfield used by the military`) : `A ${site.class} civil airport`,
+      site.runwayM ? `, longest runway ${(site.runwayM / 1000).toFixed(1)} km` : '',
+      site.operator === 'USA' ? ', run by the United States' : '', '.',
+    ].join('');
+    case 'naval_base': return site.weight === 3 ? 'A fleet headquarters.' : site.weight === 2 ? 'A main naval base.' : 'A naval base.';
+  }
+}
+
 /** The panel for a real place: what it is, what it is doing now, and what the map now shows of it. */
-export function placeHtml(sim: Sim, seen: Uint8Array, place: Place, r: number, whyFor: number): string {
-  const w = sim.world, g = w.geo, s = w.state, rep = sim.report(), holder = s.holder[r], p = sim.player;
+export function placeHtml(sim: Sim, seen: Uint8Array, place: Place, source: SiteSource | undefined, lanes: readonly number[], whyFor: number): string {
+  const w = sim.world, g = w.geo, s = w.state, rep = sim.report(), site = place.site, r = site.region, holder = s.holder[r], p = sim.player;
   const own = holder === p || p < 0, nation = holder >= 0 ? g.owners[holder].name : 'Unheld';
   const style = place.kind === 'city' ? { glyph: 'star' as Glyph, colour: '#3a4250', label: 'City' } : PLACE_STYLE[place.kind];
   const known = (x: number | null) => (x === null ? 'unseen' : `${own ? '' : '~'}${fmt(x)}`);
   const list: [string, string, string?][] = [];
   let text = '';
-  // The engine lands lanes on a district's centre, which can sit inland of the real harbour.
-  const near = (t: number) => t === r || Math.hypot((g.regions[t].lon - place.lon) * 0.85, g.regions[t].lat - place.lat) < 0.6;
-  const lanes = g.lanes.filter((l) => g.regions[l.to].kind === 'land' && near(l.to));
-  const based = g.regions.filter((t) => t.kind === 'land' && s.holder[t.id] === holder && near(t.id)).map((t) => t.id);
-  const laneOpen = lanes.length ? lanes.reduce((a, l) => a + rep.laneOpen[l.id], 0) / lanes.length : 1;
+  const based = g.regions.filter((t) => t.kind === 'land' && s.holder[t.id] === holder && (t.id === r || Math.hypot((t.lon - site.lon) * 0.85, t.lat - site.lat) < NEAR_DEG)).map((t) => t.id);
+  const laneOpen = lanes.length ? lanes.reduce((a, l) => a + rep.laneOpen[l], 0) / lanes.length : 1;
   switch (place.kind) {
     case 'city': {
-      list.push(['metro people', fmt(place.pop ?? 0)], ['district people now', fmt(peopleIn(s, r))]);
+      list.push(['district people now', fmt(peopleIn(s, r))]);
       if (own) list.push(['public mood', `${Math.round(moodOf(w, r) * 100)}%`]);
       list.push(['garrison', known(holder >= 0 ? forceSeen(sim, seen, [r], holder, 0) : null)]);
       text = holder === p ? 'Your city. Drag an army chip onto it to reinforce it.' : 'Drag an army onto it to take it, or a jet to strike it. Nothing happens until you let go.';
@@ -193,7 +222,8 @@ export function placeHtml(sim: Sim, seen: Uint8Array, place: Place, r: number, w
       text = holder === p ? 'The lit lanes are the shipping that feeds this port. Keep enemy fleets off them.' : 'The lit lanes are what feeds it. Drag a fleet onto this coast to cut them.';
       break;
     case 'power':
-    case 'refinery': {
+    case 'refinery':
+    case 'airport': {
       if (own) {
         const cap = s.amount[cell(r, KIND.capacity)];
         list.push(['energy demand met', `${Math.round(rep.energyMet[r] * 100)}%`, rep.energyMet[r] < 0.85 ? 'warn' : 'ok']);
@@ -203,7 +233,7 @@ export function placeHtml(sim: Sim, seen: Uint8Array, place: Place, r: number, w
       break;
     }
     case 'airbase':
-      list.push(['air crews based', known(holder >= 0 ? forceSeen(sim, seen, based, holder, 2) : null)], ['reach', `${fmt(sim.params.airRangeKm)} km`]);
+      list.push(['air crews based', known(holder >= 0 ? forceSeen(sim, seen, based, holder, 2) : null)], ['reach', `${Math.round(sim.params.airRangeKm)} km`]);
       text = holder === p ? 'The ring is how far its jets reach. Drag the jet chip onto anything inside it.' : 'The ring is how far its jets reach. Everything inside is under its air cover.';
       break;
     case 'navalbase':
@@ -211,7 +241,8 @@ export function placeHtml(sim: Sim, seen: Uint8Array, place: Place, r: number, w
       text = holder === p ? 'Drag the ship chip onto a sea zone to sail, or onto an enemy coast to blockade it.' : 'Its fleet can close the lit lanes. Your jets can strike it.';
       break;
   }
-  const header = head(chip(style.glyph, style.colour), place.name, `${style.label} · ${nation}`) + (place.note ? `<p class="note">${place.note}</p>` : '') +
+  const credit = source ? ` <span class="credit">${esc(source.name)}, ${esc(source.license || 'compiled by hand')}.</span>` : '';
+  const header = head(chip(style.glyph, style.colour), esc(site.name), `${style.label} · ${nation}`) + `<p class="note">${describe(site)}${credit}</p>` +
     facts(list) + hint(text) + `<div class="section">District · ${g.regions[r].name}</div>`;
   return panelHtml(sim, seen, r, whyFor, header);
 }

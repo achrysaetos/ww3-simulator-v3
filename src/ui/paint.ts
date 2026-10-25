@@ -8,7 +8,8 @@ import { SIGHT } from '../engine/knowledge';
 import { KIND, cell, moodOf, type Geography, type World, peopleIn } from '../engine/world';
 import { project } from './shapes';
 import { drawGlyph, PLACE_STYLE } from './icons';
-import { RAIL, SHIP_LANES, type Place, type ShipLane } from './mockup-places';
+import { INFRA_R, type Place } from './places';
+import type { RailLine } from './sites';
 
 /** Soft territory fills: each nation reads as a tint on calm paper. */
 export const OWNER_COLOURS: Record<string, string> = {
@@ -52,20 +53,16 @@ export function regionFill(w: World, rep: DayReport, player: number, r: number):
  * Denied sea lanes as red lines along their sea zones, where the nation watches them, and pulsing
  * rings where battles are fought anywhere it sees at all: fighting is news, an enemy's orders are not.
  */
-export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport, seen: Uint8Array, centre: readonly [number, number][], px: number, t: number) {
+export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport, seen: Uint8Array, centre: readonly [number, number][], sh: Shipping, px: number, t: number) {
   const g = sim.world.geo, s = sim.world.state;
   ctx.lineWidth = 2 * px;
   for (const lane of g.lanes) {
-    const open = rep.laneOpen[lane.id];
-    if (open > 0.95 || lane.via.length === 0) continue;
+    const open = rep.laneOpen[lane.id], path = sh.lanes[lane.id];
+    if (open > 0.95 || !path) continue;
     if (sim.player >= 0 && s.holder[lane.to] !== sim.player && seen[lane.to] < SIGHT.watched) continue;
     ctx.strokeStyle = `rgba(196,82,59,${0.15 + 0.5 * (1 - open)})`;
     ctx.beginPath();
-    lane.via.forEach((z, i) => {
-      const [x, y] = centre[z];
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    });
-    ctx.lineTo(...centre[lane.to]);
+    path.pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
     ctx.stroke();
   }
   for (const b of rep.battles) {
@@ -151,69 +148,142 @@ export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8
 
 type Box = { x0: number; y0: number; x1: number; y1: number };
 
-/** City dots are sized by people; zoomed out only the big ones show. */
-export const cityShown = (p: Place, k: number) => p.kind === 'city' && (p.pop ?? 0) >= (k < 60 ? 5e6 : k < 150 ? 1e6 : 0);
-export const infraShown = (p: Place, k: number) => p.kind !== 'city' && k >= 90;
-export const cityRadius = (p: Place) => 2.2 + 1.5 * Math.sqrt((p.pop ?? 0) / 2e6);
-export const INFRA_R = 7;
+/** Rail lines, built once: every point for close views, a thinned copy for wide ones. */
+export interface Rail { readonly fine: Path2D; readonly coarse: Path2D }
 
-export function drawRail(ctx: CanvasRenderingContext2D, k: number, px: number) {
+/** World units below which a wide view's rail drops a point. */
+const RAIL_COARSE = 0.04;
+
+export function buildRail(lines: readonly RailLine[]): Rail {
+  const fine = new Path2D(), coarse = new Path2D();
+  for (const line of lines) {
+    const pts = line.points.map(([lon, lat]) => project(lon, lat));
+    pts.forEach(([x, y], i) => (i === 0 ? fine.moveTo(x, y) : fine.lineTo(x, y)));
+    let [lx, ly] = pts[0];
+    coarse.moveTo(lx, ly);
+    pts.forEach(([x, y], i) => {
+      if (i === pts.length - 1 || Math.hypot(x - lx, y - ly) >= RAIL_COARSE) { coarse.lineTo(x, y); lx = x; ly = y; }
+    });
+  }
+  return { fine, coarse };
+}
+
+/** Rail stays quiet: a hairline from the strait overview, the white-dashed track only up close. */
+export function drawRail(ctx: CanvasRenderingContext2D, rail: Rail, k: number, px: number) {
   if (k < 60) return;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  for (const [w, colour, dash] of [[2.6, 'rgba(118,124,134,0.5)', null], [1.1, 'rgba(255,255,255,0.95)', [5, 5]]] as const) {
+  if (k < 220) {
+    ctx.strokeStyle = 'rgba(118,124,134,0.32)';
+    ctx.lineWidth = px;
+    ctx.stroke(k < 120 ? rail.coarse : rail.fine);
+    return;
+  }
+  for (const [w, colour, dash] of [[2.6, 'rgba(118,124,134,0.45)', null], [1.1, 'rgba(255,255,255,0.95)', [5, 5]]] as const) {
     ctx.strokeStyle = colour;
     ctx.lineWidth = w * px;
     ctx.setLineDash(dash ? dash.map((d) => d * px) : []);
-    for (const line of RAIL) {
-      ctx.beginPath();
-      line.forEach(([lon, lat], i) => { const [x, y] = project(lon, lat); if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y); });
-      ctx.stroke();
-    }
+    ctx.stroke(rail.fine);
   }
   ctx.setLineDash([]);
 }
 
-function laneGeometry(l: ShipLane) {
-  const pts = l.path.map(([lon, lat]) => project(lon, lat));
-  const seg: number[] = [];
-  let total = 0;
-  for (let i = 1; i < pts.length; i++) {
-    const d = Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]);
-    seg.push(d);
-    total += d;
-  }
-  return { lane: l, pts, seg, total };
+/** One engine lane as drawn: its harbour, the sea zones it crosses, the harbour it ends at. */
+export interface LanePath {
+  readonly pts: [number, number][];
+  readonly seg: number[];
+  readonly total: number;
+  /** Ships it carries on average while open. */
+  readonly ships: number;
 }
-const LANES = SHIP_LANES.map(laneGeometry);
+export interface Shipping {
+  /** By lane id; undefined for lanes with no sea leg (overland pipelines and rail). */
+  readonly lanes: readonly (LanePath | undefined)[];
+  /** Every lane's track, each shared stretch once. */
+  readonly routes: Path2D;
+}
 
+/** Merchant ships per world unit of a coastal lane, before blockades. */
+const COASTAL_SHIPS_PER_UNIT = 0.1;
+/**
+ * Merchant ships per world unit across all of one nation's import lanes, per square root of its
+ * trade in units of $100bn: the engine splits a nation's imports evenly over its import lanes, so a
+ * nation with few lanes, like Taiwan, crowds each one.
+ */
+const IMPORT_SHIPS_PER_UNIT = 0.4;
 /** World units a merchant ship covers per second of real time. */
 const SHIP_SPEED = 0.07;
+/** The map scale at and above which every lane carries all its ships. */
+const SHIPS_FULL_K = 100;
+
+/** `harbour(r, toward)` is where a lane meets land region r coming from the point `toward`. */
+export function buildShipping(g: Geography, centre: readonly [number, number][], harbour: (r: number, toward: readonly [number, number]) => [number, number]): Shipping {
+  const routes = new Path2D(), drawn = new Set<string>();
+  const importLanes = new Float64Array(g.owners.length);
+  for (const l of g.lanes) if (l.purpose === 'import' && g.homeOwner[l.to] >= 0) importLanes[g.homeOwner[l.to]]++;
+  const perUnit = (o: number) => {
+    const f = g.owners[o]?.facts, trade = f?.importsUsd?.value ?? f?.exportsUsd?.value ?? 1e10;
+    return (IMPORT_SHIPS_PER_UNIT * Math.sqrt(trade / 1e11)) / Math.max(1, importLanes[o]);
+  };
+  const lanes = g.lanes.map((l): LanePath | undefined => {
+    if (!l.via.length) return undefined;
+    const sea = l.via.map((z) => centre[z]);
+    const pts = [...(g.regions[l.from]?.kind === 'land' ? [harbour(l.from, sea[0])] : []), ...sea, harbour(l.to, sea[sea.length - 1])];
+    const seg: number[] = [];
+    let total = 0;
+    for (let i = 1; i < pts.length; i++) {
+      const [ax, ay] = pts[i - 1], [bx, by] = pts[i], d = Math.hypot(bx - ax, by - ay);
+      seg.push(d);
+      total += d;
+      const key = ax < bx || (ax === bx && ay < by) ? `${ax},${ay},${bx},${by}` : `${bx},${by},${ax},${ay}`;
+      if (drawn.has(key)) continue;
+      drawn.add(key);
+      routes.moveTo(ax, ay);
+      routes.lineTo(bx, by);
+    }
+    return { pts, seg, total, ships: total * (l.purpose === 'import' ? perUnit(g.homeOwner[l.to]) : COASTAL_SHIPS_PER_UNIT) };
+  });
+  return { lanes, routes };
+}
 
 /**
- * Merchant ships sailing the strait's lanes. `open` is the share of each nation's sea trade that
- * blockades leave, so a blockade empties the lanes into its ports. Lanes near `near` are lit.
+ * Merchant ships sailing the engine's lanes. Each lane carries ships in proportion to the share of
+ * it blockades leave open, so a blockade empties exactly the lanes it denies. Lanes in `lit` are
+ * drawn strong. Only ships inside `box` are drawn; returns how many were, per lane.
  */
-export function drawShipping(ctx: CanvasRenderingContext2D, t: number, px: number, open: Record<'TWN' | 'CHN', number>, near?: [number, number]) {
-  for (const L of LANES) {
-    const lit = !!near && L.pts.some(([x, y]) => Math.hypot(x - near[0], y - near[1]) < 0.35);
-    ctx.strokeStyle = lit ? 'rgba(47,116,192,0.75)' : 'rgba(80,120,160,0.22)';
-    ctx.lineWidth = (lit ? 2.2 : 1) * px;
-    ctx.setLineDash([3 * px, 4 * px]);
+export function drawShipping(ctx: CanvasRenderingContext2D, sh: Shipping, open: Float64Array, t: number, px: number, box: Box, lit: ReadonlySet<number>): Uint16Array {
+  ctx.strokeStyle = 'rgba(80,120,160,0.22)';
+  ctx.lineWidth = px;
+  ctx.setLineDash([3 * px, 4 * px]);
+  ctx.stroke(sh.routes);
+  ctx.strokeStyle = 'rgba(47,116,192,0.75)';
+  ctx.lineWidth = 2.2 * px;
+  for (const id of lit) {
+    const L = sh.lanes[id];
+    if (!L) continue;
     ctx.beginPath();
     L.pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
     ctx.stroke();
-    ctx.setLineDash([]);
-    const ships = Math.round(L.lane.ships * open[L.lane.serves]);
+  }
+  ctx.setLineDash([]);
+  const drawn = new Uint16Array(sh.lanes.length);
+  // Wide views carry fewer ships, so a whole-region view does not read as solid lines.
+  const thin = Math.min(1, 1 / (px * SHIPS_FULL_K));
+  sh.lanes.forEach((L, id) => {
+    if (!L) return;
+    // A lane averaging under one ship carries one or none, decided by its phase, so short lanes stay quiet.
+    const phase = (id * 0.618) % 1, ships = Math.floor(L.ships * open[id] * thin + phase), slots = Math.max(1, Math.ceil(L.ships));
     for (let j = 0; j < ships; j++) {
       const back = j % 2 === 1;
-      let f = (j / L.lane.ships + ((j * 0.618) % 1) * 0.06 + (t * SHIP_SPEED) / L.total) % 1;
+      let f = (j / slots + phase + ((j * 0.618) % 1) * 0.06 + (t * SHIP_SPEED) / L.total) % 1;
       if (back) f = 1 - f;
       let d = f * L.total, i = 0;
       while (i < L.seg.length - 1 && d > L.seg[i]) { d -= L.seg[i]; i++; }
       const [ax, ay] = L.pts[i], [bx, by] = L.pts[i + 1];
-      const u = Math.min(1, d / L.seg[i]);
+      const u = Math.min(1, d / (L.seg[i] || 1));
       const x = ax + (bx - ax) * u, y = ay + (by - ay) * u;
+      if (x < box.x0 || x > box.x1 || y < box.y0 || y > box.y1) continue;
+      drawn[id]++;
       ctx.save();
       ctx.translate(x, y);
       ctx.rotate(Math.atan2(by - ay, bx - ax) + (back ? Math.PI : 0));
@@ -223,57 +293,56 @@ export function drawShipping(ctx: CanvasRenderingContext2D, t: number, px: numbe
       ctx.moveTo(-4 * px, 0);
       ctx.lineTo(-14 * px, 0);
       ctx.stroke();
-      ctx.fillStyle = lit ? '#2f74c0' : '#55657a';
+      ctx.fillStyle = lit.has(id) ? '#2f74c0' : '#55657a';
       ctx.beginPath();
       ctx.moveTo(5 * px, 0); ctx.lineTo(2.5 * px, -1.8 * px); ctx.lineTo(-4 * px, -1.8 * px); ctx.lineTo(-4 * px, 1.8 * px); ctx.lineTo(2.5 * px, 1.8 * px);
       ctx.closePath();
       ctx.fill();
       ctx.restore();
     }
-  }
+  });
+  return drawn;
 }
 
 /** Cities as white dots ringed in ink, infrastructure as small coloured chips with a glyph. */
-export function drawPlaces(ctx: CanvasRenderingContext2D, places: readonly Place[], k: number, px: number, selected?: Place | null) {
-  for (const p of places) {
-    if (p.kind === 'city' || !infraShown(p, k)) continue;
-    const [x, y] = project(p.lon, p.lat), st = PLACE_STYLE[p.kind];
+export function drawPlaces(ctx: CanvasRenderingContext2D, shown: readonly Place[], px: number, selected?: Place | null) {
+  for (const p of shown) {
+    if (p.kind === 'city') continue;
+    const st = PLACE_STYLE[p.kind];
     ctx.fillStyle = '#fff';
     ctx.beginPath();
-    ctx.arc(x, y, (INFRA_R + 1.5) * px, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, (INFRA_R + 1.5) * px, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = st.colour;
     ctx.beginPath();
-    ctx.arc(x, y, INFRA_R * px, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, INFRA_R * px, 0, Math.PI * 2);
     ctx.fill();
     ctx.fillStyle = '#fff';
     ctx.strokeStyle = '#fff';
-    drawGlyph(ctx, st.glyph, x, y, INFRA_R * 0.6 * px);
+    drawGlyph(ctx, st.glyph, p.x, p.y, INFRA_R * 0.6 * px);
   }
-  for (const p of places) {
-    if (!cityShown(p, k)) continue;
-    const [x, y] = project(p.lon, p.lat), r = cityRadius(p) * px;
+  for (const p of shown) {
+    if (p.site.kind !== 'city') continue;
+    const r = p.radius * px;
     ctx.fillStyle = '#fff';
     ctx.strokeStyle = '#3a4250';
     ctx.lineWidth = 1.3 * px;
     ctx.beginPath();
-    ctx.arc(x, y, r, 0, Math.PI * 2);
+    ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    if ((p.pop ?? 0) >= 5e6) {
+    if (p.site.population >= 5e6) {
       ctx.fillStyle = '#3a4250';
       ctx.beginPath();
-      ctx.arc(x, y, r * 0.42, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, r * 0.42, 0, Math.PI * 2);
       ctx.fill();
     }
   }
   if (selected) {
-    const [x, y] = project(selected.lon, selected.lat);
-    const r = (selected.kind === 'city' ? cityRadius(selected) : INFRA_R) + 5;
     ctx.strokeStyle = '#1d6fe0';
     ctx.lineWidth = 2.5 * px;
     ctx.beginPath();
-    ctx.arc(x, y, r * px, 0, Math.PI * 2);
+    ctx.arc(selected.x, selected.y, (selected.radius + 5) * px, 0, Math.PI * 2);
     ctx.stroke();
   }
 }
@@ -297,7 +366,7 @@ function halo(ctx: CanvasRenderingContext2D, text: string, x: number, y: number,
  * zoomed in, then district names wherever no city already names the place. A name that would cover
  * a formation or a louder name is skipped.
  */
-export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: readonly [number, number][], k: number, badges: readonly Group[], places: readonly Place[]) {
+export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: readonly [number, number][], k: number, badges: readonly Group[], shown: readonly Place[]) {
   // Text is set in screen pixels: fonts a fraction of a world unit tall render with broken metrics.
   const m = ctx.getTransform(), dpr = devicePixelRatio;
   const toScreen = (x: number, y: number): [number, number] => [(m.a * x + m.e) / dpr, (m.d * y + m.f) / dpr];
@@ -324,9 +393,8 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
     }
   }
   const taken: Box[] = badges.map((b) => ({ x0: b.sx - (b.radius + 2), y0: b.sy - (b.radius + 2), x1: b.sx + (b.radius + 2), y1: b.sy + (b.radius + 2) }));
-  for (const p of places) {
-    if (!cityShown(p, k) && !infraShown(p, k)) continue;
-    const [x, y] = toScreen(...project(p.lon, p.lat)), r = p.kind === 'city' ? cityRadius(p) : INFRA_R;
+  for (const p of shown) {
+    const [x, y] = toScreen(p.x, p.y), r = p.radius;
     taken.push({ x0: x - r, y0: y - r, x1: x + r, y1: y + r });
   }
   const hits = (a: Box) => taken.some((b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1);
@@ -344,23 +412,23 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
       return;
     }
   };
-  const cities = places.filter((p) => cityShown(p, k)).sort((a, b) => (b.pop ?? 0) - (a.pop ?? 0));
-  for (const p of cities) {
-    const [x, y] = toScreen(...project(p.lon, p.lat));
-    const big = (p.pop ?? 0) >= 3e6;
-    label(p.name, x, y, -(cityRadius(p) + 4), `${big ? 600 : 500} ${big ? 12.5 : 11}px ${SANS}`, big ? '#1f242c' : '#39404b');
+  const cities = shown.flatMap((p) => (p.site.kind === 'city' ? [{ p, pop: p.site.population }] : [])).sort((a, b) => b.pop - a.pop);
+  for (const { p, pop } of cities) {
+    const [x, y] = toScreen(p.x, p.y);
+    const big = pop >= 3e6;
+    label(p.site.name, x, y, -(p.radius + 4), `${big ? 600 : 500} ${big ? 12.5 : 11}px ${SANS}`, big ? '#1f242c' : '#39404b');
   }
   if (k >= 220) {
-    for (const p of places) {
-      if (p.kind === 'city' || !infraShown(p, k)) continue;
-      const [x, y] = toScreen(...project(p.lon, p.lat));
-      label(p.name, x, y, INFRA_R + 12, `500 10px ${SANS}`, PLACE_STYLE[p.kind].colour);
+    for (const p of shown) {
+      if (p.kind === 'city') continue;
+      const [x, y] = toScreen(p.x, p.y);
+      label(p.site.name, x, y, INFRA_R + 12, `500 10px ${SANS}`, PLACE_STYLE[p.kind].colour);
     }
   }
   if (k < 40) { ctx.restore(); return; }
   const minPeople = k > 200 ? 0 : k > 120 ? 2e6 : 6e6;
-  const named = new Set(places.map((p) => p.name));
-  const cityXY = places.filter((p) => p.kind === 'city').map((p) => toScreen(...project(p.lon, p.lat)));
+  const named = new Set(cities.map(({ p }) => p.site.name));
+  const cityXY = cities.map(({ p }) => toScreen(p.x, p.y));
   const regions = g.regions.filter((r) => r.kind === 'land' && r.people0 >= minPeople).sort((a, b) => b.people0 - a.people0);
   for (const r of regions) {
     const [x, y] = toScreen(...centre[r.id]);

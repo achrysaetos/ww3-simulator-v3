@@ -58,11 +58,16 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/nation-picker.cjs`
 - `recipes/help.cjs`
 - `recipes/people-dots.cjs`
+- `recipes/places.cjs`
+- `recipes/frame-time.cjs` measures frame time with the clock at a month a second, at the strait view and the whole East Asia view. It logs rAF intervals and the work per frame from `frames()`. It asserts nothing; compare its numbers before and after a change.
 
 `window.game` reference:
 
 - `screenPoint(name)` returns `[x, y]`, the region's screen point at the current view.
-- `zoomTo(name, k)` centres the view on the region at scale `k`, which is required. The opening view fits the window, about 28 at 1400x900. Place names show at 40 and above, except where they would cover a badge or a bigger place's name.
+- `zoomTo(name, k)` centres the view on the region at scale `k`, which is required. `zoomToPoint(lon, lat, k)` does the same for a point. The opening view frames the Taiwan Strait, about 136 at 1400x900; the whole of East Asia is about 28. District names show at 40 and above, except where they would cover a badge or a louder name.
+- `places()` returns the places as last drawn: `{ name, kind, region, x, y }`, with `kind` one of `city`, `port`, `power`, `refinery`, `airbase`, `airport` or `navalbase`. Which places show depends on the zoom: each real site shows from a scale set by its size, and a mark that would cover an earlier one is left out. Press a place at its `x, y` to open its panel.
+- `ships()` returns the merchant ships drawn on screen in the last frame, `{ total, byNation }`, keyed by the nation holding each lane's port. Ships follow the engine's lanes, so a blockade thins the blockaded nation's count.
+- `frames(reset?)` returns the milliseconds of work in each recent frame; `frames(true)` starts a fresh count.
 - `badges()` returns the force badges as last drawn: `{ owner, arm, total, regions, x, y }`, with `regions` the names of the regions it covers. `arm` is `army` (a disc, troops), `fleet` (a diamond, ships) or `air` (a triangle, planes). `total` is exact even where the drawn label is a fogged estimate, so it cannot prove what the player sees. Forces of one owner and arm within 46 px on screen share a badge, so one badge can cover several regions, and overlapping badges are pushed apart, so a badge can sit a little off its regions.
 - `panelText()` returns the panel's text.
 - `select(name)` opens the panel without clicking. It is a shortcut and not a user path.

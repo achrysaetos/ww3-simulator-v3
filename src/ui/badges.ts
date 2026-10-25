@@ -2,7 +2,7 @@
 // the ones that matter at this zoom and pushed apart. Each is a chip with a tank, ship or jet.
 
 import { SIGHT, estimate } from '../engine/knowledge';
-import { FORCE, forceCell, type World } from '../engine/world';
+import { FORCE, forceCell, type Geography, type World } from '../engine/world';
 import { OWNER_INK } from './paint';
 import { drawGlyph, type Glyph } from './icons';
 
@@ -37,18 +37,24 @@ const SPREAD_ROUNDS = 8;
 
 interface Seed { group: Group; sx: number; sy: number }
 
-/** Per arm, the world points its forces gather at: air wings at air bases, fleets at naval bases and ports. */
-export type Anchors = Partial<Record<BadgeArm, readonly (readonly [number, number])[]>>;
+/** Per arm, per region: the world point its forces gather at (air wings at an air base, fleets at a naval base or port). */
+export type Anchors = Partial<Record<BadgeArm, readonly ((readonly [number, number]) | undefined)[]>>;
 /** How far, in world units, a district's forces will be drawn away from its centre to reach a base. */
 const ANCHOR_REACH = 0.9;
 
-function anchorFor(list: Anchors[BadgeArm], x: number, y: number): readonly [number, number] {
-  let best: readonly [number, number] = [x, y], bd = ANCHOR_REACH;
-  for (const a of list ?? []) {
-    const d = Math.hypot(a[0] - x, a[1] - y);
-    if (d < bd) { bd = d; best = a; }
-  }
-  return best;
+/** Each land region's anchor: the first of `bases` (best first) inside it, else the nearest one in reach. */
+export function anchorsFor(g: Geography, centre: readonly [number, number][], bases: readonly { region: number; x: number; y: number }[]): ((readonly [number, number]) | undefined)[] {
+  return centre.map(([x, y], r) => {
+    if (g.regions[r].kind !== 'land') return undefined;
+    const own = bases.find((b) => b.region === r);
+    if (own) return [own.x, own.y] as const;
+    let best: (readonly [number, number]) | undefined, bd = ANCHOR_REACH;
+    for (const b of bases) {
+      const d = Math.hypot(b.x - x, b.y - y);
+      if (d < bd) { bd = d; best = [b.x, b.y]; }
+    }
+    return best;
+  });
 }
 
 export function groupForces(w: World, player: number, seen: Uint8Array, centre: readonly [number, number][], v: View, anchors: Anchors = {}): Group[] {
@@ -66,7 +72,7 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
       for (const arm of ARMS) {
         const total = s.amount[base + ARM_FORCE[arm]];
         if (total < 1) continue;
-        const [ax, ay] = anchorFor(anchors[arm], x, y);
+        const [ax, ay] = anchors[arm]?.[r.id] ?? [x, y];
         parts.push({ r: r.id, o, arm, total, sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, seen: seen[r.id] });
       }
     }

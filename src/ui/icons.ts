@@ -1,7 +1,7 @@
 // Small vector glyphs for the map, drawn into a box of half-width s around (x, y). Each glyph is a
 // filled or stroked silhouette in the context's current colours.
 
-import type { PlaceKind } from './mockup-places';
+import type { PlaceKind } from './places';
 
 export type Glyph = 'tank' | 'ship' | 'jet' | 'anchor' | 'bolt' | 'drop' | 'plane' | 'star';
 
@@ -83,5 +83,6 @@ export const PLACE_STYLE: Record<Exclude<PlaceKind, 'city'>, { glyph: Glyph; col
   power: { glyph: 'bolt', colour: '#d29a12', label: 'Power plant' },
   refinery: { glyph: 'drop', colour: '#8b6a4f', label: 'Refinery' },
   airbase: { glyph: 'plane', colour: '#5d6670', label: 'Air base' },
+  airport: { glyph: 'plane', colour: '#8f9aa6', label: 'Airport' },
   navalbase: { glyph: 'star', colour: '#3c5878', label: 'Naval base' },
 };
