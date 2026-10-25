@@ -5,6 +5,7 @@ import { SIGHT, estimate } from '../engine/knowledge';
 import { FORCE, forceCell, type Geography, type World } from '../engine/world';
 import { OWNER_INK } from './paint';
 import { drawGlyph, type Glyph } from './icons';
+import type { Convoy } from './motion';
 
 export type BadgeArm = 'army' | 'fleet' | 'air';
 export const ARMS: readonly BadgeArm[] = ['army', 'fleet', 'air'];
@@ -26,6 +27,8 @@ export interface Group {
   sx: number;
   sy: number;
   radius: number;
+  /** Set for a group on the move: drawn where it is along its path, never merged. */
+  moving?: Convoy;
 }
 
 /** Forces of one owner and arm closer than this on screen share a badge. */
@@ -57,8 +60,11 @@ export function anchorsFor(g: Geography, centre: readonly [number, number][], ba
   });
 }
 
-export function groupForces(w: World, player: number, seen: Uint8Array, centre: readonly [number, number][], v: View, anchors: Anchors = {}): Group[] {
+export function groupForces(w: World, player: number, seen: Uint8Array, centre: readonly [number, number][], v: View, anchors: Anchors = {}, moving: readonly Convoy[] = []): Group[] {
   const g = w.geo, s = w.state, O = g.owners.length;
+  // Forces on the move are drawn where they travel, so they leave the badge of the region they are counted in.
+  const away = new Map<string, number>();
+  for (const c of moving) ARMS.forEach((arm) => { if (c.carry[ARM_FORCE[arm]] > 0) away.set(`${c.here},${c.owner},${arm}`, (away.get(`${c.here},${c.owner},${arm}`) ?? 0) + c.carry[ARM_FORCE[arm]]); });
   // Biggest forces seed badges first; a smaller one joins the nearest seed of its owner and arm in
   // reach, so badges never split along an arbitrary grid line.
   const parts: { r: number; o: number; arm: BadgeArm; total: number; sx: number; sy: number; seen: number }[] = [];
@@ -70,7 +76,7 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
     for (let o = 0; o < O; o++) {
       const base = forceCell(g, r.id, o, 0);
       for (const arm of ARMS) {
-        const total = s.amount[base + ARM_FORCE[arm]];
+        const total = s.amount[base + ARM_FORCE[arm]] - (away.get(`${r.id},${o},${arm}`) ?? 0);
         if (total < 1) continue;
         const [ax, ay] = anchors[arm]?.[r.id] ?? [x, y];
         parts.push({ r: r.id, o, arm, total, sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, seen: seen[r.id] });
@@ -100,13 +106,19 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
     gr.total += p.total;
   }
   const groups = [...seeds.values()].flat().map((sd) => sd.group);
+  for (const c of moving) {
+    const total = c.carry[ARM_FORCE[c.arm]];
+    if (!seen[c.here] || total < 1) continue;
+    groups.push({ owner: c.owner, arm: c.arm, regions: [c.here], total, sight: seen[c.here], x: 0, y: 0, sx: (c.x * v.k + v.tx) * total, sy: (c.y * v.k + v.ty) * total, radius: 0, moving: c });
+  }
   // Only formations that matter at this zoom are drawn; small garrisons stay in their district's panel.
+  // A column the player ordered always shows while it travels.
   const zoomFactor = v.k < 60 ? 3 : 1;
-  const formations = groups.filter((gr) => shown(gr, player) >= MIN_SHOWN[gr.arm] * zoomFactor);
+  const formations = groups.filter((gr) => shown(gr, player) >= MIN_SHOWN[gr.arm] * zoomFactor * (gr.moving ? 0.25 : 1) || (gr.moving?.will && gr.owner === player));
   for (const gr of formations) {
     gr.sx /= gr.total;
     gr.sy /= gr.total;
-    gr.radius = Math.min(19, Math.max(8, 8 + 3.4 * Math.log10(shown(gr, player) / 2000)));
+    gr.radius = Math.min(19, Math.max(8, 8 + 3.4 * Math.log10(shown(gr, player) / 2000))) * (gr.moving ? 0.85 : 1);
   }
   spread(formations);
   for (const gr of formations) {
@@ -149,6 +161,7 @@ export function drawBadges(ctx: CanvasRenderingContext2D, w: World, player: numb
   for (const gr of groups) {
     const own = gr.owner === player, r = gr.radius * px;
     ctx.globalAlpha = own || gr.sight !== SIGHT.orbit ? 1 : 0.72;
+    if (gr.moving) drawWake(ctx, gr, OWNER_INK[g.owners[gr.owner].iso] ?? '#6b7280', px);
     ctx.save();
     ctx.shadowColor = 'rgba(20,30,45,0.28)';
     ctx.shadowBlur = 6;
@@ -171,7 +184,31 @@ export function drawBadges(ctx: CanvasRenderingContext2D, w: World, player: numb
     }
     ctx.fillStyle = '#fff';
     ctx.strokeStyle = '#fff';
-    drawGlyph(ctx, ARM_GLYPH[gr.arm], gr.x, gr.y, r * 0.62);
+    drawGlyph(ctx, gr.moving?.afloat ? 'ship' : ARM_GLYPH[gr.arm], gr.x, gr.y, r * 0.62);
   }
   ctx.globalAlpha = 1;
+}
+
+/**
+ * Behind a moving group, the road it just covered in its nation's ink; at sea, a white wake as well,
+ * so a landing reads as boats crossing.
+ */
+function drawWake(ctx: CanvasRenderingContext2D, gr: Group, ink: string, px: number) {
+  const c = gr.moving!, pts = c.trail.slice(0, -1);
+  pts.push([gr.x, gr.y]);
+  if (pts.length < 2) return;
+  const alpha = ctx.globalAlpha;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  const line = (w: number, colour: string) => {
+    ctx.strokeStyle = colour;
+    ctx.lineWidth = w * px;
+    ctx.beginPath();
+    pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+    ctx.stroke();
+  };
+  ctx.globalAlpha = alpha * 0.45;
+  if (c.afloat || gr.arm === 'fleet') line(gr.radius * 0.9, 'rgba(255,255,255,0.9)');
+  line(2.4, ink);
+  ctx.globalAlpha = alpha;
 }

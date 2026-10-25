@@ -87,7 +87,7 @@ export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport,
  * planes come from on average.
  * Foreign orders show only where the nation watches the ground.
  */
-export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8Array, centre: readonly [number, number][], px: number, t: number) {
+export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8Array, centre: readonly [number, number][], px: number, t: number, travelling: ReadonlyMap<number, readonly [number, number]>) {
   const p = sim.player;
   const raids = new Map<string, { at: readonly [number, number]; x: number; y: number; planes: number }>();
   for (const it of sim.intents) {
@@ -126,8 +126,11 @@ export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8
     if (it.status !== 'moving') continue;
     const own = it.owner === p || p < 0;
     if (!own && seen[it.path[it.at]] < SIGHT.watched) continue;
-    const pts = it.path.slice(it.at).map((r) => centre[r]);
+    const pts: (readonly [number, number])[] = it.path.slice(it.at).map((r) => centre[r]);
     if (pts.length < 2) continue;
+    // A group on its way draws the rest of its road from where it is now.
+    const now = travelling.get(it.id);
+    if (now) pts[0] = now;
     ctx.strokeStyle = own ? (it.origin === 'will' ? 'rgba(29,111,224,0.9)' : 'rgba(29,111,224,0.45)') : 'rgba(196,82,59,0.85)';
     ctx.fillStyle = ctx.strokeStyle;
     ctx.lineWidth = (it.origin === 'will' ? 2.6 : 1.6) * px;

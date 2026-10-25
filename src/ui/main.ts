@@ -19,6 +19,7 @@ import { COAST, OWNER_INK, SEA, buildRail, buildShipping, drawIntents, drawLabel
 import { baseMilitary, dateOf, lanesAt, panelHtml, placeHtml, unitHtml, type UnitPick } from './panel';
 import { buildPlaces, placesShown, type Place } from './places';
 import { loadPopGrid, loadSites, type PopGrid, type RawSites } from './sites';
+import { Trips, motionRate, type Convoy } from './motion';
 
 /** Kilometres per world unit: the projection keeps a degree of latitude as one unit. */
 const KM_PER_UNIT = 111;
@@ -43,8 +44,13 @@ class Game {
   /** The slow layers (land, people, rail), redrawn only when the view or the world changes. */
   private readonly base = document.createElement('canvas');
   private readonly bctx = this.base.getContext('2d')!;
-  /** Seconds of ambient animation: ships sail and columns march even while paused, faster when running. */
+  /** Seconds of motion: ships sail and columns march with the clock, a little faster as it runs faster, and stand still while it is paused. */
   private t = 0;
+  /** Real seconds, for what answers the pointer (the drag line) whatever the clock does. */
+  private real = 0;
+  private readonly trips: Trips;
+  /** Groups on the move as last drawn. */
+  private convoys: Convoy[] = [];
   /** Every real place, in the order they show as you zoom in. */
   private readonly places: Place[];
   /** Places as last drawn. */
@@ -105,6 +111,8 @@ class Game {
       return best;
     });
     this.rail = buildRail(sites.rails);
+    // A group sets off from, and arrives at, the point its badge sits on there.
+    this.trips = new Trips(g, (r, arm) => this.anchors[arm]?.[r] ?? this.shapes.centre[r]);
     this.dots = buildDots(sim.world, this.shapes, geometry, pop);
     this.seen = sight(sim.world, sim.player);
     this.fit();
@@ -479,7 +487,8 @@ class Game {
     const t0 = performance.now();
     const dt = Math.min(0.25, (now - this.last) / 1000);
     this.last = now;
-    this.t += dt * (this.speed > 0 ? 3 : 1);
+    this.t += dt * motionRate(this.speed);
+    this.real += dt;
     if (this.speed > 0) {
       this.carry += dt * this.speed;
       let n = Math.floor(this.carry);
@@ -660,13 +669,14 @@ class Game {
     const lit = new Set(pl && ['port', 'navalbase'].includes(pl.kind) ? lanesAt(g, pl.site) : []);
     const [x0, y0, x1, y1] = this.viewBox();
     this.shown = placesShown(this.places, { k: this.k, tx: this.tx, ty: this.ty, w: innerWidth, h: innerHeight });
-    this.groups = groupForces(w, this.sim.player, this.seen, this.shapes.centre, { k: this.k, tx: this.tx, ty: this.ty }, this.anchors);
+    this.convoys = this.trips.update(this.sim, this.seen, this.carry);
+    this.groups = groupForces(w, this.sim.player, this.seen, this.shapes.centre, { k: this.k, tx: this.tx, ty: this.ty }, this.anchors, this.convoys);
     const u = this.pickUnit;
     const selGroup = u ? this.groups.find((gr) => gr.owner === u.owner && gr.arm === u.arm && gr.regions.some((r) => u.regions.includes(r))) : null;
     this.drawReach(ctx, px, selGroup);
     this.shipsDrawn = drawShipping(ctx, this.shipping, rep.laneOpen, this.t, px, { x0, y0, x1, y1 }, lit);
     drawWar(ctx, this.sim, rep, this.seen, this.shapes.centre, this.shipping, px, this.t);
-    drawIntents(ctx, this.sim, this.seen, this.shapes.centre, px, this.t);
+    drawIntents(ctx, this.sim, this.seen, this.shapes.centre, px, this.t, new Map(this.convoys.map((c) => [c.id, [c.x, c.y] as const])));
     drawPlaces(ctx, this.shown, px, (id) => condition(g, w.state, id), pl);
     drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, this.shown);
     drawBadges(ctx, w, this.sim.player, this.groups, px, selGroup);
@@ -689,7 +699,7 @@ class Game {
       }
       ctx.strokeStyle = '#1d6fe0';
       ctx.setLineDash([6 * px, 4 * px]);
-      ctx.lineDashOffset = -this.t * 30 * px;
+      ctx.lineDashOffset = -this.real * 30 * px;
       ctx.lineWidth = 2.5 * px;
       ctx.beginPath();
       ctx.moveTo(fx, fy);
@@ -818,7 +828,12 @@ class Game {
       setSpeed: (d: number) => this.setSpeed(d),
       advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.seen = sight(this.sim.world, this.sim.player); this.dirty = true; this.renderPanel(); },
       order: (verb: 'move' | 'take' | 'give', from: string, to: string, arm?: Arm) => this.send(verb, [byName(from)], byName(to), arm),
-      badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy })),
+      badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1 })),
+      /** Groups on the move as last drawn, at their screen points along their paths. */
+      convoys: () => this.convoys.map((c) => ({
+        id: c.id, owner: g.owners[c.owner].iso, arm: c.arm, afloat: c.afloat, here: g.regions[c.here].name, next: g.regions[c.next].name,
+        pos: c.pos, x: c.x * this.k + this.tx, y: c.y * this.k + this.ty,
+      })),
       screenPoint: (name: string) => {
         const [x, y] = this.shapes.centre[byName(name)];
         return [x * this.k + this.tx, y * this.k + this.ty];
