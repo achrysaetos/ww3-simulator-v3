@@ -1,7 +1,9 @@
 // Taipei's panel says in plain words what Taiwan's people believe, with the poll behind each share.
 // Then, playing China, Taiwan is blockaded (a shortcut through the engine; blockade.cjs drives the
-// drag) and the months are fast-forwarded: protests spread in Taiwan, its panel turns red with a
-// why-chain naming the hardship, and its government falls.
+// drag) and the months are fast-forwarded. A besieged public blames the attacker and its government
+// stands (engine blameAttacked), so to reach the protest and fall views Taiwan's people are set to
+// blame their own government as if no enemy had caused the hardship: protests spread, the panel
+// turns red with a why-chain naming the hardship, and the government falls.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   const openTaipei = async () => {
@@ -41,6 +43,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const sailed = await game(() => {
     const sim = window.game.sim, g = sim.world.geo, s = sim.world.state, O = g.owners.length, R = g.regions.length, chn = sim.player;
     const twn = g.owners.findIndex((o) => o.iso === 'TWN');
+    sim.params.blameAttacked = 1;
     const id = (n) => g.regions.find((r) => r.name === n).id;
     sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id('Quanzhou'), coast: id('Kaohsiung') } });
     // Force cells sit after the holders and before equipment, sites and build cells (7 a region; engine world.ts).

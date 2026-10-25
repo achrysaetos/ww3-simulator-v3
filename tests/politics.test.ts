@@ -69,18 +69,30 @@ describe('a war\'s casualties', () => {
 });
 
 describe('a besieged Taiwan', () => {
-  it('rallies when attacked and holds while its food lasts, then turns as hunger bites; a twin that does not blame hardship keeps its government', () => {
+  it('rallies when attacked and holds while its food lasts, then turns as hunger bites; its government stands because people blame the attacker, and would fall if they blamed it instead', () => {
     const real = play('blockade-taiwan', 260, 'TWN'), noRally = play('blockade-taiwan', 30, 'TWN', { rally: 0 });
     const seed = 0.678, peak = Math.max(...real.war.slice(0, 30));
     expect(peak).toBeGreaterThan(seed + 0.02);
     expect(Math.max(...noRally.war)).toBeLessThan(peak - 0.02);
     expect(real.war[89]).toBeGreaterThan(seed - 0.1);
     expect(real.war[219]).toBeLessThan(real.war[89] - 0.1);
-    expect(real.events.some((e) => e.endsWith(':protests'))).toBe(true);
-    expect(real.events.some((e) => e.endsWith(':toppled'))).toBe(true);
-    const sated = play('blockade-taiwan', 260, 'TWN', { costHunger: 0, costEnergy: 0, costWork: 0, hungerWar: 0 });
-    expect(sated.events.some((e) => e.endsWith(':toppled'))).toBe(false);
-    expect(sated.backing[219]).toBeGreaterThan(real.backing[219] + 0.1);
+    expect(real.events.some((e) => e.endsWith(':toppled'))).toBe(false);
+    const blaming = play('blockade-taiwan', 260, 'TWN', { blameAttacked: 1 });
+    expect(blaming.events.some((e) => e.endsWith(':protests'))).toBe(true);
+    expect(blaming.events.some((e) => e.endsWith(':toppled'))).toBe(true);
+    expect(real.backing[219]).toBeGreaterThan(blaming.backing[219] + 0.1);
+  }, 180_000);
+});
+
+describe('a government that falls', () => {
+  it('falls once in a crisis that goes on, and the new one changes course: strikes stood down, peacetime taxes and budget, peace offered', () => {
+    const run = play('blockade-taiwan', 560, 'TWN', { blameAttacked: 1 });
+    const twn = run.o('TWN'), chn = run.o('CHN');
+    expect(run.events.filter((e) => e.endsWith(':toppled'))).toHaveLength(1);
+    expect(run.sim.intents.filter((i) => i.owner === twn && i.status === 'striking')).toHaveLength(0);
+    expect(run.s.setting[twn * SETTINGS + SETTING.taxRate]).toBeCloseTo(run.g.revenueShare[twn], 9);
+    expect(run.s.setting[twn * SETTINGS + SETTING.militaryBudget]).toBeCloseTo((run.g.owners[twn].facts.militaryUsd?.value ?? 0) / 365, 3);
+    expect(run.s.offers[twn * run.O + chn]).toBe(1);
   }, 180_000);
 });
 

@@ -4,7 +4,7 @@ import { BASKET } from '../goods';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { carryBeliefs } from '../beliefs';
-import { people, setting } from './shared';
+import { people, setting, workFactor } from './shared';
 
 export function changeLaws(g: Geography, s: State, P: Params, prev: DayReport, rx: Reactions) {
   const lived = nationTerms(g, s, P);
@@ -51,6 +51,8 @@ interface NationTerms {
   /** Per owner: backing lost to taxes above the snapshot rate and to prices once it prints money. */
   readonly tax: Float64Array;
   readonly prices: Float64Array;
+  /** Per owner: share of hardship at home its people lay at their government's door (1 unless it is defending against a war it did not start). */
+  readonly blame: Float64Array;
 }
 
 function nationTerms(g: Geography, s: State, P: Params): NationTerms {
@@ -68,7 +70,7 @@ function nationTerms(g: Geography, s: State, P: Params): NationTerms {
   }
   const t: NationTerms = {
     rally: new Float64Array(O), casualties: new Float64Array(O), lost, won, capitalLost: new Uint8Array(O),
-    tax: new Float64Array(O), prices: new Float64Array(O),
+    tax: new Float64Array(O), prices: new Float64Array(O), blame: new Float64Array(O).fill(1),
   };
   for (let o = 0; o < O; o++) {
     t.tax[o] = g.revenueShare[o] > 0 ? P.costTax * Math.max(0, setting(s, o, SETTING.taxRate) / g.revenueShare[o] - 1) : 0;
@@ -82,6 +84,7 @@ function nationTerms(g: Geography, s: State, P: Params): NationTerms {
     // A nation fighting only on its own side of the line, attacked and not attacking, feels its losses less.
     let attacker = false;
     for (let b = 0; b < O; b++) attacker ||= s.stance[o * O + b] === STANCE.war && s.started[o * O + b] === 1;
+    if (!attacker) t.blame[o] = P.blameAttacked;
     const perMillion = (s.casualties[o] / home[o]) * 1e6;
     t.casualties[o] = P.mueller * (attacker ? 1 : P.defenceStake) * Math.log10(1 + perMillion / P.muellerStart);
   }
@@ -129,7 +132,8 @@ function beliefLaws(g: Geography, s: State, P: Params, prev: DayReport, lived: N
       const out0 = s.amount[cell(r, KIND.capacity)];
       // Work lost to disruption, not to an ageing workforce: output against what its people could make.
       const able = out0 * Math.min(1.2, reg.working0 > 0 ? s.amount[cell(r, KIND.working)] / reg.working0 : 1);
-      const util = able > 0 ? Math.min(1, prev.output[r] / able) : 1;
+      // Strikes are people's own protest, not work taken from them, so they do not feed back into it.
+      const util = able > 0 ? Math.min(1, prev.output[r] / (able * workFactor(g, s, P, r))) : 1;
       // What a household pays for food, fuel and gas against 2024 prices, felt up to a doubling of
       // living costs; past that the shortage itself bites, through hunger and power cuts.
       let basket = 0, weights = 0, dearest: number = GOOD.food, rise = 0;
@@ -143,10 +147,15 @@ function beliefLaws(g: Geography, s: State, P: Params, prev: DayReport, lived: N
       }
       const living = weights > 0 ? P.costPrices * Math.min(1, Math.max(0, basket / weights - 1)) : 0;
       const energyWhy = prev.met[r * GOODS + GOOD.fuel] <= prev.energyMet[r] ? packLimit(LIMIT.input, cell(r, KIND.fuel)) : prev.gridWhy[r];
-      target += pick.pull(-P.costHunger * (1 - prev.foodMet[r]), packLimit(LIMIT.hunger, r))
-        + pick.pull(-P.costEnergy * (1 - prev.energyMet[r]), energyWhy)
-        + pick.pull(-living, packLimit(LIMIT.price, r * GOODS + dearest))
-        + pick.pull(-P.costWork * (1 - util), packLimit(LIMIT.idle, r))
+      // Hunger, cold and dark homes, dear living and lost work are one hardship felt four ways: each
+      // turns its share of those still backing the government, so no one is counted twice.
+      const hungry = P.costHunger * (1 - prev.foodMet[r]), dark = P.costEnergy * (1 - prev.energyMet[r]), idle = P.costWork * (1 - util);
+      const felt = 1 - (1 - hungry) * (1 - dark) * (1 - living) * (1 - idle);
+      const sum = hungry + dark + living + idle, k = sum > 0 ? (lived.blame[h] * felt) / sum : 0;
+      target += pick.pull(-k * hungry, packLimit(LIMIT.hunger, r))
+        + pick.pull(-k * dark, energyWhy)
+        + pick.pull(-k * living, packLimit(LIMIT.price, r * GOODS + dearest))
+        + pick.pull(-k * idle, packLimit(LIMIT.idle, r))
         + pick.pull(-lived.tax[h], packLimit(LIMIT.tax, h))
         + pick.pull(-lived.prices[h], packLimit(LIMIT.debt, h));
     }

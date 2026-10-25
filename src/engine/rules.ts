@@ -16,6 +16,9 @@ export const PARAM_DEFS = {
   // Convert
   famine: p(0.015, 'guess', 'share of people who die per day with no food at all; with famineCurve, fitted to the Dutch Hunger Winter (about half of need, 0.4% dead in six months) and the siege of Leningrad (about a fifth of need, near 0.15% a day at its worst)'),
   foodWaste: p(0.3, 'guess', 'share of a peacetime food supply lost or wasted between farm and mouth, which people stop wasting once food is dear: FAO puts food lost and wasted near a third'),
+  farmHands: p(0.25, 'guess', 'share of a region\'s usual workers its farms need to keep full output: farming employs under a twentieth of workers in Taiwan, Japan and Korea, and the people idled by war take up the work, so farms run short of hands only once most people have gone'),
+  sowGain: p(0.6, 'guess', 'most a nation\'s farms can add to their usual calories by turning spare land over to staple crops: Taiwan has about 200,000 ha fallow, half of it fit for two crops a year (Council of Agriculture, about 2015), and grew sweet potatoes on 230,000 ha in 1955 (JCRR 1956); 100,000 ha of sweet potatoes cropped twice at about 22 t/ha and 860 kcal/kg adds near half of its home calories, fallow single crops and second rice crops the rest'),
+  sowDays: p(150, 'guess', 'days to turn spare land over to staple crops and bring in the first harvest: sweet potatoes take four to five months, rice about four'),
   famineCurve: p(9, 'guess', 'how steeply deaths rise as the food shortfall deepens: a rationed nation short of a third of its food loses almost no one'),
 
   // Change over time
@@ -30,6 +33,7 @@ export const PARAM_DEFS = {
   graceDays: p(180, 'guess', 'days a new government is given before an unhappy public can bring it down too; Russia\'s provisional government lasted eight months in 1917'),
   honeymoon: p(0.1, 'guess', 'share of people who come to back a new government, glad of the change'),
   postponeDays: p(365, 'guess', 'how long an election is put off while enemies hold part of the nation, as Ukraine did from 2024'),
+  blameAttacked: p(0.25, 'guess', 'share of hardship at home people blame on their own government while it defends against a war it did not start; the rest they lay at the attacker\'s door. Britain under the Blitz and rationing kept Churchill above 78% approval (Gallup 1940-41), Ukraine under grid strikes in the winter of 2022-23 kept trust in Zelensky above 80% (KIIS), Leningrad and Sarajevo held through years of siege, while Sri Lanka\'s government, with no enemy to blame, fell four months after fuel and power ran short in 2022'),
   costHunger: p(0.6, 'guess', 'share backing the government lost per unit of unmet food need'),
   costEnergy: p(0.25, 'guess', 'share backing the government lost per unit of unmet energy need: the least of the grid\'s capacity and the fuel people get'),
   costPrices: p(0.15, 'guess', 'share backing the government lost as what a household pays for food, fuel and gas doubles, and no more past that (hunger and power cuts carry the rest); the 2022 price surge cost governments across Asia and Europe several points of approval'),
@@ -123,6 +127,7 @@ export const PARAM_DEFS = {
   reserveKit: p(0.25, 'guess', 'share of the reserve on paper a nation can arm and field; reportedly Taiwan plans a first wave of about 260k of its 1.66M'),
   rebuildPerDay: p(0.004, 'guess', 'share of lost output capacity rebuilt each day where the nation still rules'),
   rebuildMinGap: p(0.01, 'guess', 'share of trend capacity lost before rebuilding starts'),
+  fleeFoodGap: p(0.1, 'guess', 'share of food need by which a neighbouring region must be better fed for the hungry to move there; people fled famine toward food, and a state ration that is the same everywhere gives them no reason to go'),
   fleeFoodMet: p(0.8, 'guess', 'share of food need met below which people start to flee'),
   rebuildCostYears: p(3, 'guess', 'years of output a rebuilt capacity costs, near the capital-output ratios of about 3 in national accounts; the treasury pays its revenue share of it'),
   strikeOnForces: p(0.5, 'guess', 'share of a strike on enemy land that falls on the forces there rather than on the place itself'),

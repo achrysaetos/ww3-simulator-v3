@@ -8,9 +8,9 @@ import { carryBeliefs } from '../beliefs';
 
 /**
  * People's simple responses. Under an enemy they are at war with, people loyal to their home nation
- * who back its war take up arms for it. Where a region is fought over or starving, people flee to
- * the calmest neighbouring region held by the same holder or by their own nation, until only those
- * who would never leave remain.
+ * who back its war take up arms for it. Where a region is fought over, people flee to the calmest
+ * neighbouring region held by the same holder or by their own nation; where it is starving, to the
+ * calmest that is better fed. They go until only those who would never leave remain.
  */
 export function peopleLaws(g: Geography, s: State, P: Params, prev: DayReport, rx: Reactions) {
   const O = g.owners.length;
@@ -39,6 +39,8 @@ export function peopleLaws(g: Geography, s: State, P: Params, prev: DayReport, r
         const l = g.links[g.adjLink[k]];
         const v = l.a === r ? l.b : l.a;
         if ((s.holder[v] !== o && s.holder[v] !== home) || fought[v] || g.regions[v].kind !== 'land') continue;
+        // The hungry go only where there is more to eat; under one ration there is nowhere better.
+        if (!fought[r] && prev.foodMet[v] < prev.foodMet[r] + P.fleeFoodGap) continue;
         // People under an enemy go to their own side when they can.
         const calm = prev.foodMet[v] + shareOf(s, v, KIND.backing) + (o !== home && s.holder[v] === home ? 10 : 0);
         if (calm > best) { best = calm; to = v; }
