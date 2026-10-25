@@ -85,14 +85,14 @@ export function flowLaws(g: Geography, s: State, P: Params, sup: ArmySupply, day
     // An LNG terminal built at a port adds what it can land a year to the gas the lanes into it carry.
     const lanes = g.lanes, serves = new Int32Array(lanes.length).fill(-1), terminals = new Float64Array(lanes.length);
     const shares = gd.laneShare.slice(), landings = new Int32Array(g.regions.length);
-    for (const lane of lanes) if (lane.purpose === 'import') landings[lane.to]++;
+    for (const lane of lanes) if (lane.purpose === 'import' && lane.via.length > 0) landings[lane.to]++;
     for (let l = 0; l < lanes.length; l++) {
       const lane = lanes[l], o = s.holder[lane.to];
       if (lane.purpose !== 'import' || o < 0 || g.owners[o].depth !== 'deep' || g.homeOwner[lane.to] !== o) continue;
       serves[l] = o;
       terminals[l] = regionShare(g, s, lane.to, 'terminal');
       const built = slotOf(g, lane.to, 'terminal');
-      if (built >= 0 && gd.lane0[o * G + GOOD.gas] > 0) shares[l * G + GOOD.gas] += siteSize(g, s, g.sites[built]) / 365 / gd.lane0[o * G + GOOD.gas] / landings[lane.to];
+      if (built >= 0 && lane.via.length > 0 && gd.lane0[o * G + GOOD.gas] > 0) shares[l * G + GOOD.gas] += siteSize(g, s, g.sites[built]) / 365 / gd.lane0[o * G + GOOD.gas] / landings[lane.to];
       for (let k = 0; k < G; k++) {
         const share = shares[l * G + k];
         if (share > 0) openSum[o * G + k] += share * report.laneOpen[l] * (k === GOOD.gas ? terminals[l] : 1);

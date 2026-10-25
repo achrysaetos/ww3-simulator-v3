@@ -336,7 +336,8 @@ const SLOT_OFFSET_DEG = 0.06;
 function buildSlots(regions: readonly Region[], links: readonly Link[], lanes: readonly Lane[], homeOwner: Int32Array, first: number): { sites: Site[]; slots: Int32Array } {
   const coast = new Uint8Array(regions.length), landing = new Uint8Array(regions.length);
   for (const l of links) if (l.kind === 'coast') coast[l.a] = coast[l.b] = 1;
-  for (const l of lanes) if (l.purpose === 'import') landing[l.to] = 1;
+  // An LNG terminal goes only where ships land; an overland lane such as a pipeline has no sea leg.
+  for (const l of lanes) if (l.purpose === 'import' && l.via.length > 0) landing[l.to] = 1;
   const slots = new Int32Array(regions.length * SITE_BUILDS).fill(-1), sites: Site[] = [];
   for (const r of regions) {
     if (r.kind !== 'land' || homeOwner[r.id] < 0) continue;
