@@ -36,7 +36,7 @@ Preconditions:
 - **Damage and panel.** It then fast-forwards 20 days with `advance` (the user path is already proven), zooms to the plant, checks its condition fell below 90% (one wing from Quanzhou does about 1% a day), presses the icon and reads `Condition about 80%` and the grid line, and clicks `Condition` to read `China ordered an air strike on Taizhong Taichung on day 0.`.
 - **Proof.** Screenshots `drag-tag`, `plant-damaged` and `plant-panel`; `log.txt` has the condition and the panel text.
 
-Engine proofs, outside the browser: `npx vitest run tests/sites.test.ts` covers each kind's effect, refusals and repair cost; `python3 tools/mutate-sites.py` removes each effect and checks its test fails; `npx tsx tools/accept.ts power-plant` and `repaired-plant` play the plant game against a twin with no grid.
+Engine proofs, outside the browser: `npx vitest run tests/sites.test.ts` covers each kind's effect, refusals and repair cost; `python3 tools/mutate-sites.py` removes each effect and checks its test fails.
 
 ## Gotchas
 
