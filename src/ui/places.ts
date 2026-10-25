@@ -3,12 +3,15 @@
 // marks would overlap on screen, the one that shows earlier wins.
 
 import type { Site } from './sites';
+import type { Geography } from '../engine/world';
 import { project } from './shapes';
 
 export type PlaceKind = 'city' | 'port' | 'power' | 'refinery' | 'airbase' | 'airport' | 'navalbase';
 
 export interface Place {
   readonly site: Site;
+  /** The engine's site for it (Geography.sites), or -1 for what the engine keeps as regional totals. */
+  readonly siteId: number;
   readonly kind: PlaceKind;
   /** World position. */
   readonly x: number;
@@ -45,12 +48,13 @@ function minKOf(s: Site): number {
 
 export const cityRadius = (pop: number) => 2.2 + 1.5 * Math.sqrt(Math.min(pop, 20e6) / 2e6);
 
-export function buildPlaces(sites: readonly Site[]): Place[] {
+export function buildPlaces(sites: readonly Site[], g: Geography): Place[] {
+  const engineId = new Map(g.sites.map((s) => [s.index, s.id]));
   return sites
-    .map((site) => {
+    .map((site, i) => {
       const kind = kindOf(site), [x, y] = project(site.lon, site.lat);
       const minK = kind === 'city' ? minKOf(site) : Math.max(INFRA_MIN_K, minKOf(site));
-      return { site, kind, x, y, minK, radius: site.kind === 'city' ? cityRadius(site.population) : INFRA_R };
+      return { site, siteId: engineId.get(i) ?? -1, kind, x, y, minK, radius: site.kind === 'city' ? cityRadius(site.population) : INFRA_R };
     })
     .sort((a, b) => a.minK - b.minK || a.site.lon - b.site.lon || a.site.lat - b.site.lat);
 }

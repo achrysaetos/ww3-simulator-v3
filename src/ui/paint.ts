@@ -83,16 +83,19 @@ export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport,
 
 /**
  * Moving groups as marching dashes along their remaining path: strong for your orders, faint for
- * habits. Strikes on one target merge into one arc from where their planes come from on average.
+ * habits. Strikes on one target (a place, or one site in it) merge into one arc from where their
+ * planes come from on average.
  * Foreign orders show only where the nation watches the ground.
  */
 export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8Array, centre: readonly [number, number][], px: number, t: number) {
   const p = sim.player;
-  const raids = new Map<string, { to: number; x: number; y: number; planes: number }>();
+  const raids = new Map<string, { at: readonly [number, number]; x: number; y: number; planes: number }>();
   for (const it of sim.intents) {
     if (it.status !== 'striking' || !(it.owner === p || p < 0 || Math.max(seen[it.path[0]], seen[it.path[1]]) >= SIGHT.watched)) continue;
-    const key = `${it.owner},${it.path[1]}`;
-    const raid = raids.get(key) ?? { to: it.path[1], x: 0, y: 0, planes: 0 };
+    const key = `${it.owner},${it.path[1]},${it.site}`;
+    const site = it.site >= 0 ? sim.world.geo.sites[it.site] : null;
+    const at = site ? project(site.lon, site.lat) : centre[it.path[1]];
+    const raid = raids.get(key) ?? { at, x: 0, y: 0, planes: 0 };
     const [x, y] = centre[it.path[0]], w = Math.max(1, it.carry[2]);
     raid.x += x * w;
     raid.y += y * w;
@@ -100,7 +103,7 @@ export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8
     raids.set(key, raid);
   }
   for (const raid of raids.values()) {
-    const ax = raid.x / raid.planes, ay = raid.y / raid.planes, [bx, by] = centre[raid.to];
+    const ax = raid.x / raid.planes, ay = raid.y / raid.planes, [bx, by] = raid.at;
     const mx = (ax + bx) / 2 - (by - ay) * 0.2, my = (ay + by) / 2 + (bx - ax) * 0.2;
     ctx.strokeStyle = 'rgba(196,82,59,0.8)';
     ctx.lineWidth = (1 + 0.4 * Math.log10(raid.planes)) * px;
@@ -305,7 +308,11 @@ export function drawShipping(ctx: CanvasRenderingContext2D, sh: Shipping, open: 
 }
 
 /** Cities as white dots ringed in ink, infrastructure as small coloured chips with a glyph. */
-export function drawPlaces(ctx: CanvasRenderingContext2D, shown: readonly Place[], px: number, selected?: Place | null) {
+/**
+ * Place marks. A damaged site reads as a gauge: pale grey covers the share of its chip that is lost,
+ * clockwise from the top, under a thin red rim of the same length.
+ */
+export function drawPlaces(ctx: CanvasRenderingContext2D, shown: readonly Place[], px: number, condition: (siteId: number) => number, selected?: Place | null) {
   for (const p of shown) {
     if (p.kind === 'city') continue;
     const st = PLACE_STYLE[p.kind];
@@ -317,6 +324,21 @@ export function drawPlaces(ctx: CanvasRenderingContext2D, shown: readonly Place[
     ctx.beginPath();
     ctx.arc(p.x, p.y, INFRA_R * px, 0, Math.PI * 2);
     ctx.fill();
+    const lost = p.siteId >= 0 ? 1 - condition(p.siteId) : 0;
+    if (lost > 0.02) {
+      const a0 = -Math.PI / 2, a1 = a0 + lost * Math.PI * 2;
+      ctx.fillStyle = '#c9ced4';
+      ctx.beginPath();
+      ctx.moveTo(p.x, p.y);
+      ctx.arc(p.x, p.y, INFRA_R * px, a0, a1);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#c4523b';
+      ctx.lineWidth = 1.6 * px;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, (INFRA_R + 1.2) * px, a0, a1);
+      ctx.stroke();
+    }
     ctx.fillStyle = '#fff';
     ctx.strokeStyle = '#fff';
     drawGlyph(ctx, st.glyph, p.x, p.y, INFRA_R * 0.6 * px);

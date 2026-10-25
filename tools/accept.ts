@@ -20,7 +20,7 @@ import type { Params } from '../src/engine/rules';
 import { SITE_KINDS, kmToPoint } from '../src/engine/sites';
 import { distanceKm } from '../src/engine/laws/shared';
 import {
-  COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, KINDS, SETTING, SETTINGS, STANCE, cell, cellCount, cloneState, equipBase, equipCell, fingerprint, forceBase, forceCell, gdp0, peopleIn,
+  COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, KINDS, KIND_NAMES, SETTING, SETTINGS, STANCE, cell, cellCount, cloneState, equipBase, equipCell, fingerprint, forceBase, forceCell, gdp0, peopleIn,
   seatHolder, siteCell, type EquipKind, type Geography, type World,
 } from '../src/engine/world';
 import { EQUIP_LIST, KIT } from '../src/engine/kit';
@@ -1024,7 +1024,7 @@ export const SCENARIOS: Record<string, Scenario> = {
         const A = run.audit, leak = Math.max(...A.leak), which = [...A.leak].indexOf(leak);
         bands.push(
           band(`Amounts stay finite and only treasuries go negative (${label}, ${A.days} days)`, A.nonFinite === 0 && A.negative === 0, `${A.nonFinite} non-finite, ${A.negative} negative`),
-          band(`Every change is a reaction: nothing appears or vanishes outside the ledger (${label})`, leak < 1e-12, `${leak.toExponential(2)} of the stock (${which === KINDS ? 'forces' : ['people', 'mood', 'food', 'energy', 'capacity', 'money', 'reservists'][which]})`),
+          band(`Every change is a reaction: nothing appears or vanishes outside the ledger (${label})`, leak < 1e-12, `${leak.toExponential(2)} of the stock (${which === KINDS ? 'forces, kit and sites' : KIND_NAMES[which]})`),
           band(`The supply network only moves food and energy, never makes them (${label})`, A.marketNet < 1e-9, A.marketNet.toExponential(2)),
           band(`Movement conserves forces (${label})`, A.moveNet < 1e-6, `${A.moveNet.toExponential(2)} persons`),
           band(`Battle never adds forces (${label})`, A.battleGain <= 1e-6, `${A.battleGain.toExponential(2)} persons`),
