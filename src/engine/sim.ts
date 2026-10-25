@@ -1,7 +1,7 @@
 // The public face of the engine. The map, the harness and tests use this and nothing deeper.
 
 import { defaultParams, type Params } from './rules';
-import { parseWorld, type RawWorld } from './snapshot';
+import { parseWorld, type RawSites, type RawWorld } from './snapshot';
 import { createCauses, type Causes } from './reactions';
 import type { DayReport } from './report';
 import { createScratch, step, type StepScratch } from './step';
@@ -31,8 +31,8 @@ export interface SimOptions {
   readonly habits?: boolean;
 }
 
-export function createSim(raw: RawWorld, opts: SimOptions = {}): Sim {
-  const world = parseWorld(raw);
+export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {}): Sim {
+  const world = parseWorld(raw, sites);
   const params = { ...defaultParams(), ...opts.params };
   const causes = createCauses(cellCount(world.geo));
   const scratch: StepScratch = createScratch(world.geo, cellCount(world.geo));

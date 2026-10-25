@@ -1,4 +1,5 @@
-// The one boundary where outside data enters: parse data-build/out/world.json into a World.
+// The one boundary where outside data enters: parse data-build/out/world.json, and the
+// infrastructure in data-build/out/sites.json, into a World.
 // Everything inside the engine trusts the shapes built here.
 
 import {
@@ -16,15 +17,18 @@ import {
   equipCell,
   forceCell,
   seatHolder,
+  siteCell,
   type Fact,
   type Geography,
   type Lane,
   type Link,
   type Owner,
   type Region,
+  type Site,
   type State,
   type World,
 } from './world';
+import { siteOf } from './sites';
 
 interface RawRegion {
   id: number; name: string; province: string; owner: string; kind: 'land' | 'sea' | 'outside';
@@ -63,6 +67,54 @@ export interface RawTie {
   source: string;
 }
 
+/** data-build/out/sites.json: real places. The engine keeps the infrastructure among them. */
+export interface SiteSource {
+  readonly name: string;
+  readonly url: string;
+  readonly license: string;
+  readonly vintage: string;
+  readonly label: Label;
+  /** What the site's size fields mean for this source. */
+  readonly size: string;
+}
+
+interface SiteBase {
+  readonly name: string;
+  readonly lon: number;
+  readonly lat: number;
+  /** The nation whose land it stands on. */
+  readonly owner: string;
+  /** The world.json land region holding it. */
+  readonly region: number;
+  /** Key into RawSites.sources. */
+  readonly src: string;
+  /** Set to 'USA' on bases the United States runs inside Japan and South Korea. */
+  readonly operator?: string;
+}
+
+export type RawSite =
+  | (SiteBase & { readonly kind: 'city'; readonly population: number; readonly seat?: 'capital' | 'province' })
+  | (SiteBase & { readonly kind: 'port'; readonly harbour: 'large' | 'medium' | 'small' })
+  | (SiteBase & { readonly kind: 'power'; readonly mw: number; readonly fuel: string })
+  | (SiteBase & { readonly kind: 'refinery'; readonly bpd?: number })
+  | (SiteBase & { readonly kind: 'airport'; readonly class: 'large' | 'medium' | 'small' | 'base'; readonly military: boolean; readonly runwayM?: number; readonly iata?: string })
+  | (SiteBase & { readonly kind: 'naval_base'; readonly weight?: number });
+
+export type RawSiteKind = RawSite['kind'];
+
+export interface RailLine {
+  readonly owner: string;
+  /** [lon, lat] pairs. */
+  readonly points: readonly (readonly [number, number])[];
+}
+
+export interface RawSites {
+  readonly date: string;
+  readonly sources: Readonly<Record<string, SiteSource>>;
+  readonly sites: readonly RawSite[];
+  readonly rails: readonly RailLine[];
+}
+
 /** Where imports from the rest of the world enter the box: the approach to the Strait of Malacca. */
 const WORLD_GATEWAY = { lon: 104.75, lat: 4.75 };
 /** guess: share of output that keeps running with export lanes cut, when exports are not known. */
@@ -90,7 +142,7 @@ function workingGrowth(shares: readonly number[], workingDeathsPerDay: number): 
   return (shares[0] / COHORT_YEARS[0] - shares[1] / COHORT_YEARS[1]) / shares[1] - workingDeathsPerDay * 365;
 }
 
-export function parseWorld(raw: RawWorld): World {
+export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
   const problems: string[] = [];
   if (!Array.isArray(raw.regions) || !Array.isArray(raw.links) || !Array.isArray(raw.owners)) {
     throw new Error('world.json: regions, links and owners must be arrays');
@@ -195,8 +247,10 @@ export function parseWorld(raw: RawWorld): World {
     if (i !== undefined && j !== undefined) tradeShare[i * O + j] = t.share;
   }
 
+  const { sites, siteStart } = buildSites(rawSites, regions);
+
   const geo: Geography = {
-    date: raw.date, regions, links, lanes, owners, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
+    date: raw.date, regions, links, lanes, sites, siteStart, owners, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
     farm, mine, energyPerDollar, energyPerPerson, revenueShare, spend0, outputTrend, birthRate, deathRate, exportShare, quality, satellites, electionTerm, capital,
     foodTargetDays, energyTargetDays, homeFood, homeEnergy,
   };
@@ -245,7 +299,23 @@ export function parseWorld(raw: RawWorld): World {
     personnel0[o] += f.troops + f.ships + f.planes;
   }
   for (const t of ties) if (t.kind === 'ally') state.stance[t.i * O + t.j] = state.stance[t.j * O + t.i] = STANCE.ally;
+  for (const site of sites) a[siteCell(geo, site.id)] = 1;
   return { geo, state };
+}
+
+/** The infrastructure on land regions, ordered by region so each region's sites are one run of ids. */
+function buildSites(raw: RawSites, regions: readonly Region[]): { sites: Site[]; siteStart: Int32Array } {
+  if (!raw || !Array.isArray(raw.sites)) throw new Error('sites.json: sites must be an array');
+  const kept = raw.sites.flatMap((s, index) => {
+    const what = siteOf(s);
+    if (!what || regions[s.region]?.kind !== 'land' || !(what.size > 0)) return [];
+    return [{ ...what, name: s.name, region: s.region, lon: s.lon, lat: s.lat, index }];
+  }).sort((x, y) => x.region - y.region || x.index - y.index);
+  const sites: Site[] = kept.map((s, id) => ({ id, ...s }));
+  const siteStart = new Int32Array(regions.length + 1);
+  for (const s of sites) siteStart[s.region + 1]++;
+  for (let r = 0; r < regions.length; r++) siteStart[r + 1] += siteStart[r];
+  return { sites, siteStart };
 }
 
 function distanceKm(a: { lon: number; lat: number }, b: { lon: number; lat: number }): number {

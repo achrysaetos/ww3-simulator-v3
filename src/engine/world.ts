@@ -10,6 +10,9 @@
 // A region's people are its civilians, in three age groups. Soldiers, sailors and airmen are people
 // too: they are counted in the force cells, taken out of the working-age group when they join, so a
 // nation's population is its civilians plus its forces.
+//
+// Infrastructure sites (ports, power plants, refineries, air bases, naval bases) come last, one cell
+// each: site cell = siteBase + site id. A site's cell is its condition, 1 whole and 0 wrecked.
 
 export const KIND = { young: 0, working: 1, old: 2, mood: 3, food: 4, energy: 5, capacity: 6, money: 7, reservists: 8, arms: 9 } as const;
 export const KINDS = 10;
@@ -64,6 +67,22 @@ export interface Region {
   readonly rugged: number;
 }
 
+/** The infrastructure the engine models one by one. Cities stay as the regions' people. */
+export type SiteKind = 'port' | 'power' | 'refinery' | 'airbase' | 'navalbase';
+
+export interface Site {
+  readonly id: number;
+  readonly kind: SiteKind;
+  readonly name: string;
+  readonly region: number;
+  readonly lon: number;
+  readonly lat: number;
+  /** Its weight among sites of its kind: MW, barrels a day, or a class weight (see sites.ts). */
+  readonly size: number;
+  /** Its position in sites.json's list, so the map can find it. */
+  readonly index: number;
+}
+
 export type LinkKind = 'land' | 'sea' | 'coast';
 
 export interface Link {
@@ -112,6 +131,9 @@ export interface Geography {
   readonly regions: readonly Region[];
   readonly links: readonly Link[];
   readonly lanes: readonly Lane[];
+  /** Infrastructure, ordered by region so that region r's sites are ids siteStart[r] to siteStart[r + 1]. */
+  readonly sites: readonly Site[];
+  readonly siteStart: Int32Array;
   readonly owners: readonly Owner[];
   /** Per region: the nation whose people live there, by the snapshot; -1 for sea. */
   readonly homeOwner: Int32Array;
@@ -208,7 +230,9 @@ export const forceCell = (g: Geography, region: number, owner: number, f: ForceK
 export const equipBase = (g: Geography) => forceBase(g) + g.regions.length * g.owners.length * FORCE_KINDS;
 export const equipCell = (g: Geography, region: number, owner: number, e: EquipKind) =>
   equipBase(g) + (region * g.owners.length + owner) * EQUIP_KINDS + e;
-export const cellCount = (g: Geography) => equipBase(g) + g.regions.length * g.owners.length * EQUIP_KINDS;
+export const siteBase = (g: Geography) => equipBase(g) + g.regions.length * g.owners.length * EQUIP_KINDS;
+export const siteCell = (g: Geography, site: number) => siteBase(g) + site;
+export const cellCount = (g: Geography) => siteBase(g) + g.sites.length;
 
 /** Civilians in a region, all ages. */
 export function peopleIn(s: State, region: number): number {

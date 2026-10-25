@@ -31,7 +31,7 @@ async function boot() {
   ]);
   const params = new URLSearchParams(location.search);
   const playAs = params.get('play') ?? 'CHN';
-  const sim = createSim(raw);
+  const sim = createSim(raw, sites);
   sim.player = sim.world.geo.owners.findIndex((o) => o.iso === playAs);
   new Game(sim, geo, raw, sites, pop);
 }

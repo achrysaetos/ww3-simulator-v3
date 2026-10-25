@@ -4,14 +4,12 @@
 //
 // Names: blockade-taiwan, invade-taiwan, strike-taiwan, invade-korea-north.
 
-import { readFileSync } from 'node:fs';
 import { createSim, type Sim } from '../src/engine/sim';
-import type { RawWorld } from '../src/engine/snapshot';
 import { FORCE, KIND, cell, forceCell, moodOf, peopleIn } from '../src/engine/world';
 import { declareWar } from '../src/engine/orders';
 import type { DayReport } from '../src/engine/report';
+import { raw, sites } from './data';
 
-const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 
 export interface Scenario {
   readonly watch: string;
@@ -136,7 +134,7 @@ function main() {
   const days = Number(process.argv.slice(3).find((x) => /^\d+$/.test(x)) ?? 120);
   const sc = SCENARIOS[name];
   if (!sc) throw new Error(`unknown scenario ${name}; try ${Object.keys(SCENARIOS).join(', ')}`);
-  const sim = createSim(raw);
+  const sim = createSim(raw, sites);
   sim.player = owner(sim, sc.player);
   sc.setup(sim);
   const cols = ['day', 'output', 'exports', 'energyD', 'foodD', 'energyMet', 'foodMet', 'mood', 'people', 'held', 'battles', 'captures'];

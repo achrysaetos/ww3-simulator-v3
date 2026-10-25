@@ -4,13 +4,11 @@
 //
 //   npx tsx tools/fuzz.ts [games] [days] [--seed N] [--verbose]
 
-import { readFileSync } from 'node:fs';
 import { createSim, type Sim } from '../src/engine/sim';
-import type { RawWorld } from '../src/engine/snapshot';
 import type { Act, Order } from '../src/engine/orders';
 import { FORCE, KIND, SETTINGS, STANCE, cell, forceCell, seatHolder, peopleIn } from '../src/engine/world';
+import { raw, sites } from './data';
 
-const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 
 /** mulberry32: small, seedable, and the same on every machine. */
 function rng(seed: number) {
@@ -94,7 +92,7 @@ export interface GameResult { seed: number; player: string; failures: string[]; 
 
 export function playGame(seed: number, days: number): GameResult {
   const r = rng(seed);
-  const sim = createSim(raw);
+  const sim = createSim(raw, sites);
   const g = sim.world.geo;
   sim.player = r.int(g.owners.length);
   const log: string[] = [], failures: string[] = [], warnings: string[] = [];

@@ -8,9 +8,7 @@
 // can read each day's reactions: a ledger of what every law moved. The 'harness-fidelity' band
 // checks that this gives the same world, bit for bit, as sim.advance.
 
-import { readFileSync } from 'node:fs';
 import { createSim, type Sim } from '../src/engine/sim';
-import type { RawWorld } from '../src/engine/snapshot';
 import type { DayReport } from '../src/engine/report';
 import type { Act } from '../src/engine/orders';
 import { declareWar, issue } from '../src/engine/orders';
@@ -24,8 +22,8 @@ import {
   seatHolder, type EquipKind, type Geography, type World,
 } from '../src/engine/world';
 import { EQUIP_LIST, KIT } from '../src/engine/kit';
+import { raw, sites } from './data';
 
-const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 const LAWS = LAW_NAMES.length;
 const isCohort = (k: number) => (COHORTS as readonly number[]).includes(k);
 
@@ -136,7 +134,7 @@ class Run {
   private nextId = 1_000_000;
 
   constructor(player: string | null, private readonly habits = true) {
-    this.sim = createSim(raw, { habits: false });
+    this.sim = createSim(raw, sites, { habits: false });
     this.sim.player = player ? this.o(player) : -1;
     this.sc = createScratch(this.g, cellCount(this.g));
     this.before = new Float64Array(cellCount(this.g));
@@ -960,7 +958,7 @@ export const SCENARIOS: Record<string, Scenario> = {
       let asym = 0;
       for (let a = 0; a < O; a++) for (let b = 0; b < O; b++) if (s.stance[a * O + b] !== s.stance[b * O + a] || (a === b && s.stance[a * O + b] !== STANCE.peace)) asym++;
       bands.push(band('Stances are mutual', asym === 0, `${asym} one-sided`));
-      const plain = createSim(raw);
+      const plain = createSim(raw, sites);
       plain.advance(365);
       bands.push(band('harness-fidelity: stepping through this harness gives the same world as sim.advance, bit for bit', plain.fingerprint() === fingerprint(year.s), `${fingerprint(year.s)} vs ${plain.fingerprint()}`));
       const again = new Run(null);
