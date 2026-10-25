@@ -51,6 +51,7 @@ export const PARAM_DEFS = {
   attrition: p(0.015, 'guess', 'share of hostile strength inflicted as losses per day (Lanchester, linear); engaged units lose a few percent a day'),
   defenderBonus: p(1.5, 'guess', 'strength multiplier for forces defending their own land'),
   urbanBonus: p(0.5, 'guess', 'extra defender strength per tenfold of population density above urbanDensity: a city of 8,000 a km2 doubles its defenders\' edge; Mariupol held 12 weeks, Bakhmut ten months, Mosul nine'),
+  ruggedDefence: p(1, 'guess', 'extra defender strength in high mountains (rugged 1), scaling from none on a plain: the Gustav Line held the Allies for five months in 1944, and Korea\'s ridges froze the front from 1951'),
   urbanDensity: p(300, 'guess', 'people per km2 above which ground counts as built up'),
   pinShare: p(0.2, 'guess', 'a moving group stops to fight where it stands only while enemies there have at least this share of its own strength'),
   retreatLoss: p(0.1, 'guess', 'share of a beaten force lost as it falls back: the wounded, stragglers and abandoned kit (the first day of the Somme cost the British 57k of about 120k who attacked)'),

@@ -54,3 +54,42 @@ describe('equipment', () => {
     expect(kit(to, twn, EQUIP.armour)).toBeLessThanOrEqual(300);
   }, 30_000);
 });
+
+describe('a battle', () => {
+  /** One day of CHN attacking TWN in a region with equal troops on each side, and the kit given to each. */
+  function fight(region: string, attackKit: [EquipKind, number][], defendKit: [EquipKind, number][]) {
+    const w = world(), { sim, g, s, chn, twn, setKit } = w, O = g.owners.length, r = w.id(region);
+    war(sim, chn, twn);
+    for (let o = 0; o < O; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(g, r, o, f)] = 0;
+    s.amount[forceCell(g, r, chn, FORCE.troops)] = 5_000;
+    s.amount[forceCell(g, r, twn, FORCE.troops)] = 5_000;
+    s.readiness[r * O + chn] = s.readiness[r * O + twn] = 1;
+    for (const [e, n] of attackKit) setKit(r, chn, e, n);
+    for (const [e, n] of defendKit) setKit(r, twn, e, n);
+    sim.advance(1);
+    const left = (o: number) => s.amount[forceCell(g, r, o, FORCE.troops)];
+    return { attackerLost: 5_000 - left(chn), defenderLost: 5_000 - left(twn), attackerKit: (e: EquipKind) => w.kit(r, chn, e) };
+  }
+
+  it('goes worse for an attacker facing dug-in guns than the same number of tanks', () => {
+    const guns = fight('Taitung', [], [[EQUIP.artillery, 60]]);
+    const tanks = fight('Taitung', [], [[EQUIP.armour, 60]]);
+    const bare = fight('Taitung', [], []);
+    expect(tanks.attackerLost).toBeGreaterThan(1.2 * bare.attackerLost);
+    expect(guns.attackerLost).toBeGreaterThan(1.4 * tanks.attackerLost);
+  });
+
+  it('lets tanks carry an attack in open country more than in a city', () => {
+    const gain = (region: string) => fight(region, [[EQUIP.armour, 60]], []).defenderLost / fight(region, [], []).defenderLost;
+    expect(gain('Taitung')).toBeGreaterThan(1.3);
+    expect(gain('Taipei')).toBeLessThan(gain('Taitung') - 0.1);
+  });
+
+  it('destroys kit with its formation, tanks more slowly than the men around them', () => {
+    const res = fight('Taitung', [[EQUIP.armour, 60]], [[EQUIP.artillery, 60]]);
+    const tanksLost = 1 - res.attackerKit(EQUIP.armour) / 60;
+    expect(res.attackerLost).toBeGreaterThan(0);
+    expect(tanksLost).toBeGreaterThan(0);
+    expect(tanksLost).toBeLessThan(res.attackerLost / 5_000);
+  });
+});

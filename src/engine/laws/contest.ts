@@ -1,6 +1,6 @@
 import { type Params } from '../rules';
 import { COHORTS, FORCE, FORCE_KINDS, KIND, cell, equipCell, forceCell, type Geography, type State } from '../world';
-import { EQUIP_LIST } from '../kit';
+import { EQUIP_LIST, KIT } from '../kit';
 import type { Intent } from '../orders';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
@@ -144,11 +144,9 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
     let fighting = false;
     for (let a = 0; a < O && !fighting; a++) for (let b = a + 1; b < O; b++) if (str[a] > 0 && str[b] > 0 && atWar(s, O, a, b)) { fighting = true; break; }
     if (!fighting) continue;
+    // Defenders of their own ground fight at an advantage, more so in a dense city or in mountains.
     const holder = s.holder[r];
-    // Defenders of their own ground fight at an advantage, and more so in a dense city, street by street.
-    const density = g.regions[r].people0 / Math.max(g.regions[r].areaKm2, 1);
-    const urban = 1 + P.urbanBonus * Math.max(0, Math.log10(density / P.urbanDensity));
-    if (holder >= 0) for (let o = 0; o < O; o++) if (str[o] > 0 && friendly(s, O, o, holder)) str[o] *= P.defenderBonus * urban;
+    if (holder >= 0) for (let o = 0; o < O; o++) if (str[o] > 0 && friendly(s, O, o, holder)) str[o] = strengthOf(g, s, P, r, o, true);
     const sides: number[] = [];
     let losses = 0;
     for (let o = 0; o < O; o++) {
@@ -173,6 +171,13 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
           rx.term(c, -s.amount[c]);
           if (to >= 0) rx.term(forceCell(g, to, o, f as 0 | 1 | 2), (1 - P.retreatLoss) * s.amount[c]);
         }
+        // Kit falls back with its crews and is abandoned at the same rate; a surrender gives it all up.
+        for (const e of EQUIP_LIST) {
+          const c = equipCell(g, r, o, e);
+          if (s.amount[c] <= 0) continue;
+          rx.term(c, -s.amount[c]);
+          if (to >= 0) rx.term(equipCell(g, to, o, e), (1 - P.retreatLoss) * s.amount[c]);
+        }
         losses += to < 0 ? total : P.retreatLoss * total;
         continue;
       }
@@ -184,6 +189,11 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
       for (let f = 0; f < FORCE_KINDS; f++) {
         const c = forceCell(g, r, o, f as 0 | 1 | 2);
         if (s.amount[c] > 0) rx.term(c, -s.amount[c] / total);
+      }
+      // Kit is destroyed with its formation, less where it is well protected, and all of it once nobody is left to man it.
+      for (const e of EQUIP_LIST) {
+        const c = equipCell(g, r, o, e);
+        if (s.amount[c] > 0) rx.term(c, (-s.amount[c] * (loss >= total ? 1 : 1 - KIT[e].protection.value)) / total);
       }
     }
     report.battles.push({ region: r, sides, losses });
