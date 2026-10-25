@@ -13,12 +13,12 @@
 //
 // Entering someone else's war starts none, so habits may do it, and every AI nation decides it by
 // the same rule (enterWars). Treaty allies are already in: an attack on a nation is war with its
-// allies at once (orders.declareWar). Beyond that, a nation enters a partner's war with air strikes
-// when the attacker bombs the partner in earnest, and in full once the attacker lands troops on the
-// partner's land, if its own forces can reach the fight; it lets an ally fighting in full use its
-// bases, which makes it a belligerent, when the enemy fights close to its shores and enough of its
-// people back the war; and it commits in full once its own land is struck or invaded. A blockade alone
-// never brings a partner in. A nation in a limited war only strikes, from where it may fly.
+// allies at once (orders.declareWar). Beyond that, a nation weighs what it has at stake in the war:
+// troops ashore on an ally's or partner's land, wings bombing it, a blockade that has lasted and
+// starves it, its own forces under attack, its public's backing and whether its forces can reach.
+// A short blockade alone brings arms, not war. It commits in full once its own land is struck or
+// invaded. A nation in a limited war strikes from where it may fly and sends its
+// fleets to break a blockade of its side's lanes, nothing more.
 
 import { believed, believedForces, siteSeen, strikeUnseen } from './knowledge';
 import { seaStateIn } from './season';
@@ -77,11 +77,36 @@ const CONSENT_WAR = 0.45;
  * an attack on it threatens Japan's survival; how near that is, is a guess.
  */
 const THREAT_KM = 500;
+/** The stake, in the entry rule's one measure, worth a limited war (air strikes, and fleets to break a blockade) and a full one. A scale, not data. */
+const LIMITED_STAKE = 1;
+const FULL_STAKE = 2;
+/** How much more an ally's harm weighs than a partner's: a treaty pledges defence, the Taiwan Relations Act arms and "grave concern". A guess. */
+const ALLY_WEIGHT = 1.5;
+/** Share of the weight left when the nation fought for started its war with the enemy: treaties are defensive. A guess. */
+const STARTED_WEIGHT = 0.5;
+/** Stake of the enemy's troops ashore on a partner's land, or land it holds: published wargames assume the US fights an invasion of Taiwan. */
+const INVADED_STAKE = FULL_STAKE;
 /**
- * Air wings bombing a partner's land at once that make an air campaign rather than strikes traded
- * over a blockade line: China's opening strikes in published wargames come from dozens of bases. A guess.
+ * Stake of each enemy air wing bombing a partner's land, its plants and ports among it but not its
+ * airfields: five make a campaign worth strikes, as China's opening strikes in published wargames come
+ * from dozens of bases. A guess.
  */
-const CAMPAIGN_WINGS = 5;
+const WING_STAKE = 0.2;
+/** Most that bombing from the air can add: an air campaign alone is answered from the air. A guess. */
+const BOMBING_STAKE = LIMITED_STAKE;
+/**
+ * Stake of each month an enemy fleet shuts most of a partner's sea lanes, plus a share of what its
+ * people go without in food and in energy: a short blockade brings arms, not war (the Taiwan Relations
+ * Act), and a long starvation blockade brings escorts and then war. Berlin 1948 was answered by an
+ * airlift; the weights are guesses.
+ */
+const BLOCKADE_MONTH = 0.03;
+const HUNGER_MONTH = 0.2;
+const DARK_MONTH = 0.05;
+/** Stake of its own forces attacked where they stand. */
+const ENDANGERED_STAKE = FULL_STAKE;
+/** Stake of an ally fighting in full from bases on its land with the enemy near its shores: worth letting it fight from them. */
+const HOST_STAKE = LIMITED_STAKE;
 /**
  * Days without land changing hands after which a nation the war gains nothing offers or accepts peace
  * on current lines. In Korea the sides opened talks in July 1951, weeks after the front settled; a
@@ -119,7 +144,7 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
   for (const ev of report.politics) if (ev.kind === 'lost' || ev.kind === 'toppled' || ev.kind === 'coup') newGovernment(w, ev.owner, player, orders);
   for (let o = 0; o < O; o++) {
     if ((s.day + o) % REVIEW_DAYS !== 0) continue;
-    if (o !== player) orders.push(...sanctions(w, o), ...enterWars(w, o, intents, P), ...plan(w, o, report, P), ...reserve(w, o, intents));
+    if (o !== player) orders.push(...sanctions(w, o), ...enterWars(w, o, intents, P, report), ...plan(w, o, report, P), ...reserve(w, o, intents));
     if (!atWarWithAnyone(s, O, o)) {
       if (o !== player) orders.push(...aid(w, o, intents).slice(0, MAX_ORDERS));
       continue;
@@ -133,8 +158,9 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
     if (full) {
       if (o !== player) warBudget(w, o, P, mine);
       defend(view, mine);
-      breakBlockade(view, report, mine);
     }
+    // Even a limited war sends escorts: fleets sail to break a blockade on its side's lanes.
+    breakBlockade(view, report, mine);
     airSupport(view, intents, mine, full);
     if (o !== player) campaigns(view, report, mine);
     if (o !== player) peace(w, o, intents, report, mine);
@@ -379,20 +405,26 @@ function defend(v: View, out: Order[]) {
   }
 }
 
-/** If a lane to its own or an ally's ports is closed by an enemy navy it can match, the nation's fleets sail there. */
+/**
+ * If a lane to its own, an ally's or a partner's ports is closed by an enemy navy, the nation's fleets
+ * sail at the strongest part of it they can match: escorts, which even a limited war sends for a
+ * partner it fights for.
+ */
 function breakBlockade(v: View, report: DayReport, out: Order[]) {
-  const { g, s } = v;
+  const { g, s } = v, O = g.owners.length;
+  const fleets = g.regions.filter((r) => v.own(r.id, FORCE.ships) > 0 && !v.busy.has(r.id) && v.enemies[r.id] === 0).map((r) => r.id);
+  const total = fleets.reduce((a, r) => a + v.own(r, FORCE.ships), 0);
+  // It sails at the strongest blockading force it can match, so a smaller navy still opens what it can.
   let worst = -1, worstEnemy = 0;
   for (const lane of g.lanes) {
-    if (!side(s, g.owners.length, v.owner, s.holder[lane.to]) || report.laneOpen[lane.id] > 0.8) continue;
+    const h = s.holder[lane.to];
+    if (h < 0 || !(side(s, O, v.owner, h) || (g.partners[v.owner * O + h] && v.cause[h])) || report.laneOpen[lane.id] > 0.8) continue;
     for (const z of lane.via) {
-      if (v.enemies[z] > worstEnemy && !v.incoming.has(z)) { worstEnemy = v.enemies[z]; worst = z; }
+      const e = v.enemies[z];
+      if (e > worstEnemy && !v.incoming.has(z) && total * RESERVE_SHARE * v.P.shipWeight >= SORTIE_ODDS * e) { worstEnemy = e; worst = z; }
     }
   }
   if (worst < 0) return;
-  const fleets = g.regions.filter((r) => v.own(r.id, FORCE.ships) > 0 && !v.busy.has(r.id) && v.enemies[r.id] === 0).map((r) => r.id);
-  const total = fleets.reduce((a, r) => a + v.own(r, FORCE.ships), 0);
-  if (total * RESERVE_SHARE * v.P.shipWeight < SORTIE_ODDS * worstEnemy) return;
   for (const r of fleets) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', from: r, to: worst, share: RESERVE_SHARE, arm: 'fleet' } });
 }
 
@@ -482,6 +514,7 @@ function campaigns(v: View, report: DayReport, out: Order[]) {
     const aim = aimAgainst(v.w, v.owner, e);
     if (aim === 'take') {
       blockade(v, e, report, out);
+      clearSeas(v, e, out);
       if (!attack(v, e, out)) land(v, e, out);
     } else if (aim === 'punish') punish(v, e, out);
   }
@@ -505,6 +538,25 @@ function blockade(v: View, e: number, report: DayReport, out: Order[]) {
   }
   if (port < 0 || v.own(port, FORCE.ships) * v.P.shipWeight < BLOCKADE_ODDS * navy) return;
   out.push({ owner: v.owner, origin: 'habit', act: { verb: 'blockade', from: port, coast: capital } });
+}
+
+/**
+ * The enemy's warships seen in the seas off its coast are sought out, the strongest squadron the
+ * nation's idle fleets outweigh two to one first, so the seas a landing needs are held.
+ */
+function clearSeas(v: View, e: number, out: Order[]) {
+  const { g, s } = v;
+  if (v.sailing) return;
+  const fleets = g.regions.filter((r) => v.own(r.id, FORCE.ships) > 0 && !v.busy.has(r.id) && v.enemies[r.id] === 0).map((r) => r.id);
+  const strength = fleets.reduce((a, r) => a + v.own(r, FORCE.ships), 0) * RESERVE_SHARE * v.P.shipWeight;
+  let target = -1, most = 0;
+  for (const z of coastZones(g, s, e)) {
+    const enemy = believed(v.w, v.owner, z, e, FORCE.ships) * v.P.shipWeight;
+    if (enemy > most && strength >= BLOCKADE_ODDS * enemy && !v.incoming.has(z)) { most = enemy; target = z; }
+  }
+  if (target < 0) return;
+  for (const r of fleets) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', from: r, to: target, share: RESERVE_SHARE, arm: 'fleet' } });
+  v.sailing = true;
 }
 
 /** Enemy home land next to friendly ground is attacked from every friendly neighbour at once where together they gather the odds. */
@@ -541,7 +593,7 @@ function attack(v: View, e: number, out: Order[]): boolean {
 function land(v: View, e: number, out: Order[]) {
   const { g, s } = v;
   if (v.landing) return;
-  let best = -1, sources: number[] = [], carried = 0;
+  let best = -1, sources: number[] = [], carried = 0, short = -1, staging = -1;
   for (let t = 0; t < g.regions.length; t++) {
     if (g.regions[t].kind !== 'land' || s.holder[t] !== e || g.homeOwner[t] !== e) continue;
     // Ground reached over land is for an attack, not a landing.
@@ -553,25 +605,52 @@ function land(v: View, e: number, out: Order[]) {
       if (v.enemies[z] > 0 || v.own(z, FORCE.ships) <= 0) held = false;
       seas = Math.min(seas, seaStateIn(g, z, s.day).share);
     });
-    if (!coastal || overland || !held || seas < LANDING_SEASON) continue;
+    if (!coastal || overland || !held) continue;
+    // Out of the crossing window the nation still readies the lift for the next one.
+    const window = seas >= LANDING_SEASON;
     const from: number[] = [];
-    let troops = 0;
+    let troops = 0, port = -1;
     for (let r = 0; r < g.regions.length; r++) {
       if (g.regions[r].kind !== 'land' || s.holder[r] !== v.owner || v.busy.has(r) || v.committed.has(r)) continue;
-      if (v.own(r, FORCE.troops) <= 0 || v.own(r, FORCE.ships) <= 0 || distanceKm(g, r, t) > LANDING_KM) continue;
+      if (v.own(r, FORCE.troops) <= 0 || distanceKm(g, r, t) > LANDING_KM || !g.regions[r].ports) continue;
+      if (port < 0 || v.own(r, FORCE.troops) > v.own(port, FORCE.troops)) port = r;
+      if (v.own(r, FORCE.ships) <= 0) continue;
       from.push(r);
       // Only as many troops sail as the ships in port can lift through today's seas.
       troops += Math.min(v.own(r, FORCE.troops), v.own(r, FORCE.ships) * v.P.liftPerShip) * seas;
     }
-    if (troops < ATTACK_ODDS * Math.max(v.enemyTroops[t], 1)) continue;
+    const need = Math.max(MIN_SEND, ATTACK_ODDS * v.enemyTroops[t]);
+    if (!window || troops < need) {
+      // Troops enough but too few ships: the target waits for the lift to gather.
+      if (port >= 0 && v.own(port, FORCE.troops) * LANDING_SEASON >= need && v.own(port, FORCE.ships) * v.P.liftPerShip * LANDING_SEASON < need &&
+        (short < 0 || v.enemyTroops[t] < v.enemyTroops[short])) { short = t; staging = port; }
+      continue;
+    }
     if (best < 0 || v.enemyTroops[t] < v.enemyTroops[best]) { best = t; sources = from; carried = troops; }
   }
-  if (best < 0) return;
+  if (best < 0) {
+    if (staging >= 0 && !v.sailing) gatherLift(v, staging, out);
+    return;
+  }
   for (const r of sources) {
     out.push({ owner: v.owner, origin: 'habit', act: { verb: 'take', from: r, to: best, share: 1, arm: 'landing' } });
     v.committed.add(r);
   }
   v.incoming.set(best, carried);
+}
+
+/**
+ * Ships in home ports beyond a landing's reach, with no enemy near, sail to the port where its troops
+ * wait, so the next crossing window finds lift there.
+ */
+function gatherLift(v: View, port: number, out: Order[]) {
+  const { g, s } = v;
+  for (let r = 0; r < g.regions.length; r++) {
+    if (r === port || g.regions[r].kind !== 'land' || s.holder[r] !== v.owner || v.busy.has(r) || v.committed.has(r)) continue;
+    if (v.own(r, FORCE.ships) * v.P.shipWeight < MIN_SEND || v.threat(r) > 0 || distanceKm(g, r, port) <= LANDING_KM) continue;
+    out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', from: r, to: port, share: 1, arm: 'fleet' } });
+  }
+  v.sailing = true;
 }
 
 /**
@@ -665,7 +744,11 @@ function peace(w: World, o: number, intents: readonly Intent[], report: DayRepor
       else if (beside(home) && (h !== home || believedForces(w, o, r, b) > 0)) quiet = false;
       else if (g.regions[r].kind === 'sea' && believedForces(w, o, r, b) > 0 && offCoast(g, s, r, beside)) quiet = false;
     }
-    const stalled = s.day - s.front[o * O + b] >= patience(w, o, b, report);
+    // A nation that entered the war for an ally or partner stays while that nation fights on.
+    const entered = !s.started[o * O + b] && !s.started[b * O + o];
+    let standsBy = false;
+    for (let v = 0; v < O && entered && !standsBy; v++) standsBy = v !== o && s.stance[v * O + b] === STANCE.war && (side(s, O, o, v) || g.partners[o * O + v] === 1);
+    const stalled = !standsBy && s.day - s.front[o * O + b] >= patience(w, o, b, report);
     if (suing || quiet || stalled) out.push({ owner: o, origin: 'habit', act: { verb: 'peace', with: b } });
   }
 }
@@ -864,6 +947,35 @@ function canReach(w: World, P: Params, o: number, place: number): boolean {
 }
 
 /**
+ * What a's war does to v, as a watcher o can see it: troops ashore, wings bombing, and a blockade
+ * weighed by how long it has lasted and how hungry and dark it leaves v's people.
+ */
+function harm(w: World, intents: readonly Intent[], report: DayReport, o: number, a: number, v: number): number {
+  const s = w.state;
+  let h = invades(w, o, a, v) ? INVADED_STAKE : 0;
+  h += Math.min(BOMBING_STAKE, WING_STAKE * wingsBombing(w, intents, a, v));
+  const { closed, hunger, dark } = siege(w, a, v, report);
+  if (closed >= BLOCKADE_SHUT && s.warStart[v] >= 0) h += ((s.day - s.warStart[v]) / 30) * (BLOCKADE_MONTH + HUNGER_MONTH * hunger + DARK_MONTH * dark);
+  return h;
+}
+
+/**
+ * Where a attacks o's forces while at peace with o: the holder of a place a strikes or moves to take
+ * with o's forces standing in it, or -1. An attack on troops serving under an ally's command, as US
+ * troops in Korea do under Combined Forces Command, is an attack on them.
+ */
+function endangers(w: World, intents: readonly Intent[], a: number, o: number): number {
+  const g = w.geo, s = w.state, O = g.owners.length;
+  if (s.stance[o * O + a] === STANCE.war) return -1;
+  for (const it of intents) {
+    if (it.owner !== a || (it.status !== 'striking' && !(it.status === 'moving' && it.verb === 'take'))) continue;
+    const to = it.path[it.path.length - 1], h = s.holder[to];
+    if (h >= 0 && h !== o && s.stance[h * O + a] === STANCE.war && forceTotal(g, s, to, o) > 0) return h;
+  }
+  return -1;
+}
+
+/**
  * Whether the enemy fights within THREAT_KM of the nation's land: forces of `a` it last saw at sea or
  * on land `a` does not hold. Garrisons on `a`'s own land do not count; only forces sent out do.
  */
@@ -886,38 +998,50 @@ function stationedIn(w: World, o: number, host: number): boolean {
 }
 
 /**
- * The entry rule, the same for every AI nation. For each enemy it could fight it takes the highest
- * commitment any reason gives, and enters (or commits further) when that is above where it stands:
+ * The entry rule, the same for every AI nation: a weighed judgment of what it has at stake in a war
+ * another nation fights, against each such enemy. Its own land or bases struck, or its land invaded,
+ * is war in full. Beyond that every reason adds to one stake, LIMITED_STAKE bringing air strikes and
+ * fleets to break a blockade, FULL_STAKE war in full beside the nation it fights for:
  *
- *   its own land or bases struck, or its land invaded                full
- *   a partner invaded (troops ashore or land held), forces in reach  full, beside it, as its ally
- *   a partner bombed by CAMPAIGN_WINGS wings, forces in reach       limited, beside it
- *   an ally fighting in full from bases on its land, the enemy
- *   fighting near its shores, and a public not turned against war    limited, beside that ally
+ *   its own forces under attack where they stand                        ENDANGERED_STAKE
+ *   for an ally (ALLY_WEIGHT) or partner (1) within reach of its forces, halved where that
+ *   nation started its war with the enemy:
+ *     troops ashore on its land, or land held                           INVADED_STAKE
+ *     each enemy wing bombing its land, plants and ports, not airfields WING_STAKE, to BOMBING_STAKE
+ *     each month most of its sea lanes are shut, more as its people
+ *     go hungry and dark                                                 BLOCKADE_MONTH, HUNGER_MONTH, DARK_MONTH
+ *   an ally fighting in full from bases on its land, the enemy fighting
+ *   near its shores, and a public not turned against war                  HOST_STAKE
  *
- * A nation that has lost much of what it sent to a distant war enters no new one.
+ * The reasons for an ally or partner count as far as its own public backs a war, or for a distant
+ * power as far as it has not lost much of what it sent. Short of a limited war, it arms a partner (aid).
  */
-function enterWars(w: World, o: number, intents: readonly Intent[], P: Params): Order[] {
+function enterWars(w: World, o: number, intents: readonly Intent[], P: Params, report: DayReport): Order[] {
   const g = w.geo, s = w.state, O = g.owners.length;
   const want = new Int8Array(O), beside = new Int32Array(O).fill(-1);
-  const consider = (e: number, level: Commit, b: number) => {
-    if (level > want[e]) { want[e] = level; beside[e] = b; }
-  };
-  const weary = warSupport(w, o) < 0 && forcesLost(w, o) > SUE_FORCES;
+  const war = warSupport(w, o);
+  const will = war >= 0 ? Math.min(1, war / CONSENT_WAR) : Math.max(0, 1 - forcesLost(w, o) / SUE_FORCES);
   for (let a = 0; a < O; a++) {
     if (a === o || s.stance[o * O + a] === STANCE.ally) continue;
-    if (s.stance[o * O + a] === STANCE.war && (strikesOn(w, intents, a, o).length > 0 || invades(w, o, a, o))) consider(a, COMMIT.full, -1);
-    if (weary) continue;
+    if (s.stance[o * O + a] === STANCE.war && (strikesOn(w, intents, a, o).length > 0 || invades(w, o, a, o))) { want[a] = COMMIT.full; continue; }
+    let stake = 0, most = 0;
+    const add = (x: number, v: number) => {
+      stake += x;
+      if (x > most && v >= 0 && s.stance[o * O + v] !== STANCE.war) { most = x; beside[a] = v; }
+    };
+    const endangered = endangers(w, intents, a, o);
+    if (endangered >= 0) add(ENDANGERED_STAKE, endangered);
     for (let v = 0; v < O; v++) {
       if (v === o || v === a || s.stance[a * O + v] !== STANCE.war || s.stance[o * O + v] === STANCE.war) continue;
-      if (s.started[a * O + v] && g.partners[o * O + v] && g.capital[v] >= 0 && canReach(w, P, o, g.capital[v])) {
-        if (invades(w, o, a, v)) consider(a, COMMIT.full, v);
-        else if (wingsBombing(w, intents, a, v) >= CAMPAIGN_WINGS) consider(a, COMMIT.limited, v);
+      const ally = s.stance[o * O + v] === STANCE.ally;
+      if ((ally || g.partners[o * O + v]) && g.capital[v] >= 0 && canReach(w, P, o, g.capital[v])) {
+        const weight = (ally ? ALLY_WEIGHT : 1) * (s.started[v * O + a] ? STARTED_WEIGHT : 1) * will;
+        add(weight * harm(w, intents, report, o, a, v), v);
       }
-      if (s.stance[o * O + v] === STANCE.ally && !s.started[v * O + a] && s.commit[v * O + a] === COMMIT.full && stationedIn(w, v, o) && warSupport(w, o) >= CONSENT_WAR && fightsNear(w, a, o)) {
-        consider(a, COMMIT.limited, v);
-      }
+      if (ally && !s.started[v * O + a] && s.commit[v * O + a] === COMMIT.full && stationedIn(w, v, o) && war >= CONSENT_WAR && fightsNear(w, a, o)) add(HOST_STAKE, v);
     }
+    if (beside[a] < 0 && s.stance[o * O + a] !== STANCE.war) continue;
+    want[a] = stake >= FULL_STAKE ? COMMIT.full : stake >= LIMITED_STAKE ? COMMIT.limited : COMMIT.none;
   }
   const out: Order[] = [];
   for (let e = 0; e < O; e++) {

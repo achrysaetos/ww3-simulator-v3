@@ -1109,25 +1109,41 @@ export const SCENARIOS: Record<string, Scenario> = {
 
   'us-entry': {
     criterion: 6,
-    plan: 'Twin worlds with every nation on its habits: China blockades Taiwan, or blockades and lands on it (120 days each); and China\'s wings in range strike Kadena, a US-run base in Japan, or Taiwan\'s biggest air base instead (one day each)',
+    plan: 'Twin worlds with every nation on its habits: China blockades Taiwan (300 days), or blockades and lands on it (120 days); China\'s wings in range strike Kadena, a US-run base in Japan, or Taiwan\'s biggest air base instead (one day each); and South Korea strikes Pyongyang, bringing in China, whose wings then strike Suwon, where US troops stand (14 days)',
     play() {
       const war = (run: Run, a: string, b: string) => run.s.stance[run.o(a) * run.g.owners.length + run.o(b)] === STANCE.war;
       const level = (run: Run, a: string, b: string) => (war(run, a, b) ? run.s.commit[run.o(a) * run.g.owners.length + run.o(b)] : COMMIT.none);
-      const taiwan = (shock: string) => {
+      const taiwan = (shock: string, days: number) => {
         const run = new Run('CHN');
         SHOCKS[shock].setup(run.sim);
-        const twn = run.o('TWN'), chn = run.me;
-        let landed = -1, usIn = -1, japanIn = -1, koreaIn = -1;
-        run.step(120, () => {
+        const twn = run.o('TWN'), chn = run.me, usa = run.o('USA');
+        let landed = -1, usIn = -1, japanIn = -1, koreaIn = -1, gifts = 0, escorts = 0;
+        run.step(days, () => {
           if (landed < 0 && run.g.regions.some((r) => run.g.homeOwner[r.id] === twn && read.force(run.w, r.id, chn, FORCE.troops) > 0)) landed = run.day;
           if (usIn < 0 && war(run, 'USA', 'CHN')) usIn = run.day;
           if (japanIn < 0 && war(run, 'JPN', 'CHN')) japanIn = run.day;
           if (koreaIn < 0 && war(run, 'KOR', 'CHN')) koreaIn = run.day;
+          if (run.day === 120) gifts = run.sim.intents.filter((i) => i.owner === usa && i.verb === 'give').length;
+          if (escorts === 0 && usIn >= 0) escorts = run.sim.intents.filter((i) => i.owner === usa && i.verb === 'move' && i.carry[FORCE.ships] > 0 && run.g.regions[i.path[i.path.length - 1]].kind === 'sea').length;
         });
-        const usa = run.o('USA'), gifts = run.sim.intents.filter((i) => i.owner === usa && i.verb === 'give').length;
-        return { run, landed, usIn, japanIn, koreaIn, gifts, usLevel: level(run, 'USA', 'CHN'), japanLevel: level(run, 'JPN', 'CHN') };
+        return { run, landed, usIn, japanIn, koreaIn, gifts, escorts, usLevel: level(run, 'USA', 'CHN'), japanLevel: level(run, 'JPN', 'CHN') };
       };
-      const blockade = taiwan('blockade-taiwan'), invasion = taiwan('invade-taiwan');
+      const blockade = taiwan('blockade-taiwan', 300), invasion = taiwan('invade-taiwan', 120);
+      // South Korea starts it, so the US is not at war by treaty; then China's wings strike Suwon, where US troops stand.
+      const korea = (() => {
+        const run = new Run('KOR'), kor = run.me, chn = run.o('CHN'), usa = run.o('USA'), suwon = run.r('Suwon'), py = run.r('Pyongyang');
+        const from = run.g.regions.find((r) => run.s.holder[r.id] === kor && read.force(run.w, r.id, kor, FORCE.planes) > 0 && kmToPoint(run.g, r.id, run.g.regions[py].lon, run.g.regions[py].lat) <= run.P.airRangeKm)!.id;
+        run.order({ verb: 'strike', from, to: py });
+        const byTreaty = war(run, 'USA', 'CHN');
+        run.sim.player = chn;
+        const usTroops = read.force(run.w, suwon, usa, FORCE.troops);
+        for (const r of run.g.regions) {
+          if (run.s.holder[r.id] === chn && read.force(run.w, r.id, chn, FORCE.planes) > 0 && kmToPoint(run.g, r.id, run.g.regions[suwon].lon, run.g.regions[suwon].lat) <= run.P.airRangeKm) run.order({ verb: 'strike', from: r.id, to: suwon }, chn);
+        }
+        let usIn = -1;
+        run.step(14, () => { if (usIn < 0 && war(run, 'USA', 'CHN')) usIn = run.day; });
+        return { byTreaty, usTroops, usIn, usLevel: level(run, 'USA', 'CHN') };
+      })();
       const strike = (atKadena: boolean) => {
         const run = new Run('CHN'), chn = run.me;
         const site = atKadena ? run.g.sites.find((x) => x.name === 'Kadena Air Base')!
@@ -1144,12 +1160,15 @@ export const SCENARIOS: Record<string, Scenario> = {
       const day = (d: number) => (d < 0 ? 'never' : `day ${d}`);
       return {
         facts: [
-          `blockade: US at war ${day(blockade.usIn)}, ${blockade.gifts} US gifts of planes to Taiwan in the last month; Japan at war ${day(blockade.japanIn)}`,
+          `blockade: US at war ${day(blockade.usIn)} (commitment ${blockade.usLevel} on day 300), ${blockade.escorts} US fleets sailing once in; ${blockade.gifts} US gifts of planes to Taiwan by day 120; Japan at war ${day(blockade.japanIn)}`,
+          `Korea starts it: US at war with China by treaty ${korea.byTreaty}; China strikes Suwon with ${k(korea.usTroops)} US troops there; US at war ${day(korea.usIn)} (commitment ${korea.usLevel})`,
           `invasion: Chinese troops ashore ${day(invasion.landed)}; US at war ${day(invasion.usIn)} (commitment ${invasion.usLevel}); Japan ${day(invasion.japanIn)} (commitment ${invasion.japanLevel}); South Korea ${day(invasion.koreaIn)}`,
           `${atKadena.wings} Chinese wings strike Kadena or ${atTaiwan.site.name}: US commitment after one day ${atKadena.usa} or ${atTaiwan.usa}`,
         ],
         bands: [
-          band('A blockade alone keeps the United States out for 120 days while it arms Taiwan (the Taiwan Relations Act promises arms, not war)', blockade.usIn < 0 && blockade.gifts > 0, `${day(blockade.usIn)}, ${blockade.gifts} gifts`),
+          band('A blockade alone keeps the United States out for 120 days while it arms Taiwan (the Taiwan Relations Act promises arms, not war)', (blockade.usIn < 0 || blockade.usIn > 120) && blockade.gifts > 0, `${day(blockade.usIn)}, ${blockade.gifts} gifts`),
+          band('A long blockade that starves Taiwan brings the United States in within 300 days, sending its fleets to break it (a guess; Berlin 1948 was answered by an airlift)', blockade.usIn > 120 && blockade.escorts > 0, `${day(blockade.usIn)}, ${blockade.escorts} fleets sailing`),
+          band('An attack on a treaty ally\'s land where US troops stand brings the United States in, in full, within a week, even when the ally started the war (US forces in Korea serve under Combined Forces Command)', !korea.byTreaty && korea.usIn >= 0 && korea.usIn <= 7 && korea.usLevel === COMMIT.full, `${day(korea.usIn)}, commitment ${korea.usLevel}`),
           band('Troops landing on Taiwan bring the United States in, in full, within a week (published wargames assume the US fights an invasion)',
             invasion.landed >= 0 && invasion.usIn >= invasion.landed && invasion.usIn - invasion.landed <= 7 && invasion.usLevel === COMMIT.full, invasion.landed < 0 ? 'no landing' : `${invasion.usIn - invasion.landed} days after landing, commitment ${invasion.usLevel}`),
           band('Japan lets US bases be used, and becomes a belligerent, within two weeks of the US fighting in full off its shores; South Korea, out of range of the fight, stays out',

@@ -70,7 +70,7 @@ describe('a nation fighting for land its constitution claims', () => {
       return lanes.filter((l) => sim.report().laneOpen[l.id] < 0.5).length / lanes.length;
     };
     let blockaded = -1, firstLanding = -1, taken = -1;
-    for (let d = 1; d <= 130; d++) {
+    for (let d = 1; d <= 320; d++) {
       const [rep] = sim.advance(1);
       if (blockaded < 0 && shut() >= 0.5) blockaded = d;
       const sail = sim.intents.find((i) => i.owner === chn && i.verb === 'take' && i.issuedDay === s.day - 1 && g.regions[i.path[1]]?.kind === 'sea');
