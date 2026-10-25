@@ -13,8 +13,9 @@ import { regionShare, siteSize, slotOf, worstIn } from '../sites';
  * open sea lanes: it buys what it does not make and what it needs to refill its stocks, and sells
  * what it makes beyond its use, at the world price; its other exports pay for its goods as they did
  * at the snapshot, as far as they still reach market. The rest of the world keeps the world market
- * supplied as far as the spare capacity of what it makes allows. A good's price in a network rises as its days of
- * stock fall below what the nation normally keeps, and with the world price as far as it imports.
+ * supplied as far as the spare capacity of what it makes allows. A good's price in a network rises
+ * as its days of stock fall below what the nation normally keeps, and with the world price as far
+ * as it imports.
  */
 export function flowLaws(g: Geography, s: State, P: Params, sup: ArmySupply, day: GoodsDay, report: DayReport, rx: Reactions) {
   const R = g.regions.length, O = g.owners.length, G = GOODS, gd = g.goods;

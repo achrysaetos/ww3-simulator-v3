@@ -327,6 +327,7 @@ export function buildGoods(input: GoodsInput): GoodsBuilt {
     const share = d.boxShare.value, made = owners.reduce((a, o) => a + (o.depth === 'deep' ? use0[o.id * G + g] - net0[o.id * G + g] : 0), 0);
     return share > 0 ? d.spare.value * made * (1 - share) / share : 0;
   });
+  const edge = Float64Array.from(owners, (o) => num(raw.nations[o.iso]?.chips?.advancedShare));
 
   // Munitions: open-source stocks and peacetime production; United States stocks are worldwide, so
   // only the Indo-Pacific share counts here.
@@ -349,7 +350,7 @@ export function buildGoods(input: GoodsInput): GoodsBuilt {
   const armsAt = Int32Array.from(regions.filter((r) => (r.arms ?? 0) > 0).map((r) => r.id));
 
   return {
-    geo: { price0, stockDays, perDollar, perPerson, use0, net0, lane0, bill0, made, refine, burn, burnPerMW, perBpd, laneShare, world, worldStock, worldSpare, edge: Float64Array.from(owners, (o) => num(raw.nations[o.iso]?.chips?.advancedShare)), munitionsMade, munitionStock0: munitionStock, munitionCost: munitionCost(raw), armed, arms0, armsAt },
+    geo: { price0, stockDays, perDollar, perPerson, use0, net0, lane0, bill0, made, refine, burn, burnPerMW, perBpd, laneShare, world, worldStock, worldSpare, edge, munitionsMade, munitionStock0: munitionStock, munitionCost: munitionCost(raw), armed, arms0, armsAt },
     munitionStock,
   };
 }
