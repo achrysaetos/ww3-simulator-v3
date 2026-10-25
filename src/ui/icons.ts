@@ -82,6 +82,7 @@ export const PLACE_STYLE: Record<Exclude<PlaceKind, 'city'>, { glyph: Glyph; col
   port: { glyph: 'anchor', colour: '#2f74c0', label: 'Port' },
   power: { glyph: 'bolt', colour: '#d29a12', label: 'Power plant' },
   refinery: { glyph: 'drop', colour: '#8b6a4f', label: 'Refinery' },
+  terminal: { glyph: 'drop', colour: '#3d8a9a', label: 'LNG terminal' },
   airbase: { glyph: 'plane', colour: '#5d6670', label: 'Air base' },
   airport: { glyph: 'plane', colour: '#8f9aa6', label: 'Airport' },
   navalbase: { glyph: 'star', colour: '#3c5878', label: 'Naval base' },

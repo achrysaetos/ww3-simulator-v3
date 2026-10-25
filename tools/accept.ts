@@ -20,13 +20,14 @@ import type { Params } from '../src/engine/rules';
 import { SITE_KINDS, kmToPoint } from '../src/engine/sites';
 import { distanceKm } from '../src/engine/laws/shared';
 import {
-  COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, KINDS, KIND_NAMES, SETTING, SETTINGS, STANCE, cell, cellCount, cloneState, equipBase, equipCell, fingerprint, forceBase, forceCell, gdp0, peopleIn,
+  COHORTS, EQUIP, FORCE, FORCE_KINDS, GOOD, GOODS, KIND, KINDS, KIND_NAMES, MUNITION, MUNITIONS, SETTING, SETTINGS, STANCE, cell, cellCount, cloneState, equipBase, equipCell, fingerprint, forceBase, forceCell, gdp0, goodKind, munitionKind, peopleIn,
   seatHolder, siteCell, type EquipKind, type Geography, type World,
 } from '../src/engine/world';
 import { EQUIP_LIST, KIT } from '../src/engine/kit';
 import { raw, sites } from './data';
 
 const LAWS = LAW_NAMES.length;
+const ENERGY = [GOOD.crude, GOOD.fuel, GOOD.gas, GOOD.coal];
 const isCohort = (k: number) => (COHORTS as readonly number[]).includes(k);
 
 // ---------------------------------------------------------------------------------------------
@@ -117,8 +118,10 @@ interface Audit {
   negative: number;
   /** Largest daily change not explained by any reaction (the clamp at zero), as a share of the stock, per kind; index KINDS is forces. */
   readonly leak: Float64Array;
-  /** Largest daily net of the supply network's flows, as a share of what it moved. */
+  /** Largest daily net of the supply network's flows of any good, as a share of what it moved. */
   marketNet: number;
+  /** Largest daily net of trade with the world market in any good or in money, as a share of what it moved. */
+  tradeNet: number;
   /** Largest daily net of movement on forces, in persons. */
   moveNet: number;
   /** Largest daily net gain of forces through battle, in persons. */
@@ -130,7 +133,7 @@ class Run {
   readonly sc: StepScratch;
   readonly reports: DayReport[] = [];
   readonly notes: string[] = [];
-  readonly audit: Audit = { days: 0, nonFinite: 0, negative: 0, leak: new Float64Array(KINDS + 1), marketNet: 0, moveNet: 0, battleGain: 0 };
+  readonly audit: Audit = { days: 0, nonFinite: 0, negative: 0, leak: new Float64Array(KINDS + 1), marketNet: 0, tradeNet: 0, moveNet: 0, battleGain: 0 };
   private readonly before: Float64Array;
   private readonly predicted: Float64Array;
   private nextId = 1_000_000;
@@ -220,13 +223,15 @@ class Run {
     const a = this.s.amount, g = this.g, rx = this.sc.rx, A = this.audit, fb = forceBase(g);
     const moneyCells = new Set(g.owners.map((_, o) => cell(seatHolder(g, o), KIND.money)));
     this.predicted.fill(0);
-    let market = [0, 0], marketAbs = [0, 0], move = 0, battle = 0;
+    const market = new Float64Array(KINDS), marketAbs = new Float64Array(KINDS), trade = new Float64Array(KINDS), tradeAbs = new Float64Array(KINDS);
+    let move = 0, battle = 0;
     for (let i = 0; i < rx.n; i++) {
       const rate = rx.rate[i], law = rx.law[i];
       for (let t = rx.termStart[i]; t < rx.termStart[i + 1]; t++) {
         const c = rx.termCell[t], d = rate * rx.termCoef[t];
         this.predicted[c] += d;
-        if (law === LAW.market) { const j = c % KINDS === KIND.food ? 0 : 1; market[j] += d; marketAbs[j] += Math.abs(d); }
+        if (law === LAW.market) { market[c % KINDS] += d; marketAbs[c % KINDS] += Math.abs(d); }
+        if (law === LAW.import || law === LAW.export || law === LAW.otherTrade) { trade[c % KINDS] += d; tradeAbs[c % KINDS] += Math.abs(d); }
         if (law === LAW.move && c >= fb) move += d;
         if (law === LAW.battle && c >= fb) battle += d;
       }
@@ -241,7 +246,10 @@ class Run {
       stock[k] += Math.abs(x);
     }
     for (let k = 0; k <= KINDS; k++) A.leak[k] = Math.max(A.leak[k], stock[k] > 0 ? leak[k] / stock[k] : 0);
-    for (let j = 0; j < 2; j++) A.marketNet = Math.max(A.marketNet, marketAbs[j] > 0 ? Math.abs(market[j]) / marketAbs[j] : 0);
+    for (let k = 0; k < KINDS; k++) {
+      A.marketNet = Math.max(A.marketNet, marketAbs[k] > 0 ? Math.abs(market[k]) / marketAbs[k] : 0);
+      A.tradeNet = Math.max(A.tradeNet, tradeAbs[k] > 0 ? Math.abs(trade[k]) / tradeAbs[k] : 0);
+    }
     A.moveNet = Math.max(A.moveNet, Math.abs(move));
     A.battleGain = Math.max(A.battleGain, battle);
     A.days++;
@@ -544,40 +552,83 @@ export const SCENARIOS: Record<string, Scenario> = {
     criterion: 2,
     plan: 'China blockades Taiwan from Quanzhou, Shanghai and Guangzhou and waits 180 days; no nation acts on its habits, so the blockade holds',
     play() {
-      const run = new Run('CHN', false), twn = run.o('TWN');
+      const run = new Run('CHN', false), twn = run.o('TWN'), G = GOODS;
       for (const p of ['Quanzhou', 'Shanghai', 'Guangzhou']) run.order({ verb: 'blockade', from: run.r(p), coast: run.r('Kaohsiung') });
       const land = run.g.regions.filter((r) => r.kind === 'land' && run.s.holder[r.id] === twn).map((r) => r.id);
-      const energy = () => land.reduce((a, r) => a + run.s.amount[cell(r, KIND.energy)], 0);
-      const e0 = energy();
+      const stock = (k: number) => land.reduce((a, r) => a + run.s.amount[cell(r, goodKind(k))], 0);
+      const days = (k: number) => stock(k) / land.reduce((a, r) => a + run.rep.need[r * G + k], 0);
+      const oil = () => (stock(GOOD.crude) + stock(GOOD.fuel)) / (stock0.crude + stock0.fuel);
+      const stock0 = { crude: stock(GOOD.crude), fuel: stock(GOOD.fuel) };
       const limitNames = Object.fromEntries(Object.entries(LIMIT).map(([name, v]) => [v, name]));
-      let firstShort = -1, mostShort = 0, worstHomes = 1, worstFood = 1, lowStock = 1, limits = '';
+      let gasOut = -1, firstShort = -1, mostShort = 0, worstEnergy = 1, worstFood = 1, oil60 = 1, limits = '', out10 = 0, out30 = 0, chain30 = '';
       run.step(180, () => {
         const rx = run.sc.rx, tally = new Map<string, number>();
         let short = 0;
         for (let i = 0; i < rx.n; i++) {
           if (rx.law[i] !== LAW.produce || run.s.holder[rx.site[i]] !== twn) continue;
           const lim = unpackLimit(rx.limit[i]);
-          const energyShort = lim.kind === LIMIT.input && lim.index % KINDS === KIND.energy;
-          if (energyShort) short++;
-          const name = energyShort ? 'energy' : limitNames[lim.kind];
+          const k = lim.index % KINDS - KIND.food;
+          const goodShort = lim.kind === LIMIT.input && k >= 0 && k < G;
+          if (goodShort) short++;
+          const name = goodShort ? KIND_NAMES[goodKind(k)] : limitNames[lim.kind];
           tally.set(name, (tally.get(name) ?? 0) + 1);
         }
         if (short && firstShort < 0) firstShort = run.day;
         mostShort = Math.max(mostShort, short);
-        lowStock = Math.min(lowStock, energy() / e0);
+        if (gasOut < 0 && days(GOOD.gas) < 1) gasOut = run.day;
+        if (run.day === 60) oil60 = oil();
+        if (run.day === 10) out10 = read.output(run.w, run.rep, twn);
+        if (run.day === 30) {
+          out30 = read.output(run.w, run.rep, twn);
+          chain30 = whyOutput(run.w, run.sim.params, run.sim.causes, run.rep, run.sim.intents, run.r('Taipei')).map((x) => x.text).join(' ');
+        }
         limits = [...tally].map(([n, c]) => `${n} ${c}`).join(', ');
-        for (const r of land) { worstHomes = Math.min(worstHomes, run.rep.energyMet[r]); worstFood = Math.min(worstFood, run.rep.foodMet[r]); }
+        for (const r of land) { worstEnergy = Math.min(worstEnergy, run.rep.energyMet[r]); worstFood = Math.min(worstFood, run.rep.foodMet[r]); }
       });
       const out = read.output(run.w, run.rep, twn) / read.output(untouched(180).w, untouched(180).rep, twn);
       return {
         facts: [
-          `Taiwan energy stocks at their lowest ${pct(lowStock)} of day 0, ${pct(energy() / e0)} on day 180; worst energy need met ${pct(worstHomes)}, worst food need met ${pct(worstFood)}`,
-          `output ${pct(out)} of untouched; what limits each region's production on day 180: ${limits}`,
+          `Taiwan's gas below a day of use from day ${gasOut}; oil (crude and fuel) at ${pct(oil60)} of day 0 on day 60 (sourced reserves: LNG about 11 days, oil about 120); worst energy need met ${pct(worstEnergy)}, worst food need met ${pct(worstFood)}`,
+          `output ${pct(out)} of untouched on day 180; what limits each region's production on day 180: ${limits}`,
+          `Taipei's output on day 30: ${chain30}`,
         ],
         bands: [
-          band('Cutting off imported energy holds production back through the shortage itself: some region\'s production is limited by its energy running short', mostShort > 0, firstShort < 0 ? 'never energy-limited' : `from day ${firstShort}, at most ${mostShort} of ${land.length} regions`),
-          band('Short of energy, homes and industry get less than they need (service delivery falls below 95%)', worstHomes < 0.95, pct(worstHomes)),
+          band('Gas runs out in about two weeks: below a day of use first between day 10 and day 21', gasOut >= 10 && gasOut <= 21, gasOut < 0 ? 'never' : `day ${gasOut}`),
+          band('Oil lasts far longer than gas: crude and fuel still above a third of day 0 on day 60', oil60 > 1 / 3, pct(oil60)),
+          band('Without gas the grid fails: some region gets below 95% of the energy it needs', worstEnergy < 0.95, pct(worstEnergy)),
+          band('Output falls as the gas goes: lower on day 30 than on day 10', out30 < out10, `${pct(out10 / read.output(untouched(30).w, untouched(30).rep, twn))} -> ${pct(out30 / read.output(untouched(30).w, untouched(30).rep, twn))} of untouched`),
+          band('The shortage itself holds production back, and the output why-chain says so: on day 30 Taipei\'s chain names its unfuelled gas plants and the blockaded lane', /gas-fired plants/.test(chain30) && /denied/.test(chain30), firstShort < 0 ? 'no region bound by a good; see the chain above' : `bound by a good from day ${firstShort}, at most ${mostShort} of ${land.length} regions`),
           band('Output falls with the blockade: below 95% of an untouched world', out < 0.95, pct(out)),
+        ],
+      };
+    },
+  },
+  munitions: {
+    criterion: 2,
+    plan: 'China strikes Taipei, New Taipei, Taichung and Kaohsiung every day from every southern air base for 60 days; Taiwan does nothing',
+    play() {
+      const run = new Run('CHN', false), chn = run.me, twn = run.o('TWN'), M = MUNITIONS, g = run.g, s = run.s;
+      const bases = g.regions.filter((r) => s.holder[r.id] === chn && s.amount[forceCell(g, r.id, chn, FORCE.planes)] > 0 && r.lon > 110 && r.lat < 32);
+      const targets = ['Taipei', 'New Taipei', 'Taichung', 'Kaohsiung'].map((n) => run.r(n));
+      bases.forEach((b, i) => run.order({ verb: 'strike', from: b.id, to: targets[i % targets.length] }));
+      const stock = (o: number, m: number) => s.amount[cell(seatHolder(g, o), munitionKind(m))];
+      const missiles0 = stock(chn, MUNITION.missiles), interceptors0 = stock(twn, MUNITION.interceptors);
+      let low = -1, dry = -1, early = 0, late = 0;
+      run.step(60, () => {
+        if (low < 0 && stock(chn, MUNITION.missiles) < 0.1 * missiles0) low = run.day;
+        if (dry < 0 && stock(twn, MUNITION.interceptors) < 1) dry = run.day;
+        if (low < 0) early = Math.max(early, s.ammo[chn * M + MUNITION.missiles]);
+        if (run.day > low + 3 && low > 0) late = s.ammo[chn * M + MUNITION.missiles];
+      });
+      return {
+        facts: [
+          `${bases.length} bases; China's missiles ${k(missiles0)} -> ${k(stock(chn, MUNITION.missiles))}, below a tenth from day ${low}; Taiwan's interceptors ${k(interceptors0)} -> ${k(stock(twn, MUNITION.interceptors))}, gone from day ${dry}`,
+          `China fired ${pct(late)} of the missiles it wanted once they ran low (${pct(early)} before)`,
+        ],
+        bands: [
+          band('Heavy strikes use up China\'s missiles in weeks, not days or years: below a tenth between day 15 and day 60', low >= 15 && low <= 60, low < 0 ? 'never' : `day ${low}`),
+          band('Out of missiles, China fires only what its works make: under a fifth of what its strikes want', low > 0 && late < 0.2, pct(late)),
+          band('Taiwan\'s interceptors run out before China\'s missiles', dry > 0 && (low < 0 || dry < low), `day ${dry} vs day ${low}`),
         ],
       };
     },
@@ -873,7 +924,7 @@ export const SCENARIOS: Record<string, Scenario> = {
   // 6. Counterfactual behaviour -----------------------------------------------------------------
   'one-lane-cut': {
     criterion: 6,
-    plan: 'China at war with Taiwan (declared from afar, no fighting) parks its biggest fleet on one of Taiwan\'s three import lanes in one game, and on a sea zone no Taiwanese lane crosses in the other; 90 days',
+    plan: 'China at war with Taiwan (declared from afar, no fighting) parks its biggest fleet on one of Taiwan\'s import lanes in one game, and on a sea zone no Taiwanese lane crosses in the other; 90 days',
     play() {
       const game = (cut: boolean) => {
         const run = new Run('CHN'), chn = run.me, twn = run.o('TWN');
@@ -886,14 +937,17 @@ export const SCENARIOS: Record<string, Scenario> = {
         declareWarFromAfar(run, chn, run.r('Taipei'));
         const sent = read.force(run.w, port, chn, FORCE.ships);
         const sail = run.order({ verb: 'move', from: port, to: cut ? zone : control, share: 1, arm: 'fleet' });
-        run.step(90);
+        // The sea zones Chinese ships pass through or hold on any day: a fleet denies the lanes it sails across.
+        const sailed = new Set<number>();
+        run.step(90, () => { for (const r of run.g.regions) if (r.kind === 'sea' && read.force(run.w, r.id, chn, FORCE.ships) > 0) sailed.add(r.id); });
         const fleetLeft = read.force(run.w, cut ? zone : control, chn, FORCE.ships) / sent;
-        return { run, zone, control, port, sail, fleetLeft };
+        return { run, zone, control, port, sail, fleetLeft, sailed };
       };
       const a = game(false), b = game(true);
       const g = a.run.g, twn = a.run.o('TWN'), chn = a.run.o('CHN');
       const lanes = g.lanes.filter((l) => l.purpose === 'import' && a.run.s.holder[l.to] === twn);
-      const through = lanes.filter((l) => l.via.includes(b.zone)), others = lanes.filter((l) => !l.via.includes(b.zone));
+      const crossed = new Set([b.zone, ...[...b.sailed].filter((z) => !a.sailed.has(z))]);
+      const through = lanes.filter((l) => l.via.includes(b.zone)), others = lanes.filter((l) => !l.via.some((z) => crossed.has(z)));
       /** Mean open share over the 90 days: the fleet may be sunk before the end. */
       const open = (x: typeof a, l: (typeof lanes)[number]) => x.run.reports.reduce((s, rep) => s + rep.laneOpen[l.id], 0) / x.run.reports.length;
       const otherDiff = Math.max(0, ...others.map((l) => Math.abs(open(a, l) - open(b, l))));
@@ -911,7 +965,7 @@ export const SCENARIOS: Record<string, Scenario> = {
         }
       }
       const twnOut = read.output(b.run.w, b.run.rep, twn) / read.output(a.run.w, a.run.rep, twn);
-      const imports = (x: typeof a) => x.run.reports.reduce((s, rep) => s + rep.imports[twn * 2 + 1], 0);
+      const imports = (x: typeof a) => x.run.reports.reduce((s, rep) => s + ENERGY.reduce((v, k) => v + g.goods.price0[k] * rep.imports[twn * GOODS + k], 0), 0);
       return {
         facts: [
           `fleet from ${g.regions[a.port].name} (${a.sail.ok ? 'sailed' : 'refused'}) to ${g.regions[b.zone].name} (cut, ${pct(b.fleetLeft)} afloat on day 90) or ${g.regions[a.control].name} (control, ${pct(a.fleetLeft)} afloat)`,
@@ -920,8 +974,8 @@ export const SCENARIOS: Record<string, Scenario> = {
         ],
         bands: [
           band('The cut lane carries less: its open share over the 90 days falls', through.length > 0 && through.every((l) => open(b, l) < open(a, l) - 0.05), through.map((l) => `${pct(open(a, l))} -> ${pct(open(b, l))}`).join(', ')),
-          band('Taiwan\'s other lanes are not touched by a cut elsewhere', otherDiff < 1e-9, otherDiff.toExponential(1)),
-          band('Nations with no lane through the cut zone and no part in the war see no difference at all', worst < 1e-12, worst === 0 ? 'identical' : `${worst.toExponential(2)} (${worstWho})`),
+          band(`Taiwan\'s lanes the fleet never crosses are not touched by the cut (${others.length} of ${lanes.length})`, others.length > 0 && otherDiff < 1e-9, otherDiff.toExponential(1)),
+          band('Nations with no lane through the cut zone and no part in the war feel it only through world prices: no measure moves 1%', worst < 0.01, worst === 0 ? 'identical' : `${worst.toExponential(2)} (${worstWho})`),
         ],
       };
     },
@@ -1025,7 +1079,8 @@ export const SCENARIOS: Record<string, Scenario> = {
         bands.push(
           band(`Amounts stay finite and only treasuries go negative (${label}, ${A.days} days)`, A.nonFinite === 0 && A.negative === 0, `${A.nonFinite} non-finite, ${A.negative} negative`),
           band(`Every change is a reaction: nothing appears or vanishes outside the ledger (${label})`, leak < 1e-12, `${leak.toExponential(2)} of the stock (${which === KINDS ? 'forces, kit and sites' : KIND_NAMES[which]})`),
-          band(`The supply network only moves food and energy, never makes them (${label})`, A.marketNet < 1e-9, A.marketNet.toExponential(2)),
+          band(`The supply network only moves goods, never makes them (${label})`, A.marketNet < 1e-9, A.marketNet.toExponential(2)),
+          band(`Trade with the world market moves goods and money, never makes them: what one side gains the other pays (${label})`, A.tradeNet < 1e-9, A.tradeNet.toExponential(2)),
           band(`Movement conserves forces (${label})`, A.moveNet < 1e-6, `${A.moveNet.toExponential(2)} persons`),
           band(`Battle never adds forces (${label})`, A.battleGain <= 1e-6, `${A.battleGain.toExponential(2)} persons`),
         );

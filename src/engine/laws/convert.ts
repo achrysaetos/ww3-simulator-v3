@@ -1,19 +1,44 @@
 import { type Params } from '../rules';
-import { FORCE, FORCE_KINDS, KIND, SETTING, cell, debtYears, equipCell, forceCell, gdp0, seatHolder, type EquipKind, type Geography, type State } from '../world';
+import {
+  FORCE, FORCE_KINDS, GOOD, GOODS, KIND, MUNITIONS, SETTING, cell, debtYears, equipCell, forceCell, gdp0, goodKind, munitionKind, seatHolder,
+  type EquipKind, type Geography, type State,
+} from '../world';
 import { EQUIP_LIST, KIT } from '../kit';
-import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
+import { DEPENDENCE, MUNITION_DEFS } from '../goods';
+import { LAW, LIMIT, packLimit, type Law, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
-import { moodPer, people, setting } from './shared';
-import { gridShares, nationShares } from '../sites';
+import { moodPer, people, setting, type GoodsDay } from './shared';
+import { condition, gridShares, regionShare, worstIn } from '../sites';
 
-export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, report: DayReport, rx: Reactions) {
-  const R = g.regions.length;
-  // Output needs electricity from the plants of its supply network (as yesterday drew it), and the
-  // oil share of the energy a nation produces passes through its refineries.
-  const grid = new Float64Array(R), gridWorst = new Int32Array(R);
-  gridShares(g, s, prev.network, grid, gridWorst);
-  const refined = new Float64Array(g.owners.length), refineryWorst = new Int32Array(g.owners.length);
-  nationShares(g, s, 'refinery', refined, refineryWorst);
+/**
+ * Production and use. Each region makes output from its capacity, as far as its people, mood,
+ * markets, grid and goods allow; farms, wells and mines, refineries and fabs make goods; industry,
+ * homes and power plants use them up. The economy's use of a good, and a plant's fuel, are their
+ * own reactions, so a shortage shows the next day as a share of need met rather than stopping
+ * output outright: output then falls by each good's dependence on it, and the grid by the plants
+ * left without fuel. Arms works make munitions.
+ */
+export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, report: DayReport, rx: Reactions, day: GoodsDay) {
+  const R = g.regions.length, O = g.owners.length, G = GOODS, gd = g.goods;
+  // Output needs electricity from the plants of its supply network, as yesterday drew and fuelled them.
+  const grid = day.grid, gridWorst = new Int32Array(R);
+  gridShares(g, s, prev.network, prev.burnMet, grid, gridWorst);
+  // A nation's trend output against the snapshot's: output per worker times the working-age people it
+  // still holds. Its spending, wells, mines, refineries and plants keep pace with it.
+  // Refineries run to the nation's use of fuel yesterday against 2024's, so its fuel exports keep their
+  // share; refining grows with use, as Asia's has (guess).
+  const working = new Float64Array(O), working0 = new Float64Array(O), fuelUse = new Float64Array(O);
+  for (let r = 0; r < R; r++) {
+    if (s.holder[r] >= 0) fuelUse[s.holder[r]] += prev.need[r * G + GOOD.fuel];
+    const o = g.homeOwner[r];
+    if (o < 0) continue;
+    working0[o] += g.regions[r].working0;
+    if (s.holder[r] === o) working[o] += s.amount[cell(r, KIND.working)];
+  }
+  for (let o = 0; o < O; o++) fuelUse[o] = gd.use0[o * G + GOOD.fuel] > 0 ? fuelUse[o] / gd.use0[o * G + GOOD.fuel] : 1;
+  const labourOf = (o: number) => (working0[o] > 0 ? working[o] / working0[o] : 1);
+  for (let o = 0; o < O; o++) day.trend[o] = Math.exp(g.outputTrend[o] * s.day) * labourOf(o);
+  const armsLive = new Float64Array(O);
   for (let r = 0; r < R; r++) {
     const reg = g.regions[r];
     const o = s.holder[r];
@@ -32,57 +57,136 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
     if (labour < worst) { worst = labour; limit = packLimit(LIMIT.labour, r); }
     if (exportFactor < worst) { worst = exportFactor; limit = packLimit(LIMIT.exports, o); }
     if (moodFactor < worst) { worst = moodFactor; limit = packLimit(LIMIT.mood, r); }
-    if (power < worst && gridWorst[net] >= 0) { worst = power; limit = packLimit(LIMIT.site, gridWorst[net]); }
-    const rate = cap * labour * moodFactor * exportFactor * occupied * power;
+    // The scarcest supply binds: the grid, or a good that industry ran short of yesterday.
+    let supply = 1;
+    if (power < supply && gridWorst[net] >= 0) {
+      supply = power;
+      const plant = g.sites[gridWorst[net]];
+      const unfuelled = plant.good >= 0 && prev.burnMet[plant.region * G + plant.good] < condition(g, s, plant.id);
+      report.gridWhy[r] = unfuelled ? packLimit(LIMIT.input, cell(plant.region, goodKind(plant.good))) : packLimit(LIMIT.site, plant.id);
+      if (power < worst) { worst = power; limit = report.gridWhy[r]; }
+    }
+    for (let k = 0; k < G; k++) {
+      const f = 1 - DEPENDENCE[k] * (1 - prev.met[r * G + k]);
+      if (f >= supply) continue;
+      supply = f;
+      if (f < worst) { worst = f; limit = packLimit(LIMIT.input, cell(r, goodKind(k))); }
+    }
+    const rate = cap * labour * moodFactor * exportFactor * occupied * supply;
     rx.begin(LAW.produce, r, rate, limit);
-    rx.term(cell(r, KIND.energy), -g.energyPerDollar[o]);
     rx.term(cell(seatHolder(g, o), KIND.money), setting(s, o, SETTING.taxRate));
+    armsLive[o] += s.amount[cell(r, KIND.arms)] * power;
 
-    const farmRate = g.farm[r] * Math.min(1, labour) * Math.min(1, moodFactor);
-    if (farmRate > 0) {
-      rx.begin(LAW.farm, r, farmRate, labour < 1 ? packLimit(LIMIT.labour, r) : packLimit(LIMIT.capacity, r));
-      rx.term(cell(r, KIND.food), 1);
+    // Goods made here. Farms need hands, and hungry people farm whatever they think of the government;
+    // wells, mines and fabs keep pace with the nation's trend, less what the region has lost of its people.
+    const nation = g.homeOwner[r] >= 0 ? g.homeOwner[r] : o;
+    const hands = Math.min(1, labour / Math.max(1e-9, labourOf(nation)));
+    const trend = day.trend[nation];
+    const why = hands < 1 ? packLimit(LIMIT.labour, r) : packLimit(LIMIT.trend, nation);
+    make(rx, day, r, o, LAW.farm, GOOD.food, gd.made[r * G + GOOD.food] * Math.min(1, labour), labour < 1 ? packLimit(LIMIT.labour, r) : packLimit(LIMIT.capacity, r));
+    // Wells and mines as one reaction: they draw on nothing, so nothing rations them apart.
+    const dug = trend * hands;
+    if (dug > 0 && (gd.made[r * G + GOOD.crude] > 0 || gd.made[r * G + GOOD.gas] > 0 || gd.made[r * G + GOOD.coal] > 0)) {
+      rx.begin(LAW.mine, r, dug, why);
+      for (const k of MINED) {
+        const x = gd.made[r * G + k];
+        if (x <= 0) continue;
+        rx.term(cell(r, goodKind(k)), x);
+        day.made[o * G + k] += x * dug;
+      }
     }
-    const refining = 1 - P.oilShare * (1 - refined[o]);
-    const mineRate = g.mine[r] * Math.min(1, labour) * refining;
-    if (mineRate > 0) {
-      const why = refining < Math.min(1, labour) && refineryWorst[o] >= 0 ? packLimit(LIMIT.site, refineryWorst[o])
-        : labour < 1 ? packLimit(LIMIT.labour, r) : packLimit(LIMIT.capacity, r);
-      rx.begin(LAW.mine, r, mineRate, why);
-      rx.term(cell(r, KIND.energy), 1);
+    make(rx, day, r, o, LAW.fab, GOOD.chips, gd.made[r * G + GOOD.chips] * trend * hands * occupied * power, power < 0.999 && gridWorst[net] >= 0 ? packLimit(LIMIT.site, gridWorst[net]) : why);
+    if (gd.refine[r] > 0) {
+      const whole = regionShare(g, s, r, 'refinery'), runs = gd.refine[r] * fuelUse[nation] * whole;
+      if (runs > 0) {
+        rx.begin(LAW.refine, r, runs, whole < 0.999 ? packLimit(LIMIT.site, worstIn(g, s, r, 'refinery')) : packLimit(LIMIT.capacity, r));
+        rx.term(cell(r, KIND.crude), -1);
+        rx.term(cell(r, KIND.fuel), 1);
+        day.need[r * G + GOOD.crude] += runs;
+        day.made[o * G + GOOD.fuel] += runs;
+      }
     }
+
+    // Goods used here: people eat; industry and homes use fuel, gas, coal and chips; plants burn fuel.
+    // As food grows dear people waste less of it, down to what they eat once its price has doubled.
     if (pp > 0) {
-      rx.begin(LAW.eat, r, pp, packLimit(LIMIT.capacity, r));
+      const dear = Math.min(1, Math.max(0, prev.price[r * G + GOOD.food] / gd.price0[GOOD.food] - 1));
+      const eat = pp * (1 - P.foodWaste * dear);
+      rx.begin(LAW.eat, r, eat, dear > 0.01 ? packLimit(LIMIT.price, r * G + GOOD.food) : packLimit(LIMIT.capacity, r));
       rx.term(cell(r, KIND.food), -1);
-      rx.begin(LAW.homes, r, pp, packLimit(LIMIT.capacity, r));
-      rx.term(cell(r, KIND.energy), -g.energyPerPerson[o]);
+      day.need[r * G + GOOD.food] += eat;
+    }
+    for (let k = GOOD.fuel; k < G; k++) {
+      const use = gd.perDollar[o * G + k] * prev.output[r] + gd.perPerson[o * G + k] * pp;
+      if (use > 0) {
+        day.useRx[r * G + k] = rx.begin(LAW.use, r, use, packLimit(LIMIT.capacity, r));
+        rx.term(cell(r, goodKind(k)), -1);
+        day.need[r * G + k] += use;
+      }
+      const burn = gd.burn[r * G + k] > 0 ? gd.burn[r * G + k] * trend * plantsWhole(g, s, r, k) : 0;
+      if (burn > 0) {
+        day.burnRx[r * G + k] = rx.begin(LAW.burn, r, burn, packLimit(LIMIT.capacity, r));
+        rx.term(cell(r, goodKind(k)), -1);
+        day.need[r * G + k] += burn;
+      }
     }
   }
-  void prev;
-  const working = new Float64Array(g.owners.length), working0 = new Float64Array(g.owners.length);
-  for (let r = 0; r < R; r++) {
-    const o = g.homeOwner[r];
-    if (o < 0) continue;
-    working0[o] += g.regions[r].working0;
-    if (s.holder[r] === o) working[o] += s.amount[cell(r, KIND.working)];
-  }
-  for (let o = 0; o < g.owners.length; o++) {
+  for (let o = 0; o < O; o++) {
     const extra = setting(s, o, SETTING.militaryBudget) - (g.owners[o].facts.militaryUsd?.value ?? 0) / 365;
-    // Government spending keeps its share of the nation's trend output, output per worker times the
-    // working-age people it still holds, so a growing economy does not pile up a surplus and an
-    // ageing one does not sink into debt; a war or a blockade that cuts output still leaves it to be paid.
-    const trend = working0[o] > 0 ? Math.exp(g.outputTrend[o] * s.day) * working[o] / working0[o] : Math.exp(g.outputTrend[o] * s.day);
-    const spend = g.spend0[o] * trend + Math.min(0, extra);
+    // Government spending keeps its share of the nation's trend output, so a growing economy does not
+    // pile up a surplus and an ageing one does not sink into debt; a war or a blockade that cuts
+    // output still leaves it to be paid.
+    const spend = g.spend0[o] * day.trend[o] + Math.min(0, extra);
     if (spend > 0) {
       rx.begin(LAW.spend, seatHolder(g, o), spend, packLimit(LIMIT.trend, o));
       rx.term(cell(seatHolder(g, o), KIND.money), -1);
     }
-    if (extra > 0) raiseForces(g, s, P, o, extra, rx);
+    // Arms works make munitions at their peacetime pace, as far as they stand and have power; the
+    // peacetime budget already pays for it. A nation whose works lie outside the map makes its share.
+    const works = gd.arms0[o] > 0 ? Math.min(1, armsLive[o] / gd.arms0[o]) : 1;
+    if (gd.armed[o]) {
+      for (let m = 0; m < MUNITIONS; m++) {
+        makeMunition(g, s, o, m, gd.munitionsMade[o * MUNITIONS + m] * works, 0, works < 0.999 ? packLimit(LIMIT.arms, o) : packLimit(LIMIT.trend, o), rx);
+      }
+    }
+    if (extra > 0) raiseForces(g, s, P, o, extra, works, armsLive[o], rx);
     const debt = debtYears(g, s, o);
     if (debt > 0) {
       rx.begin(LAW.interest, seatHolder(g, o), (debt * gdp0(g, o) * (P.interestRate + P.riskPremium * debt)) / 365, packLimit(LIMIT.debt, o));
       rx.term(cell(seatHolder(g, o), KIND.money), -1);
     }
+  }
+}
+
+/** Share of a region's plants burning a good that stand whole, by size. */
+function plantsWhole(g: Geography, s: State, r: number, k: number): number {
+  let whole = 0, now = 0;
+  for (let i = g.siteStart[r]; i < g.siteStart[r + 1]; i++) {
+    const site = g.sites[i];
+    if (site.kind !== 'power' || site.good !== k) continue;
+    whole += site.size;
+    now += site.size * condition(g, s, i);
+  }
+  return whole > 0 ? now / whole : 1;
+}
+
+/**
+ * One munition made at the seat today, paying `usd` a unit beyond the peacetime budget. Guided rounds
+ * draw their chips from the regions where the nation's arms works stand, in proportion to them.
+ */
+function makeMunition(g: Geography, s: State, o: number, m: number, rate: number, usd: number, limit: number, rx: Reactions) {
+  if (!(rate > 0)) return;
+  rx.begin(LAW.arms, seatHolder(g, o), rate, limit);
+  rx.term(cell(seatHolder(g, o), munitionKind(m)), 1);
+  if (usd > 0) rx.term(cell(seatHolder(g, o), KIND.money), -usd);
+  const chips = (MUNITION_DEFS[m].chips.value * g.goods.munitionCost[m]) / g.goods.price0[GOOD.chips];
+  if (chips <= 0) return;
+  let works = 0;
+  for (const r of g.goods.armsAt) if (s.holder[r] === o) works += s.amount[cell(r, KIND.arms)];
+  if (works <= 0) return;
+  for (const r of g.goods.armsAt) {
+    const a = s.holder[r] === o ? s.amount[cell(r, KIND.arms)] : 0;
+    if (a > 0) rx.term(cell(r, KIND.chips), (-chips * a) / works);
   }
 }
 
@@ -97,9 +201,9 @@ export function reservistsLeft(g: Geography, s: State, P: Params, o: number): nu
  * first, which is fast and cheap, then pays for new recruits in the services' current proportions.
  * Both join where each service already stands at home. Recruits are capped per day: soldiers take
  * months to train and ships and aircraft years to build, whatever the budget. What is left buys
- * heavy equipment.
+ * munitions beyond the peacetime pace, then heavy equipment.
  */
-function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number, rx: Reactions) {
+function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number, works: number, armsLive: number, rx: Reactions) {
   const cost = [P.troopCostUsd, P.shipCostUsd, P.planeCostUsd];
   const total = [0, 0, 0];
   for (let r = 0; r < g.regions.length; r++) {
@@ -128,28 +232,45 @@ function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number
   rx.begin(LAW.build, seatHolder(g, o), rate, rate < extra ? packLimit(LIMIT.training, o) : packLimit(LIMIT.budget, o));
   rx.term(cell(seatHolder(g, o), KIND.money), -1);
   join(g, s, o, total.map((x) => x / personnel / perPerson), total, rate, P.recruitReadiness, rx);
-  makeKit(g, s, o, extra - rate, rx);
+  const left = surgeMunitions(g, s, P, o, extra - rate, works, rx);
+  makeKit(g, s, o, left, armsLive, rx);
 }
 
 /**
- * War money left after raising forces buys heavy equipment from the arms works in the nation's hands,
- * up to what they can make in a day, each drawing the energy its output needs. The works make the
- * kind the army is furthest short of against its doctrine (KIT perThousand), and the new kit joins
- * the forces at home where troops stand. A works with no energy in store makes nothing that day.
- * At the peacetime budget nothing is made: upkeep and replacement are already in that budget.
+ * War money buys munitions beyond the peacetime pace, up to what the arms works can surge to,
+ * shared across the kinds in proportion to what each extra would cost. Returns the money left.
  */
-function makeKit(g: Geography, s: State, o: number, money: number, rx: Reactions) {
-  if (money <= 0) return;
-  let troops = 0, homeTroops = 0, works = 0;
+function surgeMunitions(g: Geography, s: State, P: Params, o: number, money: number, works: number, rx: Reactions): number {
+  const gd = g.goods;
+  if (money <= 0 || !gd.armed[o]) return money;
+  let full = 0;
+  for (let m = 0; m < MUNITIONS; m++) full += (P.munitionSurge - 1) * gd.munitionsMade[o * MUNITIONS + m] * works * gd.munitionCost[m];
+  if (full <= 0) return money;
+  const share = Math.min(1, money / full);
+  for (let m = 0; m < MUNITIONS; m++) {
+    const rate = (P.munitionSurge - 1) * gd.munitionsMade[o * MUNITIONS + m] * works * share;
+    makeMunition(g, s, o, m, rate, gd.munitionCost[m], share < 1 ? packLimit(LIMIT.budget, o) : packLimit(LIMIT.arms, o), rx);
+  }
+  return money - full * share;
+}
+
+/**
+ * War money left buys heavy equipment from the arms works in the nation's hands, up to what they can
+ * make in a day with the power they have. The works make the kind the army is furthest short of
+ * against its doctrine (KIT perThousand), and the new kit joins the forces at home where troops
+ * stand. At the peacetime budget nothing is made: upkeep and replacement are already in that budget.
+ */
+function makeKit(g: Geography, s: State, o: number, money: number, works: number, rx: Reactions) {
+  if (money <= 0 || works <= 0) return;
+  let troops = 0, homeTroops = 0;
   const kit = [0, 0, 0];
   for (let r = 0; r < g.regions.length; r++) {
     const t = s.amount[forceCell(g, r, o, FORCE.troops)];
     troops += t;
     if (s.holder[r] === o && g.homeOwner[r] === o) homeTroops += t;
     for (const e of EQUIP_LIST) kit[e] += s.amount[equipCell(g, r, o, e)];
-    if (s.holder[r] === o && powered(g, s, r, o)) works += s.amount[cell(r, KIND.arms)];
   }
-  if (works <= 0 || homeTroops <= 0) return;
+  if (homeTroops <= 0) return;
   let short: EquipKind = EQUIP_LIST[0], least = Infinity;
   for (const e of EQUIP_LIST) {
     const ratio = kit[e] / (troops * KIT[e].perThousand.value);
@@ -160,16 +281,10 @@ function makeKit(g: Geography, s: State, o: number, money: number, rx: Reactions
   rx.term(cell(seatHolder(g, o), KIND.money), -1);
   for (let r = 0; r < g.regions.length; r++) {
     if (s.holder[r] !== o) continue;
-    const arms = s.amount[cell(r, KIND.arms)];
-    if (arms > 0 && powered(g, s, r, o)) rx.term(cell(r, KIND.energy), (-arms / works) * g.energyPerDollar[o]);
     const t = s.amount[forceCell(g, r, o, FORCE.troops)];
     if (t > 0 && g.homeOwner[r] === o) rx.term(equipCell(g, r, o, short), t / homeTroops / KIT[short].cost.value);
   }
 }
-
-/** An arms works runs today only with a day's energy for its full output in store. */
-const powered = (g: Geography, s: State, r: number, o: number) =>
-  s.amount[cell(r, KIND.arms)] > 0 && s.amount[cell(r, KIND.energy)] >= s.amount[cell(r, KIND.arms)] * g.energyPerDollar[o];
 
 /**
  * Terms adding `perUnit[f]` of each service per unit of the reaction, spread over home regions in
@@ -202,4 +317,13 @@ function join(g: Geography, s: State, o: number, perUnit: number[], total: numbe
     rx.term(cell(r, KIND.working), -from);
     rx.term(cell(r, KIND.mood), -from * moodPer(s, r));
   }
+}
+
+const MINED = [GOOD.crude, GOOD.gas, GOOD.coal];
+
+function make(rx: Reactions, day: GoodsDay, r: number, o: number, law: Law, k: number, amount: number, limit: number) {
+  if (!(amount > 0)) return;
+  rx.begin(law, r, amount, limit);
+  rx.term(cell(r, goodKind(k)), 1);
+  day.made[o * GOODS + k] += amount;
 }

@@ -5,7 +5,10 @@ import { LAW_NAMES, LIMIT, unpackLimit, type Causes } from './reactions';
 import type { DayReport } from './report';
 import { navalDenial, worstZone } from './laws/sea';
 import type { Params } from './rules';
-import { EQUIP_KINDS, EQUIP_NAMES, FORCE_KINDS, FORCE_NAMES, KIND, KINDS, KIND_NAMES, cell, equipBase, forceBase, siteBase, siteCell, type World } from './world';
+import {
+  EQUIP_KINDS, EQUIP_NAMES, FORCE_KINDS, FORCE_NAMES, GOOD, GOODS, KIND, KINDS, KIND_NAMES, cell, equipBase, forceBase, goodKind, siteBase, siteCell, type World,
+} from './world';
+import { GOOD_DEFS } from './goods';
 import { SITE_KINDS, condition, gridShares, regionShare, worstIn } from './sites';
 import type { Intent } from './orders';
 
@@ -35,11 +38,19 @@ export function whyOutput(w: World, P: Params, causes: Causes, report: DayReport
   })();
   // A damaged grid holds output back even where something else binds harder; say so.
   const grid = new Float64Array(g.regions.length), worst = new Int32Array(g.regions.length);
-  gridShares(g, w.state, report.network, grid, worst);
+  gridShares(g, w.state, report.network, report.burnMet, grid, worst);
   const net = report.network[r] >= 0 ? report.network[r] : r;
-  if (grid[net] < 0.995 && worst[net] >= 0 && !(lim.kind === LIMIT.site && lim.index === worst[net])) {
-    const site = g.sites[worst[net]];
-    chain.push({ text: `Its grid has ${Math.round(grid[net] * 100)}% of its generating capacity, which costs ${Math.round(P.powerDependence * (1 - grid[net]) * 100)}% of output: ${site.name} is at ${Math.round(condition(g, w.state, site.id) * 100)}%.`, region: site.region });
+  const gw = unpackLimit(report.gridWhy[r]);
+  if (grid[net] < 0.995 && worst[net] >= 0 && report.gridWhy[r] !== report.outputLimit[r]) {
+    const loss = `Its grid has ${Math.round(grid[net] * 100)}% of its generating capacity, which costs ${Math.round(P.powerDependence * (1 - grid[net]) * 100)}% of output`;
+    if (gw.kind === LIMIT.input) {
+      const fr = Math.floor(gw.index / KINDS), k = (gw.index % KINDS) - KIND.food;
+      chain.push({ text: `${loss}: its ${KIND_NAMES[goodKind(k)]}-fired plants got ${Math.round(report.burnMet[fr * GOODS + k] * 100)}% of the ${KIND_NAMES[goodKind(k)]} they burn.`, region: fr });
+      goodsCause(w, P, report, fr, k, chain);
+    } else {
+      const site = g.sites[worst[net]];
+      chain.push({ text: `${loss}: ${site.name} is at ${Math.round(condition(g, w.state, site.id) * 100)}%.`, region: site.region });
+    }
   }
   return chain;
 }
@@ -77,9 +88,21 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
   const name = (c: number) => describeCell(w, c);
   let next = -1;
   switch (lim.kind) {
-    case LIMIT.input:
+    case LIMIT.input: {
       steps.push({ text: `It was held back because ${name(lim.index)} ran short.` });
-      next = lim.index;
+      const r = Math.floor(lim.index / KINDS), k = (lim.index % KINDS) - KIND.food;
+      next = r < g.regions.length && k >= 0 && k < GOODS ? goodsCause(w, P, report, r, k, steps) : lim.index;
+      break;
+    }
+    case LIMIT.price: {
+      const r = Math.floor(lim.index / GOODS), k = lim.index % GOODS;
+      const rise = report.price[lim.index] / g.goods.price0[k] - 1;
+      steps.push({ text: `${GOOD_DEFS[k].name} costs ${Math.round(rise * 100)}% more in ${g.regions[r].name} than in 2024.`, region: r });
+      next = goodsCause(w, P, report, r, k, steps);
+      break;
+    }
+    case LIMIT.world:
+      steps.push({ text: `The rest of the world cannot ship ${KIND_NAMES[goodKind(lim.index)]} any faster: it has about ${Math.round(P.worldSlack * 100)}% to spare over the region's normal trade (guess).` });
       break;
     case LIMIT.labour:
       steps.push({ text: `Fewer people are left in ${g.regions[lim.index].name} to work.`, region: lim.index });
@@ -170,6 +193,55 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
   return next;
 }
 
+/**
+ * Why a region is short of a good, one step on: imports cut by a lane or by wrecked terminals, a
+ * world market gone dear, or else the good's own recorded cause. Returns the cell to ask next.
+ */
+function goodsCause(w: World, P: Params, report: DayReport, r: number, k: number, steps: WhyStep[]): number {
+  const g = w.geo, s = w.state, gd = g.goods, o = s.holder[r], here = cell(r, goodKind(k));
+  const normal = o >= 0 ? gd.net0[o * GOODS + k] : 0;
+  if (o >= 0 && normal > 0) {
+    const landed = report.imports[o * GOODS + k] / normal;
+    if (landed < 0.9) {
+      steps.push({ text: `${g.owners[o].name} is landing ${Math.round(landed * 100)}% of the ${KIND_NAMES[goodKind(k)]} it normally imports.` });
+      let worst = -1, least = 1;
+      for (const lane of g.lanes) {
+        if (lane.purpose !== 'import' || s.holder[lane.to] !== o || gd.laneShare[lane.id * GOODS + k] <= 0) continue;
+        const through = report.laneOpen[lane.id] * (k === GOOD.gas ? regionShare(g, s, lane.to, 'terminal') : 1);
+        if (through < least) { least = through; worst = lane.id; }
+      }
+      if (worst < 0) return here;
+      const to = g.lanes[worst].to, terminal = worstIn(g, s, to, 'terminal');
+      if (k === GOOD.gas && terminal >= 0 && regionShare(g, s, to, 'terminal') < Math.min(0.99, report.laneOpen[worst])) {
+        steps.push({ text: `The LNG terminals at ${g.regions[to].name} are damaged: ${g.sites[terminal].name} is at ${Math.round(condition(g, s, terminal) * 100)}%.`, region: to });
+        return siteCell(g, terminal);
+      }
+      return laneStep(w, P, worst, steps);
+    }
+  }
+  if (report.worldPrice[k] > gd.price0[k] * 1.05) {
+    steps.push({ text: `${GOOD_DEFS[k].name} costs ${Math.round((report.worldPrice[k] / gd.price0[k] - 1) * 100)}% more on the world market: the rest of the world is short of it.` });
+    return -1;
+  }
+  return here;
+}
+
+/** Days of a good left in region r at today's use, and the days its nation normally keeps. */
+export function goodDays(w: World, report: DayReport, r: number, k: number): { days: number; normal: number } {
+  const g = w.geo, o = w.state.holder[r] >= 0 ? w.state.holder[r] : g.homeOwner[r];
+  const need = report.need[r * GOODS + k], stock = w.state.amount[cell(r, goodKind(k))];
+  return { days: need > 0 ? stock / need : Infinity, normal: o >= 0 ? g.goods.stockDays[o * GOODS + k] : 0 };
+}
+
+/** Why a region has the stock of a good it has: days left, its price, and what is cutting it. */
+export function whyGood(w: World, P: Params, causes: Causes, report: DayReport, intents: readonly Intent[], r: number, k: number): WhyStep[] {
+  const g = w.geo, { days, normal } = goodDays(w, report, r, k), ratio = report.price[r * GOODS + k] / g.goods.price0[k];
+  const price = Math.abs(ratio - 1) < 0.05 ? 'its price is near 2024\'s' : `it costs ${Math.round(Math.abs(ratio - 1) * 100)}% ${ratio > 1 ? 'more' : 'less'} than in 2024`;
+  const steps: WhyStep[] = [{ text: `${GOOD_DEFS[k].name} in ${g.regions[r].name} lasts ${Math.round(days)} days at today's use, against the ${Math.round(normal)} its nation normally keeps (sourced); ${price}.`, region: r }];
+  const next = goodsCause(w, P, report, r, k, steps);
+  return next < 0 ? steps : follow(w, P, causes, report, intents, steps, next);
+}
+
 function laneStep(w: World, P: Params, laneId: number, steps: WhyStep[]): number {
   const g = w.geo, s = w.state, O = g.owners.length;
   const lane = g.lanes[laneId];
@@ -224,9 +296,11 @@ export function describeCell(w: World, c: number): string {
     return `${g.owners[o].name}'s ${FORCE_NAMES[f]} in ${g.regions[r].name}`;
   }
   const holder = Math.floor(c / KINDS), kind = c % KINDS;
-  const where = holder < g.regions.length ? g.regions[holder].name : `${g.owners[holder - g.regions.length].name}'s treasury`;
   const label = kind === KIND.mood ? 'public mood' : KIND_NAMES[kind];
-  return `${label} in ${where}`;
+  if (holder < g.regions.length) return `${label} in ${g.regions[holder].name}`;
+  const o = holder - g.regions.length;
+  if (o === g.goods.world) return `${label} on the world market`;
+  return kind === KIND.money ? `${g.owners[o].name}'s treasury` : `${g.owners[o].name}'s ${label}`;
 }
 
 const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);

@@ -46,7 +46,7 @@ function sourceOf(g: Geography, s: State, r: number, o: number): number {
     // Over land from the friendly region behind the front; from the sea, only into a port.
     const reach = g.regions[r].kind === 'sea' ? link.kind === 'coast' && effectivePorts(g, s, x) > 0 : link.kind === 'land';
     if (!reach || !ours(x)) continue;
-    const fuel = s.amount[cell(x, KIND.energy)];
+    const fuel = s.amount[cell(x, KIND.fuel)];
     if (fuel > most) { most = fuel; best = x; }
   }
   return best;
@@ -85,7 +85,7 @@ export function supplyLaws(g: Geography, sup: ArmySupply, rx: Reactions) {
     if (src < 0) continue;
     sup.reaction[i] = rx.begin(LAW.supply, src, 1, packLimit(LIMIT.army, i % O));
     rx.term(cell(src, KIND.food), -sup.food[i]);
-    rx.term(cell(src, KIND.energy), -sup.fuel[i]);
+    rx.term(cell(src, KIND.fuel), -sup.fuel[i]);
   }
 }
 

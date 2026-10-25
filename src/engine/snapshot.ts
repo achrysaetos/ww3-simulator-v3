@@ -8,13 +8,17 @@ import {
   EQUIP,
   FORCE,
   type Label,
+  GOODS,
   KIND,
+  MUNITIONS,
   SETTING,
   SETTINGS,
   STANCE,
   cell,
   cellCount,
   equipCell,
+  goodKind,
+  munitionKind,
   forceCell,
   seatHolder,
   siteCell,
@@ -29,6 +33,7 @@ import {
   type World,
 } from './world';
 import { siteOf } from './sites';
+import { GOOD_DEFS, buildGoods, type RawGoods } from './goods';
 
 interface RawRegion {
   id: number; name: string; province: string; owner: string; kind: 'land' | 'sea' | 'outside';
@@ -47,6 +52,8 @@ export interface RawWorld {
   forces: RawForce[];
   ties: RawTie[];
   trade: RawTrade[];
+  /** data-build/out/goods.json, which the boundary that reads the files attaches here. */
+  goods: RawGoods;
 }
 
 /** The share of nation a's goods exports that nation b buys. */
@@ -98,7 +105,8 @@ export type RawSite =
   | (SiteBase & { readonly kind: 'power'; readonly mw: number; readonly fuel: string })
   | (SiteBase & { readonly kind: 'refinery'; readonly bpd?: number })
   | (SiteBase & { readonly kind: 'airport'; readonly class: 'large' | 'medium' | 'small' | 'base'; readonly military: boolean; readonly runwayM?: number; readonly iata?: string })
-  | (SiteBase & { readonly kind: 'naval_base'; readonly weight?: number });
+  | (SiteBase & { readonly kind: 'naval_base'; readonly weight?: number })
+  | (SiteBase & { readonly kind: 'lng_terminal'; readonly tonnes: number });
 
 export type RawSiteKind = RawSite['kind'];
 
@@ -115,6 +123,22 @@ export interface RawSites {
   readonly rails: readonly RailLine[];
 }
 
+/**
+ * Every real place the engine and the map know: sites.json's, then goods.json's LNG terminals, which
+ * sites.json does not list. A terminal's index is its position in this list, as for any site.
+ */
+export function allSites(raw: RawSites, goods: RawGoods): RawSites {
+  const terminals: RawSite[] = goods.places.filter((p) => p.role === 'lngTerminal').map((p) => ({
+    kind: 'lng_terminal', name: p.name, lon: p.lon, lat: p.lat, owner: p.owner, region: p.region, src: 'goods',
+    tonnes: p.share.value * (goods.seaEnergy[p.owner]?.lngImports.value ?? 0),
+  }));
+  const source: SiteSource = {
+    name: 'goods.json LNG terminals (Wikipedia, List of LNG terminals)', url: 'https://en.wikipedia.org/wiki/List_of_LNG_terminals',
+    license: 'CC BY-SA 4.0', vintage: '2024', label: 'guess', size: 'tonnes of LNG received a year: the terminal\'s share of national receipts (storage share for Japan, guessed elsewhere)',
+  };
+  return { ...raw, sources: { ...raw.sources, goods: source }, sites: [...raw.sites, ...terminals] };
+}
+
 /** Where imports from the rest of the world enter the box: the approach to the Strait of Malacca. */
 const WORLD_GATEWAY = { lon: 104.75, lat: 4.75 };
 /** guess: share of output that keeps running with export lanes cut, when exports are not known. */
@@ -124,9 +148,6 @@ const START_READINESS = 0.8;
 export const START_TREASURY_DAYS = 30;
 /** guess: coastal shipping links each port to this many nearest ports of the same nation. */
 const COASTAL_NEIGHBOURS = 2;
-
-/** guess: share of a nation's energy used by households and private transport (IEA balances put it near 25-35%). */
-const HOUSEHOLD_ENERGY_SHARE = 0.3;
 
 /** guess: age shares for a nation with no sourced figures, near the East Asian average. */
 const DEFAULT_YOUNG_SHARE = 0.17;
@@ -147,6 +168,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
   if (!Array.isArray(raw.regions) || !Array.isArray(raw.links) || !Array.isArray(raw.owners)) {
     throw new Error('world.json: regions, links and owners must be arrays');
   }
+  if (!raw.goods || typeof raw.goods.nations !== 'object' || !Array.isArray(raw.goods.places)) throw new Error('goods.json: nations and places are required');
   raw.regions.forEach((r, i) => {
     if (r.id !== i) problems.push(`regions[${i}].id is ${r.id}`);
   });
@@ -179,18 +201,13 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
 
   const fact = (o: number, key: string, fallback: number) => owners[o].facts[key]?.value ?? fallback;
   const perOwner = () => new Float64Array(O);
-  const energyPerDollar = perOwner(), energyPerPerson = perOwner(), revenueShare = perOwner(), spend0 = perOwner(), outputTrend = perOwner();
+  const revenueShare = perOwner(), spend0 = perOwner(), outputTrend = perOwner();
   const birthRate = perOwner(), deathRate = new Float64Array(O * COHORTS.length);
-  const exportShare = perOwner(), quality = perOwner(), foodTargetDays = perOwner();
+  const exportShare = perOwner(), quality = perOwner(), foodHome = perOwner();
   const satellites = new Uint8Array(raw.owners.length), electionTerm = perOwner(), capital = new Int32Array(O).fill(-1);
-  const energyTargetDays = perOwner(), homeFood = perOwner(), homeEnergy = perOwner();
   for (const o of owners) {
     const i = o.id;
     const gdp = fact(i, 'gdpUsd', 0);
-    const pop = fact(i, 'population', 0);
-    const energyUse = fact(i, 'energyUseTWh', 0);
-    energyPerDollar[i] = gdp > 0 ? ((1 - HOUSEHOLD_ENERGY_SHARE) * energyUse) / gdp : 0;
-    energyPerPerson[i] = pop > 0 ? (HOUSEHOLD_ENERGY_SHARE * energyUse) / pop / 365 : 0;
     revenueShare[i] = fact(i, 'revenuePctGdp', DEFAULT_REVENUE_SHARE * 100) / 100;
     spend0[i] = (revenueShare[i] * gdp) / 365;
     birthRate[i] = fact(i, 'birthsPer1000', 0) / 1000 / 365;
@@ -208,28 +225,14 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     satellites[i] = fact(i, 'imagingSatellites', 0) > 0 ? 1 : 0;
     electionTerm[i] = fact(i, 'electionTermYears', 0) * 365.25;
     if (o.facts.capitalRegion) capital[i] = o.facts.capitalRegion.value;
-    foodTargetDays[i] = fact(i, 'foodStockDays', 30);
-    energyTargetDays[i] = fact(i, 'energyStockDays', 30);
-    homeFood[i] = pop * fact(i, 'foodSelfSufficiency', 1);
-    homeEnergy[i] = fact(i, 'energyDomesticTWh', energyUse) / 365;
-  }
-
-  // Food is grown where there is land and labour; energy is produced near where people live.
-  // Both are guesses at the spread inside each nation; national totals are sourced.
-  const farm = new Float64Array(R), mine = new Float64Array(R);
-  for (const o of owners) {
-    if (o.depth !== 'deep') continue;
-    const mine_ = raw.regions.filter((r) => r.owner === o.iso && r.kind === 'land');
-    const farmW = mine_.map((r) => Math.sqrt(r.areaKm2 * Math.max(r.people, 0)));
-    const fw = farmW.reduce((s, x) => s + x, 0), pw = mine_.reduce((s, r) => s + r.people, 0);
-    mine_.forEach((r, k) => {
-      farm[r.id] = fw > 0 ? (homeFood[o.id] * farmW[k]) / fw : 0;
-      mine[r.id] = pw > 0 ? (homeEnergy[o.id] * r.people) / pw : 0;
-    });
+    // Calories grown at home: the food that is not imported. Stocks and prices come from goods.json.
+    foodHome[i] = fact(i, 'foodSelfSufficiency', 1);
   }
 
   const adjacency = buildAdjacency(R, links);
-  const lanes = buildLanes(raw, regions, links, ownerIndex);
+  // Gas lands at LNG terminals and crude at refineries, so their regions get import lanes too.
+  const entries = raw.goods.places.filter((p) => p.role === 'lngTerminal' || p.role === 'refinery');
+  const lanes = buildLanes(raw, regions, links, ownerIndex, entries);
 
   const homeOwner = new Int32Array(R).fill(-1);
   for (const r of raw.regions) if (r.kind !== 'sea') homeOwner[r.id] = ownerIndex.get(r.owner) ?? -1;
@@ -247,12 +250,12 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     if (i !== undefined && j !== undefined) tradeShare[i * O + j] = t.share;
   }
 
-  const { sites, siteStart } = buildSites(rawSites, regions);
+  const { sites, siteStart } = buildSites(allSites(rawSites, raw.goods), regions);
+  const goods = buildGoods({ goods: raw.goods, owners, regions: raw.regions, sites, lanes, homeOwner, foodHome });
 
   const geo: Geography = {
     date: raw.date, regions, links, lanes, sites, siteStart, owners, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
-    farm, mine, energyPerDollar, energyPerPerson, revenueShare, spend0, outputTrend, birthRate, deathRate, exportShare, quality, satellites, electionTerm, capital,
-    foodTargetDays, energyTargetDays, homeFood, homeEnergy,
+    goods: goods.geo, revenueShare, spend0, outputTrend, birthRate, deathRate, exportShare, quality, satellites, electionTerm, capital,
   };
 
   const state: State = {
@@ -267,6 +270,8 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     setting: new Float64Array(O * SETTINGS),
     nextElection: Int32Array.from(owners, (o) => (o.facts.nextElectionDay && electionTerm[o.id] > 0 ? Math.round(o.facts.nextElectionDay.value) : -1)),
     unrest: new Int32Array(O),
+    ammo: new Float64Array(O * MUNITIONS).fill(1),
+    worldTrade: Float64Array.from({ length: GOODS }, (_, k) => owners.reduce((a, o) => a + (o.depth === 'deep' ? goods.geo.net0[o.id * GOODS + k] : 0), 0)),
   };
   const a = state.amount;
   for (const r of raw.regions) {
@@ -277,12 +282,18 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     a[cell(r.id, KIND.mood)] = regions[r.id].people0 * 0.6; // guess: a settled, middling public mood everywhere
     a[cell(r.id, KIND.arms)] = r.arms ?? 0;
     a[cell(r.id, KIND.capacity)] = r.gdpUsd / 365;
-    a[cell(r.id, KIND.food)] = r.people * foodTargetDays[o];
-    a[cell(r.id, KIND.energy)] = ((r.gdpUsd / 365) * energyPerDollar[o] + r.people * energyPerPerson[o]) * energyTargetDays[o];
+    // Each region starts with its nation's days of stock for what it uses.
+    const G = GOODS, gd = goods.geo;
+    for (let k = 0; k < G; k++) {
+      const use = k === 0 ? r.people : gd.perDollar[o * G + k] * (r.gdpUsd / 365) + gd.perPerson[o * G + k] * r.people + gd.burn[r.id * G + k] + (k === 1 ? gd.refine[r.id] : 0);
+      a[cell(r.id, goodKind(k))] = use * gd.stockDays[o * G + k];
+    }
   }
+  if (goods.geo.world >= 0) for (let k = 0; k < GOODS; k++) a[cell(seatHolder(geo, goods.geo.world), goodKind(k))] = goods.geo.worldStock[k];
   for (const o of owners) {
     a[cell(seatHolder(geo, o.id), KIND.money)] = spend0[o.id] * START_TREASURY_DAYS;
     a[cell(seatHolder(geo, o.id), KIND.reservists)] = fact(o.id, 'reservists', 0);
+    for (let m = 0; m < MUNITIONS; m++) a[cell(seatHolder(geo, o.id), munitionKind(m))] = goods.munitionStock[o.id * MUNITIONS + m];
     state.setting[o.id * SETTINGS + SETTING.taxRate] = revenueShare[o.id];
     state.setting[o.id * SETTINGS + SETTING.militaryBudget] = fact(o.id, 'militaryUsd', 0) / 365;
   }
@@ -309,7 +320,8 @@ function buildSites(raw: RawSites, regions: readonly Region[]): { sites: Site[];
   const kept = raw.sites.flatMap((s, index) => {
     const what = siteOf(s);
     if (!what || regions[s.region]?.kind !== 'land' || !(what.size > 0)) return [];
-    return [{ ...what, name: s.name, region: s.region, lon: s.lon, lat: s.lat, index }];
+    const good = s.kind === 'power' ? GOOD_DEFS.findIndex((d) => d.plantFuels.includes(s.fuel)) : -1;
+    return [{ ...what, name: s.name, region: s.region, lon: s.lon, lat: s.lat, index, good }];
   }).sort((x, y) => x.region - y.region || x.index - y.index);
   const sites: Site[] = kept.map((s, id) => ({ id, ...s }));
   const siteStart = new Int32Array(regions.length + 1);
@@ -387,7 +399,7 @@ function seaRouter(regions: readonly Region[], links: readonly Link[]) {
   };
 }
 
-function buildLanes(raw: RawWorld, regions: readonly Region[], links: readonly Link[], ownerIndex: Map<string, number>): Lane[] {
+function buildLanes(raw: RawWorld, regions: readonly Region[], links: readonly Link[], ownerIndex: Map<string, number>, entries: readonly { owner: string; region: number }[]): Lane[] {
   const R = regions.length;
   const seaOf = (r: number) => regions[r].kind === 'sea';
   const coastZones: number[][] = Array.from({ length: R }, () => []);
@@ -409,7 +421,8 @@ function buildLanes(raw: RawWorld, regions: readonly Region[], links: readonly L
 
   const ports = (iso: string) => {
     const own = raw.regions.filter((r) => r.owner === iso && r.kind === 'land' && coastZones[r.id].length > 0);
-    const withPort = own.filter((r) => r.ports > 0);
+    const landing = new Set(entries.filter((e) => e.owner === iso).map((e) => e.region));
+    const withPort = own.filter((r) => r.ports > 0 || landing.has(r.id));
     return (withPort.length ? withPort : own).map((r) => r.id);
   };
   const seaPaths = seaRouter(regions, links);
