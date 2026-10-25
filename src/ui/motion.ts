@@ -38,8 +38,9 @@ export interface Convoy {
   readonly trail: readonly Pt[];
 }
 
-/** How many path units of trail a convoy draws behind it. */
+/** How much trail a convoy draws behind it: at most this share of a hop, and at most this many screen pixels. */
 const TRAIL = 0.6;
+const TRAIL_PX = 40;
 
 /**
  * Moving groups between days. Each day the engine sets where a group is; the map eases it there from
@@ -50,7 +51,7 @@ export class Trips {
 
   constructor(private readonly g: Geography, private readonly point: (r: number, arm: BadgeArm) => Pt) {}
 
-  update(sim: Sim, seen: Uint8Array, phase: number): Convoy[] {
+  update(sim: Sim, seen: Uint8Array, phase: number, px: number): Convoy[] {
     const g = this.g, s = sim.world.state, p = sim.player, day = s.day;
     const out: Convoy[] = [], live = new Set<number>();
     for (const it of sim.intents) {
@@ -75,7 +76,8 @@ export class Trips {
         return [ax + (bx - ax) * f, ay + (by - ay) * f];
       };
       const trail: Pt[] = [];
-      const back = Math.max(0, m.drawn - TRAIL);
+      const i = Math.min(it.path.length - 2, Math.floor(m.drawn)), [ax, ay] = this.point(it.path[i], arm), [bx, by] = this.point(it.path[i + 1], arm);
+      const back = Math.max(0, m.drawn - Math.min(TRAIL, (TRAIL_PX * px) / (Math.hypot(bx - ax, by - ay) || 1)));
       for (let u = back; u < m.drawn; u = Math.floor(u) + 1) trail.push(at(u));
       const [x, y] = at(m.drawn);
       trail.push([x, y]);

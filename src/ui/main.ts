@@ -15,12 +15,13 @@ import type { Act, Arm, Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { ARMS, ARM_FORCE, anchorsFor, drawBadges, groupForces, type Anchors, type BadgeArm, type Group } from './badges';
 import { buildDots, drawDots, type Dots } from './dots';
-import { COAST, OWNER_INK, SEA, buildRail, buildShipping, drawIntents, drawLabels, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
+import { COAST, OWNER_INK, SEA, pointAt, buildRail, buildShipping, drawIntents, drawLabels, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
 import { baseMilitary, dateOf, lanesAt, panelHtml, placeHtml, unitHtml, type UnitPick } from './panel';
 import { buildPlaces, placesShown, type Place } from './places';
 import { loadPopGrid, loadSites, type PopGrid, type RawSites } from './sites';
 import { Flashes, Trips, motionRate, type Convoy } from './motion';
 import { Fronts } from './fronts';
+import { Flows } from './flows';
 
 /** Kilometres per world unit: the projection keeps a degree of latitude as one unit. */
 const KM_PER_UNIT = 111;
@@ -52,6 +53,7 @@ class Game {
   private readonly trips: Trips;
   private readonly flashes = new Flashes();
   private readonly fronts: Fronts;
+  private readonly flows: Flows;
   private frontsDrawn = { fronts: 0, contested: 0 };
   /** Groups on the move as last drawn. */
   private convoys: Convoy[] = [];
@@ -68,6 +70,7 @@ class Game {
   private readonly rail: Rail;
   private readonly shipping: Shipping;
   private shipsDrawn: Uint16Array = new Uint16Array(0);
+  private shipsWaiting = 0;
   /** Milliseconds of work in each recent frame, for measuring. */
   private work: number[] = [];
   private k = 1;
@@ -117,6 +120,7 @@ class Game {
     });
     this.rail = buildRail(sites.rails);
     this.fronts = new Fronts(this.shapes);
+    this.flows = new Flows(g, this.shipping);
     // A group sets off from, and arrives at, the point its badge sits on there.
     this.trips = new Trips(g, (r, arm) => this.anchors[arm]?.[r] ?? this.shapes.centre[r]);
     this.dots = buildDots(sim.world, this.shapes, geometry, pop);
@@ -509,6 +513,7 @@ class Game {
     }
     if (this.dirty) this.renderBase();
     this.fronts.update(this.sim, this.sim.report(), this.seen, dt);
+    this.flows.update(this.sim, this.sim.report(), this.seen, this.shapes.centre);
     this.renderOverlay();
     if (this.work.push(performance.now() - t0) > 2000) this.work.shift();
     requestAnimationFrame(this.frame);
@@ -680,14 +685,15 @@ class Game {
     const lit = new Set(pl && ['port', 'navalbase'].includes(pl.kind) ? lanesAt(g, pl.site) : []);
     const [x0, y0, x1, y1] = this.viewBox();
     this.shown = placesShown(this.places, { k: this.k, tx: this.tx, ty: this.ty, w: innerWidth, h: innerHeight });
-    this.convoys = this.trips.update(this.sim, this.seen, this.carry);
+    this.convoys = this.trips.update(this.sim, this.seen, this.carry, 1 / this.k);
     this.groups = groupForces(w, this.sim.player, this.seen, this.shapes.centre, { k: this.k, tx: this.tx, ty: this.ty }, this.anchors, this.convoys);
     const u = this.pickUnit;
     const selGroup = u ? this.groups.find((gr) => gr.owner === u.owner && gr.arm === u.arm && gr.regions.some((r) => u.regions.includes(r))) : null;
     this.drawReach(ctx, px, selGroup);
     this.frontsDrawn = this.fronts.draw(ctx, this.k, this.t);
-    this.shipsDrawn = drawShipping(ctx, this.shipping, rep.laneOpen, this.t, px, { x0, y0, x1, y1 }, lit);
-    drawWar(ctx, this.sim, rep, this.seen, this.shipping, px);
+    this.flows.draw(ctx, this.t, this.k, { x0, y0, x1, y1 });
+    ({ sailing: this.shipsDrawn, waiting: this.shipsWaiting } = drawShipping(ctx, this.shipping, rep.laneOpen, this.flows.block, this.t, px, { x0, y0, x1, y1 }, lit));
+    drawWar(ctx, this.sim, rep, this.seen, this.shipping, this.flows.block, px);
     drawIntents(ctx, this.sim, this.seen, this.shapes.centre, px, this.t, new Map(this.convoys.map((c) => [c.id, [c.x, c.y] as const])));
     drawPlaces(ctx, this.shown, px, (id) => condition(g, w.state, id), pl);
     this.flashesDrawn = this.flashes.draw(ctx, this.t, px);
@@ -817,7 +823,7 @@ class Game {
         name: p.site.name, kind: p.kind, region: g.regions[p.site.region].name, x: p.x * this.k + this.tx, y: p.y * this.k + this.ty,
         siteId: p.siteId, condition: p.siteId >= 0 ? condition(g, this.sim.world.state, p.siteId) : null,
       })),
-      /** Merchant ships drawn on screen in the last frame: all of them, and by the nation holding each lane's end. */
+      /** Merchant ships sailing on screen in the last frame, all and by the nation holding each lane's end, and how many wait at blockades. */
       ships: () => {
         const byNation: Record<string, number> = {};
         let total = 0;
@@ -826,7 +832,7 @@ class Game {
           byNation[iso] = (byNation[iso] ?? 0) + n;
           total += n;
         });
-        return { total, byNation };
+        return { total, byNation, waiting: this.shipsWaiting };
       },
       /** Milliseconds of work per recent frame; `reset` starts a fresh count. */
       frames: (reset = false) => (reset ? void (this.work = []) : [...this.work]),
@@ -842,6 +848,26 @@ class Game {
       advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.seen = sight(this.sim.world, this.sim.player); this.dirty = true; this.renderPanel(); },
       order: (verb: 'move' | 'take' | 'give', from: string, to: string, arm?: Arm) => this.send(verb, [byName(from)], byName(to), arm),
       badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1 })),
+      /**
+       * Flow particles drawn in the last frame: cargo on the sea lanes by the nation holding each lane's
+       * port, supply on the roads to the fronts, and how many lanes a hostile fleet is stopping.
+       */
+      flows: () => {
+        const byNation: Record<string, number> = {};
+        let cargo = 0;
+        this.flows.drawnCargo.forEach((n, id) => {
+          const h = this.sim.world.state.holder[g.lanes[id].to], iso = h >= 0 ? g.owners[h].iso : 'none';
+          byNation[iso] = (byNation[iso] ?? 0) + n;
+          cargo += n;
+        });
+        const stops = [...this.flows.block].flatMap((d, id) => {
+          const L = this.shipping.lanes[id];
+          if (!L || d === Infinity) return [];
+          const [x, y] = pointAt(L, d);
+          return [{ lane: id, x: x * this.k + this.tx, y: y * this.k + this.ty }];
+        });
+        return { cargo, byNation, supply: this.flows.drawnSupply, stops };
+      },
       /** Front segments and contested districts drawn in the last frame. */
       fronts: () => ({ ...this.frontsDrawn }),
       /** Strike flashes drawn in the last frame. */
