@@ -82,7 +82,7 @@ Cal's direction: build the core foundation without overindexing on details, then
 
 **Core, keep and deepen:** the connected engine with why-chains; the real map, people, output and trade; drag to act; forces made of people with automatic battles weighing troops, kit and ground; supply; goods and prices; fog; beliefs as shares of people; building and investment; AI war aims, entry and peace; a calm map; saving.
 
-**Simplified on 25 Oct because it was overindexed:** per-user rationing tables became one shortage curve per good; a separate leading-edge chip stock folded into chips (high prices now cost buyers output); three munitions became one stock and the player's reserve slider went; satellite schedules and treaty sharing rules became simple sight (own land, force reach, allies); about 2,400 strikeable sites became 385 named ones, with the rest folded into district capacity; forecast-matching checks are being cut to one sanity gate.
+**Simplified on 25 Oct because it was overindexed:** per-user rationing tables became one shortage curve per good; a separate leading-edge chip stock folded into chips (high prices now cost buyers output); three munitions became one stock and the player's reserve slider went; satellite schedules and treaty sharing rules became simple sight (own land, force reach, allies); about 2,400 strikeable sites became 385 named ones, with the rest folded into district capacity; forecast-matching checks were cut to one sanity gate (`npm run check`).
 
 **Deferred as detail:** calibration against more events beyond a few sanity checks, wounded soldiers as a separate account, roads and railways the player builds, deception, organisations below the nation, street-level zoom, the rest of the world beyond a thin layer.
 

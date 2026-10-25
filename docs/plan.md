@@ -19,7 +19,7 @@ Do these steps for each phase. Do not skip steps; the checks have caught real bu
 3. **Build in small units.** Each unit ends with `npx tsc --noEmit` and `npx vitest run` passing, and a commit.
 4. **Add behaviour tests** that would fail if the feature broke (see each phase's "Prove it"). Test what the player sees, not internals.
 5. **Add or update a verify recipe** in `.claude/skills/verify/recipes/` that drives the feature through the real map with the real mouse, and a feature file in `.claude/skills/verify/features/`.
-6. **Run every check** listed in `AGENTS.md`, and every recipe with its `play=` query. Rerun a timing failure alone before believing it.
+6. **Run `npm run check`**, and every recipe with its `play=` query. Rerun a timing failure alone before believing it.
 7. **Look at it.** Take screenshots with the recipe and look at them yourself. Is the screen calm? Would a stranger understand it? If not, fix it before showing anyone.
 8. **Log decisions** in `docs/decisions.tsv`, one row per real choice (6 tab-separated columns).
 9. **Update docs.** `docs/core.md` for engine changes, `docs/design.md` "Where it stands" for the player-visible change.
@@ -39,9 +39,9 @@ Do these steps for each phase. Do not skip steps; the checks have caught real bu
 - **No option menus.** Levers are drags, chips the player presses, or a slider in a panel. Never a list of "suggested actions".
 - **No tuning to pass a check.** If a sanity check fails, find the cause through the why-chain. Checks catch absurd results; they are not targets.
 
-## 3. Phase 0: finish the simplification (if not already merged)
+## 3. Phase 0: done on 25 October
 
-On 25 October the overindexed internals were simplified (one shortage curve per good, one munitions stock, simple sight, 385 named sites). The last step was cutting the checks to one "nothing absurd" gate with a single command. Check `git log` for "sanity gate" or similar. If it is missing, do it: about 20 player-visible checks with wide bands (within about 3x), drop forecast-matching bands, one `npm run check` that runs everything headless.
+The overindexed internals were simplified (one shortage curve per good, one munitions stock, simple sight, 385 named sites) and the checks were cut to one gate: `npm run check` runs types, unit tests, the untouched year, personas, fuzz and `tools/sanity.ts` (19 player-visible checks with wide bands). Keep it that way: add a sanity check only for a player-visible outcome, with a wide band. Missing features once listed as NOT BUILT are one line at the end of `docs/core.md`.
 
 ## 4. Phase 1: formations are real things (foundation)
 

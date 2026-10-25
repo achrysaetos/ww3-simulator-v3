@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Read this first, then `docs/design.md` (what the game is and where it is going) and `docs/core.md` (how the engine works). Those three files carry the project's judgement. Everything else can be read from the code.
+Read this first, then `docs/design.md` (what the game is and where it is going), `docs/core.md` (how the engine works) and `docs/plan.md` (what to build next, phase by phase). Those files carry the project's judgement. Everything else can be read from the code.
 
 ## What this is
 
@@ -44,7 +44,7 @@ The owner is Cal. Cal sets the vision and makes product calls. Agents own the en
 | `src/engine/` | The simulation. `world.ts` (state layout, KIND slots), `rules.ts` (topics as reaction rows), `step.ts` (daily step), `laws/` (convert, flow, contest, change, people, politics, supply, sea, build), `habits.ts` (how nations decide), `orders.ts` (the one order type), `knowledge.ts` (what each nation sees), `beliefs.ts`, `goods.ts`, `sites.ts`, `statecraft.ts`, `why.ts` (why-chains), `save.ts`, `snapshot.ts` (data to world) |
 | `src/ui/` | The canvas map and panel. `main.ts` boots and exposes `window.game` for the verify recipes |
 | `data-build/` | Scripts that fetch and build the snapshot (`out/world.json`, `sites.json`, `goods.json`, `popgrid`, `geometry`). Rerunnable |
-| `tools/` | Headless checks: `year.ts`, `personas.ts`, `fuzz.ts`, `accept.ts`, `scenario.ts`; `artifact.mjs` bundles the page |
+| `tools/` | Headless checks: `year.ts`, `personas.ts`, `fuzz.ts`, `sanity.ts`, `scenario.ts`, `check.ts` (runs them all); `artifact.mjs` bundles the page |
 | `tests/` | Vitest unit and behaviour tests |
 | `docs/` | `design.md`, `core.md`, `decisions.tsv`, past arena designs and reviews |
 | `.claude/skills/verify/` | Drives the real map in headless Chromium: launch, doctor, recipes, feature map |
@@ -52,12 +52,7 @@ The owner is Cal. Cal sets the vision and makes product calls. Agents own the en
 ## Checks before you push
 
 ```bash
-npx tsc --noEmit
-npx vitest run
-npx tsx tools/year.ts          # a believable untouched year, plus a speed budget
-npx tsx tools/personas.ts      # scripted strategies stay within plausible bands
-npx tsx tools/fuzz.ts 20 120   # random orders never break invariants
-npx tsx tools/accept.ts        # player-visible outcomes stay sane
+npm run check   # tsc, vitest, year (believable untouched year + CPU budget), personas, fuzz 20 120, sanity (19 player-visible checks)
 ```
 
 Then drive every recipe in `.claude/skills/verify/recipes/` with the `play=` query named in its header (default `play=CHN`); see `.claude/skills/verify/SKILL.md`. Timing checks flake when the machine is loaded; rerun alone before calling it a failure.
