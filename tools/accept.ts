@@ -1,0 +1,965 @@
+// The design's eight acceptance criteria, each as scenarios played through the player's orders on
+// the real world data. Every band states a plain claim and the value measured. A criterion the
+// engine cannot express yet says NOT BUILT and what is missing, rather than passing on a proxy.
+//
+//   npx tsx tools/accept.ts [scenario name | criterion number]
+//
+// The harness steps the world itself (the same decide, issue and step calls as sim.advance) so it
+// can read each day's reactions: a ledger of what every law moved. The 'harness-fidelity' band
+// checks that this gives the same world, bit for bit, as sim.advance.
+
+import { readFileSync } from 'node:fs';
+import { createSim, type Sim } from '../src/engine/sim';
+import type { RawWorld } from '../src/engine/snapshot';
+import type { DayReport } from '../src/engine/report';
+import type { Act } from '../src/engine/orders';
+import { issue } from '../src/engine/orders';
+import { decide } from '../src/engine/habits';
+import { createScratch, step, type StepScratch } from '../src/engine/step';
+import { LAW, LAW_NAMES, LIMIT, unpackLimit } from '../src/engine/reactions';
+import { why } from '../src/engine/why';
+import { distanceKm } from '../src/engine/laws/shared';
+import {
+  FORCE, FORCE_KINDS, KIND, KINDS, SETTING, SETTINGS, STANCE, cell, cellCount, cloneState, fingerprint, forceBase, forceCell, gdp0,
+  seatHolder, type Geography, type World,
+} from '../src/engine/world';
+
+const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
+const LAWS = LAW_NAMES.length;
+
+// ---------------------------------------------------------------------------------------------
+// Reading the world. Every check reads state through these, so when people get age groups, forces
+// get equipment and land gets ruggedness, the switch happens here and nowhere else.
+
+const read = {
+  /** People living in the nation's home land, wherever its borders now run. */
+  civilians(w: World, o: number): number {
+    let p = 0;
+    for (const r of w.geo.regions) if (r.kind === 'land' && w.geo.homeOwner[r.id] === o) p += w.state.amount[cell(r.id, KIND.people)];
+    return p;
+  },
+  /** Everyone in the nation's uniform, all services, anywhere on the map. */
+  forces(w: World, o: number): number {
+    let t = 0;
+    for (const r of w.geo.regions) for (let f = 0; f < FORCE_KINDS; f++) t += w.state.amount[forceCell(w.geo, r.id, o, f as 0 | 1 | 2)];
+    return t;
+  },
+  force(w: World, r: number, o: number, f: number): number {
+    return w.state.amount[forceCell(w.geo, r, o, f as 0 | 1 | 2)];
+  },
+  /**
+   * Workers the economy can use: the working share of civilians less those called up beyond
+   * peacetime strength. With age groups this becomes working-age civilians.
+   */
+  labour(w: World, workforceShare: number, o: number): number {
+    return read.civilians(w, o) * workforceShare - Math.max(0, read.forces(w, o) - w.geo.personnel0[o]);
+  },
+  /**
+   * The demographic account each cell belongs to: a nation's civilians (people in its home regions)
+   * and its forces. Returns the owner, or -1 for cells outside every account.
+   */
+  personAccount(g: Geography): (c: number) => number {
+    const fb = forceBase(g), O = g.owners.length, R = g.regions.length;
+    return (c) => {
+      if (c >= fb) return Math.floor((c - fb) / FORCE_KINDS) % O;
+      const h = Math.floor(c / KINDS);
+      return h < R && c % KINDS === KIND.people && g.regions[h].kind === 'land' ? g.homeOwner[h] : -1;
+    };
+  },
+  /** An account over force cells: 0 for owner a's forces, 1 for owner b's, -1 otherwise; only in `region` when given. */
+  sides(g: Geography, a: number, b: number, region = -1): (c: number) => number {
+    const fb = forceBase(g), O = g.owners.length;
+    return (c) => {
+      if (c < fb) return -1;
+      const ro = Math.floor((c - fb) / FORCE_KINDS), o = ro % O;
+      if (region >= 0 && Math.floor(ro / O) !== region) return -1;
+      return o === a ? 0 : o === b ? 1 : -1;
+    };
+  },
+  output(w: World, rep: DayReport, o: number): number {
+    let x = 0;
+    for (const r of w.geo.regions) if (w.geo.homeOwner[r.id] === o) x += rep.output[r.id];
+    return x;
+  },
+  /** People-weighted mood of the nation's home regions it still holds. */
+  mood(w: World, o: number): number {
+    let p = 0, m = 0;
+    for (const r of w.geo.regions) {
+      if (r.kind !== 'land' || w.geo.homeOwner[r.id] !== o || w.state.holder[r.id] !== o) continue;
+      p += w.state.amount[cell(r.id, KIND.people)];
+      m += w.state.amount[cell(r.id, KIND.mood)];
+    }
+    return p ? m / p : 0;
+  },
+  money(w: World, o: number): number { return w.state.amount[cell(seatHolder(w.geo, o), KIND.money)]; },
+  capacity(w: World, r: number): number { return w.state.amount[cell(r, KIND.capacity)]; },
+  people(w: World, r: number): number { return w.state.amount[cell(r, KIND.people)]; },
+  /** Equipment of one kind in a formation. Null until forces carry equipment. */
+  equipment(_w: World, _r: number, _o: number, _kind: 'armour' | 'artillery' | 'air defence'): number | null { return null; },
+  /** How rugged a region's ground is. Null until terrain is modelled beyond population density. */
+  ruggedness(_g: Geography, _r: number): number | null { return null; },
+};
+
+// ---------------------------------------------------------------------------------------------
+// A game under way, stepped day by day with a ledger of every law's flows.
+
+interface Audit {
+  days: number;
+  nonFinite: number;
+  negative: number;
+  /** Largest daily change not explained by any reaction (the clamp at zero), as a share of the stock, per kind; index KINDS is forces. */
+  readonly leak: Float64Array;
+  /** Largest daily net of the supply network's flows, as a share of what it moved. */
+  marketNet: number;
+  /** Largest daily net of movement on forces, in persons. */
+  moveNet: number;
+  /** Largest daily net gain of forces through battle, in persons. */
+  battleGain: number;
+}
+
+class Run {
+  readonly sim: Sim;
+  readonly sc: StepScratch;
+  readonly reports: DayReport[] = [];
+  readonly notes: string[] = [];
+  readonly audit: Audit = { days: 0, nonFinite: 0, negative: 0, leak: new Float64Array(KINDS + 1), marketNet: 0, moveNet: 0, battleGain: 0 };
+  private readonly before: Float64Array;
+  private readonly predicted: Float64Array;
+  private nextId = 1_000_000;
+
+  constructor(player: string | null, private readonly habits = true) {
+    this.sim = createSim(raw, { habits: false });
+    this.sim.player = player ? this.o(player) : -1;
+    this.sc = createScratch(this.g, cellCount(this.g));
+    this.before = new Float64Array(cellCount(this.g));
+    this.predicted = new Float64Array(cellCount(this.g));
+  }
+  get w() { return this.sim.world; }
+  get g() { return this.sim.world.geo; }
+  get s() { return this.sim.world.state; }
+  get P() { return this.sim.params; }
+  get day() { return this.s.day; }
+  get me() { return this.sim.player; }
+  get rep() { return this.sc.report; }
+  o(iso: string) {
+    const o = this.g.owners.findIndex((x) => x.iso === iso);
+    if (o < 0) throw new Error(`no nation ${iso}`);
+    return o;
+  }
+  r(name: string) {
+    const r = this.g.regions.find((x) => x.name === name);
+    if (!r) throw new Error(`no region ${name}`);
+    return r.id;
+  }
+  name(r: number) { return this.g.regions[r].name; }
+  order(act: Act, owner = this.me) {
+    const res = this.sim.order({ owner, origin: 'will', act });
+    if (!res.ok) this.notes.push(`day ${this.day}: ${this.g.owners[owner].iso} ${JSON.stringify(act)} refused: ${res.reason}`);
+    return res;
+  }
+  /** Regions the owner holds with a force of this kind within reach of a place, nearest first. */
+  bases(owner: number, f: number, near: number, maxKm = Infinity) {
+    return this.g.regions
+      .filter((r) => this.s.holder[r.id] === owner && read.force(this.w, r.id, owner, f) > 0 && distanceKm(this.g, r.id, near) <= maxKm)
+      .map((r) => r.id).sort((a, b) => distanceKm(this.g, a, near) - distanceKm(this.g, b, near));
+  }
+  /** One day, as sim.advance runs it, then the audit of what the day's reactions did. */
+  dayOnce(): DayReport {
+    const w = this.w, intents = this.sim.intents;
+    this.before.set(this.s.amount);
+    if (this.habits) for (const order of decide(w, intents, this.sc.report, this.P, this.me)) issue(w, intents, order, () => this.nextId++);
+    const rep = step(w, intents, this.P, this.sim.causes, this.sc);
+    for (let i = intents.length - 1; i >= 0; i--) {
+      const it = intents[i];
+      if (it.status !== 'moving' && it.status !== 'striking' && this.s.day - it.issuedDay > 30) intents.splice(i, 1);
+    }
+    this.reports.push(rep);
+    this.check();
+    return rep;
+  }
+  step(days: number, each?: (run: Run) => void) {
+    for (let d = 0; d < days; d++) {
+      this.dayOnce();
+      each?.(this);
+    }
+  }
+  /** Today's flows into each account, by law: out[account * LAWS + law]. */
+  flows(account: (c: number) => number, n: number): Float64Array {
+    const rx = this.sc.rx, out = new Float64Array(n * LAWS);
+    for (let i = 0; i < rx.n; i++) {
+      const rate = rx.rate[i];
+      if (rate === 0) continue;
+      for (let t = rx.termStart[i]; t < rx.termStart[i + 1]; t++) {
+        const a = account(rx.termCell[t]);
+        if (a >= 0) out[a * LAWS + rx.law[i]] += rate * rx.termCoef[t];
+      }
+    }
+    return out;
+  }
+  /** Today's actual change in each account. */
+  change(account: (c: number) => number, n: number): Float64Array {
+    const out = new Float64Array(n), a = this.s.amount;
+    for (let c = 0; c < a.length; c++) {
+      const k = account(c);
+      if (k >= 0) out[k] += a[c] - this.before[c];
+    }
+    return out;
+  }
+  /** The amount of a cell at the start of today. */
+  was(c: number) { return this.before[c]; }
+
+  private check() {
+    const a = this.s.amount, g = this.g, rx = this.sc.rx, A = this.audit, fb = forceBase(g);
+    const moneyCells = new Set(g.owners.map((_, o) => cell(seatHolder(g, o), KIND.money)));
+    this.predicted.fill(0);
+    let market = [0, 0], marketAbs = [0, 0], move = 0, battle = 0;
+    for (let i = 0; i < rx.n; i++) {
+      const rate = rx.rate[i], law = rx.law[i];
+      for (let t = rx.termStart[i]; t < rx.termStart[i + 1]; t++) {
+        const c = rx.termCell[t], d = rate * rx.termCoef[t];
+        this.predicted[c] += d;
+        if (law === LAW.market) { const j = c % KINDS === KIND.food ? 0 : 1; market[j] += d; marketAbs[j] += Math.abs(d); }
+        if (law === LAW.move && c >= fb) move += d;
+        if (law === LAW.battle && c >= fb) battle += d;
+      }
+    }
+    const leak = new Float64Array(KINDS + 1), stock = new Float64Array(KINDS + 1);
+    for (let c = 0; c < a.length; c++) {
+      const x = a[c];
+      if (!Number.isFinite(x)) A.nonFinite++;
+      else if (x < -1e-6 && !moneyCells.has(c)) A.negative++;
+      const k = c >= fb ? KINDS : c % KINDS;
+      leak[k] += Math.abs(x - this.before[c] - this.predicted[c]);
+      stock[k] += Math.abs(x);
+    }
+    for (let k = 0; k <= KINDS; k++) A.leak[k] = Math.max(A.leak[k], stock[k] > 0 ? leak[k] / stock[k] : 0);
+    for (let j = 0; j < 2; j++) A.marketNet = Math.max(A.marketNet, marketAbs[j] > 0 ? Math.abs(market[j]) / marketAbs[j] : 0);
+    A.moveNet = Math.max(A.moveNet, Math.abs(move));
+    A.battleGain = Math.max(A.battleGain, battle);
+    A.days++;
+  }
+}
+
+// ---------------------------------------------------------------------------------------------
+// The untouched world, the yardstick for what an action changed. Snapshots every 30 days.
+
+interface Frame { readonly w: World; readonly rep: DayReport }
+const untouchedFrames = new Map<number, Frame>();
+let untouchedRun: Run | null = null;
+function untouched(day: number): Frame {
+  if (day % 30 !== 0) throw new Error('untouched frames are kept every 30 days');
+  const have = untouchedFrames.get(day);
+  if (have) return have;
+  if (!untouchedRun || untouchedRun.day > day) untouchedRun = new Run(null);
+  const run = untouchedRun;
+  while (run.day < day) {
+    run.dayOnce();
+    if (run.day % 30 === 0) untouchedFrames.set(run.day, { w: { geo: run.g, state: cloneState(run.s) }, rep: run.rep });
+  }
+  return untouchedFrames.get(day)!;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Bands and scenarios.
+
+export type Verdict = 'ok' | 'FAIL' | 'NOT BUILT';
+export interface Band { readonly claim: string; readonly verdict: Verdict; readonly got: string }
+export interface Outcome { readonly bands: Band[]; readonly facts: string[] }
+export interface Scenario { readonly criterion: number; readonly plan: string; play(): Outcome }
+
+const band = (claim: string, pass: boolean, got: string | number): Band => ({ claim, verdict: pass ? 'ok' : 'FAIL', got: String(got) });
+const notBuilt = (claim: string, missing: string): Band => ({ claim, verdict: 'NOT BUILT', got: missing });
+const pct = (x: number) => `${(x * 100).toFixed(2)}%`;
+const k = (x: number) => (Math.abs(x) >= 1e6 ? `${(x / 1e6).toFixed(2)}M` : Math.abs(x) >= 1e3 ? `${(x / 1e3).toFixed(1)}k` : x.toFixed(1));
+const once = <T>(f: () => T): (() => T) => { let v: T | undefined; return () => (v ??= f()); };
+const deep = (g: Geography) => g.owners.filter((o) => o.depth === 'deep').map((o) => o.id);
+
+const CRITERIA: Record<number, string> = {
+  1: 'Population continuity',
+  2: 'Physical-economic linkage',
+  3: 'Meaningful military equipment',
+  4: 'Genuine decisions',
+  5: 'Persistent damage',
+  6: 'Counterfactual behaviour',
+  7: 'Autonomous continuation',
+  8: 'Explainability and validation',
+};
+
+/** Laws that may change a nation's civilians plus forces: births and deaths, and people crossing its borders. */
+const DEMOGRAPHIC = new Set<number>([LAW.people, LAW.battle, LAW.strike, LAW.flight, LAW.move, LAW.uprising]);
+/** Persons a day an account may be off by through rounding alone. */
+const TOLERANCE = 1;
+
+/**
+ * Follows each watched nation's civilians plus forces day by day and records every change no birth,
+ * death or border crossing explains, with the law that made it.
+ */
+function populationLedger(run: Run, owners: readonly number[]) {
+  const O = run.g.owners.length, account = read.personAccount(run.g);
+  const total = new Float64Array(O * LAWS);
+  let worst = 0, worstWhat = 'nothing', worstDay = -1, unexplainedSum = 0;
+  const watch = () => {
+    const f = run.flows(account, O), d = run.change(account, O);
+    for (let i = 0; i < f.length; i++) total[i] += f[i];
+    for (const o of owners) {
+      let explained = 0, blame = 'rounding', most = 0;
+      for (let l = 0; l < LAWS; l++) {
+        const x = f[o * LAWS + l];
+        if (DEMOGRAPHIC.has(l)) explained += x;
+        else if (Math.abs(x) > most) { most = Math.abs(x); blame = LAW_NAMES[l]; }
+      }
+      const off = d[o] - explained;
+      if (Math.abs(off) > TOLERANCE) unexplainedSum += off;
+      if (Math.abs(off) > Math.abs(worst)) { worst = off; worstWhat = `${run.g.owners[o].iso}, ${blame}`; worstDay = run.day; }
+    }
+  };
+  const summary = (o: number) => {
+    const by = (l: number) => total[o * LAWS + l];
+    const extra = [...Array(LAWS).keys()].filter((l) => !DEMOGRAPHIC.has(l) && Math.abs(by(l)) >= 1).map((l) => `${LAW_NAMES[l]} ${k(by(l))}`);
+    return `${run.g.owners[o].iso}: births-deaths ${k(by(LAW.people))}, battle ${k(by(LAW.battle))}, strikes ${k(by(LAW.strike))}, fled ${k(by(LAW.flight))}, moved/given ${k(by(LAW.move))}${extra.length ? `; outside the ledger: ${extra.join(', ')}` : ''}`;
+  };
+  const verdict = (claim: string) =>
+    band(claim, Math.abs(worst) <= TOLERANCE, Math.abs(worst) <= TOLERANCE ? 'every day explained' : `worst day ${worstDay}: ${k(worst)} persons from ${worstWhat}; ${k(unexplainedSum)} over the run`);
+  return { watch, summary, verdict };
+}
+
+// Memoised runs shared by several criteria.
+
+/** Taiwan sets its military budget to 20x for 180 days, then to zero for 180 more. */
+const callUpRun = once(() => {
+  const run = new Run('TWN'), me = run.me;
+  const ledger = populationLedger(run, [me]);
+  const budget = run.s.setting[me * SETTINGS + SETTING.militaryBudget];
+  const at0 = { forces: read.forces(run.w, me), civ: read.civilians(run.w, me) };
+  run.order({ verb: 'change', setting: SETTING.militaryBudget, value: 20 * budget });
+  let labourLimited = 0;
+  run.step(180, () => {
+    ledger.watch();
+    if (run.day === 180) for (let i = 0; i < run.sc.rx.n; i++) {
+      const rx = run.sc.rx;
+      if (rx.law[i] === LAW.produce && run.s.holder[rx.site[i]] === me && unpackLimit(rx.limit[i]).kind === LIMIT.labour) labourLimited++;
+    }
+  });
+  const at180 = { forces: read.forces(run.w, me), civ: read.civilians(run.w, me), labour: read.labour(run.w, run.P.workforceShare, me), output: read.output(run.w, run.rep, me) };
+  run.order({ verb: 'change', setting: SETTING.militaryBudget, value: 0 });
+  run.step(180, () => ledger.watch());
+  const at360 = { forces: read.forces(run.w, me), civ: read.civilians(run.w, me) };
+  return { run, ledger, at0, at180, at360, labourLimited };
+});
+
+/**
+ * North Korea takes Suwon with 60k troops from Kaesong and strikes Seoul from every air base in
+ * range; on day 60 both sides make peace, and the world runs on to day 240.
+ */
+const koreanWar = once(() => {
+  const run = new Run('PRK'), prk = run.me, kor = run.o('KOR');
+  const kaesong = run.r('Kaesong'), suwon = run.r('Suwon'), seoul = run.r('Seoul');
+  const ledger = populationLedger(run, deep(run.g));
+  const fb = forceBase(run.g);
+  const prkForces = read.sides(run.g, prk, -1);
+  const korCivilians = (c: number) => (c < fb && c % KINDS === KIND.people && run.g.homeOwner[Math.floor(c / KINDS)] === kor ? 0 : -1);
+  const prkAfter = new Float64Array(LAWS);
+  let fledFromSuwon = 0, korDeaths = 0, prkLost = 0;
+  run.order({ verb: 'take', from: kaesong, to: suwon, share: 60_000 / read.force(run.w, kaesong, prk, FORCE.troops), arm: 'army' });
+  for (const b of run.bases(prk, FORCE.planes, seoul, 400)) run.order({ verb: 'strike', from: b, to: seoul });
+  run.step(60, () => {
+    ledger.watch();
+    const civ = run.flows(korCivilians, 1), mil = run.flows(prkForces, 1);
+    korDeaths -= civ[LAW.strike] + civ[LAW.battle];
+    prkLost -= mil[LAW.strike] + mil[LAW.battle];
+    fledFromSuwon -= run.flows((c) => (c === cell(suwon, KIND.people) ? 0 : -1), 1)[LAW.flight];
+  });
+  const at60 = { suwonPeople: read.people(run.w, suwon) };
+  run.order({ verb: 'peace', with: kor }, prk);
+  const peace = run.order({ verb: 'peace', with: prk }, kor);
+  run.step(180, () => {
+    ledger.watch();
+    const f = run.flows(prkForces, 1);
+    for (let l = 0; l < LAWS; l++) prkAfter[l] += f[l];
+  });
+  return { run, ledger, prk, kor, suwon, seoul, at60, peace, prkAfter, prkLost, fledFromSuwon, korDeaths };
+});
+
+/** China strikes Taichung from every air base in range for 60 days; both sides make peace, and the world runs on to day 240. */
+const bombing = once(() => {
+  const run = new Run('CHN'), chn = run.me, twn = run.o('TWN'), target = run.r('Taichung');
+  const capSet = new Set(run.g.regions.filter((r) => run.g.homeOwner[r.id] === twn && r.kind === 'land').map((r) => cell(r.id, KIND.capacity)));
+  const treasury = cell(seatHolder(run.g, twn), KIND.money);
+  const capAfter = new Float64Array(LAWS), moneyAfter = new Float64Array(LAWS);
+  for (const b of run.bases(chn, FORCE.planes, target, run.P.airRangeKm)) run.order({ verb: 'strike', from: b, to: target });
+  run.step(60);
+  const cap60 = read.capacity(run.w, target);
+  run.order({ verb: 'peace', with: twn }, chn);
+  const peace = run.order({ verb: 'peace', with: chn }, twn);
+  let cap150 = 0;
+  run.step(180, () => {
+    const fc = run.flows((c) => (capSet.has(c) ? 0 : -1), 1), fm = run.flows((c) => (c === treasury ? 0 : -1), 1);
+    for (let l = 0; l < LAWS; l++) { capAfter[l] += fc[l]; moneyAfter[l] += fm[l]; }
+    if (run.day === 150) cap150 = read.capacity(run.w, target);
+  });
+  return { run, twn, target, cap60, cap150, peace, capAfter, moneyAfter };
+});
+
+/** A sea zone on exactly one of the nation's import lanes and none of its coastal ones, nearest its ports. */
+function laneZone(run: Run, o: number) {
+  const g = run.g, mine = g.lanes.filter((l) => run.s.holder[l.to] === o);
+  const count = new Map<number, number>(), coastal = new Set<number>();
+  for (const l of mine) for (const z of l.via) l.purpose === 'import' ? count.set(z, (count.get(z) ?? 0) + 1) : coastal.add(z);
+  const port = mine.find((l) => l.purpose === 'import')!.to;
+  const zones = [...count].filter(([z, n]) => n === 1 && !coastal.has(z)).map(([z]) => z).sort((a, b) => distanceKm(g, a, port) - distanceKm(g, b, port));
+  const onAny = new Set(mine.flatMap((l) => l.via));
+  return { zone: zones[0], onAny };
+}
+
+/** War with no fighting: a strike ordered from a base out of range declares the war and then ends with nothing hit. */
+function declareWarFromAfar(run: Run, attacker: number, target: number) {
+  const far = run.g.regions.filter((r) => run.s.holder[r.id] === attacker && read.force(run.w, r.id, attacker, FORCE.planes) > 0)
+    .map((r) => r.id).sort((a, b) => distanceKm(run.g, b, target) - distanceKm(run.g, a, target))[0];
+  if (distanceKm(run.g, far, target) <= run.P.airRangeKm) throw new Error('no base out of range to declare war from');
+  return run.order({ verb: 'strike', from: far, to: target }, attacker);
+}
+
+export const SCENARIOS: Record<string, Scenario> = {
+  // 1. Population continuity ------------------------------------------------------------------
+  'ledger-peace': {
+    criterion: 1,
+    plan: 'Nobody gives an order for a year; every deep nation\'s civilians plus forces are reconciled day by day',
+    play() {
+      const run = new Run(null), owners = deep(run.g);
+      const ledger = populationLedger(run, owners);
+      run.step(365, () => ledger.watch());
+      return {
+        facts: owners.map(ledger.summary),
+        bands: [ledger.verdict('In peace, each nation\'s civilians plus forces change only by births, deaths and people crossing its borders')],
+      };
+    },
+  },
+  'ledger-war': {
+    criterion: 1,
+    plan: 'North Korea attacks Suwon and strikes Seoul for 60 days, makes peace, and the world runs to day 240; every deep nation is reconciled day by day',
+    play() {
+      const { run, ledger } = koreanWar();
+      return {
+        facts: deep(run.g).map(ledger.summary),
+        bands: [
+          ledger.verdict('In a war, each nation\'s civilians plus forces change only by births, deaths and people crossing its borders'),
+          notBuilt('Casualties divide into dead and wounded, and the wounded return to the civilian account', 'every battle loss is a death; there is no wounded or injured account'),
+        ],
+      };
+    },
+  },
+  'call-up': {
+    criterion: 1,
+    plan: 'Taiwan sets its military budget to 20 times normal for 180 days, then to zero for 180 days',
+    play() {
+      const { run, ledger, at0, at180, at360 } = callUpRun(), me = run.me;
+      const base = untouched(180).w;
+      const raised = at180.forces - read.forces(base, me);
+      const civDrop = read.civilians(base, me) - at180.civ;
+      const labourDrop = read.labour(base, run.P.workforceShare, me) - at180.labour;
+      const stoodDown = at180.forces - at360.forces, civBack = at360.civ - at180.civ;
+      const bands = [
+        ledger.verdict('Raising forces moves people from civilians into uniform: the nation\'s civilians plus forces stay reconciled'),
+        band('A call-up takes its recruits out of the civilians: civilians fall by at least 90% of the forces raised (against an untouched world)', civDrop >= 0.9 * raised, `forces +${k(raised)}, civilians -${k(civDrop)}`),
+        band('A call-up reduces the labour available to the economy by at least 90% of the forces raised', labourDrop >= 0.9 * raised, `labour -${k(labourDrop)} for +${k(raised)} forces`),
+      ];
+      bands.push(stoodDown < 0.01 * at180.forces
+        ? notBuilt('Standing forces down returns them to civilian life', `cutting the budget to zero for 180 days changed forces by ${k(-stoodDown)}: there is no demobilisation`)
+        : band('Standing forces down returns them to civilian life: civilians gain at least 90% of those released', civBack >= 0.9 * stoodDown, `forces -${k(stoodDown)}, civilians +${k(civBack)}`));
+      return {
+        facts: [`forces ${k(at0.forces)} -> ${k(at180.forces)} (day 180) -> ${k(at360.forces)} (day 360); civilians ${k(at0.civ)} -> ${k(at180.civ)} -> ${k(at360.civ)}`, ledger.summary(me)],
+        bands,
+      };
+    },
+  },
+
+  // 2. Physical-economic linkage --------------------------------------------------------------
+  'energy-blockade': {
+    criterion: 2,
+    plan: 'China blockades Taiwan from Quanzhou, Shanghai and Guangzhou and waits 180 days; no nation acts on its habits, so the blockade holds',
+    play() {
+      const run = new Run('CHN', false), twn = run.o('TWN');
+      for (const p of ['Quanzhou', 'Shanghai', 'Guangzhou']) run.order({ verb: 'blockade', from: run.r(p), coast: run.r('Kaohsiung') });
+      const land = run.g.regions.filter((r) => r.kind === 'land' && run.s.holder[r.id] === twn).map((r) => r.id);
+      const energy = () => land.reduce((a, r) => a + run.s.amount[cell(r, KIND.energy)], 0);
+      const e0 = energy();
+      const limitNames = Object.fromEntries(Object.entries(LIMIT).map(([name, v]) => [v, name]));
+      let firstShort = -1, mostShort = 0, worstHomes = 1, worstFood = 1, lowStock = 1, limits = '';
+      run.step(180, () => {
+        const rx = run.sc.rx, tally = new Map<string, number>();
+        let short = 0;
+        for (let i = 0; i < rx.n; i++) {
+          if (rx.law[i] !== LAW.produce || run.s.holder[rx.site[i]] !== twn) continue;
+          const lim = unpackLimit(rx.limit[i]);
+          const energyShort = lim.kind === LIMIT.input && lim.index % KINDS === KIND.energy;
+          if (energyShort) short++;
+          const name = energyShort ? 'energy' : limitNames[lim.kind];
+          tally.set(name, (tally.get(name) ?? 0) + 1);
+        }
+        if (short && firstShort < 0) firstShort = run.day;
+        mostShort = Math.max(mostShort, short);
+        lowStock = Math.min(lowStock, energy() / e0);
+        limits = [...tally].map(([n, c]) => `${n} ${c}`).join(', ');
+        for (const r of land) { worstHomes = Math.min(worstHomes, run.rep.energyMet[r]); worstFood = Math.min(worstFood, run.rep.foodMet[r]); }
+      });
+      const out = read.output(run.w, run.rep, twn) / read.output(untouched(180).w, untouched(180).rep, twn);
+      return {
+        facts: [
+          `Taiwan energy stocks at their lowest ${pct(lowStock)} of day 0, ${pct(energy() / e0)} on day 180; worst energy need met ${pct(worstHomes)}, worst food need met ${pct(worstFood)}`,
+          `output ${pct(out)} of untouched; what limits each region's production on day 180: ${limits}`,
+        ],
+        bands: [
+          band('Cutting off imported energy holds production back through the shortage itself: some region\'s production is limited by its energy running short', mostShort > 0, firstShort < 0 ? 'never energy-limited' : `from day ${firstShort}, at most ${mostShort} of ${land.length} regions`),
+          band('Short of energy, homes and industry get less than they need (service delivery falls below 95%)', worstHomes < 0.95, pct(worstHomes)),
+          band('Output falls with the blockade: below 95% of an untouched world', out < 0.95, pct(out)),
+        ],
+      };
+    },
+  },
+  'labour-shortage': {
+    criterion: 2,
+    plan: 'Taiwan sets its military budget to 20 times normal for 180 days (the call-up run)',
+    play() {
+      const { run, at180, labourLimited } = callUpRun();
+      const out = at180.output / read.output(untouched(180).w, untouched(180).rep, run.me);
+      return {
+        facts: [`${labourLimited} regions' production limited by labour on day 180`],
+        bands: [
+          band('Taking workers into uniform costs output: 1 to 10% below an untouched world', out < 0.99 && out > 0.9, pct(out)),
+          band('The binding limit on production is labour in at least one region', labourLimited > 0, labourLimited),
+        ],
+      };
+    },
+  },
+  construction: {
+    criterion: 2,
+    plan: 'A nation builds a factory and a road and then uses them',
+    play() {
+      const { run, twn, moneyAfter } = bombing();
+      const paid = -moneyAfter[LAW.rebuild];
+      return {
+        facts: [`Taiwan spent ${k(paid)} US$ rebuilding over the 180 days after the bombing (the bombing run)`],
+        bands: [
+          notBuilt('Building a factory takes steel, cement, machinery and workers, and adds capacity only when they arrive', 'no order builds anything; capacity only follows its trend or is rebuilt'),
+          notBuilt('Building a road, railway or port raises how many troops and goods a link carries', 'links have fixed roads, rails and ports; there is no construction'),
+          notBuilt('Rebuilding wrecked capacity draws on materials and workers, not only money', 'rebuilding costs treasury money alone'),
+          band(`Rebuilding wrecked capacity draws on the treasury (${run.g.owners[twn].iso})`, paid > 0, `${k(paid)} US$`),
+        ],
+      };
+    },
+  },
+
+  // 3. Meaningful military equipment ----------------------------------------------------------
+  equipment: {
+    criterion: 3,
+    plan: 'An armoured formation and a light infantry formation of the same size meet the same enemy',
+    play() {
+      const run = new Run(null), seoul = run.r('Seoul'), kor = run.o('KOR');
+      const armour = read.equipment(run.w, seoul, kor, 'armour');
+      const facts = ['Today a formation is three headcounts (troops, ships, planes) and one quality number per nation'];
+      if (armour === null) {
+        return {
+          facts,
+          bands: [
+            notBuilt('Two differently equipped formations of the same size fight differently, for reasons the equipment explains', 'forces carry no equipment kinds (armour, artillery, air defence)'),
+            notBuilt('Equipment is made in factories from real inputs, and lost equipment must be replaced from them', 'no equipment and no arms production'),
+            notBuilt('Air defence changes how much an air strike costs the attacker', 'air defence is planes defending; there is no ground-based air defence'),
+          ],
+        };
+      }
+      return { facts, bands: [band('Equipment is modelled: update this scenario to fight two formations', false, 'scenario not yet written for equipment')] };
+    },
+  },
+
+  // 4. Genuine decisions ------------------------------------------------------------------------
+  place: {
+    criterion: 4,
+    plan: 'North Korea sends the same 60k from Kaesong at Suwon (a city, 1,400 a km2) in one game and at Wonju (open country, 90 a km2) in another',
+    play() {
+      const attack = (target: string) => {
+        const run = new Run('PRK'), prk = run.me, kor = run.o('KOR'), from = run.r('Kaesong'), to = run.r(target);
+        run.order({ verb: 'take', from, to, share: 60_000 / read.force(run.w, from, prk, FORCE.troops), arm: 'army' });
+        const inTarget = read.sides(run.g, prk, kor, to);
+        let edge = NaN, fell = -1;
+        run.step(90, () => {
+          if (Number.isNaN(edge) && run.rep.battles.some((b) => b.region === to)) {
+            const f = run.flows(inTarget, 2);
+            const lossA = -f[0 * LAWS + LAW.battle], lossD = -f[1 * LAWS + LAW.battle];
+            const troopsA = run.was(forceCell(run.g, to, prk, FORCE.troops)), troopsD = run.was(forceCell(run.g, to, kor, FORCE.troops));
+            if (lossD > 0 && troopsD > 0) edge = (lossA / lossD) * (troopsA / troopsD);
+          }
+          if (fell < 0 && run.s.holder[to] === prk) fell = run.day;
+        });
+        return { edge, fell };
+      };
+      const city = attack('Suwon'), open = attack('Wonju');
+      return {
+        facts: [`Suwon: defender's edge ${city.edge.toFixed(2)}, ${city.fell < 0 ? 'held 90 days' : `fell day ${city.fell}`}; Wonju: defender's edge ${open.edge.toFixed(2)}, ${open.fell < 0 ? 'held 90 days' : `fell day ${open.fell}`}`,
+          'defender\'s edge = (attacker losses / defender losses) x (attackers / defenders) on the first day of battle there'],
+        bands: [band('Choosing where to fight matters: defenders of a dense city get at least 20% more for each loss than defenders of open country', city.edge > 1.2 * open.edge, `${city.edge.toFixed(2)} vs ${open.edge.toFixed(2)}`)],
+      };
+    },
+  },
+  timing: {
+    criterion: 4,
+    plan: 'North Korea sends 60k from Kaesong at Suwon on day 0 in one game, and in another waits while South Korea spends 20 times its budget for 90 days',
+    play() {
+      const attack = (wait: number) => {
+        const run = new Run('PRK'), prk = run.me, kor = run.o('KOR'), from = run.r('Kaesong'), to = run.r('Suwon');
+        if (wait) {
+          run.order({ verb: 'change', setting: SETTING.militaryBudget, value: 20 * run.s.setting[kor * SETTINGS + SETTING.militaryBudget] }, kor);
+          run.step(wait);
+        }
+        const korTroops = read.forces(run.w, kor);
+        run.order({ verb: 'take', from, to, share: 60_000 / read.force(run.w, from, prk, FORCE.troops), arm: 'army' });
+        const byOwner = read.sides(run.g, prk, kor);
+        let lostA = 0, lostD = 0, fell = -1;
+        run.step(60, () => {
+          const f = run.flows(byOwner, 2);
+          lostA -= f[LAW.battle];
+          lostD -= f[LAWS + LAW.battle];
+          if (fell < 0 && run.s.holder[to] === prk) fell = run.day - wait;
+        });
+        return { exchange: lostA / Math.max(lostD, 1), fell, korTroops };
+      };
+      const early = attack(0), late = attack(90);
+      const txt = (x: typeof early) => `${x.fell < 0 ? 'Suwon held' : `Suwon fell day ${x.fell}`}, attacker lost ${x.exchange.toFixed(2)} per defender (KOR forces ${k(x.korTroops)})`;
+      const better = (early.fell >= 0 && (late.fell < 0 || early.fell < late.fell)) || early.exchange < 0.9 * late.exchange;
+      return {
+        facts: [`day 0: ${txt(early)}`, `after 90 days of South Korean call-up: ${txt(late)}`],
+        bands: [band('Choosing when to strike matters: attacking before the defender mobilises goes measurably better than after', better, `${txt(early)} vs ${txt(late)}`)],
+      };
+    },
+  },
+  route: {
+    criterion: 4,
+    plan: 'North Korea sends 30k at Suwon from Changdo (a roadless border, 108 km) in one game and from Kaesong (one road, 144 km) in another',
+    play() {
+      const attack = (fromName: string) => {
+        const run = new Run('PRK'), prk = run.me, from = run.r(fromName), to = run.r('Suwon');
+        run.order({ verb: 'take', from, to, share: 30_000 / read.force(run.w, from, prk, FORCE.troops), arm: 'army' });
+        let arrived = -1, peak = 0;
+        run.step(30, () => {
+          const here = read.force(run.w, to, prk, FORCE.troops);
+          if (arrived < 0 && here > 0) arrived = run.day;
+          peak = Math.max(peak, here);
+        });
+        return { arrived, peak };
+      };
+      const road = attack('Kaesong'), roadless = attack('Changdo');
+      const txt = (x: typeof road) => `${x.arrived < 0 ? 'not there in 30 days' : `first there day ${x.arrived}`}, at most ${k(x.peak)} there at once`;
+      return {
+        facts: [`by road from Kaesong: ${txt(road)}`, `across country from Changdo: ${txt(roadless)}`],
+        bands: [band('Choosing the approach matters: the longer road route puts the attack into Suwon sooner or stronger than the shorter roadless one', (road.arrived >= 0 && (roadless.arrived < 0 || road.arrived < roadless.arrived)) || road.peak > 1.5 * roadless.peak, `${txt(road)} vs ${txt(roadless)}`)],
+      };
+    },
+  },
+  terrain: {
+    criterion: 4,
+    plan: 'The same attack through mountains and across a plain',
+    play() {
+      const run = new Run(null);
+      const rugged = read.ruggedness(run.g, run.r('Wonju'));
+      return {
+        facts: ['Population density (urban defence) is the only ground the battle law reads; the place scenario covers it'],
+        bands: [rugged === null
+          ? notBuilt('Rugged ground slows an attacker and favours the defender', 'regions carry no ruggedness or terrain type')
+          : band('Terrain is modelled: update this scenario to compare rugged and flat ground', false, 'scenario not yet written for terrain')],
+      };
+    },
+  },
+  information: {
+    criterion: 4,
+    plan: 'A side that sees the enemy coming against one that does not',
+    play() {
+      return {
+        facts: ['knowledge.ts limits what each nation sees, and the nations\' generals order moves from that picture, but battles resolve on true strengths'],
+        bands: [notBuilt('What a side knows changes the battle: surprise, reconnaissance or deception alter the result', 'no order gathers or denies information, and battles do not read what either side can see')],
+      };
+    },
+  },
+  logistics: {
+    criterion: 4,
+    plan: 'China gathers the armies around Tianjin there and lands them on Taichung on day 180; in one game its Quanzhou, Shanghai and Guangzhou fleets blockaded Taiwan from day 0, in the other it declared war from afar and waited; no nation acts on its habits, so only the orders differ',
+    play() {
+      const land = (blockade: boolean) => {
+        const run = new Run('CHN', false), chn = run.me, twn = run.o('TWN'), target = run.r('Taichung'), hub = run.r('Tianjin'), O = run.g.owners.length;
+        for (const r of run.bases(chn, FORCE.troops, hub).slice(1, 11)) run.order({ verb: 'move', from: r, to: hub, share: 1, arm: 'army' });
+        if (blockade) for (const p of ['Quanzhou', 'Shanghai', 'Guangzhou']) run.order({ verb: 'blockade', from: run.r(p), coast: run.r('Kaohsiung') });
+        else declareWarFromAfar(run, chn, target);
+        run.step(180);
+        const readyAtLanding = run.s.readiness[target * O + twn];
+        run.order({ verb: 'take', from: hub, to: target, share: 1 });
+        const byOwner = read.sides(run.g, chn, twn, target);
+        let lostA = 0, lostD = 0, fell = -1;
+        run.step(60, () => {
+          const f = run.flows(byOwner, 2);
+          lostA -= f[LAW.battle];
+          lostD -= f[LAWS + LAW.battle];
+          if (fell < 0 && run.s.holder[target] === chn) fell = run.day;
+        });
+        return { exchange: lostD > 0 ? lostA / lostD : NaN, fell, ready: readyAtLanding };
+      };
+      const starved = land(true), fed = land(false);
+      const txt = (x: typeof fed) => `defenders' readiness ${x.ready.toFixed(2)} at the landing, ${Number.isNaN(x.exchange) ? 'no battle' : `attacker lost ${x.exchange.toFixed(2)} per defender`}, ${x.fell < 0 ? 'held' : `fell day ${x.fell}`}`;
+      const differs = (starved.fell >= 0) !== (fed.fell >= 0) || Math.abs(starved.fell - fed.fell) >= 5 || starved.exchange < 0.8 * fed.exchange;
+      return {
+        facts: [`after a blockade: ${txt(starved)}`, `without one: ${txt(fed)}`],
+        bands: [band('Choosing to cut the defender\'s supplies first changes the battle: the place falls at a different time or the attacker pays at least 20% less per defender', differs, `${txt(starved)} vs ${txt(fed)}`)],
+      };
+    },
+  },
+
+  // 5. Persistent damage ------------------------------------------------------------------------
+  'bombed-city': {
+    criterion: 5,
+    plan: 'China strikes Taichung from every air base in range for 60 days, both sides make peace, and the world runs to day 240',
+    play() {
+      const { run, target, cap60, cap150, peace, capAfter } = bombing();
+      const base = (d: number) => read.capacity(untouched(d).w, target);
+      const dmg60 = cap60 / base(60), dmg150 = cap150 / base(150), dmg240 = read.capacity(run.w, target) / base(240);
+      const capOther = [...Array(LAWS).keys()].filter((l) => l !== LAW.rebuild && l !== LAW.trend && capAfter[l] > 1).map((l) => `${LAW_NAMES[l]} ${k(capAfter[l])}`);
+      return {
+        facts: [
+          `peace: ${peace.ok ? peace.note : peace.reason}`,
+          `Taichung capacity vs untouched: day 60 ${pct(dmg60)}, day 150 ${pct(dmg150)}, day 240 ${pct(dmg240)}`,
+          `after peace, Taiwan's capacity rose by rebuilding ${k(capAfter[LAW.rebuild])} and trend ${k(capAfter[LAW.trend])} US$/day of output`,
+        ],
+        bands: [
+          band('Wrecked capacity is still visible 3 months after the bombing stops: Taichung below 95% of an untouched world on day 150', dmg60 < 0.95 && dmg150 < 0.95, `day 60 ${pct(dmg60)}, day 150 ${pct(dmg150)}`),
+          band('Capacity comes back, and only through rebuilding and its trend', capOther.length === 0 && dmg240 > dmg60, capOther.length ? capOther.join(', ') : `day 240 ${pct(dmg240)}`),
+        ],
+      };
+    },
+  },
+  'after-the-war': {
+    criterion: 5,
+    plan: 'North Korea attacks Suwon and strikes Seoul for 60 days, both sides make peace, and the world runs to day 240',
+    play() {
+      const { run, prk, kor, suwon, at60, peace, prkAfter, prkLost, fledFromSuwon, korDeaths } = koreanWar();
+      const b240 = untouched(240).w;
+      const forceGain = [...Array(LAWS).keys()].filter((l) => l !== LAW.build && l !== LAW.callUp && prkAfter[l] > 1).map((l) => `${LAW_NAMES[l]} ${k(prkAfter[l])}`);
+      const forceGap = read.forces(b240, prk) - read.forces(run.w, prk), civGap = read.civilians(b240, kor) - read.civilians(run.w, kor);
+      const suwonNow = read.people(run.w, suwon);
+      return {
+        facts: [
+          `peace: ${peace.ok ? peace.note : peace.reason}; Suwon held by ${run.g.owners[run.s.holder[suwon]].iso}`,
+          `North Korea lost ${k(prkLost)} in the war; after peace its forces rose by raising ${k(prkAfter[LAW.build])} and call-up ${k(prkAfter[LAW.callUp])}`,
+          `${k(fledFromSuwon)} fled Suwon during the war; Suwon has ${k(at60.suwonPeople)} people at peace and ${k(suwonNow)} on day 240`,
+          `South Korea's military budget on day 240 is ${(run.s.setting[kor * SETTINGS + SETTING.militaryBudget] / ((run.g.owners[kor].facts.militaryUsd?.value ?? 0) / 365)).toFixed(1)}x its peacetime level, 180 days after peace`,
+        ],
+        bands: [
+          band('Forces lost stay lost: North Korea\'s forces on day 240 fall short of an untouched world\'s by at least 90% of its war losses', forceGap >= 0.9 * prkLost && prkLost > 0, `${k(forceGap)} short, ${k(prkLost)} lost`),
+          band('Lost forces are replaced only by raising and calling up new ones', forceGain.length === 0, forceGain.length ? forceGain.join(', ') : 'only raising and call-up'),
+          band('The dead stay dead: South Korea\'s civilians on day 240 fall short of an untouched world by at least 90% of the civilians killed', civGap >= 0.9 * korDeaths, `${k(civGap)} short, ${k(korDeaths)} killed`),
+          band('People who fled are still displaced after peace: Suwon has not regained them by day 240', fledFromSuwon > 0 && suwonNow < at60.suwonPeople + 0.5 * fledFromSuwon, fledFromSuwon > 0 ? `${k(suwonNow - at60.suwonPeople)} change after peace` : 'nobody fled'),
+          notBuilt('Displaced people go home through a modelled return once the fighting stops', 'people flee but never return; there is no return migration'),
+        ],
+      };
+    },
+  },
+
+  // 6. Counterfactual behaviour -----------------------------------------------------------------
+  'one-lane-cut': {
+    criterion: 6,
+    plan: 'China at war with Taiwan (declared from afar, no fighting) parks its biggest fleet on one of Taiwan\'s three import lanes in one game, and on a sea zone no Taiwanese lane crosses in the other; 90 days',
+    play() {
+      const game = (cut: boolean) => {
+        const run = new Run('CHN'), chn = run.me, twn = run.o('TWN');
+        const { zone, onAny } = laneZone(run, twn);
+        const ports = run.g.regions.filter((r) => run.s.holder[r.id] === chn && read.force(run.w, r.id, chn, FORCE.ships) > 0).map((r) => r.id)
+          .sort((a, b) => read.force(run.w, b, chn, FORCE.ships) - read.force(run.w, a, chn, FORCE.ships));
+        const port = ports[0];
+        const control = run.g.regions.filter((r) => r.kind === 'sea' && !onAny.has(r.id))
+          .map((r) => r.id).sort((a, b) => Math.abs(distanceKm(run.g, port, a) - distanceKm(run.g, port, zone)) - Math.abs(distanceKm(run.g, port, b) - distanceKm(run.g, port, zone)))[0];
+        declareWarFromAfar(run, chn, run.r('Taipei'));
+        const sent = read.force(run.w, port, chn, FORCE.ships);
+        const sail = run.order({ verb: 'move', from: port, to: cut ? zone : control, share: 1, arm: 'fleet' });
+        run.step(90);
+        const fleetLeft = read.force(run.w, cut ? zone : control, chn, FORCE.ships) / sent;
+        return { run, zone, control, port, sail, fleetLeft };
+      };
+      const a = game(false), b = game(true);
+      const g = a.run.g, twn = a.run.o('TWN'), chn = a.run.o('CHN');
+      const lanes = g.lanes.filter((l) => l.purpose === 'import' && a.run.s.holder[l.to] === twn);
+      const through = lanes.filter((l) => l.via.includes(b.zone)), others = lanes.filter((l) => !l.via.includes(b.zone));
+      /** Mean open share over the 90 days: the fleet may be sunk before the end. */
+      const open = (x: typeof a, l: (typeof lanes)[number]) => x.run.reports.reduce((s, rep) => s + rep.laneOpen[l.id], 0) / x.run.reports.length;
+      const otherDiff = Math.max(0, ...others.map((l) => Math.abs(open(a, l) - open(b, l))));
+      let worst = 0, worstWho = 'none';
+      for (const o of g.owners) {
+        if (o.id === twn || o.id === chn) continue;
+        const measures: [string, (w: World, rep: DayReport) => number][] = [
+          ['people', (w) => read.civilians(w, o.id)], ['output', (w, rep) => read.output(w, rep, o.id)], ['mood', (w) => read.mood(w, o.id)],
+          ['treasury', (w) => read.money(w, o.id)], ['forces', (w) => read.forces(w, o.id)],
+        ];
+        for (const [what, f] of measures) {
+          const x = f(a.run.w, a.run.rep), y = f(b.run.w, b.run.rep);
+          const d = Math.abs(x - y) / Math.max(Math.abs(x), 1);
+          if (d > worst) { worst = d; worstWho = `${o.iso} ${what}`; }
+        }
+      }
+      const twnOut = read.output(b.run.w, b.run.rep, twn) / read.output(a.run.w, a.run.rep, twn);
+      const imports = (x: typeof a) => x.run.reports.reduce((s, rep) => s + rep.imports[twn * 2 + 1], 0);
+      return {
+        facts: [
+          `fleet from ${g.regions[a.port].name} (${a.sail.ok ? 'sailed' : 'refused'}) to ${g.regions[b.zone].name} (cut, ${pct(b.fleetLeft)} afloat on day 90) or ${g.regions[a.control].name} (control, ${pct(a.fleetLeft)} afloat)`,
+          `mean open share of the lane through the cut zone: control ${through.map((l) => pct(open(a, l))).join(', ')}, cut ${through.map((l) => pct(open(b, l))).join(', ')}`,
+          `Taiwan output with the lane cut ${pct(twnOut)} of control; energy imports over 90 days ${pct(imports(b) / imports(a))} of control`,
+        ],
+        bands: [
+          band('The cut lane carries less: its open share over the 90 days falls', through.length > 0 && through.every((l) => open(b, l) < open(a, l) - 0.05), through.map((l) => `${pct(open(a, l))} -> ${pct(open(b, l))}`).join(', ')),
+          band('Taiwan\'s other lanes are not touched by a cut elsewhere', otherDiff < 1e-9, otherDiff.toExponential(1)),
+          band('Nations with no lane through the cut zone and no part in the war see no difference at all', worst < 1e-12, worst === 0 ? 'identical' : `${worst.toExponential(2)} (${worstWho})`),
+        ],
+      };
+    },
+  },
+
+  // 7. Autonomous continuation ------------------------------------------------------------------
+  'ten-years': {
+    criterion: 7,
+    plan: 'Nobody gives an order for ten years; every nation runs on its habits',
+    play() {
+      const run = new Run(null), g = run.g, owners = deep(g);
+      const years = 10, out0 = owners.map((o) => read.output(run.w, run.rep, o)), p0 = owners.map((o) => read.civilians(run.w, o)), m0 = owners.map((o) => read.money(run.w, o));
+      const outYear: number[][] = owners.map(() => []);
+      let worstFood = 1, worstEnergy = 1, battles = 0, worstFoodWho = '', worstEnergyWho = '';
+      const firstShort = new Map<number, number>();
+      const land = g.regions.filter((r) => r.kind === 'land' && owners.includes(g.homeOwner[r.id])).map((r) => r.id);
+      run.step(365 * years, () => {
+        for (const r of land) {
+          if (run.rep.foodMet[r] < worstFood) { worstFood = run.rep.foodMet[r]; worstFoodWho = `${g.owners[g.homeOwner[r]].iso} ${g.regions[r].name} day ${run.day}`; }
+          if (run.rep.energyMet[r] < 0.95 && !firstShort.has(g.homeOwner[r])) firstShort.set(g.homeOwner[r], run.day);
+          if (run.rep.energyMet[r] < worstEnergy) { worstEnergy = run.rep.energyMet[r]; worstEnergyWho = `${g.owners[g.homeOwner[r]].iso} ${g.regions[r].name} day ${run.day}`; }
+        }
+        battles += run.rep.battles.length;
+        if (run.day % 365 === 0) owners.forEach((o, i) => outYear[i].push(read.output(run.w, run.rep, o)));
+      });
+      const rows = owners.map((o, i) => {
+        const f = (key: string) => g.owners[o].facts[key]?.value ?? 0;
+        const growth = (Math.pow(outYear[i][years - 1] / out0[i], 1 / years) - 1) * 100;
+        const first = (outYear[i][0] / out0[i] - 1) * 100, last = (outYear[i][years - 1] / outYear[i][years - 2] - 1) * 100;
+        const pop = (Math.pow(read.civilians(run.w, o) / p0[i], 1 / years) - 1) * 100;
+        const popWant = (f('birthsPer1000') - f('deathsPer1000')) / 10;
+        const treasury = ((read.money(run.w, o) - m0[i]) / gdp0(g, o) / years) * 100;
+        return { iso: g.owners[o].iso, growth, growthWant: f('gdpGrowthPct'), drift: last - first, pop, popWant, mood: read.mood(run.w, o), treasury };
+      });
+      const worst = <T>(xs: T[], by: (x: T) => number) => xs.reduce((a, b) => (by(b) > by(a) ? b : a));
+      const g1 = worst(rows, (x) => Math.abs(x.growth - x.growthWant)), g2 = worst(rows, (x) => Math.abs(x.drift)), g3 = worst(rows, (x) => Math.abs(x.pop - x.popWant));
+      const g4 = worst(rows, (x) => Math.abs(x.mood - 0.6)), g5 = worst(rows, (x) => Math.abs(x.treasury));
+      return {
+        facts: [...rows.map((x) => `${x.iso}: output ${x.growth.toFixed(2)}%/yr (sourced ${x.growthWant.toFixed(2)}), last minus first year's growth ${x.drift.toFixed(2)} pts, people ${x.pop.toFixed(2)}%/yr (sourced ${x.popWant.toFixed(2)}), mood ${x.mood.toFixed(3)}, treasury ${x.treasury.toFixed(2)}% of output/yr`), `first day energy need met below 95%: ${firstShort.size ? [...firstShort].map(([o, d]) => `${g.owners[o].iso} day ${d}`).join(', ') : 'never'}`],
+        bands: [
+          band('Output grows within 1.5 points a year of each nation\'s sourced rate over ten years', Math.abs(g1.growth - g1.growthWant) <= 1.5, `worst ${g1.iso}: ${g1.growth.toFixed(2)} vs ${g1.growthWant.toFixed(2)}`),
+          band('Growth does not drift: the last year grows within 0.5 points of the first', Math.abs(g2.drift) <= 0.5, `worst ${g2.iso}: ${g2.drift.toFixed(2)} pts`),
+          band('Population changes within 0.25 points a year of each nation\'s sourced births minus deaths', Math.abs(g3.pop - g3.popWant) <= 0.25, `worst ${g3.iso}: ${g3.pop.toFixed(2)} vs ${g3.popWant.toFixed(2)}`),
+          band('Mood stays within 0.1 of a settled public (0.6)', Math.abs(g4.mood - 0.6) <= 0.1, `worst ${g4.iso}: ${g4.mood.toFixed(3)}`),
+          band('Treasuries hold: change within 0.5% of output a year', Math.abs(g5.treasury) <= 0.5, `worst ${g5.iso}: ${g5.treasury.toFixed(2)}%`),
+          band('Nobody goes hungry: food need met at least 95% everywhere, every day', worstFood >= 0.95, `${pct(worstFood)} (${worstFoodWho || 'none'})`),
+          band('Energy need met at least 95% everywhere, every day', worstEnergy >= 0.95, `${pct(worstEnergy)} (${worstEnergyWho || 'none'})`),
+          band('Nobody fights unprovoked', battles === 0, `${battles} battle-days`),
+        ],
+      };
+    },
+  },
+
+  // 8. Explainability and validation ------------------------------------------------------------
+  'why-chains': {
+    criterion: 8,
+    plan: 'After the Korean war game (day 240), every cell that changed on the last day is asked why',
+    play() {
+      const { run, seoul, suwon, kor } = koreanWar();
+      const g = run.g, c = run.sim.causes, rx = run.sc.rx;
+      const lastDay = run.day - 1;
+      const top = new Map<number, { law: number; mag: number }>();
+      for (let i = 0; i < rx.n; i++) {
+        if (rx.rate[i] === 0) continue;
+        for (let t = rx.termStart[i]; t < rx.termStart[i + 1]; t++) {
+          const cl = rx.termCell[t], mag = Math.abs(rx.rate[i] * rx.termCoef[t]), cur = top.get(cl);
+          if (!cur || mag > cur.mag) top.set(cl, { law: rx.law[i], mag });
+        }
+      }
+      const changed = [...top.keys()].filter((cl) => c.day[cl] === lastDay);
+      const agree = changed.filter((cl) => c.law[cl] === top.get(cl)!.law).length;
+      const stride = Math.max(1, Math.floor(changed.length / 300));
+      let empty = 0, rooted = 0, asked = 0;
+      for (let i = 0; i < changed.length; i += stride) {
+        const steps = why(run.w, run.P, c, run.rep, run.sim.intents, changed[i]);
+        asked++;
+        if (!steps.length || steps[0].text.includes('has not changed')) empty++;
+        if (steps.length < 5) rooted++;
+      }
+      const named = [cell(seoul, KIND.capacity), cell(suwon, KIND.people), forceCell(g, suwon, kor, FORCE.troops)];
+      const facts = named.map((cl) => why(run.w, run.P, c, run.rep, run.sim.intents, cl).map((s) => s.text).join(' '));
+      return {
+        facts,
+        bands: [
+          band('Every changed cell has a cause: its why-chain names the law that moved it', empty === 0, `${asked - empty}/${asked} sampled`),
+          band('The recorded cause is the law that moved the cell most that day', agree === changed.length, `${agree}/${changed.length}`),
+          band('Chains end on a root (an order, a trend, an enemy, a policy) within five steps', rooted === asked, `${rooted}/${asked}`),
+        ],
+      };
+    },
+  },
+  invariants: {
+    criterion: 8,
+    plan: 'Every run above is audited each day; this one reads the audit of the Korean war game and of a fresh untouched year, and checks the harness against sim.advance',
+    play() {
+      const war = koreanWar().run, year = new Run(null);
+      year.step(365);
+      const bands: Band[] = [];
+      for (const [label, run] of [['war', war], ['untouched year', year]] as const) {
+        const A = run.audit, leak = Math.max(...A.leak), which = [...A.leak].indexOf(leak);
+        bands.push(
+          band(`Amounts stay finite and only treasuries go negative (${label}, ${A.days} days)`, A.nonFinite === 0 && A.negative === 0, `${A.nonFinite} non-finite, ${A.negative} negative`),
+          band(`Every change is a reaction: nothing appears or vanishes outside the ledger (${label})`, leak < 1e-12, `${leak.toExponential(2)} of the stock (${which === KINDS ? 'forces' : ['people', 'mood', 'food', 'energy', 'capacity', 'money', 'reservists'][which]})`),
+          band(`The supply network only moves food and energy, never makes them (${label})`, A.marketNet < 1e-9, A.marketNet.toExponential(2)),
+          band(`Movement conserves forces (${label})`, A.moveNet < 1e-6, `${A.moveNet.toExponential(2)} persons`),
+          band(`Battle never adds forces (${label})`, A.battleGain <= 1e-6, `${A.battleGain.toExponential(2)} persons`),
+        );
+      }
+      const s = year.s, O = year.g.owners.length;
+      let asym = 0;
+      for (let a = 0; a < O; a++) for (let b = 0; b < O; b++) if (s.stance[a * O + b] !== s.stance[b * O + a] || (a === b && s.stance[a * O + b] !== STANCE.peace)) asym++;
+      bands.push(band('Stances are mutual', asym === 0, `${asym} one-sided`));
+      const plain = createSim(raw);
+      plain.advance(365);
+      bands.push(band('harness-fidelity: stepping through this harness gives the same world as sim.advance, bit for bit', plain.fingerprint() === fingerprint(year.s), `${fingerprint(year.s)} vs ${plain.fingerprint()}`));
+      const again = new Run(null);
+      again.step(365);
+      bands.push(band('The same game twice gives the same world', fingerprint(again.s) === fingerprint(year.s), fingerprint(again.s)));
+      return { facts: [], bands };
+    },
+  },
+};
+
+function main() {
+  const pick = process.argv[2];
+  const chosen = Object.entries(SCENARIOS).filter(([name, sc]) => !pick || name === pick || String(sc.criterion) === pick);
+  if (!chosen.length) { console.log(`no scenario or criterion ${pick}; scenarios: ${Object.keys(SCENARIOS).join(', ')}`); process.exit(2); }
+  const verdicts = new Map<number, Verdict[]>();
+  let last = 0;
+  for (const [name, sc] of chosen) {
+    if (sc.criterion !== last) { console.log(`\n# ${sc.criterion}. ${CRITERIA[sc.criterion]}`); last = sc.criterion; }
+    const t0 = performance.now();
+    const { bands, facts } = sc.play();
+    console.log(`\n## ${name}: ${sc.plan} (${((performance.now() - t0) / 1000).toFixed(1)} s)`);
+    for (const f of facts) console.log(`   ${f}`);
+    for (const b of bands) {
+      console.log(`   ${b.verdict.padEnd(9)} ${b.claim}: ${b.got}`);
+      verdicts.set(sc.criterion, [...(verdicts.get(sc.criterion) ?? []), b.verdict]);
+    }
+  }
+  console.log('\n# Summary');
+  let failed = 0;
+  for (const [n, vs] of [...verdicts].sort((a, b) => a[0] - b[0])) {
+    const ok = vs.filter((v) => v === 'ok').length, fail = vs.filter((v) => v === 'FAIL').length, nb = vs.filter((v) => v === 'NOT BUILT').length;
+    failed += fail;
+    const status = fail ? 'FAIL' : nb && !ok ? 'NOT BUILT' : nb ? 'PARTIAL' : 'PASS';
+    console.log(`   ${String(n).padEnd(2)} ${CRITERIA[n].padEnd(32)} ${status.padEnd(10)} ${ok} ok, ${fail} fail, ${nb} not built`);
+  }
+  process.exit(failed ? 1 : 0);
+}
+
+if (process.argv[1]?.endsWith('accept.ts')) main();
