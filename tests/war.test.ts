@@ -3,7 +3,7 @@ import { createSim, type Sim } from '../src/engine/sim';
 import { declareWar, findPath, findSafePath } from '../src/engine/orders';
 import { reservistsLeft } from '../src/engine/laws/convert';
 import { distanceKm } from '../src/engine/laws/shared';
-import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, equipCell, forceCell, gdp0, moodOf, seatHolder, peopleIn } from '../src/engine/world';
+import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, equipCell, forceCell, gdp0, shareOf, seatHolder, peopleIn } from '../src/engine/world';
 import { EQUIP_LIST } from '../src/engine/kit';
 import { raw, sites } from '../tools/data';
 
@@ -89,16 +89,22 @@ describe('a landing', () => {
 const g = (sim: Sim) => sim.world.geo;
 
 describe('occupation', () => {
-  it('raises fighters for the home nation among unhappy people while the war lasts', () => {
+  it('raises fighters for the home nation among people loyal to it who back its war, while the war lasts', () => {
     const { sim, chn, twn, id } = china();
     const s = sim.world.state, gg = sim.world.geo, r = id('Taichung');
     sim.order({ owner: chn, origin: 'will', act: { verb: 'peace', with: twn } });
     s.stance[chn * gg.owners.length + twn] = s.stance[twn * gg.owners.length + chn] = STANCE.war;
     for (let o = 0; o < gg.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(gg, r, o, f)] = 0;
     s.holder[r] = chn;
-    s.amount[cell(r, KIND.mood)] = 0.2 * peopleIn(s, r);
+    const twin = createSim(raw, sites, { habits: false });
+    twin.world.state.amount.set(s.amount);
+    twin.world.state.holder.set(s.holder);
+    twin.world.state.stance.set(s.stance);
+    twin.world.state.amount[cell(r, KIND.loyalty)] = 0;
     sim.advance(1);
+    twin.advance(1);
     expect(s.amount[forceCell(gg, r, twn, FORCE.troops)]).toBeGreaterThan(0);
+    expect(twin.world.state.amount[forceCell(gg, r, twn, FORCE.troops)]).toBe(0);
   });
 
   it('frees a region its occupier has left without a garrison', () => {
@@ -107,7 +113,6 @@ describe('occupation', () => {
     s.stance[chn * gg.owners.length + twn] = s.stance[twn * gg.owners.length + chn] = STANCE.war;
     for (let o = 0; o < gg.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(gg, r, o, f)] = 0;
     s.holder[r] = chn;
-    s.amount[cell(r, KIND.mood)] = 0.2 * peopleIn(s, r);
     sim.advance(2);
     expect(s.holder[r]).toBe(twn);
   });
@@ -275,7 +280,7 @@ describe('an occupied city', () => {
 });
 
 describe('the treasury', () => {
-  const taipeiMood = (sim: Sim) => moodOf(sim.world, sim.world.geo.regions.find((r) => r.name === 'Taipei')!.id);
+  const taipeiBacking = (sim: Sim) => shareOf(sim.world.state, sim.world.geo.regions.find((r) => r.name === 'Taipei')!.id, KIND.backing);
   const money = (sim: Sim, o: number) => sim.world.state.amount[cell(seatHolder(sim.world.geo, o), KIND.money)];
 
   it('makes debt cost interest and, past what lenders take, sours the public', () => {
@@ -285,7 +290,7 @@ describe('the treasury', () => {
     calm.sim.advance(60);
     owing.sim.advance(60);
     expect(money(owing.sim, owing.twn)).toBeLessThan(debt);
-    expect(taipeiMood(owing.sim)).toBeLessThan(taipeiMood(calm.sim) - 0.05);
+    expect(taipeiBacking(owing.sim)).toBeLessThan(taipeiBacking(calm.sim) - 0.05);
   }, 30_000);
 
   it('pays to rebuild what was destroyed', () => {
@@ -317,14 +322,14 @@ describe('the treasury', () => {
     expect(sim.world.state.setting[chn * SETTINGS + SETTING.militaryBudget]).toBeCloseTo(3 * base);
   }, 30_000);
 
-  it('collects more from higher taxes, at a cost in mood', () => {
+  it('collects more from higher taxes, at a cost in backing for the government', () => {
     const calm = china(), taxed = china();
     const s = taxed.sim.world.state;
     taxed.sim.order({ owner: taxed.twn, origin: 'will', act: { verb: 'change', setting: SETTING.taxRate, value: 2 * s.setting[taxed.twn * SETTINGS + SETTING.taxRate] } });
     calm.sim.advance(60);
     taxed.sim.advance(60);
     expect(money(taxed.sim, taxed.twn)).toBeGreaterThan(money(calm.sim, calm.twn));
-    expect(taipeiMood(taxed.sim)).toBeLessThan(taipeiMood(calm.sim) - 0.05);
+    expect(taipeiBacking(taxed.sim)).toBeLessThan(taipeiBacking(calm.sim) - 0.05);
   }, 30_000);
 });
 
@@ -394,8 +399,8 @@ describe('politics', () => {
   }, 30_000);
 
   it('brings down a government its people stay turned against; the new one offers peace, even for the player, but never accepts for them', () => {
-    const run = (collapseMood: number) => {
-      const sim = createSim(raw, sites, { params: { collapseMood, collapseDays: 10 } });
+    const run = (collapseLine: number) => {
+      const sim = createSim(raw, sites, { params: { collapseLine, collapseDays: 10 } });
       const g = sim.world.geo, O = g.owners.length, s = sim.world.state;
       const chn = iso(sim, 'CHN'), twn = iso(sim, 'TWN');
       sim.player = twn;

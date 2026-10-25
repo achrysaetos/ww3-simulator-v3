@@ -58,6 +58,7 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/strike-site.cjs`
 - `recipes/give.cjs`
 - `recipes/politics.cjs`
+- `recipes/beliefs.cjs`
 - `recipes/nation-picker.cjs`
 - `recipes/help.cjs`
 - `recipes/save.cjs`
@@ -114,7 +115,7 @@ It kills only the process group this skill started on that port and removes `.ve
 
 - Motion (columns, sorties, particles, ships, the breathing of fronts) runs on a clock that stops while the game is paused. To see something move, press play. Front and capture fades run on real time, so they finish while paused.
 - The UI runs the simulation in the page. At 30 days a second, a slow day costs frame rate. Use `advance` for long fast-forwards.
-- Foreign force badge labels are rounded estimates: two significant figures next to your land or forces, one significant figure and drawn faint where only imaging satellites see (yours or an ally's; China, Japan and South Korea have them, Taiwan and North Korea do not). Foreign forces show only where the player can see, and foreign regions hide their mood, food and output. A missing row is fog, not a bug. Read results about other nations in `Watch the world`.
+- Foreign force badge labels are rounded estimates: two significant figures next to your land or forces, one significant figure and drawn faint where only imaging satellites see (yours or an ally's; China, Japan and South Korea have them, Taiwan and North Korea do not). Foreign forces show only where the player can see, and foreign regions hide what their people believe, their food and their output. A missing row is fog, not a bug. Read results about other nations in `Watch the world`.
 - A drag starts only on the player's own badge or on a region holding the player's forces. Anywhere else, a drag pans the map.
 - A drag onto a nation at peace opens the ring, which pauses the clock and offers the act of war, a gift, or Cancel. A drag onto a nation already at war, or an air wing onto enemy forces at sea, orders at once. A drag onto an ally's ground is always a move.
 - The player's nation runs its own war habits (reserves, retakes, air support, sorties) wherever the player has not ordered. Only peace and aid wait for the player. Expect habit columns and strikes beside yours; habits draw no arrow.

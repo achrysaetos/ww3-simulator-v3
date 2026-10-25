@@ -3,6 +3,7 @@
 // Everything inside the engine trusts the shapes built here.
 
 import {
+  BELIEFS,
   COHORTS,
   COHORT_YEARS,
   EQUIP,
@@ -21,6 +22,7 @@ import {
   munitionKind,
   forceCell,
   seatHolder,
+  seedOf,
   siteCell,
   type Fact,
   type Geography,
@@ -33,6 +35,7 @@ import {
   type World,
 } from './world';
 import { siteOf } from './sites';
+import { beliefTables } from './beliefs';
 import { GOOD_DEFS, buildGoods, type RawGoods } from './goods';
 
 interface RawRegion {
@@ -252,10 +255,12 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
 
   const { sites, siteStart } = buildSites(allSites(rawSites, raw.goods), regions, ownerIndex);
   const goods = buildGoods({ goods: raw.goods, owners, regions: raw.regions, sites, lanes, homeOwner, foodHome });
+  const beliefs = beliefTables(owners.map((o) => o.iso));
 
   const geo: Geography = {
     date: raw.date, regions, links, lanes, sites, siteStart, owners, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
     goods: goods.geo, revenueShare, spend0, outputTrend, birthRate, deathRate, exportShare, quality, satellites, electionTerm, capital,
+    beliefSeed: beliefs.seed, pressFreedom: beliefs.press,
   };
 
   const state: State = {
@@ -271,6 +276,9 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     setting: new Float64Array(O * SETTINGS),
     nextElection: Int32Array.from(owners, (o) => (o.facts.nextElectionDay && electionTerm[o.id] > 0 ? Math.round(o.facts.nextElectionDay.value) : -1)),
     unrest: new Int32Array(O),
+    warStart: new Int32Array(O).fill(-1),
+    casualties: new Float64Array(O),
+    protesting: new Uint8Array(O),
     ammo: new Float64Array(O * MUNITIONS).fill(1),
     worldTrade: Float64Array.from({ length: GOODS }, (_, k) => owners.reduce((a, o) => a + (o.depth === 'deep' ? goods.geo.net0[o.id * GOODS + k] : 0), 0)),
   };
@@ -280,7 +288,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     const o = state.holder[r.id];
     if (r.kind !== 'land' || o < 0) continue;
     COHORTS.forEach((k, c) => { a[cell(r.id, k)] = cohorts0[r.id][c]; });
-    a[cell(r.id, KIND.mood)] = regions[r.id].people0 * 0.6; // guess: a settled, middling public mood everywhere
+    for (const b of BELIEFS) a[cell(r.id, b)] = regions[r.id].people0 * seedOf(geo, o, b);
     a[cell(r.id, KIND.arms)] = r.arms ?? 0;
     a[cell(r.id, KIND.capacity)] = r.gdpUsd / 365;
     // Each region starts with its nation's days of stock for what it uses.

@@ -7,14 +7,14 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await mouse.click(await game(() => window.game.groundPoint('Taipei')));
   const asTaiwan = await game(() => window.game.panelText());
   log('as Taiwan:', asTaiwan.replace(/\n/g, ' | '));
-  assert(/Public mood/.test(asTaiwan) && /Tax rate/.test(asTaiwan), 'Taiwan sees Taipei in full, with its controls');
+  assert(/back the government/.test(asTaiwan) && /Tax rate/.test(asTaiwan), 'Taiwan sees Taipei in full, with its controls');
   await shot('taiwan');
 
   await page.selectOption('#who', { label: 'Watch the world' });
   await mouse.click(await game(() => window.game.groundPoint('Taipei')));
   const watching = await game(() => window.game.panelText());
   log('watching:', watching.replace(/\n/g, ' | '));
-  assert(/Public mood/.test(watching) && !/Tax rate/.test(watching) && !/at peace with/.test(watching), 'watching shows full detail with no controls or diplomacy');
+  assert(/back the government/.test(watching) && !/Tax rate/.test(watching) && !/at peace with/.test(watching), 'watching shows full detail with no controls or diplomacy');
   await game(() => window.game.zoomTo('Taipei', 45));
   const before = await game(() => window.game.sim.intents.length);
   const target = await game(() => window.game.screenPoint('Taipei'));

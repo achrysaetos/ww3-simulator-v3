@@ -32,14 +32,14 @@ export interface GoodDef {
   readonly powerShare: Fact;
   /** sites.json fuel names of the plants that burn it. */
   readonly plantFuels: readonly string[];
-  /** Weight in what a household pays to live, which its mood feels. */
+  /** Weight in what a household pays to live, which its backing for the government feels. */
   readonly basket: Fact;
 }
 
 export const GOOD_DEFS: readonly GoodDef[] = [
   {
     key: 'grain', name: 'Food', priceUnit: 'US$/t of grain',
-    dependence: fact(0, 'share', 'guess', 'hunger works through people: deaths, flight and mood, not output directly'),
+    dependence: fact(0, 'share', 'guess', 'hunger works through people: deaths, flight and backing for the government, not output directly'),
     homeShare: fact(1, 'share', 'guess', 'people eat'), powerShare: fact(0, 'share', 'guess', 'none'), plantFuels: [],
     basket: fact(0.55, 'weight', 'guess', 'food is about half of what poorer households spend on necessities, a fifth to a quarter in rich East Asia; weighted up because a food price shock is what the public feels most'),
   },

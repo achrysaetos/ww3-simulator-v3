@@ -5,7 +5,7 @@
 // Names: blockade-taiwan, invade-taiwan, strike-taiwan, invade-korea-north.
 
 import { createSim, type Sim } from '../src/engine/sim';
-import { FORCE, GOOD, GOODS, cell, forceCell, goodKind, moodOf, peopleIn } from '../src/engine/world';
+import { FORCE, GOOD, GOODS, KIND, cell, forceCell, goodKind, shareOf, peopleIn, type Belief } from '../src/engine/world';
 import { declareWar } from '../src/engine/orders';
 import type { DayReport } from '../src/engine/report';
 import { raw, sites } from './data';
@@ -115,7 +115,8 @@ function summary(sim: Sim, iso: string, rep: DayReport, day: number) {
   const out = mine.reduce((a, r) => a + rep.output[r.id], 0);
   const people = mine.reduce((a, r) => a + peopleIn(s, r.id), 0);
   const p0 = mine.reduce((a, r) => a + r.people0, 0);
-  const mood = mine.reduce((a, r) => a + moodOf(sim.world, r.id) * peopleIn(s, r.id), 0) / people;
+  const held_ = mine.filter((r) => s.holder[r.id] === o), heldPeople = held_.reduce((a, r) => a + peopleIn(s, r.id), 0);
+  const belief = (b: Belief) => held_.reduce((a, r) => a + shareOf(s, r.id, b) * peopleIn(s, r.id), 0) / heldPeople;
   const foodMet = mine.reduce((a, r) => a + rep.foodMet[r.id] * r.people0, 0) / p0;
   const energyMet = mine.reduce((a, r) => a + rep.energyMet[r.id] * r.output0, 0) / out0;
   const held = mine.filter((r) => s.holder[r.id] === o).length;
@@ -123,7 +124,7 @@ function summary(sim: Sim, iso: string, rep: DayReport, day: number) {
   const days = (k: number) => mine.reduce((a, r) => a + s.amount[cell(r.id, goodKind(k))], 0) / mine.reduce((a, r) => a + rep.need[r.id * GOODS + k], 0);
   const pad = (x: string | number, n = 9) => String(x).padStart(n);
   return [day, (out / out0).toFixed(2), rep.exportAccess[o].toFixed(2), days(GOOD.fuel).toFixed(1), days(GOOD.gas).toFixed(1), days(GOOD.food).toFixed(1),
-    energyMet.toFixed(2), foodMet.toFixed(2), mood.toFixed(3), ((people / p0 - 1) * 100).toFixed(2) + '%', `${held}/${mine.length}`,
+    energyMet.toFixed(2), foodMet.toFixed(2), belief(KIND.backing).toFixed(3), belief(KIND.war).toFixed(3), ((people / p0 - 1) * 100).toFixed(2) + '%', `${held}/${mine.length}`,
     rep.battles.length, rep.captures.length].map((x) => pad(x)).join(' ') + void regions;
 }
 
@@ -135,7 +136,7 @@ function main() {
   const sim = createSim(raw, sites);
   sim.player = owner(sim, sc.player);
   sc.setup(sim);
-  const cols = ['day', 'output', 'exports', 'fuelD', 'gasD', 'foodD', 'energyMet', 'foodMet', 'mood', 'people', 'held', 'battles', 'captures'];
+  const cols = ['day', 'output', 'exports', 'fuelD', 'gasD', 'foodD', 'energyMet', 'foodMet', 'backing', 'war', 'people', 'held', 'battles', 'captures'];
   console.log(`${name}: watching ${sc.watch} (output as share of normal; fuel, gas and food in days of national use)`);
   console.log(cols.map((c) => c.padStart(9)).join(' '));
   const events = process.argv.includes('--events');
@@ -153,7 +154,7 @@ function main() {
       }
       seenIntents = Math.max(seenIntents, ...sim.intents.map((i) => i.id + 1));
       for (const c of rep.captures) console.log(`  day ${d}: ${place(c.region)} taken by ${g.owners[c.to].iso}`);
-      for (const e of rep.politics) console.log(`  day ${d}: ${g.owners[e.owner].iso} ${e.kind === 'toppled' ? 'government toppled' : e.kind === 'capital' ? 'capital fell' : `election ${e.kind}`}`);
+      for (const e of rep.politics) console.log(`  day ${d}: ${g.owners[e.owner].iso} ${e.kind === 'toppled' ? 'government toppled' : e.kind === 'coup' ? 'coup' : e.kind === 'capital' ? 'capital fell' : e.kind === 'protests' || e.kind === 'calm' ? e.kind : `election ${e.kind}`}`);
       const O = g.owners.length, st = sim.world.state;
       for (let a = 0; a < O; a++) for (let b = 0; b < O; b++) {
         if (st.offers[a * O + b] && !offered.has(a * O + b)) console.log(`  day ${d}: ${g.owners[a].iso} offers ${g.owners[b].iso} peace`);

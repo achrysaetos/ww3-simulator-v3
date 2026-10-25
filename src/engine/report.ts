@@ -5,6 +5,8 @@ import type { Intent, IntentStatus } from './orders';
 export interface DayReport {
   readonly output: Float64Array; // per region, US$ today
   readonly outputLimit: Float64Array; // per region, the packed limit that bound its production today
+  readonly opinionLimit: Float64Array; // per region x 2 (backing, war), the packed limit behind today's biggest pull on that belief
+  readonly opinionDrift: Float64Array; // per region x 2 (backing, war), today's change in the belief's share from what people live through
   readonly foodMet: Float64Array; // per region, share of food need met today
   readonly energyMet: Float64Array; // per region, the least of its grid's working share and the share of its fuel need met today
   /** Per region x good: share of what industry and homes needed of it that they got today. */
@@ -26,6 +28,8 @@ export interface DayReport {
   readonly marketsLost: Float64Array; // per owner, share of its exports bought by nations it no longer trades with
   readonly imports: Float64Array; // per owner x good, bought abroad today
   readonly exports: Float64Array; // per owner x good, sold abroad today
+  readonly casualties: Float64Array; // per owner, its people and forces killed or wounded by the enemy today (battles and strikes)
+  readonly shares: Float64Array; // per owner x 3 (backing, war, loyalty), the share of the people on the home land it holds as the day begins; -1 where it holds none
   readonly captures: { region: number; from: number; to: number; order: number }[];
   readonly battles: { region: number; sides: number[]; losses: number }[];
   /** Each strike today; `site` is the site aimed at or -1, and `hit` is false when nothing it could damage was left. */
@@ -36,13 +40,14 @@ export interface DayReport {
 }
 
 /**
- * A turn in a nation's politics: an election held, lost or put off while enemies hold its land,
- * its capital taken by an enemy,
- * or a government brought down by a public that has turned against it.
+ * A turn in a nation's politics: an election held, lost or put off while enemies hold its land, its
+ * capital taken by an enemy, protests and strikes spreading (or dying down) as backing for the
+ * government falls (or recovers), a government brought down by a public that has turned against it,
+ * or, where no elections are held, by generals who have turned against a losing war.
  */
 export interface PoliticalEvent {
   readonly owner: number;
-  readonly kind: 'held' | 'lost' | 'postponed' | 'toppled' | 'capital';
+  readonly kind: 'held' | 'lost' | 'postponed' | 'toppled' | 'coup' | 'capital' | 'protests' | 'calm';
 }
 
 /** How an order ended, as it stood that day. */
@@ -76,26 +81,36 @@ export function snapshotReport(g: Geography): DayReport {
   return report;
 }
 
+/** A fresh report. Its arrays share one buffer: a report is made every day, and one allocation costs far less than twenty. */
 export function emptyReport(g: Geography): DayReport {
-  const R = g.regions.length, O = g.owners.length;
+  const R = g.regions.length, O = g.owners.length, L = g.lanes.length;
+  const f64 = R * 9 + GOODS + L + R * O + O * 6 + O * GOODS * 2, f32 = R * GOODS * 4;
+  const buf = new ArrayBuffer(f64 * 8 + f32 * 4 + R * 4);
+  let at = 0;
+  const d = (n: number, fill = 0) => { const a = new Float64Array(buf, at, n); at += n * 8; if (fill) a.fill(fill); return a; };
+  const f = (n: number, fill = 0) => { const a = new Float32Array(buf, at, n); at += n * 4; if (fill) a.fill(fill); return a; };
   return {
-    output: new Float64Array(R),
-    outputLimit: new Float64Array(R),
-    foodMet: new Float64Array(R).fill(1),
-    energyMet: new Float64Array(R).fill(1),
-    met: new Float32Array(R * GOODS).fill(1),
-    burnMet: new Float32Array(R * GOODS).fill(1),
-    need: new Float32Array(R * GOODS),
-    gridWhy: new Float64Array(R),
-    price: new Float32Array(R * GOODS),
-    worldPrice: new Float64Array(GOODS),
-    laneOpen: new Float64Array(g.lanes.length).fill(1),
-    network: new Int32Array(R).fill(-1),
-    supplied: new Float64Array(R * O).fill(1),
-    exportAccess: new Float64Array(O).fill(1),
-    marketsLost: new Float64Array(O),
-    imports: new Float64Array(O * GOODS),
-    exports: new Float64Array(O * GOODS),
+    output: d(R),
+    outputLimit: d(R),
+    opinionLimit: d(R * 2),
+    opinionDrift: d(R * 2),
+    foodMet: d(R, 1),
+    energyMet: d(R, 1),
+    gridWhy: d(R),
+    worldPrice: d(GOODS),
+    laneOpen: d(L, 1),
+    supplied: d(R * O, 1),
+    exportAccess: d(O, 1),
+    marketsLost: d(O),
+    imports: d(O * GOODS),
+    exports: d(O * GOODS),
+    casualties: d(O),
+    shares: d(O * 3, -1),
+    met: f(R * GOODS, 1),
+    burnMet: f(R * GOODS, 1),
+    need: f(R * GOODS),
+    price: f(R * GOODS),
+    network: new Int32Array(buf, at, R).fill(-1),
     captures: [],
     battles: [],
     strikes: [],

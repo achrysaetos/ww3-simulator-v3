@@ -116,7 +116,7 @@ describe('Japan decides whether US bases on its soil may be used', () => {
 
   it('keeps them grounded when its public has turned against war, and the US flies from the sea alone', () => {
     const { sim, stance, commit, until, g, s, o } = game();
-    for (const r of g.regions) if (g.homeOwner[r.id] === o('JPN')) s.amount[cell(r.id, KIND.mood)] = 0.3 * peopleIn(s, r.id);
+    for (const r of g.regions) if (g.homeOwner[r.id] === o('JPN')) s.amount[cell(r.id, KIND.war)] = 0.3 * peopleIn(s, r.id);
     SCENARIOS['invade-taiwan'].setup(sim);
     expect(until(() => commit('USA', 'CHN') === COMMIT.full, 30)).toBeGreaterThan(0);
     sim.advance(30);

@@ -21,9 +21,10 @@ import { SITE_KINDS, kmToPoint } from '../src/engine/sites';
 import { distanceKm } from '../src/engine/laws/shared';
 import {
   COHORTS, COMMIT, EQUIP, FORCE, FORCE_KINDS, GOOD, GOODS, KIND, KINDS, KIND_NAMES, MUNITION, MUNITIONS, SETTING, SETTINGS, STANCE, cell, cellCount, cloneState, equipBase, equipCell, fingerprint, forceBase, forceCell, gdp0, goodKind, munitionKind, peopleIn,
-  seatHolder, siteCell, type EquipKind, type Geography, type World,
+  seatHolder, seedOf, siteCell, type Belief, type EquipKind, type Geography, type World,
 } from '../src/engine/world';
 import { EQUIP_LIST, KIT } from '../src/engine/kit';
+import { POLLS, national } from '../src/engine/beliefs';
 import { raw, sites } from './data';
 import { SCENARIOS as SHOCKS } from './scenario';
 
@@ -85,16 +86,18 @@ const read = {
     for (const r of w.geo.regions) if (w.geo.homeOwner[r.id] === o) x += rep.output[r.id];
     return x;
   },
-  /** People-weighted mood of the nation's home regions it still holds. */
-  mood(w: World, o: number): number {
+  /** Share of the people in the nation's home regions it still holds who back its government. */
+  backing(w: World, o: number): number {
     let p = 0, m = 0;
     for (const r of w.geo.regions) {
       if (r.kind !== 'land' || w.geo.homeOwner[r.id] !== o || w.state.holder[r.id] !== o) continue;
       p += peopleIn(w.state, r.id);
-      m += w.state.amount[cell(r.id, KIND.mood)];
+      m += w.state.amount[cell(r.id, KIND.backing)];
     }
     return p ? m / p : 0;
   },
+  /** Share of a nation's people, over the home land it holds, holding a belief. */
+  share(w: World, o: number, b: Belief): number { return national(w.geo, w.state, o, b); },
   money(w: World, o: number): number { return w.state.amount[cell(seatHolder(w.geo, o), KIND.money)]; },
   capacity(w: World, r: number): number { return w.state.amount[cell(r, KIND.capacity)]; },
   people(w: World, r: number): number { return peopleIn(w.state, r); },
@@ -959,7 +962,7 @@ export const SCENARIOS: Record<string, Scenario> = {
       for (const o of g.owners) {
         if (o.id === twn || o.id === chn || joined(o.id)) continue;
         const measures: [string, (w: World, rep: DayReport) => number][] = [
-          ['people', (w) => read.civilians(w, o.id)], ['output', (w, rep) => read.output(w, rep, o.id)], ['mood', (w) => read.mood(w, o.id)],
+          ['people', (w) => read.civilians(w, o.id)], ['output', (w, rep) => read.output(w, rep, o.id)], ['backing', (w) => read.backing(w, o.id)],
           ['treasury', (w) => read.money(w, o.id)], ['forces', (w) => read.forces(w, o.id)],
         ];
         for (const [what, f] of measures) {
@@ -1039,6 +1042,66 @@ export const SCENARIOS: Record<string, Scenario> = {
     },
   },
 
+  'war-weariness': {
+    criterion: 6,
+    plan: 'Twin worlds: China invades Taiwan (150 days, every nation on its habits), once as written and once with no casualty aversion (mueller 0)',
+    play() {
+      const game = (params: Partial<Params>) => {
+        const run = new Run('CHN', true, params);
+        SHOCKS['invade-taiwan'].setup(run.sim);
+        const war: number[] = [];
+        run.step(150, () => war.push(read.share(run.w, run.o('TWN'), KIND.war)));
+        return { run, war, chn: read.share(run.w, run.o('CHN'), KIND.war) };
+      };
+      const real = game({}), twin = game({ mueller: 0 });
+      const twn = real.run.o('TWN'), perMillion = (real.run.s.casualties[twn] / read.civilians(real.run.w, twn)) * 1e6;
+      return {
+        facts: [
+          `Taiwan: ${k(real.run.s.casualties[twn])} killed or wounded (${perMillion.toFixed(0)} per million); backing for the war ${pct(real.war[29])} on day 30, ${pct(real.war[149])} on day 150; twin with no casualty aversion ${pct(twin.war[149])}`,
+          `China, whose controlled media slow every shift: ${pct(real.chn)} back the war on day 150, twin ${pct(twin.chn)}`,
+        ],
+        bands: [
+          band('Heavy casualties wear down backing for the war over months: down at least 5 points from day 30 to day 150 (Korea and Vietnam lost about 15 points per tenfold rise in casualties, Mueller 1973)', real.war[149] < real.war[29] - 0.05, `${pct(real.war[29])} -> ${pct(real.war[149])}`),
+          band('The casualties, not the war alone, do it: a twin with no casualty aversion keeps at least 5 points more', real.war[149] < twin.war[149] - 0.05, `${pct(real.war[149])} vs ${pct(twin.war[149])}`),
+          band('The attacker\'s public feels its losses too, more slowly under controlled media', real.chn < twin.chn - 0.03, `${pct(real.chn)} vs ${pct(twin.chn)}`),
+        ],
+      };
+    },
+  },
+  'besieged-public': {
+    criterion: 6,
+    plan: 'Twin worlds: China blockades Taiwan for 260 days, as written, with no rally, and with people who do not blame their government for hardship',
+    play() {
+      const game = (params: Partial<Params>) => {
+        const run = new Run('CHN', true, params), twn = run.o('TWN');
+        SHOCKS['blockade-taiwan'].setup(run.sim);
+        const war: number[] = [], backing: number[] = [], events: string[] = [];
+        run.step(260, () => {
+          war.push(read.share(run.w, twn, KIND.war));
+          backing.push(read.share(run.w, twn, KIND.backing));
+          for (const e of run.rep.politics) if (e.owner === twn) events.push(`${e.kind} day ${run.day}`);
+        });
+        return { war, backing, events };
+      };
+      const real = game({}), flat = game({ rally: 0 }), stoic = game({ costHunger: 0, costEnergy: 0, costWork: 0, hungerWar: 0 });
+      const seed = POLLS.TWN.war.value, peak = Math.max(...real.war.slice(0, 30)), flatPeak = Math.max(...flat.war.slice(0, 30));
+      const fell = (x: typeof real) => x.events.some((e) => e.startsWith('toppled'));
+      return {
+        facts: [
+          `backing for the war: poll ${pct(seed)}, peak in the first month ${pct(peak)} (no rally ${pct(flatPeak)}), day 90 ${pct(real.war[89])}, day 220 ${pct(real.war[219])}`,
+          `backing for the government: day 90 ${pct(real.backing[89])}, day 220 ${pct(real.backing[219])}; with no blame for hardship ${pct(stoic.backing[219])}`,
+          `Taiwan's political turns: ${real.events.join(', ') || 'none'}; with no blame for hardship: ${stoic.events.join(', ') || 'none'}`,
+        ],
+        bands: [
+          band('An attacked public rallies: backing for the war rises above its poll in the first month, and does not without the rally (Mueller 1970)', peak > seed + 0.02 && flatPeak < peak - 0.02, `${pct(seed)} -> ${pct(peak)}, no rally ${pct(flatPeak)}`),
+          band('It holds while food lasts: within 10 points of its poll after three months of blockade (London 1940, Leningrad 1941)', real.war[89] > seed - 0.1, pct(real.war[89])),
+          band('Hunger then wears it down: at least 10 points lower by day 220 than on day 90', real.war[219] < real.war[89] - 0.1, `${pct(real.war[89])} -> ${pct(real.war[219])}`),
+          band('Protests spread and the government falls under siege; people who did not blame it for hardship would have kept it', real.events.some((e) => e.startsWith('protests')) && fell(real) && !fell(stoic), `${fell(real) ? 'fell' : 'stood'} vs ${fell(stoic) ? 'fell' : 'stood'}`),
+        ],
+      };
+    },
+  },
+
   // 7. Autonomous continuation ------------------------------------------------------------------
   'ten-years': {
     criterion: 7,
@@ -1066,18 +1129,18 @@ export const SCENARIOS: Record<string, Scenario> = {
         const pop = (Math.pow(read.civilians(run.w, o) / p0[i], 1 / years) - 1) * 100;
         const popWant = (f('birthsPer1000') - f('deathsPer1000')) / 10;
         const treasury = ((read.money(run.w, o) - m0[i]) / gdp0(g, o) / years) * 100;
-        return { iso: g.owners[o].iso, growth, growthWant: f('gdpGrowthPct'), drift: last - first, pop, popWant, mood: read.mood(run.w, o), treasury };
+        return { iso: g.owners[o].iso, growth, growthWant: f('gdpGrowthPct'), drift: last - first, pop, popWant, backing: read.backing(run.w, o), seed: seedOf(g, o, KIND.backing), treasury };
       });
       const worst = <T>(xs: T[], by: (x: T) => number) => xs.reduce((a, b) => (by(b) > by(a) ? b : a));
       const g1 = worst(rows, (x) => Math.abs(x.growth - x.growthWant)), g2 = worst(rows, (x) => Math.abs(x.drift)), g3 = worst(rows, (x) => Math.abs(x.pop - x.popWant));
-      const g4 = worst(rows, (x) => Math.abs(x.mood - 0.6)), g5 = worst(rows, (x) => Math.abs(x.treasury));
+      const g4 = worst(rows, (x) => Math.abs(x.backing - x.seed)), g5 = worst(rows, (x) => Math.abs(x.treasury));
       return {
-        facts: [...rows.map((x) => `${x.iso}: output ${x.growth.toFixed(2)}%/yr (sourced ${x.growthWant.toFixed(2)}), last minus first year's growth ${x.drift.toFixed(2)} pts, people ${x.pop.toFixed(2)}%/yr (sourced ${x.popWant.toFixed(2)}), mood ${x.mood.toFixed(3)}, treasury ${x.treasury.toFixed(2)}% of output/yr`), `first day energy need met below 95%: ${firstShort.size ? [...firstShort].map(([o, d]) => `${g.owners[o].iso} day ${d}`).join(', ') : 'never'}`],
+        facts: [...rows.map((x) => `${x.iso}: output ${x.growth.toFixed(2)}%/yr (sourced ${x.growthWant.toFixed(2)}), last minus first year's growth ${x.drift.toFixed(2)} pts, people ${x.pop.toFixed(2)}%/yr (sourced ${x.popWant.toFixed(2)}), backing ${x.backing.toFixed(3)} (polls ${x.seed.toFixed(3)}), treasury ${x.treasury.toFixed(2)}% of output/yr`), `first day energy need met below 95%: ${firstShort.size ? [...firstShort].map(([o, d]) => `${g.owners[o].iso} day ${d}`).join(', ') : 'never'}`],
         bands: [
           band('Output grows within 1.5 points a year of each nation\'s sourced rate over ten years', Math.abs(g1.growth - g1.growthWant) <= 1.5, `worst ${g1.iso}: ${g1.growth.toFixed(2)} vs ${g1.growthWant.toFixed(2)}`),
           band('Growth does not drift: the last year grows within 0.5 points of the first', Math.abs(g2.drift) <= 0.5, `worst ${g2.iso}: ${g2.drift.toFixed(2)} pts`),
           band('Population changes within 0.25 points a year of each nation\'s sourced births minus deaths', Math.abs(g3.pop - g3.popWant) <= 0.25, `worst ${g3.iso}: ${g3.pop.toFixed(2)} vs ${g3.popWant.toFixed(2)}`),
-          band('Mood stays within 0.1 of a settled public (0.6)', Math.abs(g4.mood - 0.6) <= 0.1, `worst ${g4.iso}: ${g4.mood.toFixed(3)}`),
+          band('Backing for each government stays within 0.05 of where the polls put it', Math.abs(g4.backing - g4.seed) <= 0.05, `worst ${g4.iso}: ${g4.backing.toFixed(3)} against ${g4.seed.toFixed(3)}`),
           band('Treasuries hold: change within 0.5% of output a year', Math.abs(g5.treasury) <= 0.5, `worst ${g5.iso}: ${g5.treasury.toFixed(2)}%`),
           band('Nobody goes hungry: food need met at least 95% everywhere, every day', worstFood >= 0.95, `${pct(worstFood)} (${worstFoodWho || 'none'})`),
           band('Energy need met at least 95% everywhere, every day', worstEnergy >= 0.95, `${pct(worstEnergy)} (${worstEnergyWho || 'none'})`),

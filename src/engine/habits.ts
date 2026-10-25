@@ -12,11 +12,12 @@
 // allies at once (orders.declareWar). Beyond that, a nation enters a partner's war with air strikes
 // when the attacker bombs the partner in earnest, and in full once the attacker lands troops on the
 // partner's land, if its own forces can reach the fight; it lets an ally fighting in full use its
-// bases, which makes it a belligerent, when the enemy fights close to its shores and its public is
-// not against it; and it commits in full once its own land is struck or invaded. A blockade alone
+// bases, which makes it a belligerent, when the enemy fights close to its shores and enough of its
+// people back the war; and it commits in full once its own land is struck or invaded. A blockade alone
 // never brings a partner in. A nation in a limited war only strikes, from where it may fly.
 
 import { estimate, sight } from './knowledge';
+import { national } from './beliefs';
 import { distanceKm, fightingWeight } from './laws/shared';
 import type { Params } from './rules';
 import type { DayReport } from './report';
@@ -51,16 +52,16 @@ const MIN_GIFT = 20;
 const AID_KEEP = 0.7;
 /** Share of its home people under enemy rule at which a nation sues for peace. */
 const SUE_LOST = 0.25;
-/** National mood below which a nation sues for peace. */
-const SUE_MOOD = 0.35;
+/** Share of its people backing the war below which a nation sues for peace. */
+const SUE_WAR = 0.35;
 /**
  * Share of the forces it has in the region that a nation fighting far from home (one with no people
  * on the map, whose public the engine does not model) can lose before it makes peace or refuses to
  * enter another war. Support for distant wars falls as casualties mount (Mueller, 1973); the level is a guess.
  */
 const SUE_FORCES = 0.4;
-/** National mood at or above which a public lets its government stand with an ally at war. A settled public is at 0.6. */
-const CONSENT_MOOD = 0.45;
+/** Share of its people backing a war at or above which a nation lets an ally fight from its bases. */
+const CONSENT_WAR = 0.45;
 /**
  * How close the enemy must fight to a nation's land for it to let an ally fight from its bases: about
  * the distance from Taiwan to Okinawa. Japan's 2015 security laws allow it to fight beside the US when
@@ -76,7 +77,7 @@ const CAMPAIGN_WINGS = 5;
 export function decide(w: World, intents: readonly Intent[], report: DayReport, P: Params, player: number): Order[] {
   const g = w.geo, s = w.state, O = g.owners.length;
   const orders: Order[] = [];
-  for (const ev of report.politics) if (ev.kind === 'lost' || ev.kind === 'toppled') newGovernment(w, ev.owner, player, orders);
+  for (const ev of report.politics) if (ev.kind === 'lost' || ev.kind === 'toppled' || ev.kind === 'coup') newGovernment(w, ev.owner, player, orders);
   for (let o = 0; o < O; o++) {
     if ((s.day + o) % REVIEW_DAYS !== 0) continue;
     if (o !== player) orders.push(...sanctions(w, o), ...enterWars(w, o, intents, P));
@@ -412,16 +413,15 @@ function newGovernment(w: World, o: number, player: number, out: Order[]) {
  */
 function peace(w: World, o: number, intents: readonly Intent[], out: Order[]) {
   const g = w.geo, s = w.state, O = g.owners.length;
-  let home = 0, lost = 0, mood = 0;
+  let home = 0, lost = 0;
   for (let r = 0; r < g.regions.length; r++) {
     if (g.homeOwner[r] !== o) continue;
     const people = peopleIn(s, r);
     home += people;
     if (s.holder[r] !== o) lost += people;
-    else mood += s.amount[cell(r, KIND.mood)];
   }
-  const held = home - lost;
-  const suing = home > 0 ? lost / home > SUE_LOST || (held > 0 && mood / held < SUE_MOOD) : forcesLost(w, o) > SUE_FORCES;
+  const war = warSupport(w, o);
+  const suing = home > 0 ? lost / home > SUE_LOST || (war >= 0 && war < SUE_WAR) : forcesLost(w, o) > SUE_FORCES;
   for (let b = 0; b < O; b++) {
     if (s.stance[o * O + b] !== STANCE.war || s.offers[o * O + b]) continue;
     // The war is over in all but name when neither side holds the other's land, no enemy stands on
@@ -539,17 +539,8 @@ function forcesLost(w: World, o: number): number {
   return had > 0 ? Math.max(0, 1 - now / had) : 0;
 }
 
-/** National mood over the home land a nation still holds, or -1 where it has no people on the map. */
-function nationalMood(w: World, o: number): number {
-  const g = w.geo, s = w.state;
-  let people = 0, mood = 0;
-  for (let r = 0; r < g.regions.length; r++) {
-    if (g.homeOwner[r] !== o || s.holder[r] !== o) continue;
-    people += peopleIn(s, r);
-    mood += s.amount[cell(r, KIND.mood)];
-  }
-  return people > 0 ? mood / people : -1;
-}
+/** Share backing the war over the home land a nation still holds, or -1 where it has no people on the map. */
+const warSupport = (w: World, o: number) => national(w.geo, w.state, o, KIND.war);
 
 /** The strikes a's air wings are flying at v's land or at bases v runs. */
 function strikesOn(w: World, intents: readonly Intent[], a: number, v: number): Intent[] {
@@ -635,7 +626,7 @@ function enterWars(w: World, o: number, intents: readonly Intent[], P: Params): 
   };
   let seen: Uint8Array | null = null;
   const sees = () => (seen ??= sight(w, o));
-  const weary = nationalMood(w, o) < 0 && forcesLost(w, o) > SUE_FORCES;
+  const weary = warSupport(w, o) < 0 && forcesLost(w, o) > SUE_FORCES;
   for (let a = 0; a < O; a++) {
     if (a === o || s.stance[o * O + a] === STANCE.ally) continue;
     if (s.stance[o * O + a] === STANCE.war && (strikesOn(w, intents, a, o).length > 0 || invades(w, sees(), a, o))) consider(a, COMMIT.full, -1);
@@ -646,7 +637,7 @@ function enterWars(w: World, o: number, intents: readonly Intent[], P: Params): 
         if (invades(w, sees(), a, v)) consider(a, COMMIT.full, v);
         else if (wingsBombing(w, intents, a, v) >= CAMPAIGN_WINGS) consider(a, COMMIT.limited, v);
       }
-      if (s.stance[o * O + v] === STANCE.ally && !s.started[v * O + a] && s.commit[v * O + a] === COMMIT.full && stationedIn(w, v, o) && nationalMood(w, o) >= CONSENT_MOOD && fightsNear(w, sees(), a, o)) {
+      if (s.stance[o * O + v] === STANCE.ally && !s.started[v * O + a] && s.commit[v * O + a] === COMMIT.full && stationedIn(w, v, o) && warSupport(w, o) >= CONSENT_WAR && fightsNear(w, sees(), a, o)) {
         consider(a, COMMIT.limited, v);
       }
     }

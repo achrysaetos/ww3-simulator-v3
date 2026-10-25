@@ -9,7 +9,8 @@ import goodsUrl from '../../data-build/out/goods.json?url';
 import { createSim, type Opened, type Sim } from '../engine/sim';
 import { allSites, type RawWorld } from '../engine/snapshot';
 import type { RawGoods } from '../engine/goods';
-import { COMMIT, FORCE, SETTING, STANCE, forceCell, type World } from '../engine/world';
+import { COMMIT, FORCE, KIND, SETTING, STANCE, forceCell, type World } from '../engine/world';
+import { national } from '../engine/beliefs';
 import { condition } from '../engine/sites';
 import { SIGHT, sight } from '../engine/knowledge';
 import type { DayReport } from '../engine/report';
@@ -636,16 +637,20 @@ class Game {
       const mine = ev.owner === p, name = g.owners[ev.owner].name;
       const atWar = s.stance.subarray(ev.owner * O, ev.owner * O + O).includes(STANCE.war);
       const after = atWar ? ` The new government offers peace to ${mine ? 'every enemy' : 'its enemies'}.` : '';
+      const backing = () => `${Math.round(national(g, s, ev.owner, KIND.backing) * 100)}%`;
       const text = {
         held: mine ? 'Your government won the election.' : `${name} held its election; the government stays.`,
         lost: `${mine ? 'Your' : `${name}'s`} government lost the election.${after}`,
         postponed: `${mine ? 'Your' : `${name}'s`} election is put off while enemies hold ${mine ? 'your' : 'its'} land.`,
         toppled: `${mine ? 'Your' : `${name}'s`} government fell: ${mine ? 'your' : 'its'} people turned against it.${after}`,
+        coup: `${mine ? 'Your' : `${name}'s`} generals removed the government over a war ${mine ? 'your' : 'its'} people no longer back.${after}`,
         capital: `${mine ? 'Your' : `${name}'s`} capital has fallen. The nation is shaken.`,
+        protests: `Protests and strikes spread in ${mine ? 'your nation' : name}: only ${backing()} back the government.`,
+        calm: `Protests die down in ${mine ? 'your nation' : name}: ${backing()} back the government again.`,
       }[ev.kind];
       this.toast(text);
       const enemy = p >= 0 && s.stance[p * O + ev.owner] === STANCE.war;
-      if ((mine || (enemy && ev.kind !== 'held' && ev.kind !== 'postponed')) && this.speed > 1) this.setSpeed(1);
+      if ((mine || (enemy && ev.kind !== 'held' && ev.kind !== 'postponed' && ev.kind !== 'calm')) && this.speed > 1) this.setSpeed(1);
     }
     for (const c of rep.captures) {
       if (p < 0 || c.from === p || c.to === p || this.seen[c.region]) {

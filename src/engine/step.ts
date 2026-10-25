@@ -7,24 +7,25 @@
 //   laws/flow      supply networks, prices, trade with the world market, the rest of the world
 //   laws/supply    forces eat and burn fuel where they are supplied from
 //   laws/contest   battles on land and at sea, captures   (Lanchester, linear)
-//   laws/change    people, capacity trend, mood           (growth and relaxation)
+//   laws/change    people, capacity trend, beliefs        (growth and relaxation)
 //   laws/sea       sea control and which lanes are open
-//   laws/politics  elections and governments falling
+//   laws/politics  protests, elections, coups and governments falling
 //
 // Determinism: loops run in index order, no randomness, and the same inputs give the same bits.
 
 import { type Params } from './rules';
-import { GOOD, GOODS, MUNITIONS, cell, munitionKind, seatHolder, type Geography, type State, type World } from './world';
+import { COHORTS, FORCE_KINDS, GOOD, GOODS, KIND, KINDS, MUNITIONS, cell, equipBase, forceBase, munitionKind, peopleIn, seatHolder, type Geography, type State, type World } from './world';
 import type { Intent } from './orders';
 import { LAW, Reactions, apply, ration, type Causes } from './reactions';
 import { emptyReport, snapshotReport, type DayReport } from './report';
 import { lanesOpen, navalDenial } from './laws/sea';
 import { convertLaws } from './laws/convert';
 import { changeLaws } from './laws/change';
-import { peopleLaws, repairLaws } from './laws/people';
+import { desertionLaws, peopleLaws, repairLaws } from './laws/people';
 import { flowLaws } from './laws/flow';
 import { battleLaws, captures, moveLaws, readinessDrift, strikeLaws } from './laws/contest';
 import { politics } from './laws/politics';
+import { nationalShares } from './beliefs';
 import { createGoodsDay, resetGoodsDay, type GoodsDay } from './laws/shared';
 import { createArmySupply, planSupply, readSupply, supplyLaws, type ArmySupply } from './laws/supply';
 
@@ -65,9 +66,11 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
 
   const seaControl = navalDenial(g, s, P);
   lanesOpen(g, s, seaControl, report);
+  nationalShares(g, s, report.shares);
   convertLaws(g, s, P, prev, report, rx, sc.goods);
   changeLaws(g, s, P, prev, rx);
   peopleLaws(g, s, P, prev, rx);
+  desertionLaws(g, s, P, report, rx);
   repairLaws(g, s, P, prev, rx);
   planSupply(g, s, P, sc.supply);
   flowLaws(g, s, P, sc.supply, sc.goods, report, rx);
@@ -79,7 +82,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   ration(g, s, sc);
   readSupply(g, P, sc.supply, rx, report.supplied);
   apply(g, s, sc, causes);
-  readCompletion(g, sc, report);
+  readCompletion(g, s, sc, report);
   readAmmo(g, s, sc);
   expectTrade(g, s, P, report);
   captures(g, s, P, intents, report);
@@ -93,21 +96,36 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   return report;
 }
 
+const isCohort = (k: number) => (COHORTS as readonly number[]).includes(k);
 const isLive = (it: Intent) => it.status === 'moving' || it.status === 'striking';
 
 /**
- * Read back what each region achieved today, for tomorrow's output, mood, deaths and the report:
- * output, the share of each good's need met, what was traded, and how much energy people got
- * (the least of the grid's working share and the fuel they got).
+ * Read back what each region achieved today, for tomorrow's output, beliefs, deaths and the report:
+ * output, the share of each good's need met, what was traded, how much energy people got (the least
+ * of the grid's working share and the fuel they got), whom the enemy killed or wounded, and what
+ * moved each belief.
  */
-function readCompletion(g: Geography, sc: StepScratch, report: DayReport) {
-  const rx = sc.rx, day = sc.goods, G = GOODS;
+function readCompletion(g: Geography, s: State, sc: StepScratch, report: DayReport) {
+  const rx = sc.rx, day = sc.goods, G = GOODS, O = g.owners.length, R = g.regions.length, fb = forceBase(g), eb = equipBase(g);
   const met = (i: number) => (i < 0 || rx.want[i] <= 0 ? 1 : rx.rate[i] / rx.want[i]);
   for (let i = 0; i < rx.n; i++) {
     const law = rx.law[i], r = rx.site[i];
+    if (law === LAW.battle || law === LAW.strike) {
+      for (let t = rx.termStart[i]; t < rx.termStart[i + 1]; t++) {
+        const c = rx.termCell[t], d = rx.rate[i] * rx.termCoef[t];
+        if (d >= 0) continue;
+        const holder = Math.floor(c / KINDS);
+        const o = c >= fb && c < eb ? Math.floor((c - fb) / FORCE_KINDS) % O : c < fb && holder < R && isCohort(c % KINDS) ? g.homeOwner[holder] : -1;
+        if (o >= 0) report.casualties[o] -= d;
+      }
+    }
     if (law === LAW.produce) {
       report.output[r] = rx.rate[i];
       report.outputLimit[r] = rx.limit[i];
+    } else if (law === LAW.opinion) {
+      const c = rx.termCell[rx.termStart[i]], k = r * 2 + (c % KINDS === KIND.war ? 1 : 0), pp = peopleIn(s, r);
+      report.opinionLimit[k] = rx.limit[i];
+      report.opinionDrift[k] = pp > 0 ? rx.rate[i] / pp : 0;
     } else if (law === LAW.eat) {
       report.foodMet[r] = met(i);
     }

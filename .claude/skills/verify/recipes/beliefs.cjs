@@ -1,0 +1,84 @@
+// Taipei's panel says in plain words what Taiwan's people believe, with the poll behind each share.
+// Then, playing China, Taiwan is blockaded (a shortcut through the engine; blockade.cjs drives the
+// drag) and the months are fast-forwarded: protests spread in Taiwan, its panel turns red with a
+// why-chain naming the hardship, and its government falls.
+const assert = require('assert');
+module.exports = async ({ page, game, shot, log, mouse }) => {
+  const openTaipei = async () => {
+    await game(() => window.game.zoomTo('Taipei', 60));
+    await page.waitForTimeout(100);
+    await mouse.click(await game(() => window.game.groundPoint('Taipei')));
+    return game(() => window.game.panelText());
+  };
+  /** Fast-forwards five days at a time until a toast matches, and returns every toast seen. */
+  const until = async (re, days) => {
+    let seen = '';
+    for (let d = 0; d < days && !re.test(seen); d += 5) {
+      await game(() => window.game.advance(5));
+      seen += (await page.locator('#toasts').innerText()) + '\n';
+    }
+    return seen;
+  };
+
+  await page.selectOption('#who', { label: 'Play Taiwan' });
+  const before = await openTaipei();
+  log('panel:', before.replace(/\n/g, ' | '));
+  assert(/48% back the government/.test(before), 'Taipei\'s panel gives backing for the government from the TPOF poll');
+  assert(/68% would back a war to defend Taiwan/.test(before), 'at peace it gives the share who would back a war to defend Taiwan');
+  assert(/62% see themselves as Taiwanese, not Chinese/.test(before), 'Taiwan\'s identity share shows, where polls find a rival identity');
+  assert(/48% of your people back the government; 68% would back a war to defend the nation\./.test(before), 'the nation section sums up the people in one sentence');
+  await page.locator('#panel .row', { hasText: 'back the government' }).click();
+  const whyPoll = await page.locator('#panel .why').innerText();
+  log('why:', whyPoll);
+  assert(/Taiwanese Public Opinion Foundation/.test(whyPoll), 'the why-chain names the poll the share starts from');
+  await shot('peace');
+
+  await page.selectOption('#who', { label: 'Play China' });
+  // The full blockade of tools/scenario.ts 'blockade-taiwan': war, then every fleet of China's eastern
+  // and southern ports sails to the seas around Taiwan. Three fleets alone are driven off by Taiwan and its friends.
+  const sailed = await game(() => {
+    const sim = window.game.sim, g = sim.world.geo, s = sim.world.state, O = g.owners.length, R = g.regions.length, chn = sim.player;
+    const twn = g.owners.findIndex((o) => o.iso === 'TWN');
+    const id = (n) => g.regions.find((r) => r.name === n).id;
+    sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id('Quanzhou'), coast: id('Kaohsiung') } });
+    // Force cells sit after the holders and before equipment and sites (engine world.ts).
+    const forceBase = s.amount.length - g.sites.length - 2 * R * O * 3;
+    const ships = (r) => s.amount[forceBase + (r * O + chn) * 3 + 1];
+    const zones = [...new Set(g.links.filter((l) => l.kind === 'coast').map((l) => (g.regions[l.a].kind === 'sea' ? [l.b, l.a] : [l.a, l.b]))
+      .filter(([land]) => s.holder[land] === twn).map(([, sea]) => sea))];
+    const ports = g.regions.filter((r) => ships(r.id) > 0 && r.lon > 115 && r.lat < 32).map((r) => r.id).sort((a, b) => g.regions[a].lat - g.regions[b].lat);
+    const served = new Map();
+    zones.forEach((_, i) => served.set(ports[i % ports.length], (served.get(ports[i % ports.length]) ?? 0) + 1));
+    return zones.map((to, i) => {
+      const from = ports[i % ports.length];
+      return sim.order({ owner: chn, origin: 'will', act: { verb: 'move', from, to, share: 1 / served.get(from) } }).ok;
+    }).filter(Boolean).length;
+  });
+  log('fleets sent to the seas around Taiwan:', sailed);
+  assert(sailed > 3, 'China\'s fleets sail for the seas around Taiwan');
+  const protests = await until(/Protests and strikes spread in Taiwan/, 250);
+  log('day', await game(() => window.game.day()), 'toasts:', [...new Set(protests.split('\n'))].join(' | '));
+  assert(/Protests and strikes spread in Taiwan: only \d+% back the government\./.test(protests), 'protests raise a toast once backing falls below a quarter');
+
+  await page.selectOption('#who', { label: 'Play Taiwan' });
+  const angry = await openTaipei();
+  log('panel:', angry.replace(/\n/g, ' | '));
+  assert(/Protests and strikes are costing output\./.test(angry), 'the nation section says what the protests cost');
+  assert(/back the government\s+falling/.test(angry), 'the row says which way backing is going');
+  const cls = await page.locator('#panel .row', { hasText: 'back the government' }).locator('span').last().getAttribute('class');
+  assert(cls === 'bad', 'backing below the protest line is marked red');
+  await page.locator('#panel .row', { hasText: 'back the government' }).click();
+  const whyNow = await page.locator('#panel .why').innerText();
+  log('why now:', whyNow);
+  assert(/short of food|fallen off|energy|back the war/.test(whyNow), 'the why-chain names what turned people against the government');
+  await shot('protests');
+
+  await page.selectOption('#who', { label: 'Play China' });
+  const fell = await until(/Taiwan's government fell/, 250);
+  log('day', await game(() => window.game.day()), 'toasts:', [...new Set(fell.split('\n'))].join(' | '));
+  assert(/Taiwan's government fell: its people turned against it\. The new government offers peace to its enemies\./.test(fell), 'the government falls and its successor offers peace');
+  const offer = await game(() => { const s = window.game.sim, g = s.world.geo, O = g.owners.length, t = g.owners.findIndex((o) => o.iso === 'TWN'); return s.world.state.offers[t * O + s.player]; });
+  log('Taiwan offers China peace:', offer);
+  assert(offer === 1, 'Taiwan\'s new government has offered China peace');
+  await shot('fallen');
+};
