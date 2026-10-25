@@ -81,6 +81,8 @@ export interface Site {
   readonly size: number;
   /** Its position in sites.json's list, so the map can find it. */
   readonly index: number;
+  /** The nation that runs it where that is not the nation whose land it stands on (US bases in Japan and Korea), or -1. */
+  readonly operator: number;
 }
 
 export type LinkKind = 'land' | 'sea' | 'coast';

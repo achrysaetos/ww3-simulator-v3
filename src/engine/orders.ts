@@ -151,7 +151,7 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
   const O = g.owners.length;
   const act = order.act;
   // Habits keep the peace: only the player's will starts a war.
-  if (order.origin === 'habit' && wouldStartWar(s, O, order)) return { ok: false, reason: 'habits never start a war' };
+  if (order.origin === 'habit' && wouldStartWar(g, s, order)) return { ok: false, reason: 'habits never start a war' };
   switch (act.verb) {
     case 'move':
     case 'take':
@@ -246,11 +246,18 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       if (act.site !== undefined && (target === order.owner || (target >= 0 && s.stance[order.owner * O + target] === STANCE.ally))) {
         return { ok: false, reason: target === order.owner ? 'it is your own' : `it belongs to ${g.owners[target].name}, an ally` };
       }
-      let note = '';
-      if (target >= 0 && target !== order.owner && s.stance[order.owner * O + target] === STANCE.peace) {
-        declareWar(s, O, order.owner, target);
-        note = `war with ${g.owners[target].name}`;
+      // A base another nation runs is that nation's too: striking it is an attack on both.
+      const operator = act.site === undefined ? -1 : g.sites[act.site].operator;
+      if (operator >= 0 && (operator === order.owner || s.stance[order.owner * O + operator] === STANCE.ally)) {
+        return { ok: false, reason: operator === order.owner ? 'you run it' : `${g.owners[operator].name}, an ally, runs it` };
       }
+      const wars: string[] = [];
+      for (const victim of [target, operator]) {
+        if (victim < 0 || victim === order.owner || s.stance[order.owner * O + victim] !== STANCE.peace) continue;
+        declareWar(s, O, order.owner, victim);
+        wars.push(g.owners[victim].name);
+      }
+      const note = wars.length ? `war with ${wars.join(' and ')}` : '';
       for (const it of intents) {
         if (it.owner === order.owner && it.verb === 'strike' && it.status === 'striking' && it.path[0] === act.from) {
           it.status = 'cancelled';
@@ -301,11 +308,12 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
   }
 }
 
-/** Whether an order is an attack on a nation its owner is at peace with. */
-function wouldStartWar(s: State, O: number, order: Order): boolean {
-  const act = order.act;
+/** Whether an order is an attack on a nation its owner is at peace with, counting the nation that runs a struck base. */
+function wouldStartWar(g: Geography, s: State, order: Order): boolean {
+  const act = order.act, O = g.owners.length;
   const target = act.verb === 'take' || act.verb === 'strike' ? s.holder[act.to] : act.verb === 'blockade' ? s.holder[act.coast] : -1;
-  return target >= 0 && target !== order.owner && s.stance[order.owner * O + target] === STANCE.peace;
+  const operator = act.verb === 'strike' && act.site !== undefined ? g.sites[act.site].operator : -1;
+  return [target, operator].some((x) => x >= 0 && x !== order.owner && s.stance[order.owner * O + x] === STANCE.peace);
 }
 
 /** guess: how far along a coast one blockade order reaches, so a whole small nation or a stretch of a large one. */
