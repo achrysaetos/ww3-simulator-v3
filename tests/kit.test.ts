@@ -156,3 +156,20 @@ describe('arms works', () => {
     expect(text).toMatch(/arms works are making all the equipment they can/);
   }, 30_000);
 });
+
+describe('supply', () => {
+  /** A TWN force fighting deep in China, out of reach of friendly ground, with this many tanks. */
+  function cutOff(tanks: number) {
+    const w = world(), { sim, g, s, chn, twn, id, setKit } = w, O = g.owners.length, r = id('Changsha');
+    war(sim, chn, twn);
+    s.amount[forceCell(g, r, twn, FORCE.troops)] = 5_000;
+    setKit(r, twn, EQUIP.armour, tanks);
+    return sim.advance(1)[0].supplied[r * O + twn];
+  }
+
+  it('runs a cut-off armoured force dry before the same troops on foot', () => {
+    const foot = cutOff(0), armoured = cutOff(200);
+    expect(foot).toBeCloseTo(world().sim.params.forage, 6);
+    expect(armoured).toBeLessThan(foot - 0.05);
+  }, 30_000);
+});

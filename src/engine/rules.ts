@@ -69,6 +69,7 @@ export const PARAM_DEFS = {
   fuelPerAirman: p(1.2e-6, 'guess', 'TWh an air force member burns a day in combat, at about one sortie a day per 60 to 100 personnel'),
   idleFuel: p(0, 'guess', 'share of combat fuel a force burns beyond the snapshot where it is not fighting; peacetime training and garrison use is already in each nation\'s sourced energy use'),
   forage: p(0.25, 'guess', 'share of its needs a force cut off from friendly ground finds by living off the land and captured stocks'),
+  forageFuel: p(0.05, 'guess', 'share of the fuel its heavy kit burns that a force cut off from friendly ground finds; depots are few and burnt before they fall, and German armour stalled in the Ardennes in 1944 short of the dumps it failed to take'),
   seaEndurance: p(0.8, 'guess', 'share of its needs a fleet out of reach of a friendly port still meets from its replenishment ships'),
 
   // Movement

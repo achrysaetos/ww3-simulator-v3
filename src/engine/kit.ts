@@ -44,7 +44,7 @@ export const KIT: Readonly<Record<EquipKind, KitKind>> = {
     urban: k(-1, 'guess', 'streets cut armour as much as they help infantry: Grozny 1995 cost Russia most of the tanks it sent in'),
     protection: k(0.6, 'guess', 'crews behind armour survive much of what kills infantry, so tanks are lost at well under the rate men are'),
     airCover: k(0, 'guess', 'tanks carry no means of stopping aircraft'),
-    fuel: k(1e-5, 'guess', 'about 1,000 litres of fuel a day in combat at some 10 kWh a litre; an M1 Abrams burns over 4 litres a km and idles at some 40 litres an hour'),
+    fuel: k(1e-5, 'guess', 'about 1,000 litres of fuel a day in combat at some 10 kWh a litre, on top of what its crew counts for in fuelPerSoldier; an M1 Abrams burns over 4 litres a km and idles at some 40 litres an hour'),
     cost: k(7e6, 'guess', 'a modern main battle tank costs US$5-10M (a T-90 about 4.5M, an M1A2 SEPv3 or Leopard 2A7 over 10M)'),
     crew: k(4, 'guess', 'four crew in most Western tanks, three with an autoloader'),
     perThousand: k(5, 'guess', 'across a whole army, near what the US Army holds: some 2,500 tanks in service for about 450k active soldiers'),
