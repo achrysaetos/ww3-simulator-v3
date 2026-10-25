@@ -10,10 +10,14 @@ import { SIGHT, sight } from '../engine/knowledge';
 import type { DayReport } from '../engine/report';
 import type { Act, Arm, Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
-import { ARMS, ARM_FORCE, drawBadges, groupForces, type Group } from './badges';
+import { ARMS, ARM_FORCE, drawBadges, groupForces, type Anchors, type BadgeArm, type Group } from './badges';
 import { buildDots, drawDots, type Dots } from './dots';
-import { SEA, drawIntents, drawLabels, drawWar, regionFill } from './paint';
-import { baseMilitary, dateOf, panelHtml } from './panel';
+import { COAST, INFRA_R, OWNER_INK, SEA, cityRadius, cityShown, drawIntents, drawLabels, drawPlaces, drawRail, drawShipping, drawWar, infraShown, regionFill } from './paint';
+import { baseMilitary, dateOf, panelHtml, placeHtml, unitHtml, type UnitPick } from './panel';
+import { PLACES, type Place } from './mockup-places';
+
+/** Kilometres per world unit: the projection keeps a degree of latitude as one unit. */
+const KM_PER_UNIT = 111;
 
 async function boot() {
   const [raw, geo] = await Promise.all([
@@ -30,6 +34,19 @@ async function boot() {
 class Game {
   private readonly canvas = document.getElementById('map') as HTMLCanvasElement;
   private readonly ctx = this.canvas.getContext('2d')!;
+  /** The slow layers (land, people, rail), redrawn only when the view or the world changes. */
+  private readonly base = document.createElement('canvas');
+  private readonly bctx = this.base.getContext('2d')!;
+  /** Seconds of ambient animation: ships sail and columns march even while paused, faster when running. */
+  private t = 0;
+  /** Each mockup place with the region it stands in. */
+  private readonly places: { place: Place; r: number }[];
+  private pickPlace: Place | null = null;
+  private pickUnit: UnitPick | null = null;
+  private readonly anchors: Anchors = {
+    air: PLACES.filter((p) => p.kind === 'airbase').map((p) => project(p.lon, p.lat)),
+    fleet: PLACES.filter((p) => p.kind === 'navalbase' || p.kind === 'port').map((p) => project(p.lon, p.lat)),
+  };
   private readonly shapes: Shapes;
   private readonly dots: Dots;
   private k = 1;
@@ -55,7 +72,8 @@ class Game {
 
   constructor(private readonly sim: Sim, geometry: Geometry, private readonly raw: RawWorld) {
     this.shapes = buildShapes(sim.world.geo, geometry);
-    this.dots = buildDots(sim.world, this.shapes);
+    this.places = PLACES.map((place) => ({ place, r: this.regionOf(place) }));
+    this.dots = buildDots(sim.world, this.shapes, PLACES.filter((p) => p.kind === 'city').map((p) => ({ lon: p.lon, lat: p.lat, pop: p.pop ?? 0 })));
     this.seen = sight(sim.world, sim.player);
     this.fit();
     this.wire();
@@ -67,14 +85,55 @@ class Game {
 
   private fit() {
     const w = innerWidth, h = innerHeight;
-    this.canvas.width = w * devicePixelRatio;
-    this.canvas.height = h * devicePixelRatio;
-    // Frame East Asia: about 100E to 146E, 18N to 48N.
-    const [x0, y0] = project(100, 48), [x1, y1] = project(146, 18);
-    this.k = this.fitK = Math.min(w / (x1 - x0), h / (y1 - y0));
+    this.canvas.width = this.base.width = w * devicePixelRatio;
+    this.canvas.height = this.base.height = h * devicePixelRatio;
+    // East Asia, about 100E to 146E and 18N to 48N, is the yardstick for zoom; the view opens on the strait.
+    const [ex0, ey0] = project(100, 48), [ex1, ey1] = project(146, 18);
+    this.fitK = Math.min(w / (ex1 - ex0), h / (ey1 - ey0));
+    const [x0, y0] = project(116.4, 28.4), [x1, y1] = project(122.6, 21.8);
+    this.k = Math.min(w / (x1 - x0), h / (y1 - y0));
     this.tx = (w - (x1 - x0) * this.k) / 2 - x0 * this.k;
     this.ty = (h - (y1 - y0) * this.k) / 2 - y0 * this.k;
     this.dirty = true;
+  }
+
+  private regionOf(p: Place): number {
+    const [x, y] = project(p.lon, p.lat), g = this.sim.world.geo;
+    this.ctx.setTransform(1, 0, 0, 1, 0, 0);
+    let best = -1, bd = Infinity;
+    for (const r of g.regions) {
+      if (r.kind !== 'land') continue;
+      const [x0, y0, x1, y1] = this.shapes.bounds[r.id];
+      if (x >= x0 && x <= x1 && y >= y0 && y <= y1 && this.ctx.isPointInPath(this.shapes.paths[r.id], x, y)) return r.id;
+      const d = Math.hypot(this.shapes.centre[r.id][0] - x, this.shapes.centre[r.id][1] - y);
+      if (d < bd) { bd = d; best = r.id; }
+    }
+    return best;
+  }
+
+  /** The place whose mark is under the pointer, nearest first. */
+  private placeAt(px: number, py: number): { place: Place; r: number } | null {
+    let hit: { place: Place; r: number } | null = null, best = Infinity;
+    for (const it of this.places) {
+      const p = it.place, shown = cityShown(p, this.k) || infraShown(p, this.k);
+      if (!shown) continue;
+      const [x, y] = project(p.lon, p.lat);
+      const d = Math.hypot(x * this.k + this.tx - px, y * this.k + this.ty - py);
+      const reach = (p.kind === 'city' ? cityRadius(p) : INFRA_R) + 4;
+      if (d <= reach && d < best) { best = d; hit = it; }
+    }
+    return hit;
+  }
+
+  /** The formation chip under the pointer, of any nation. */
+  private groupAt(px: number, py: number, owner = -2): Group | null {
+    let hit: Group | null = null, best = Infinity;
+    for (const gr of this.groups) {
+      if (owner !== -2 && gr.owner !== owner) continue;
+      const d = Math.hypot(px - gr.sx, py - gr.sy);
+      if (d <= gr.radius + 4 && d / gr.radius < best) { best = d / gr.radius; hit = gr; }
+    }
+    return hit;
   }
 
   private toWorld(px: number, py: number): [number, number] {
@@ -120,12 +179,12 @@ class Game {
       if (d.pan) {
         this.tx += e.clientX - d.x;
         this.ty += e.clientY - d.y;
+        this.dirty = true;
       } else {
         this.hover = this.regionAt(e.clientX, e.clientY);
       }
       d.x = e.clientX;
       d.y = e.clientY;
-      this.dirty = true;
     });
     c.addEventListener('pointerup', (e) => {
       const d = this.drag;
@@ -133,7 +192,7 @@ class Game {
       c.classList.remove('ordering', 'dragging');
       if (!d) return;
       if (!d.moved) {
-        this.select(this.regionAt(e.clientX, e.clientY));
+        this.pickAt(e.clientX, e.clientY);
       } else if (d.from) {
         const to = this.regionAt(e.clientX, e.clientY);
         if (to >= 0 && d.from.regions.some((r) => r !== to)) this.dragOrder(d.from, to, e.clientX, e.clientY);
@@ -201,20 +260,42 @@ class Game {
   private ownGroupAt(px: number, py: number): Group | null {
     const p = this.sim.player;
     if (p < 0) return null;
-    // The nearest badge whose shape the pointer is on: a tucked air wing overlaps its army's disc.
-    let hit: Group | null = null, best = Infinity;
-    for (const gr of this.groups) {
-      const d = Math.hypot(px - gr.sx, py - gr.sy);
-      if (gr.owner === p && d <= gr.radius + 4 && d / gr.radius < best) { best = d / gr.radius; hit = gr; }
-    }
+    const hit = this.groupAt(px, py, p);
     if (hit) return hit;
-    const r = this.regionAt(px, py);
+    // Pressing an air base, naval base or port picks up what is based there; elsewhere, the district's forces.
+    const place = this.placeAt(px, py);
+    const r = place ? place.r : this.regionAt(px, py);
     if (r < 0) return null;
     const g = this.sim.world.geo, a = this.sim.world.state.amount;
-    const arm = ARMS.find((k) => a[forceCell(g, r, p, ARM_FORCE[k])] > 0);
+    const prefer: BadgeArm[] = place?.place.kind === 'airbase' ? ['air'] : place && ['port', 'navalbase'].includes(place.place.kind) ? ['fleet'] : [];
+    const arm = [...prefer, ...ARMS].find((k) => a[forceCell(g, r, p, ARM_FORCE[k])] > 0);
     if (!arm) return null;
-    const [x, y] = this.shapes.centre[r];
-    return { owner: p, arm, regions: [r], total: a[forceCell(g, r, p, ARM_FORCE[arm])], sight: SIGHT.own, x, y, sx: px, sy: py, radius: 0, tucked: false };
+    const [x, y] = place ? project(place.place.lon, place.place.lat) : this.shapes.centre[r];
+    return { owner: p, arm, regions: [r], total: a[forceCell(g, r, p, ARM_FORCE[arm])], sight: SIGHT.own, x, y, sx: px, sy: py, radius: 0 };
+  }
+
+  /** A click picks, in order, a formation, a real place, or the district under the pointer. */
+  private pickAt(px: number, py: number) {
+    const gr = this.groupAt(px, py);
+    if (gr) return this.selectUnit({ owner: gr.owner, arm: gr.arm, regions: gr.regions });
+    const place = this.placeAt(px, py);
+    if (place) return this.selectPlace(place.place, place.r);
+    this.select(this.regionAt(px, py));
+  }
+
+  /** What letting go here would do, in the words the toast will use, shown beside the pointer while dragging. */
+  private verbFor(group: Group, to: number): string {
+    const w = this.sim.world, g = w.geo, p = this.sim.player, O = g.owners.length;
+    if (to < 0 || group.regions.every((r) => r === to)) return '';
+    const holder = w.state.holder[to];
+    const stance = holder >= 0 ? w.state.stance[p * O + holder] : STANCE.peace;
+    const name = g.regions[to].name;
+    if (holder >= 0 && holder !== p && stance === STANCE.ally) return `Station at ${name} or give`;
+    const foreign = holder >= 0 && holder !== p && stance !== STANCE.ally;
+    const hostileAtSea = holder < 0 && group.arm === 'air' && this.enemiesAt(to);
+    if (!foreign && !hostileAtSea) return `Move to ${name}`;
+    const verb = group.arm === 'fleet' ? `Blockade ${g.owners[holder]?.name ?? ''} coast` : group.arm === 'air' ? `Strike ${name}` : `Take ${name}`;
+    return stance === STANCE.war || hostileAtSea ? verb : `${verb} · means war`;
   }
 
   /**
@@ -337,6 +418,7 @@ class Game {
   private frame = (now: number) => {
     const dt = Math.min(0.25, (now - this.last) / 1000);
     this.last = now;
+    this.t += dt * (this.speed > 0 ? 3 : 1);
     if (this.speed > 0) {
       this.carry += dt * this.speed;
       let n = Math.floor(this.carry);
@@ -349,7 +431,8 @@ class Game {
         this.renderPanel();
       }
     }
-    if (this.dirty) this.render();
+    if (this.dirty) this.renderBase();
+    this.renderOverlay();
     requestAnimationFrame(this.frame);
   };
 
@@ -411,78 +494,185 @@ class Game {
 
   // ------------------------------------------------------------ drawing
 
-  private render() {
+  private renderBase() {
     this.dirty = false;
-    const ctx = this.ctx, w = this.sim.world, g = w.geo, s = w.state;
+    const ctx = this.bctx, w = this.sim.world, g = w.geo, s = w.state;
     const dpr = devicePixelRatio;
     document.getElementById('date')!.textContent = dateOf(this.sim.world.state.day);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = SEA;
-    ctx.fillRect(0, 0, this.canvas.width, this.canvas.height);
+    ctx.fillRect(0, 0, this.base.width, this.base.height);
     ctx.setTransform(this.k * dpr, 0, 0, this.k * dpr, this.tx * dpr, this.ty * dpr);
     const px = 1 / this.k;
     const rep = this.sim.report();
+    // A soft coastline: every land outline stroked wide in shallow-water blue, then the land filled over it.
+    ctx.lineJoin = 'round';
+    ctx.lineWidth = 4 * px;
+    ctx.strokeStyle = COAST;
+    for (const r of g.regions) if (r.kind !== 'sea') ctx.stroke(this.shapes.paths[r.id]);
     for (const r of g.regions) {
       if (r.kind === 'sea') continue;
       ctx.fillStyle = regionFill(w, rep, this.sim.player, r.id);
       ctx.fill(this.shapes.paths[r.id]);
     }
-    // District lines, then national borders drawn heavier where holders differ.
-    ctx.lineWidth = 0.6 * px;
-    ctx.strokeStyle = 'rgba(31,42,51,0.12)';
+    ctx.lineWidth = 0.8 * px;
+    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
     for (const r of g.regions) if (r.kind === 'land') ctx.stroke(this.shapes.paths[r.id]);
-    ctx.lineWidth = 1.4 * px;
-    ctx.strokeStyle = 'rgba(31,42,51,0.5)';
+    ctx.lineWidth = 1.3 * px;
+    ctx.strokeStyle = 'rgba(110,96,120,0.55)';
+    ctx.setLineDash([4 * px, 2.5 * px]);
     for (const b of this.shapes.borders) {
       const l = g.links[b.link];
       if (s.holder[l.a] !== s.holder[l.b]) ctx.stroke(b.path);
     }
-
-    // About one dot per few screen pixels of land: a quarter of a million people each at the starting view.
-    drawDots(ctx, w, this.dots, 2 * px, 250_000 * (this.fitK / this.k) ** 2);
-    drawWar(ctx, this.sim, rep, this.seen, this.shapes.centre, px);
-    drawIntents(ctx, this.sim, this.seen, this.shapes.centre, px);
-    this.groups = groupForces(w, this.sim.player, this.seen, this.shapes.centre, { k: this.k, tx: this.tx, ty: this.ty });
-    drawBadges(ctx, w, this.sim.player, this.groups, px);
-    // Selection.
+    ctx.setLineDash([]);
+    drawDots(ctx, w, this.dots, 1.6 * px, 250_000 * (this.fitK / this.k) ** 2);
+    drawRail(ctx, this.k, px);
     if (this.selected >= 0) {
-      ctx.lineWidth = 2.2 * px;
-      ctx.strokeStyle = '#1f2a33';
+      ctx.fillStyle = 'rgba(29,111,224,0.07)';
+      ctx.fill(this.shapes.paths[this.selected]);
+      ctx.lineWidth = (this.pickPlace ? 1.2 : 2.2) * px;
+      ctx.strokeStyle = 'rgba(29,111,224,0.8)';
       ctx.stroke(this.shapes.paths[this.selected]);
     }
-    if (this.drag?.from) {
+  }
+
+  /** What the selection lets you do, drawn on the map: an air wing's reach, an army's next day of march. */
+  private drawReach(ctx: CanvasRenderingContext2D, px: number, sel: Group | null | undefined) {
+    const g = this.sim.world.geo;
+    const u = this.pickUnit, pl = this.pickPlace;
+    let ring: [number, number] | null = null;
+    if (u?.arm === 'air' && sel) ring = [sel.x, sel.y];
+    if (pl?.kind === 'airbase') ring = project(pl.lon, pl.lat);
+    if (ring) {
+      const rad = this.sim.params.airRangeKm / KM_PER_UNIT;
+      ctx.fillStyle = 'rgba(29,111,224,0.05)';
+      ctx.strokeStyle = 'rgba(29,111,224,0.6)';
+      ctx.lineWidth = 1.5 * px;
+      ctx.setLineDash([6 * px, 5 * px]);
+      ctx.beginPath();
+      ctx.arc(ring[0], ring[1], rad, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+    if (u && u.arm !== 'air' && (u.owner === this.sim.player || this.sim.player < 0)) {
+      const next = new Set<number>();
+      for (const r of u.regions) {
+        for (let i = g.adjStart[r]; i < g.adjStart[r + 1]; i++) {
+          const l = g.links[g.adjLink[i]], o = l.a === r ? l.b : l.a;
+          const kind = g.regions[o].kind;
+          if (!u.regions.includes(o) && (u.arm === 'army' ? kind === 'land' : kind === 'sea')) next.add(o);
+        }
+      }
+      ctx.fillStyle = 'rgba(29,111,224,0.08)';
+      ctx.strokeStyle = 'rgba(29,111,224,0.55)';
+      ctx.lineWidth = 1.2 * px;
+      ctx.setLineDash([4 * px, 3 * px]);
+      for (const o of next) {
+        ctx.fill(this.shapes.paths[o]);
+        ctx.stroke(this.shapes.paths[o]);
+      }
+      ctx.setLineDash([]);
+    }
+  }
+
+  /** Everything that moves or sits on top: shipping, orders, battles, places, formations, names, the drag. */
+  private renderOverlay() {
+    const ctx = this.ctx, w = this.sim.world, g = w.geo, s = w.state;
+    const dpr = devicePixelRatio;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.drawImage(this.base, 0, 0);
+    ctx.setTransform(this.k * dpr, 0, 0, this.k * dpr, this.tx * dpr, this.ty * dpr);
+    const px = 1 / this.k;
+    const rep = this.sim.report();
+    const open = { TWN: 0, CHN: 0 }, count = { TWN: 0, CHN: 0 };
+    for (const lane of g.lanes) {
+      const reg = g.regions[lane.to], iso = s.holder[lane.to] >= 0 ? g.owners[s.holder[lane.to]].iso : '';
+      if ((iso !== 'TWN' && iso !== 'CHN') || reg.lon < 115 || reg.lon > 123.5 || reg.lat < 21.5 || reg.lat > 31) continue;
+      open[iso] += rep.laneOpen[lane.id];
+      count[iso]++;
+    }
+    const share = { TWN: count.TWN ? open.TWN / count.TWN : 1, CHN: count.CHN ? open.CHN / count.CHN : 1 };
+    const lit = this.pickPlace && ['port', 'navalbase'].includes(this.pickPlace.kind) ? project(this.pickPlace.lon, this.pickPlace.lat) : undefined;
+    this.groups = groupForces(w, this.sim.player, this.seen, this.shapes.centre, { k: this.k, tx: this.tx, ty: this.ty }, this.anchors);
+    const u = this.pickUnit;
+    const selGroup = u ? this.groups.find((gr) => gr.owner === u.owner && gr.arm === u.arm && gr.regions.some((r) => u.regions.includes(r))) : null;
+    this.drawReach(ctx, px, selGroup);
+    drawShipping(ctx, this.t, px, share, lit);
+    drawWar(ctx, this.sim, rep, this.seen, this.shapes.centre, px, this.t);
+    drawIntents(ctx, this.sim, this.seen, this.shapes.centre, px, this.t);
+    const placeList = this.places.map((p) => p.place);
+    drawPlaces(ctx, placeList, this.k, px, this.pickPlace);
+    drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, placeList);
+    drawBadges(ctx, w, this.sim.player, this.groups, px, selGroup);
+    if (this.drag?.from && this.drag.moved) {
       const { x: fx, y: fy } = this.drag.from;
       const [hx, hy] = this.toWorld(this.drag.x, this.drag.y);
-      ctx.strokeStyle = '#1f2a33';
+      if (this.hover >= 0) {
+        ctx.fillStyle = 'rgba(29,111,224,0.12)';
+        ctx.fill(this.shapes.paths[this.hover]);
+        ctx.strokeStyle = 'rgba(29,111,224,0.9)';
+        ctx.lineWidth = 2 * px;
+        ctx.stroke(this.shapes.paths[this.hover]);
+      }
+      ctx.strokeStyle = '#1d6fe0';
       ctx.setLineDash([6 * px, 4 * px]);
-      ctx.lineWidth = 2 * px;
+      ctx.lineDashOffset = -this.t * 30 * px;
+      ctx.lineWidth = 2.5 * px;
       ctx.beginPath();
       ctx.moveTo(fx, fy);
       ctx.lineTo(hx, hy);
       ctx.stroke();
       ctx.setLineDash([]);
-      if (this.hover >= 0) {
-        ctx.lineWidth = 2 * px;
-        ctx.stroke(this.shapes.paths[this.hover]);
+      ctx.lineDashOffset = 0;
+      const verb = this.verbFor(this.drag.from, this.hover);
+      if (verb) {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.font = '600 12px "Inter", system-ui, sans-serif';
+        const tw = ctx.measureText(verb).width, bx = this.drag.x + 16, by = this.drag.y + 14;
+        ctx.fillStyle = verb.includes('war') ? '#b23a26' : '#1f242c';
+        ctx.beginPath();
+        ctx.roundRect(bx, by, tw + 20, 24, 12);
+        ctx.fill();
+        ctx.fillStyle = '#fff';
+        ctx.textAlign = 'left';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(verb, bx + 10, by + 12.5);
       }
     }
-    drawLabels(ctx, g, this.shapes.centre, this.k, px, this.groups);
   }
 
   // ------------------------------------------------------------ details on demand
 
   private select(r: number) {
     this.selected = r;
+    this.pickPlace = null;
+    this.pickUnit = null;
     this.whyFor = -1;
     this.renderPanel();
     this.dirty = true;
   }
 
+  private selectPlace(place: Place, r: number) {
+    this.select(r);
+    this.pickPlace = place;
+    this.renderPanel();
+  }
+
+  private selectUnit(u: UnitPick) {
+    this.select(-1);
+    this.pickUnit = u;
+    this.renderPanel();
+  }
+
   private renderPanel() {
     const panel = document.getElementById('panel')!;
-    const r = this.selected;
-    if (r < 0) { panel.style.display = 'none'; return; }
-    panel.innerHTML = panelHtml(this.sim, this.seen, r, this.whyFor);
+    const r = this.selected, u = this.pickUnit;
+    if (r < 0 && !u) { panel.style.display = 'none'; return; }
+    panel.innerHTML = u ? unitHtml(this.sim, this.seen, u, OWNER_INK[this.sim.world.geo.owners[u.owner].iso] ?? '#6b7280')
+      : this.pickPlace ? placeHtml(this.sim, this.seen, this.pickPlace, r, this.whyFor)
+        : panelHtml(this.sim, this.seen, r, this.whyFor);
     panel.style.display = 'block';
     panel.querySelector('.close')!.addEventListener('click', () => this.select(-1));
     for (const el of panel.querySelectorAll<HTMLElement>('.row[data-cell]')) {
@@ -528,6 +718,18 @@ class Game {
       day: () => this.sim.world.state.day,
       regionId: byName,
       select: (name: string) => this.select(byName(name)),
+      /** Mockup places with their screen points at the current view. */
+      places: () => this.places.map(({ place, r }) => {
+        const [x, y] = project(place.lon, place.lat);
+        return { name: place.name, kind: place.kind, region: g.regions[r].name, x: x * this.k + this.tx, y: y * this.k + this.ty };
+      }),
+      zoomToPoint: (lon: number, lat: number, k: number) => {
+        const [x, y] = project(lon, lat);
+        this.k = k;
+        this.tx = innerWidth / 2 - x * k;
+        this.ty = innerHeight / 2 - y * k;
+        this.dirty = true;
+      },
       panelText: () => document.getElementById('panel')!.innerText,
       setSpeed: (d: number) => this.setSpeed(d),
       advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.seen = sight(this.sim.world, this.sim.player); this.dirty = true; this.renderPanel(); },

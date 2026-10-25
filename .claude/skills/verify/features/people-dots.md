@@ -1,6 +1,6 @@
 # People dots
 
-The map draws each region's civilians as small dark dots scattered inside it. At the starting view one dot stands for about 250k people; zoomed in, each dot stands for fewer, down to 40k. The dots stay in place from frame to frame. The number drawn follows the region's civilians, so dots vanish where people die, flee or join the forces, and appear where refugees arrive (up to twice the region's starting people).
+The map draws each region's civilians as small warm dots, clustered where its towns and cities are. At the starting view one dot stands for about 250k people; zoomed in, each dot stands for fewer, down to 40k. The dots stay in place from frame to frame. The number drawn follows the region's civilians, so dots vanish where people die, flee or join the forces, and appear where refugees arrive (up to twice the region's starting people).
 
 ## Sub-features
 
@@ -19,4 +19,4 @@ Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/
 ## Gotchas
 
 - Dots are drawn before badges, so a big badge hides the dots under it.
-- The scatter is random inside each region's outline, not a population map inside the region.
+- Inside each region, about four dots in five cluster around its centre and the hand-placed cities in `src/ui/mockup-places.ts`; the rest spread over the countryside. In the Taiwan Strait a dot stands for as few as 10k people.
