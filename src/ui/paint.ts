@@ -10,6 +10,7 @@ import { project } from './shapes';
 import { drawGlyph, PLACE_STYLE } from './icons';
 import { INFRA_R, type Place } from './places';
 import type { RailLine } from './sites';
+import { detail } from './motion';
 
 /** Soft territory fills: each nation reads as a tint on calm paper. */
 export const OWNER_COLOURS: Record<string, string> = {
@@ -49,11 +50,8 @@ export function regionFill(w: World, rep: DayReport, player: number, r: number):
   return base;
 }
 
-/**
- * Denied sea lanes as red lines along their sea zones, where the nation watches them, and pulsing
- * rings where battles are fought anywhere it sees at all: fighting is news, an enemy's orders are not.
- */
-export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport, seen: Uint8Array, centre: readonly [number, number][], sh: Shipping, px: number, t: number) {
+/** Denied sea lanes as red lines along their sea zones, where the nation watches them. */
+export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport, seen: Uint8Array, sh: Shipping, px: number) {
   const g = sim.world.geo, s = sim.world.state;
   ctx.lineWidth = 2 * px;
   for (const lane of g.lanes) {
@@ -65,20 +63,6 @@ export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport,
     path.pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
     ctx.stroke();
   }
-  for (const b of rep.battles) {
-    if (!seen[b.region]) continue;
-    const [x, y] = centre[b.region];
-    const pulse = (t * 0.8) % 1;
-    ctx.strokeStyle = `rgba(196,82,59,${0.9 * (1 - pulse)})`;
-    ctx.lineWidth = 2 * px;
-    ctx.beginPath();
-    ctx.arc(x, y, (8 + 14 * pulse) * px, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.fillStyle = 'rgba(196,82,59,0.9)';
-    ctx.beginPath();
-    ctx.arc(x, y, 3 * px, 0, Math.PI * 2);
-    ctx.fill();
-  }
 }
 
 /**
@@ -89,19 +73,21 @@ export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport,
  */
 export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8Array, centre: readonly [number, number][], px: number, t: number, travelling: ReadonlyMap<number, readonly [number, number]>) {
   const p = sim.player;
-  const raids = new Map<string, { at: readonly [number, number]; x: number; y: number; planes: number }>();
+  const raids = new Map<string, { owner: number; at: readonly [number, number]; x: number; y: number; planes: number }>();
   for (const it of sim.intents) {
     if (it.status !== 'striking' || !(it.owner === p || p < 0 || Math.max(seen[it.path[0]], seen[it.path[1]]) >= SIGHT.watched)) continue;
     const key = `${it.owner},${it.path[1]},${it.site}`;
     const site = it.site >= 0 ? sim.world.geo.sites[it.site] : null;
     const at = site ? project(site.lon, site.lat) : centre[it.path[1]];
-    const raid = raids.get(key) ?? { at, x: 0, y: 0, planes: 0 };
+    const raid = raids.get(key) ?? { owner: it.owner, at, x: 0, y: 0, planes: 0 };
     const [x, y] = centre[it.path[0]], w = Math.max(1, it.carry[2]);
     raid.x += x * w;
     raid.y += y * w;
     raid.planes += w;
     raids.set(key, raid);
   }
+  const close = detail(1 / px);
+  let n = 0;
   for (const raid of raids.values()) {
     const ax = raid.x / raid.planes, ay = raid.y / raid.planes, [bx, by] = raid.at;
     const mx = (ax + bx) / 2 - (by - ay) * 0.2, my = (ay + by) / 2 + (bx - ax) * 0.2;
@@ -121,6 +107,7 @@ export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8
     ctx.moveTo(bx - 8 * px, by); ctx.lineTo(bx + 8 * px, by);
     ctx.moveTo(bx, by - 8 * px); ctx.lineTo(bx, by + 8 * px);
     ctx.stroke();
+    if (close > 0) drawSorties(ctx, [ax, ay], [mx, my], [bx, by], raid.planes, OWNER_INK[sim.world.geo.owners[raid.owner].iso] ?? '#555', (n++ * 0.37) % 1, t, px, close);
   }
   for (const it of sim.intents) {
     if (it.status !== 'moving') continue;
@@ -150,6 +137,31 @@ export function drawIntents(ctx: CanvasRenderingContext2D, sim: Sim, seen: Uint8
     ctx.closePath();
     ctx.fill();
   }
+}
+
+/** Seconds of motion a sortie takes out to its target and home again. */
+const SORTIE_S = 2.4;
+
+/**
+ * Jets flying a raid's arc out to the target and back, one to three by the raid's size, spaced along
+ * it. They fly on the motion clock, so they hang in the air while the game is paused.
+ */
+function drawSorties(ctx: CanvasRenderingContext2D, a: readonly [number, number], m: readonly [number, number], b: readonly [number, number], planes: number, ink: string, offset: number, t: number, px: number, close: number) {
+  const jets = Math.min(3, 1 + Math.floor(Math.log10(Math.max(1, planes))));
+  ctx.fillStyle = ink;
+  ctx.globalAlpha = 0.5 + 0.5 * close;
+  for (let j = 0; j < jets; j++) {
+    const f = (t / SORTIE_S + offset + j * 0.12) % 1, home = f >= 0.5, u = home ? 2 - 2 * f : 2 * f;
+    const x = (1 - u) ** 2 * a[0] + 2 * u * (1 - u) * m[0] + u * u * b[0], y = (1 - u) ** 2 * a[1] + 2 * u * (1 - u) * m[1] + u * u * b[1];
+    let dx = 2 * (1 - u) * (m[0] - a[0]) + 2 * u * (b[0] - m[0]), dy = 2 * (1 - u) * (m[1] - a[1]) + 2 * u * (b[1] - m[1]);
+    if (home) { dx = -dx; dy = -dy; }
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(Math.atan2(dy, dx) + Math.PI / 2);
+    drawGlyph(ctx, 'jet', 0, 0, (4 + 2 * close) * px);
+    ctx.restore();
+  }
+  ctx.globalAlpha = 1;
 }
 
 type Box = { x0: number; y0: number; x1: number; y1: number };

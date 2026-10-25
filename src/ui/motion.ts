@@ -5,6 +5,7 @@
 // clock and stop while it is paused.
 
 import type { Sim } from '../engine/sim';
+import type { DayReport } from '../engine/report';
 import { SIGHT } from '../engine/knowledge';
 import { FORCE, forceCell, type Geography } from '../engine/world';
 import type { BadgeArm } from './badges';
@@ -91,4 +92,49 @@ function linkKm(g: Geography, a: number, b: number): number {
     if ((l.a === a && l.b === b) || (l.a === b && l.b === a)) return Math.max(1, l.km);
   }
   return 100;
+}
+
+/** Seconds of motion a strike's flash lasts; a target struck again sooner keeps its flash. */
+const FLASH_S = 1.6;
+
+/** Where strikes landed, flashing for a moment; the damage they leave is drawn on the place's mark. */
+export class Flashes {
+  private live = new Map<string, { x: number; y: number; at: number; hit: boolean }>();
+
+  /** Today's strikes, where the player sees the target. */
+  record(rep: DayReport, seen: Uint8Array, player: number, at: (to: number, site: number) => Pt, t: number) {
+    for (const st of rep.strikes) {
+      if (player >= 0 && st.owner !== player && !seen[st.to]) continue;
+      const key = `${st.to},${st.site}`, prev = this.live.get(key);
+      if (prev && t - prev.at < FLASH_S) continue;
+      const [x, y] = at(st.to, st.site);
+      this.live.set(key, { x, y, at: t, hit: st.hit });
+    }
+  }
+
+  /** A bright burst that swells and fades: orange where it hit, a grey puff where nothing was left to hit. */
+  draw(ctx: CanvasRenderingContext2D, t: number, px: number): number {
+    let n = 0;
+    for (const [key, f] of this.live) {
+      const age = (t - f.at) / FLASH_S;
+      if (age >= 1 || age < 0) { this.live.delete(key); continue; }
+      n++;
+      const fade = (1 - age) ** 2;
+      ctx.fillStyle = f.hit ? `rgba(255,170,60,${0.75 * fade})` : `rgba(150,150,150,${0.5 * fade})`;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, (4 + 10 * Math.sqrt(age)) * px, 0, Math.PI * 2);
+      ctx.fill();
+      if (!f.hit) continue;
+      ctx.fillStyle = `rgba(255,250,235,${fade})`;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, 3.5 * (1 - age) * px, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = `rgba(196,82,59,${0.8 * fade})`;
+      ctx.lineWidth = 1.5 * px;
+      ctx.beginPath();
+      ctx.arc(f.x, f.y, (6 + 18 * age) * px, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    return n;
+  }
 }
