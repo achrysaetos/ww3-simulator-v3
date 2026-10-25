@@ -6,7 +6,7 @@ Dragging a fleet diamond onto a foreign coast spreads the fleet over every sea z
 
 - `blockade-ring` asks through the ring with `Blockade <nation>'s coast (war with <nation>)` against a nation at peace.
 - `blockade-spread` gives one fleet order per sea zone, and the toast names how many zones.
-- `blockade-effect` closes the target's lanes. They show as red lines, and its export access falls.
+- `blockade-effect` closes the target's lanes. They show as red lines, the merchant ships on them thin out, and its export access falls.
 
 ## How to get to it (user POV)
 
@@ -20,7 +20,8 @@ Preconditions:
 
 - **Blockade.** Drag the fleets nearest Quanzhou, Shanghai and Guangzhou onto Kaohsiung, and confirm the first ring. Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/blockade.cjs`. The toasts read `Fleet sailing to blockade Taiwan: blockading from 11 sea zones`, and the first adds `, war with Taiwan`.
 - **Effect.** Run at a week a second for 3 s. Taiwan's export access falls below 0.6. It reached about 0.08 by day 9 on 2026-10-24.
-- **Proof.** The `ring` and `blockaded` screenshots, and the access values in `log.txt`.
+- **Ships.** At a wide view around Taiwan, `ships().byNation.TWN` falls by more than 30%. It went from 12 to 4 on 2026-10-25.
+- **Proof.** The `ring`, `blockaded` and `ships-thinned` screenshots, and the access and ship counts in `log.txt`.
 
 ## Gotchas
 

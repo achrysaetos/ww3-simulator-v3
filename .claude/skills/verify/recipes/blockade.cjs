@@ -1,7 +1,19 @@
 // Drag China's fleet diamonds onto Taiwan's coast, choose Blockade in the ring, and watch Taiwan's sea lanes close.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
+  // Merchant ships drawn on lanes into Taiwan's ports, in a wide view around the island.
+  const shipsToTaiwan = async () => {
+    await game(() => window.game.zoomToPoint(121, 23.6, 100));
+    await page.waitForTimeout(150);
+    return (await game(() => window.game.ships())).byNation.TWN ?? 0;
+  };
   const access = () => game(() => { const s = window.game.sim, t = s.world.geo.owners.findIndex((o) => o.iso === 'TWN'); return s.report().exportAccess[t]; });
+  const view = await game(() => [window.game.places().length, window.game.ships().total]);
+  const shipsBefore = await shipsToTaiwan();
+  log('ships on Taiwan\'s lanes before', shipsBefore);
+  await game(() => window.game.zoomToPoint(119.5, 25.1, 136));
+  await page.waitForTimeout(150);
+  log('places and ships at the strait view', view);
   for (const port of ['Quanzhou', 'Shanghai', 'Guangzhou']) {
     const p = await game((n) => window.game.screenPoint(n), port);
     const b = (await game(() => window.game.badges())).filter((x) => x.owner === 'CHN' && x.arm === 'fleet')
@@ -27,4 +39,8 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('Taiwan export access day', day, a);
   assert(a < 0.6, `Taiwan's lanes are mostly closed (access ${a})`);
   await shot('blockaded');
+  const shipsAfter = await shipsToTaiwan();
+  log('ships on Taiwan\'s lanes after', shipsAfter);
+  assert(shipsAfter < shipsBefore * 0.7, `the blockade thins Taiwan's shipping (${shipsBefore} -> ${shipsAfter})`);
+  await shot('ships-thinned');
 };

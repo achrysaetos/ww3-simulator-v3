@@ -83,12 +83,6 @@ export function parsePopGrid(raw: unknown): PopGrid {
   return g;
 }
 
-/** The centre of a population cell, as [lon, lat]. */
-export function cellCentre(g: PopGrid, key: number): [number, number] {
-  const col = key % g.columns, row = Math.floor(key / g.columns);
-  return [g.originLon + (col + 0.5) * g.cellDeg, g.originLat + (row + 0.5) * g.cellDeg];
-}
-
 export async function loadSites(url: string): Promise<RawSites> {
   return parseSites(await fetch(url).then((r) => r.json()));
 }
