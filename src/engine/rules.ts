@@ -136,7 +136,7 @@ export const PARAM_DEFS = {
   airDefence: p(0.03, 'guess', 'share of the smaller air force lost per day where one strikes and the other defends'),
 
   // Infrastructure (sites.ts)
-  powerDependence: p(0.9, 'guess', 'share of the output a grid shortfall takes (after rationing, see sites.ts gridOutput) that standby generators do not make up; fabs and hospitals carry generators for safe shutdown and essentials, not for production'),
+  powerDependence: p(0.9, 'guess', 'share of the output a grid shortfall takes (after rationing, see users.ts servedOutput) that standby generators do not make up; fabs and hospitals carry generators for safe shutdown and essentials, not for production'),
   rationDays: p(60, 'guess', 'days a nation takes to move from rolling blackouts to rationing power by output per kWh, and back once the grid recovers: Japan ran rolling blackouts for two weeks after Fukushima (March 2011) and ordered large users to cut 15% from July 2011'),
   exportRedirect: p(0.25, 'guess', 'share of the value added in lost exports that firms sell at home or replace imports with instead; at least 0.18, since Taiwan\'s GDP fell 10.2% when its exports fell 36.7% in early 2009 (sourced: DGBAS, via Digitimes 2009-05-21), a pass-through of 0.82 of the 0.34 export share that also counts the world\'s recession at home; a blockade stops imports too, which home makers partly replace'),
   sortieBase: p(1, 'guess', 'share of an air wing\'s sorties that need its region\'s air bases: a wing whose bases are wrecked does not fly from that region'),

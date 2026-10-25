@@ -9,6 +9,7 @@ import { LAW, LIMIT, packLimit, type Law, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { people, setting, willingToServe, workFactor, type GoodsDay } from './shared';
 import { carryBeliefs } from '../beliefs';
+import { CARRIER_OF, economyNeedShare, needShare, servedOutput } from '../users';
 import { condition, exportOutputLost, gridShares, powerLoss, isBuilt, regionShare, siteSize, sizeIn, slotOf, standing, worstIn } from '../sites';
 
 /**
@@ -77,7 +78,8 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
       if (power < worst) { worst = power; limit = report.gridWhy[r]; }
     }
     for (let k = 0; k < G; k++) {
-      const f = 1 - DEPENDENCE[k] * (1 - prev.met[r * G + k]);
+      const c = CARRIER_OF[k], met = prev.met[r * G + k];
+      const f = 1 - DEPENDENCE[k] * (1 - (c ? servedOutput(c, met * needShare(c, exportsLost), met, exportsLost, goodRationed(g, prev, r, k)) : met));
       if (f >= supply) continue;
       supply = f;
       if (f < worst) { worst = f; limit = packLimit(LIMIT.input, cell(r, goodKind(k))); }
@@ -133,8 +135,12 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
       day.need[r * G + GOOD.food] += eat;
     }
     const newPlant = slotOf(g, r, 'power');
+    // The economy's fuel, gas and coal go to its users at work: those idled by lost exports draw none.
+    const working = cap * atWork * strikes * occupied;
     for (let k = GOOD.fuel; k < G; k++) {
-      const use = gd.perDollar[o * G + k] * prev.output[r] + gd.perPerson[o * G + k] * pp;
+      const c = CARRIER_OF[k];
+      const economy = c ? working * economyNeedShare(c, exportsLost) : prev.output[r];
+      const use = gd.perDollar[o * G + k] * economy + gd.perPerson[o * G + k] * pp;
       if (use > 0) {
         day.useRx[r * G + k] = rx.begin(LAW.use, r, use, packLimit(LIMIT.capacity, r));
         rx.term(cell(r, goodKind(k)), -1);
@@ -178,6 +184,14 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
     }
   }
 }
+
+/**
+ * How far region r has moved from cutting every user of good k by the same share to rationing it by
+ * user (users.ts servedOutput): from none at its 2024 price to whole once its price has doubled, the
+ * same mark at which food goes on ration cards.
+ */
+const goodRationed = (g: Geography, prev: DayReport, r: number, k: number) =>
+  Math.max(0, Math.min(1, prev.price[r * GOODS + k] / g.goods.price0[k] - 1));
 
 /** guess: readiness of forces arriving from outside the map, trained units that have just crossed an ocean. */
 const LIFT_READINESS = 0.8;

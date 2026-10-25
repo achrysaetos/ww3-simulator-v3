@@ -15,6 +15,7 @@
 import {
   GOOD, GOODS, MUNITIONS, type Fact, type GoodsGeo, type Label, type Lane, type Owner, type Site,
 } from './world';
+import { homeUse } from './users';
 
 const fact = (value: number, unit: string, label: Label, source: string): Fact => ({ value, unit, label, source });
 
@@ -24,7 +25,7 @@ export interface GoodDef {
   readonly name: string;
   /** The unit its price is shown in. */
   readonly priceUnit: string;
-  /** Share of output lost for each share of the good's need not met (the economy's use of it). */
+  /** Share of output lost for each share of the good's need not met (the economy's use of it); for fuel, gas and coal, of the output their users cannot keep going (users.ts servedOutput). */
   readonly dependence: Fact;
   /** Share of the use outside power plants that is people at home and on the road rather than the economy. */
   readonly homeShare: Fact;
@@ -52,21 +53,21 @@ export const GOOD_DEFS: readonly GoodDef[] = [
   {
     key: 'refinedFuel', name: 'Fuel', priceUnit: 'US$/bbl',
     dependence: fact(0.5, 'share', 'guess', 'road freight, farm machinery, fishing, aviation and petrochemicals stop without it; the 1973 embargo cut Japan\'s oil supply about 15% and its industrial output fell about 20% within a year'),
-    homeShare: fact(0.35, 'share', 'guess', 'private cars, heating oil and LPG, near a third of oil use in IEA balances for Japan, Korea and Taiwan'),
+    homeShare: homeUse('fuel'),
     powerShare: fact(0.03, 'share', 'guess', 'little oil is burnt for power outside Japan\'s peaking plants'), plantFuels: ['oil'],
     basket: fact(0.3, 'weight', 'guess', 'petrol and heating fuel in household budgets, weighted up for how loudly a fuel price shock is felt'),
   },
   {
     key: 'gas', name: 'Gas', priceUnit: 'US$/t',
     dependence: fact(0.2, 'share', 'guess', 'industrial heat and chemical feedstock, beyond what gas plants supply to the grid'),
-    homeShare: fact(0.25, 'share', 'guess', 'city gas for cooking and heating, a quarter to a third of gas outside power in Japan and Korea'),
+    homeShare: homeUse('gas'),
     powerShare: fact(0.5, 'share', 'guess', 'Taiwan burns about 80% of its gas for power, Japan about 65%, Korea about 45% and China about 20% (IEA balances)'), plantFuels: ['gas'],
     basket: fact(0.15, 'weight', 'guess', 'household gas bills'),
   },
   {
     key: 'coal', name: 'Coal', priceUnit: 'US$/t',
     dependence: fact(0.2, 'share', 'guess', 'steel, cement and chemicals use the coal power plants do not'),
-    homeShare: fact(0.03, 'share', 'guess', 'a little household heating in north China and North Korea'),
+    homeShare: homeUse('coal'),
     powerShare: fact(0.6, 'share', 'guess', 'China and Japan burn about 55 to 60% of their coal for power, Taiwan and Korea more (IEA balances)'), plantFuels: ['coal'],
     basket: fact(0, 'weight', 'guess', 'households feel coal through electricity, whose price is not modelled'),
   },
