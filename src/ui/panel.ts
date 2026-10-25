@@ -3,7 +3,7 @@
 
 import type { Sim } from '../engine/sim';
 import {
-  BUILDS, BUILD_KINDS, EQUIP_NAMES, GOOD, GOODS, KIND, MUNITIONS, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, equipCell, forceCell, goodKind, munitionKind, seatHolder,
+  BUILDS, BUILD_KINDS, EQUIP_NAMES, GOOD, GOODS, KIND, MUNITIONS, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, equipCell, gdp0, forceCell, goodKind, munitionKind, seatHolder,
   seedOf, shareOf, peopleIn, siteCell, type Belief, type BuildKind, type Geography, type SiteBuildKind,
 } from '../engine/world';
 import { POLLS, nationalShares } from '../engine/beliefs';
@@ -21,7 +21,6 @@ import { buildRefusal } from '../engine/orders';
 import { reservistsLeft } from '../engine/laws/convert';
 import { seaState, seasonWord } from '../engine/season';
 import { BOYCOTT, LEDGER, STATECRAFT, bans, favourSource, sells } from '../engine/statecraft';
-import { gdp0 } from '../engine/world';
 
 /** How the player's nation came to know something and how long ago, as a phrase: 'seen 3 days ago from orbit'. */
 export function seenWhen(how: Look, age: number): string {
