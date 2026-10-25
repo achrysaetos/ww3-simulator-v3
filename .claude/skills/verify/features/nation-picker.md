@@ -25,7 +25,7 @@ Preconditions:
 
 ## Gotchas
 
-- `game.badges()` totals are exact in every mode; only the drawn labels are fogged. Prove fog through the panel, not through `badges()`.
+- `game.badges()` totals for foreign forces are what the player's nation believes, with `age` the days since that look; in `Watch the world` they are exact. Log `game.truth(name, iso)` beside them to show the difference.
 - The nation you leave goes on by habit, and the one you pick stops offering peace and aid by itself.
 - An unknown `?play=` code watches the world; a thin nation's code makes it the player with no matching picker option.
 - With no `?play=` the page plays China.

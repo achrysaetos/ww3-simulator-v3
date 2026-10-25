@@ -19,9 +19,9 @@ Forces are the one amount that needs a second index, because several owners can 
 
 Topics are rows in `src/engine/rules.ts`. A new kind of thing is a new row, never a new module. Every coefficient is a named, labelled parameter (measured, sourced or guess) so the harness can tune it by name.
 
-**Causes are kept per cell.** Every write goes through one function that remembers the largest contributor to each cell today: the reaction and its binding constraint (the input that ran short, the link that was full, the order that drove it). A why-chain follows those pointers until it reaches an order, a drift or the starting snapshot. The chain stops at anything the asking nation cannot see.
+**Causes are kept per cell.** Every write goes through one function that remembers the largest contributor to each cell today: the reaction and its binding constraint (the input that ran short, the link that was full, the order that drove it). A why-chain follows those pointers until it reaches an order, a drift or the starting snapshot. The chain itself reads the truth, so the region panel offers one only for the player's own forces and those it sees exactly.
 
-**Owners see pictures, not the truth.** Each deep owner keeps an estimate, age and uncertainty for what it can watch in foreign regions. The map and every AI read the world only through a `View`, which has no method that returns the truth.
+**Owners see pictures, not the truth.** Each nation keeps its last look at every region: when, how, and roughly what stood there (`knowledge.ts`, see Knowledge below). The AI's habits and the map read foreign forces only from that picture.
 
 **One order type for everyone.** An order is an owner applying one of seven verbs (take, hold, strike, give, move, change, watch) to a target; making peace, stopping trade and entering a war are orders too. It becomes an intent, and intents become reactions, so orders take as long as the world allows. An order the player gives overrides the nation's habit for the same thing.
 
@@ -84,6 +84,25 @@ So a mobilised defender costs an attacker more: the same North Korean assault on
 **New sites are slots.** Every deep land region has one site per buildable kind, appended after the snapshot's sites with size 0 and placed near the region's centre. LNG terminals go only where a sea lane lands and ports only on a coast. A slot counts at its built size once its build cell is done (`siteSize` in `src/engine/sites.ts`). It then has a condition, can be struck and repaired, and shares the work of its kind. Built power plants and refineries share the load of their grid or nation rather than adding demand; a built LNG terminal adds what it lands a year to the gas lanes into its region; a built port adds one to the region's ports. A finished factory adds capacity at the capital-output ratio, and finished arms works add equipment. Slots keep the cell arrays fixed and the sites region-ordered, which recorded causes and every kind-filtered loop rely on (docs/decisions.tsv).
 
 **Nations build by habit under the same rules** (`src/engine/plans.ts`). At each weekly review a nation not played may start one building: power plants or refineries in the region that lost most once it has lost a tenth of them, an LNG terminal when under 80% of its usual gas lands, and arms works at full war on a raised budget. It builds one of each kind at a time, and nothing past half the debt lenders bear. These thresholds are guesses.
+## Knowledge
+
+**A nation knows what it last saw.** `State.picture` holds, for each nation and region, the day and kind of its latest look, and for up to four foreign nations there, rounded estimates of their troops, ships, planes and kit. It also holds each foreign site's condition, how far work on a foreign building had got, and each foreign nation's munitions stocks, as last seen. A foreign building appears on the map only once a look has caught its work begun. Nothing in the picture decays by itself: a look stays as it was taken until a newer one replaces it, so its age is the uncertainty.
+
+**Looks come from sensors.** Each day, after the reactions, every nation that matters takes its looks (`look`):
+
+- Its own land and the land next to it, the seas two zones out from its coasts and fleets, and two rings around its air wings. These are watched live: troops to two significant figures, within 10%.
+- Satellites. A nation with imaging satellites passes over every Tth region each day, where T is its revisit (USA and China 2 days, Japan 4, South Korea 5, Russia 6, the EU 7, India 8, Pakistan 20, any other with satellites 10; all guesses). Cloud by latitude and month spoils a pass (guesses); half the passes are by radar satellites, which see through it. One significant figure, within 25%.
+- Strikes. A nation that strikes a region sees it that day, within 20%.
+- Allies. A look is shared at once along the sharing table: the US with Japan and South Korea both ways (GSOMIA 2007, Combined Forces Command 1978, sourced), Japan with South Korea (GSOMIA 2016, sourced), the US to Taiwan and Russia to North Korea (guesses after the Taiwan Relations Act and the 2024 treaty). The panel names the look, not the giver.
+- Open sources. Every 60 days a nation re-reads each armed nation's munitions stocks to one figure; a nation with no other eyes on a region has only the peacetime open-source figure, within 30%.
+
+Estimates are rounded with deterministic hash noise (`hash01` of watcher, owner, region and day), so the same game gives the same picture and a save holds no seed.
+
+**Only involved nations keep a picture.** The player, every nation at war, and every nation whose ally or partner is at war take daily looks. A nation that becomes involved first takes a peacetime survey: an orbital look everywhere it has satellites or a sharing partner, open sources elsewhere. This keeps a quiet year as cheap as before (`tools/year.ts`).
+
+**Decisions read the picture.** The habits count enemies from `believed`, so battle odds, air defence, air support targets, peace and aid use estimates. The entry rule reacts only to troops a nation has seen on its partner's land, or to land already taken. A strike order is refused at sea or on friendly ground not looked at in 3 days (`strikeUnseen`); enemy-held land is always a target. A strike on a fleet that has sailed away flies, spends its missiles, takes its losses and hits empty sea; the next day the intent stands down, once the picture shows nothing there.
+
+**The player sees the same picture.** Foreign badges and panel rows show the last look, "about 20k troops", with a "Last look" line ("seen 3 days ago from orbit"). Badges fade over 30 days; land not looked at for more than 3 days carries a faint haze that deepens with age. Watch mode, with no nation chosen, shows the truth.
 
 ## What it deliberately does not do
 

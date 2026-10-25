@@ -9,7 +9,7 @@
 
 import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';
-import { SIGHT } from '../engine/knowledge';
+import { LOOK } from '../engine/knowledge';
 import { FORCE, STANCE, forceCell, type Geography } from '../engine/world';
 import { OWNER_INK, type Shipping } from './paint';
 import { detail } from './motion';
@@ -109,7 +109,7 @@ export class Flows {
       this.block[lane.id] = Infinity;
       const L = this.sh.lanes[lane.id];
       if (!L || o < 0 || open > 0.95) continue;
-      if (p >= 0 && o !== p && seen[lane.to] < SIGHT.watched) continue;
+      if (p >= 0 && o !== p && seen[lane.to] < LOOK.watched) continue;
       // Traffic stops at the first zone, coming from the far end, where a navy at war with the port's holder stands.
       for (let i = 0; i < lane.via.length; i++) {
         const z = lane.via[i];

@@ -53,6 +53,11 @@ describe('a saved game', () => {
     expect(resumed.player).toBe(first.player);
     expect([...resumed.world.state.building].filter((o) => o >= 0).length).toBeGreaterThanOrEqual(2);
     expect(Array.from(resumed.world.state.building)).toEqual(Array.from(first.world.state.building));
+    // China's picture comes back too, with Taiwan's terminal work as China last saw it.
+    const pic = resumed.world.state.picture;
+    expect(Array.from(pic.work)).toEqual(Array.from(first.world.state.picture.work));
+    expect(Array.from(pic.day)).toEqual(Array.from(first.world.state.picture.day));
+    expect(pic.work.some((x) => x > 0)).toBe(true);
     run(resumed, 100);
 
     expect(resumed.fingerprint()).toBe(straight.fingerprint());

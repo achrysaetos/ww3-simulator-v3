@@ -135,16 +135,15 @@ describe('a gift', () => {
   }, 30_000);
 
   it('flows from a partner at peace to a nation at war', () => {
-    const { sim, chn, twn, id } = china();
-    const g = sim.world.geo, s = sim.world.state;
+    const { sim, chn, id } = china();
+    const g = sim.world.geo;
     const usa = g.owners.findIndex((o) => o.iso === 'USA');
-    const twnPlanes = () => g.regions.reduce((a, r) => a + s.amount[forceCell(g, r.id, twn, FORCE.planes)], 0);
     sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id('Quanzhou'), coast: id('Kaohsiung') } });
-    const start = twnPlanes();
     sim.advance(30);
-    expect(sim.intents.some((i) => i.owner === usa && i.verb === 'give' && i.status === 'arrived')).toBe(true);
+    // Taiwan's own strikes on the blockade, flown on what US imagery shows it, cost it planes, so count what the gifts delivered.
+    const delivered = sim.intents.filter((i) => i.owner === usa && i.verb === 'give' && i.status === 'arrived').reduce((a, i) => a + i.carry[FORCE.planes], 0);
+    expect(delivered).toBeGreaterThan(0);
     expect(stance(sim, usa, chn)).not.toBe(STANCE.war);
-    expect(twnPlanes()).toBeGreaterThan(start);
   }, 30_000);
 });
 

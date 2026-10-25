@@ -4,7 +4,7 @@
 import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';
 import type { Group } from './badges';
-import { SIGHT } from '../engine/knowledge';
+import { LOOK } from '../engine/knowledge';
 import { GOOD, GOODS, KIND, cell, seedOf, shareOf, type Geography, type World, peopleIn } from '../engine/world';
 import { project } from './shapes';
 import { drawGlyph, PLACE_STYLE } from './icons';
@@ -67,7 +67,7 @@ export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport,
   for (const lane of g.lanes) {
     const open = rep.laneOpen[lane.id], L = sh.lanes[lane.id];
     if (open > 0.95 || !L || block[lane.id] !== Infinity) continue;
-    if (sim.player >= 0 && s.holder[lane.to] !== sim.player && seen[lane.to] < SIGHT.watched) continue;
+    if (sim.player >= 0 && s.holder[lane.to] !== sim.player && seen[lane.to] < LOOK.watched) continue;
     const [x, y, heading] = pointAt(L, L.total);
     const key = `${x.toFixed(3)},${y.toFixed(3)},${heading.toFixed(1)}`, prev = stubs.get(key);
     if (!prev || prev.shut < 1 - open) stubs.set(key, { L, shut: 1 - open });

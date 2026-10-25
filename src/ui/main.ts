@@ -11,9 +11,9 @@ import { allSites, type RawWorld } from '../engine/snapshot';
 import type { RawGoods } from '../engine/goods';
 import { BUILD, BUILDS, COMMIT, FORCE, KIND, SETTING, STANCE, forceCell, type BuildKind, type SiteBuildKind, type World } from '../engine/world';
 import { national } from '../engine/beliefs';
-import { condition, isBuilt, progress } from '../engine/sites';
+import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, lastLook, sight, siteSeen, workSeen } from '../engine/knowledge';
+import { DONE, progress } from '../engine/sites';
 import { aBuild, buildTerms, buildWord } from '../engine/build';
-import { SIGHT, sight } from '../engine/knowledge';
 import type { DayReport } from '../engine/report';
 import { buildRefusal, type Act, type Arm, type Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
@@ -410,7 +410,7 @@ class Game {
     const arm = [...prefer, ...ARMS].find((k) => a[forceCell(g, r, p, ARM_FORCE[k])] > 0);
     if (!arm) return null;
     const [x, y] = place ? [place.x, place.y] : this.shapes.centre[r];
-    return { owner: p, arm, regions: [r], total: a[forceCell(g, r, p, ARM_FORCE[arm])], sight: SIGHT.own, x, y, sx: px, sy: py, radius: 0 };
+    return { owner: p, arm, regions: [r], total: a[forceCell(g, r, p, ARM_FORCE[arm])], how: LOOK.own, age: 0, x, y, sx: px, sy: py, radius: 0 };
   }
 
   /** A click picks, in order, a formation, a real place, or the district under the pointer. */
@@ -726,6 +726,17 @@ class Game {
       ctx.fillStyle = regionFill(w, rep, this.sim.player, r.id);
       ctx.fill(this.shapes.paths[r.id]);
     }
+    // A faint haze over land the player's nation has not looked at for days, deepening as the look ages.
+    // The sea is left clear: its zones are a grid, and hazing them draws rectangles.
+    if (this.sim.player >= 0) {
+      for (const r of g.regions) {
+        if (r.kind !== 'land') continue;
+        const look = lastLook(w, this.sim.player, r.id), age = look.how === LOOK.none ? FADE_DAYS : s.day - look.day;
+        if (age <= STRIKE_SEEN_DAYS) continue;
+        ctx.fillStyle = `rgba(120,128,140,${(0.05 + 0.13 * Math.min(1, age / FADE_DAYS)).toFixed(2)})`;
+        ctx.fill(this.shapes.paths[r.id]);
+      }
+    }
     ctx.lineWidth = 0.8 * px;
     ctx.strokeStyle = 'rgba(255,255,255,0.75)';
     for (const r of g.regions) if (r.kind === 'land') ctx.stroke(this.shapes.paths[r.id]);
@@ -814,8 +825,8 @@ class Game {
     ({ sailing: this.shipsDrawn, waiting: this.shipsWaiting } = drawShipping(ctx, this.shipping, rep.laneOpen, this.flows.block, this.t, px, { x0, y0, x1, y1 }, lit));
     const lanes = drawWar(ctx, this.sim, rep, this.seen, this.shipping, this.flows.block, px);
     const orders = drawOrders(ctx, this.sim, this.shapes.centre, px, this.t, new Map(this.convoys.map((c) => [c.id, [c.x, c.y] as const])));
-    const building = (p: Place) => p.siteId >= 0 && !isBuilt(g, w.state, g.sites[p.siteId]);
-    drawPlaces(ctx, this.shown.filter((p) => !building(p)), px, (id) => condition(g, w.state, id), pl);
+    const building = (p: Place) => p.siteId >= 0 && workSeen(w, this.sim.player, p.siteId) < DONE;
+    drawPlaces(ctx, this.shown.filter((p) => !building(p)), px, (id) => siteSeen(w, this.sim.player, id), pl);
     this.drawWorks(ctx, this.shown.filter(building), px);
     // A raid's arcs show for its selected target, or for a selected formation it flies from or strikes.
     const sel = this.selected, raids = gatherRaids(this.sim, this.seen, this.shapes.centre);
@@ -824,7 +835,7 @@ class Game {
     this.flashesDrawn = this.flashes.draw(ctx, this.t, px);
     this.raidMarks = markRaids(raids, this.k, picked);
     drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, this.shown, this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty)));
-    drawBadges(ctx, w, this.sim.player, this.groups, px, selGroup);
+    drawBadges(ctx, w, this.groups, px, selGroup);
     drawRaidMarks(ctx, this.raidMarks);
     if (this.drag?.from && this.drag.moved) {
       const { x: fx, y: fy } = this.drag.from;
@@ -900,14 +911,14 @@ class Game {
     else this.pill(`Build ${aBuild(d.what)} at ${g.regions[r].name} · ${cost}, ${time}`, d.x, d.y, '#1f242c');
   }
 
-  /** Adds to the places each site the player can see being built or built, and drops those whose work is gone. */
+  /** Adds to the places each site the player knows is being built or built, and drops those whose work is gone. */
   private syncWorks() {
     const g = this.sim.world.geo, s = this.sim.world.state, p = this.sim.player, ids: number[] = [];
     for (const id of g.slots) {
       if (id < 0) continue;
       const site = g.sites[id], r = site.region;
-      const begun = progress(g, s, site) > 0 || s.building[r * BUILDS + BUILD[site.kind as SiteBuildKind]] >= 0;
-      if (begun && (p < 0 || s.holder[r] === p || this.seen[r])) ids.push(id);
+      const begun = p < 0 || s.holder[r] === p ? progress(g, s, site) > 0 || s.building[r * BUILDS + BUILD[site.kind as SiteBuildKind]] >= 0 : workSeen(this.sim.world, p, id) > 0;
+      if (begun) ids.push(id);
     }
     const key = ids.join(',');
     if (key === this.worksKey) return;
@@ -917,10 +928,9 @@ class Game {
 
   /** Sites under construction: the mark of their kind, pale, ringed by how far the work has come. */
   private drawWorks(ctx: CanvasRenderingContext2D, works: readonly Place[], px: number) {
-    const g = this.sim.world.geo, s = this.sim.world.state;
     for (const p of works) {
       if (p.kind === 'city') continue;
-      const st = PLACE_STYLE[p.kind], done = progress(g, s, g.sites[p.siteId]), a0 = -Math.PI / 2;
+      const st = PLACE_STYLE[p.kind], done = workSeen(this.sim.world, this.sim.player, p.siteId), a0 = -Math.PI / 2;
       ctx.fillStyle = '#fff';
       ctx.beginPath();
       ctx.arc(p.x, p.y, (INFRA_R + 2.5) * px, 0, Math.PI * 2);
@@ -973,9 +983,9 @@ class Game {
     const panel = document.getElementById('panel')!;
     const r = this.selected, u = this.pickUnit;
     if (r < 0 && !u) { panel.style.display = 'none'; return; }
-    panel.innerHTML = u ? unitHtml(this.sim, this.seen, u, OWNER_INK[this.sim.world.geo.owners[u.owner].iso] ?? '#6b7280')
-      : this.pickPlace ? placeHtml(this.sim, this.seen, this.pickPlace, this.sites.sources[this.pickPlace.site.src], lanesAt(this.sim.world.geo, this.pickPlace.site), this.whyFor)
-        : panelHtml(this.sim, this.seen, r, this.whyFor);
+    panel.innerHTML = u ? unitHtml(this.sim, u, OWNER_INK[this.sim.world.geo.owners[u.owner].iso] ?? '#6b7280')
+      : this.pickPlace ? placeHtml(this.sim, this.pickPlace, this.sites.sources[this.pickPlace.site.src], lanesAt(this.sim.world.geo, this.pickPlace.site), this.whyFor)
+        : panelHtml(this.sim, r, this.whyFor);
     panel.style.display = 'block';
     panel.querySelector('.close')!.addEventListener('click', () => this.select(-1));
     for (const el of panel.querySelectorAll<HTMLElement>('.row[data-cell]')) {
@@ -1032,8 +1042,8 @@ class Game {
       /** Places as last drawn, with their screen points. */
       places: () => this.shown.map((p) => ({
         name: p.site.name, kind: p.kind, region: g.regions[p.site.region].name, x: p.x * this.k + this.tx, y: p.y * this.k + this.ty,
-        siteId: p.siteId, condition: p.siteId >= 0 ? condition(g, this.sim.world.state, p.siteId) : null,
-        progress: p.siteId >= 0 ? progress(g, this.sim.world.state, g.sites[p.siteId]) : null,
+        siteId: p.siteId, condition: p.siteId >= 0 ? siteSeen(this.sim.world, this.sim.player, p.siteId) : null,
+        progress: p.siteId >= 0 ? workSeen(this.sim.world, this.sim.player, p.siteId) : null,
       })),
       /** Merchant ships sailing on screen in the last frame, all and by the nation holding each lane's end, and how many wait at blockades. */
       ships: () => {
@@ -1059,7 +1069,11 @@ class Game {
       setSpeed: (d: number) => this.setSpeed(d),
       advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.advanced(); this.seen = sight(this.sim.world, this.sim.player); this.dirty = true; this.renderPanel(); },
       order: (verb: 'move' | 'take' | 'give', from: string, to: string, arm?: Arm) => this.send(verb, [byName(from)], byName(to), arm),
-      badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1 })),
+      badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, age: gr.age, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1 })),
+      /** The real number of a nation's forces of one kind in a region (0 troops, 1 ships, 2 planes), to check what the player is shown against. */
+      truth: (name: string, iso: string, kind = 0) => this.sim.world.state.amount[forceCell(g, byName(name), g.owners.findIndex((o) => o.iso === iso), kind as 0 | 1 | 2)],
+      /** The player's nation's latest look at a region: days ago, and how (LOOK: 1 open sources, 2 orbit, 3 strike, 4 patrols, 5 own ground). */
+      look: (name: string) => { const l = lastLook(this.sim.world, this.sim.player, byName(name)); return { age: this.sim.world.state.day - l.day, how: l.how }; },
       /**
        * Flow particles drawn in the last frame: cargo on the sea lanes by the nation holding each lane's
        * port, supply on the roads to the fronts, and how many lanes a hostile fleet is stopping.

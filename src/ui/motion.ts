@@ -6,7 +6,7 @@
 
 import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';
-import { SIGHT } from '../engine/knowledge';
+import { LOOK } from '../engine/knowledge';
 import { FORCE, forceCell, type Geography } from '../engine/world';
 import type { BadgeArm } from './badges';
 
@@ -57,7 +57,7 @@ export class Trips {
     for (const it of sim.intents) {
       if (it.status !== 'moving' || it.at >= it.path.length - 1) continue;
       const here = it.path[it.at], next = it.path[it.at + 1];
-      if (it.owner !== p && p >= 0 && seen[here] < SIGHT.watched) continue;
+      if (it.owner !== p && p >= 0 && seen[here] < LOOK.watched) continue;
       const has = (f: 0 | 1 | 2) => Math.min(it.carry[f], s.amount[forceCell(g, here, it.owner, f)]);
       const carry = [has(FORCE.troops), has(FORCE.ships), has(FORCE.planes)] as const;
       if (carry[0] + carry[1] + carry[2] < 1) continue;

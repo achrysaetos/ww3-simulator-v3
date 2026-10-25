@@ -4,7 +4,7 @@
 
 import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';
-import { SIGHT } from '../engine/knowledge';
+import { LOOK } from '../engine/knowledge';
 import { FORCE, STANCE, forceCell } from '../engine/world';
 import type { Shapes } from './shapes';
 import { OWNER_INK } from './paint';
@@ -49,7 +49,7 @@ export class Fronts {
       for (const b of this.shapes.borders) {
         const l = g.links[b.link], ha = s.holder[l.a], hb = s.holder[l.b];
         if (l.kind !== 'land' || ha < 0 || hb < 0 || ha === hb || s.stance[ha * O + hb] !== STANCE.war) continue;
-        if (p >= 0 && ha !== p && hb !== p && Math.max(seen[l.a], seen[l.b]) < SIGHT.watched) continue;
+        if (p >= 0 && ha !== p && hb !== p && Math.max(seen[l.a], seen[l.b]) < LOOK.watched) continue;
         const v = this.links.get(b.link) ?? { v: this.first ? 1 : 0, on: true, hot: false };
         v.on = true;
         v.hot = fought.has(l.a) || fought.has(l.b);
