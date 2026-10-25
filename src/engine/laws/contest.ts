@@ -6,7 +6,7 @@ import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { condition, effectivePorts, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
 import { seaStateIn } from '../season';
-import { ammoOf, atWar, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, forceTotal, friendly, linkBetween, strengthOf, type GoodsDay } from './shared';
+import { ammoOf, atWar, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, forceTotal, friendly, inNationAtWar, linkBetween, strengthOf, type GoodsDay } from './shared';
 import { carryBeliefs } from '../beliefs';
 
 /**
@@ -146,7 +146,21 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
 export function battleLaws(g: Geography, s: State, P: Params, report: DayReport, rx: Reactions, day: GoodsDay) {
   const O = g.owners.length;
   const str = new Float64Array(O);
+  // A battle needs two owners at war standing in one region. Strength is never above zero without
+  // forces, so regions where no warring pair stands are passed over before strengths are weighed.
+  const warring: number[] = [];
+  for (let o = 0; o < O; o++) if (inNationAtWar(s, O, o)) warring.push(o);
+  if (warring.length < 2) return;
+  const standing: number[] = [];
   for (let r = 0; r < g.regions.length; r++) {
+    standing.length = 0;
+    for (const o of warring) {
+      const c = forceCell(g, r, o, 0);
+      if (fightingWeight(g, P, r, s.amount[c], s.amount[c + 1], s.amount[c + 2]) > 0) standing.push(o);
+    }
+    let pair = false;
+    for (let i = 0; i < standing.length && !pair; i++) for (let j = i + 1; j < standing.length; j++) if (atWar(s, O, standing[i], standing[j])) { pair = true; break; }
+    if (!pair) continue;
     let present = 0;
     for (let o = 0; o < O; o++) {
       str[o] = strengthOf(g, s, P, r, o);
