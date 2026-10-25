@@ -12,7 +12,7 @@ import { watch } from './knowledge';
 import { distanceKm } from './laws/shared';
 import { kmToPoint } from './sites';
 import { openSave, writeSave, type SaveFile, type SimParts } from './save';
-import { BUILD_KINDS, COMMIT, SETTING, SETTINGS, cellCount, cloneState, fingerprint, type World } from './world';
+import { BUILD_KINDS, COMMIT, SETTINGS, cellCount, cloneState, fingerprint, type World } from './world';
 
 export interface Sim {
   readonly world: World;
@@ -133,7 +133,6 @@ function malformed(w: World, order: Order): string | null {
     case 'build': return place(act.at) ? (BUILD_KINDS.includes(act.what) ? null : 'no such thing to build') : 'no such place';
     case 'change':
       if (!Number.isInteger(act.setting) || act.setting < 0 || act.setting >= SETTINGS) return 'no such setting';
-      if (act.setting === SETTING.reserve && act.value > 1) return 'a reserve is a share of the stock, at most all of it';
       return Number.isFinite(act.value) && act.value >= 0 ? null : 'not a usable value';
   }
 }

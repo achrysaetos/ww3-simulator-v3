@@ -1,5 +1,5 @@
 import { type Params } from '../rules';
-import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, MUNITION, buildCell, cell, equipCell, forceCell, peopleIn, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
+import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, buildCell, cell, equipCell, forceCell, peopleIn, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
 import { EQUIP_LIST, KIT } from '../kit';
 import type { Intent } from '../orders';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
@@ -201,10 +201,8 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
       }
       if (hostile <= 0) continue;
       sides.push(o);
-      // Guns fire shells and fleets fire missiles every day they fight, as far as the nation has them.
-      const why = packLimit(LIMIT.enemy, worstEnemy);
-      if (g.regions[r].kind === 'sea') fire(g, o, MUNITION.missiles, P.seaMissilesPerSailor * s.amount[forceCell(g, r, o, FORCE.ships)], why, day, rx);
-      else fire(g, o, MUNITION.shells, P.shellsPerGun * s.amount[equipCell(g, r, o, EQUIP.artillery)], why, day, rx);
+      // Fleets fire missiles every day they fight, as far as the nation has them.
+      if (g.regions[r].kind === 'sea') fire(g, o, P.munitionsPerSailor * s.amount[forceCell(g, r, o, FORCE.ships)], packLimit(LIMIT.enemy, worstEnemy), day, rx);
       const total = forceTotal(g, s, r, o);
       // A side worn down by its losses and still outmatched does not fight to the last man: it
       // falls back, losing some of its forces on the way, and with nowhere to go it surrenders.
@@ -284,7 +282,7 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
     // A wing flies as many sorties as its region's air bases can launch.
     const sortie = planes * g.quality[o] * s.readiness[base * O + o] * (1 - P.sortieBase * (1 - regionShare(g, s, base, 'airbase')));
     if (sortie <= 0) continue;
-    // Fighters defend with what they carry; surface-to-air kit defends as far as it has interceptors.
+    // Fighters defend with what they carry; surface-to-air kit defends as far as its nation has munitions.
     let defence = 0, defender = -1, most = 0, kitOnly = 0, fighters = 0;
     kitDefence.fill(0);
     const defendFrom = (r: number, w: number) => {
@@ -292,7 +290,7 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
         if (!atWar(s, O, o, b)) continue;
         const kit = w * s.amount[equipCell(g, r, b, EQUIP.airDefence)] * KIT[EQUIP.airDefence].airCover.value * g.quality[b];
         const air = w * s.amount[forceCell(g, r, b, FORCE.planes)] * g.quality[b];
-        const d = air + kit * ammoOf(g, s, b, MUNITION.interceptors);
+        const d = air + kit * ammoOf(g, s, b);
         fighters += air;
         kitDefence[b] += kit;
         kitOnly += kit;
@@ -307,11 +305,11 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
     }
     const why = packLimit(LIMIT.order, it.id);
     // Stand-off missiles do most of the damage; without them the wing bombs what it can reach.
-    const damage = P.strikePower * sortie * (sortie / (sortie + defence)) * (1 - P.missileShare * (1 - ammoOf(g, s, o, MUNITION.missiles)));
-    fire(g, o, MUNITION.missiles, P.missilesPerSortie * sortie, why, day, rx);
-    // Each defender fires interceptors at the share of the strike its surface-to-air kit takes on.
+    const damage = P.strikePower * sortie * (sortie / (sortie + defence)) * (1 - P.missileShare * (1 - ammoOf(g, s, o)));
+    fire(g, o, P.munitionsPerSortie * sortie, why, day, rx);
+    // Each defender fires munitions at the share of the strike its surface-to-air kit takes on.
     const engaged = fighters + kitOnly;
-    for (let b = 0; b < O; b++) if (kitDefence[b] > 0) fire(g, b, MUNITION.interceptors, (P.interceptPerSortie * sortie * kitDefence[b]) / engaged, packLimit(LIMIT.enemy, o), day, rx);
+    for (let b = 0; b < O; b++) if (kitDefence[b] > 0) fire(g, b, (P.interceptPerSortie * sortie * kitDefence[b]) / engaged, packLimit(LIMIT.enemy, o), day, rx);
     if (aim >= 0) {
       const hit = siteStrike(g, s, P, aim, damage, why, wrecking, rx);
       lossesToDefence(g, P, base, o, sortie, defence, defender, rx);

@@ -4,7 +4,7 @@ import { buildRefusal, declareWar } from '../src/engine/orders';
 import { LOOK, believed, believedForces, lastLook, sight, workSeen } from '../src/engine/knowledge';
 import { progress, slotOf } from '../src/engine/sites';
 import { distanceKm } from '../src/engine/laws/shared';
-import { COMMIT, FORCE, MUNITION, cell, forceCell, munitionKind, seatHolder } from '../src/engine/world';
+import { COMMIT, FORCE, KIND, cell, forceCell, seatHolder } from '../src/engine/world';
 import { raw, sites } from '../tools/data';
 
 function game(opts: { player?: string; usRevisit?: number; usSharesWithTaiwan?: boolean } = {}) {
@@ -69,7 +69,7 @@ describe('what a nation knows', () => {
         s.amount[forceCell(g, next, chn, FORCE.ships)] += 5_000;
         s.amount[forceCell(g, zone, chn, FORCE.ships)] = 0;
       }
-      const missiles = cell(seatHolder(g, twn), munitionKind(MUNITION.missiles));
+      const missiles = cell(seatHolder(g, twn), KIND.munitions);
       const missiles0 = s.amount[missiles];
       const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'strike', from: base, to: zone } });
       expect(res.ok).toBe(true);

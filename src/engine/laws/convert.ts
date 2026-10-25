@@ -1,10 +1,10 @@
 import { type Params } from '../rules';
 import {
-  COMMIT, FORCE, FORCE_KINDS, GOOD, GOODS, KIND, MUNITIONS, SETTING, cell, commitment, debtYears, equipCell, forceCell, gdp0, goodKind, munitionKind, seatHolder,
+  COMMIT, FORCE, FORCE_KINDS, GOOD, GOODS, KIND, SETTING, cell, commitment, debtYears, equipCell, forceCell, gdp0, goodKind, seatHolder,
   type EquipKind, type Geography, type State,
 } from '../world';
 import { EQUIP_LIST, KIT } from '../kit';
-import { DEPENDENCE, MUNITION_DEFS, shortageLoss } from '../goods';
+import { DEPENDENCE, MUNITION_CHIPS, shortageLoss } from '../goods';
 import { LAW, LIMIT, packLimit, type Law, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { people, setting, willingToServe, workFactor, type GoodsDay } from './shared';
@@ -166,11 +166,7 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
     // power, so works lost make less and works built make more; the peacetime budget pays for the
     // snapshot's share. A nation whose works lie outside the map makes its share.
     const works = gd.arms0[o] > 0 ? armsLive[o] / gd.arms0[o] : 1;
-    if (gd.armed[o]) {
-      for (let m = 0; m < MUNITIONS; m++) {
-        makeMunition(g, s, o, m, gd.munitionsMade[o * MUNITIONS + m] * works, 0, works < 0.999 ? packLimit(LIMIT.arms, o) : packLimit(LIMIT.trend, o), rx);
-      }
-    }
+    if (gd.armed[o]) makeMunitions(g, s, o, gd.munitionsMade[o] * works, 0, works < 0.999 ? packLimit(LIMIT.arms, o) : packLimit(LIMIT.trend, o), rx);
     if (extra > 0) raiseForces(g, s, P, o, extra, willingToServe(P, war[o * 3 + 1]), works, armsLive[o], rx);
     lift(g, s, o, rx);
     const debt = debtYears(g, s, o);
@@ -238,16 +234,15 @@ function refineLoad(g: Geography, s: State): Float64Array {
 }
 
 /**
- * One munition made at the seat today, paying `usd` a unit beyond the peacetime budget. Guided rounds
- * draw their chips from the regions where the nation's arms works stand, in proportion to them.
+ * US$ of munitions made at the seat today, paying `usd` a dollar beyond the peacetime budget. Their
+ * chips come from the regions where the nation's arms works stand, in proportion to them.
  */
-function makeMunition(g: Geography, s: State, o: number, m: number, rate: number, usd: number, limit: number, rx: Reactions) {
+function makeMunitions(g: Geography, s: State, o: number, rate: number, usd: number, limit: number, rx: Reactions) {
   if (!(rate > 0)) return;
   rx.begin(LAW.arms, seatHolder(g, o), rate, limit);
-  rx.term(cell(seatHolder(g, o), munitionKind(m)), 1);
+  rx.term(cell(seatHolder(g, o), KIND.munitions), 1);
   if (usd > 0) rx.term(cell(seatHolder(g, o), KIND.money), -usd);
-  const chips = (MUNITION_DEFS[m].chips.value * g.goods.munitionCost[m]) / g.goods.price0[GOOD.chips];
-  if (chips <= 0) return;
+  const chips = MUNITION_CHIPS.value / g.goods.price0[GOOD.chips];
   let works = 0;
   for (const r of g.goods.armsAt) if (s.holder[r] === o) works += s.amount[cell(r, KIND.arms)];
   if (works <= 0) return;
@@ -305,22 +300,12 @@ function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number
   makeKit(g, s, o, left, armsLive, rx);
 }
 
-/**
- * War money buys munitions beyond the peacetime pace, up to what the arms works can surge to,
- * shared across the kinds in proportion to what each extra would cost. Returns the money left.
- */
+/** War money buys munitions beyond the peacetime pace, up to what the arms works can surge to. Returns the money left. */
 function surgeMunitions(g: Geography, s: State, P: Params, o: number, money: number, works: number, rx: Reactions): number {
-  const gd = g.goods;
-  if (money <= 0 || !gd.armed[o]) return money;
-  let full = 0;
-  for (let m = 0; m < MUNITIONS; m++) full += (P.munitionSurge - 1) * gd.munitionsMade[o * MUNITIONS + m] * works * gd.munitionCost[m];
-  if (full <= 0) return money;
-  const share = Math.min(1, money / full);
-  for (let m = 0; m < MUNITIONS; m++) {
-    const rate = (P.munitionSurge - 1) * gd.munitionsMade[o * MUNITIONS + m] * works * share;
-    makeMunition(g, s, o, m, rate, gd.munitionCost[m], share < 1 ? packLimit(LIMIT.budget, o) : packLimit(LIMIT.arms, o), rx);
-  }
-  return money - full * share;
+  if (money <= 0 || !g.goods.armed[o]) return money;
+  const rate = Math.min(money, (P.munitionSurge - 1) * g.goods.munitionsMade[o] * works);
+  makeMunitions(g, s, o, rate, 1, rate < money ? packLimit(LIMIT.arms, o) : packLimit(LIMIT.budget, o), rx);
+  return money - Math.max(0, rate);
 }
 
 /**

@@ -22,7 +22,7 @@ import { throughput } from '../src/engine/laws/contest';
 import { BUILD_DEFS } from '../src/engine/build';
 import { distanceKm } from '../src/engine/laws/shared';
 import {
-  COHORTS, COMMIT, EQUIP, FORCE, FORCE_KINDS, GOOD, GOODS, KIND, KINDS, KIND_NAMES, MUNITION, MUNITIONS, SETTING, SETTINGS, STANCE, cell, cellCount, cloneState, equipBase, equipCell, fingerprint, forceBase, forceCell, gdp0, goodKind, munitionKind, peopleIn,
+  COHORTS, COMMIT, EQUIP, FORCE, FORCE_KINDS, GOOD, GOODS, KIND, KINDS, KIND_NAMES, SETTING, SETTINGS, STANCE, cell, cellCount, cloneState, equipBase, equipCell, fingerprint, forceBase, forceCell, gdp0, goodKind, peopleIn,
   seatHolder, seedOf, siteCell, type Belief, type EquipKind, type Geography, type World,
 } from '../src/engine/world';
 import { EQUIP_LIST, KIT } from '../src/engine/kit';
@@ -698,32 +698,24 @@ export const SCENARIOS: Record<string, Scenario> = {
     criterion: 2,
     plan: 'China strikes Taipei, New Taipei, Taichung and Kaohsiung every day from every southern air base for 60 days; Taiwan does nothing',
     play() {
-      const run = new Run('CHN', false), chn = run.me, twn = run.o('TWN'), M = MUNITIONS, g = run.g, s = run.s;
+      const run = new Run('CHN', false), chn = run.me, twn = run.o('TWN'), g = run.g, s = run.s;
       const bases = g.regions.filter((r) => s.holder[r.id] === chn && s.amount[forceCell(g, r.id, chn, FORCE.planes)] > 0 && r.lon > 110 && r.lat < 32);
       const targets = ['Taipei', 'New Taipei', 'Taichung', 'Kaohsiung'].map((n) => run.r(n));
       bases.forEach((b, i) => run.order({ verb: 'strike', from: b.id, to: targets[i % targets.length] }));
-      const stock = (o: number, m: number) => s.amount[cell(seatHolder(g, o), munitionKind(m))];
-      const missiles0 = stock(chn, MUNITION.missiles), interceptors0 = stock(twn, MUNITION.interceptors);
-      // Both keep the reserve every nation starts with: a share of the snapshot stock they do not fire.
-      const floor = (o: number, m: number) => s.setting[o * SETTINGS + SETTING.reserve] * g.goods.munitionStock0[o * M + m];
-      let low = -1, dry = -1, early = 0, late = 0, least = Infinity;
+      const stock = (o: number) => s.amount[cell(seatHolder(g, o), KIND.munitions)];
+      const chn0 = stock(chn), twn0 = stock(twn);
+      let third = -1, dry = -1;
       run.step(60, () => {
-        least = Math.min(least, stock(chn, MUNITION.missiles) - floor(chn, MUNITION.missiles));
-        if (low < 0 && stock(chn, MUNITION.missiles) < floor(chn, MUNITION.missiles) + 0.05 * missiles0) low = run.day;
-        if (dry < 0 && stock(twn, MUNITION.interceptors) < floor(twn, MUNITION.interceptors) + 0.05 * interceptors0) dry = run.day;
-        if (low < 0) early = Math.max(early, s.ammo[chn * M + MUNITION.missiles]);
-        if (run.day > low + 3 && low > 0) late = s.ammo[chn * M + MUNITION.missiles];
+        if (third < 0 && stock(chn) < (2 / 3) * chn0) third = run.day;
+        if (dry < 0 && stock(twn) < 0.05 * twn0) dry = run.day;
       });
       return {
         facts: [
-          `${bases.length} bases; China's missiles ${k(missiles0)} -> ${k(stock(chn, MUNITION.missiles))}, at its reserve of ${k(floor(chn, MUNITION.missiles))} from day ${low}; Taiwan's interceptors ${k(interceptors0)} -> ${k(stock(twn, MUNITION.interceptors))}, at its reserve from day ${dry}`,
-          `China fired ${pct(late)} of the missiles it wanted once at its reserve (${pct(early)} before)`,
+          `${bases.length} bases; China's munitions $${k(chn0)} -> $${k(stock(chn))}, a third spent from day ${third}; Taiwan's $${k(twn0)} -> $${k(stock(twn))}, spent from day ${dry}; China's last ammo ${pct(s.ammo[chn])}, Taiwan's ${pct(s.ammo[twn])}`,
         ],
         bands: [
-          band('Heavy strikes draw China\'s missiles down to the reserve it keeps in weeks, not days or years: within 5% of it between day 10 and day 60', low >= 10 && low <= 60, low < 0 ? 'never' : `day ${low}`),
-          band('The reserve holds: China never fires the missiles it keeps back', least > -1, `${k(least)} above the reserve at the least`),
-          band('At its reserve, China fires only what its works make: under a fifth of what its strikes want', low > 0 && late < 0.2, pct(late)),
-          band('Taiwan\'s interceptors reach its reserve before China\'s missiles reach China\'s', dry > 0 && (low < 0 || dry < low), `day ${dry} vs day ${low}`),
+          band('Heavy strikes spend China\'s munitions in weeks, not days or years: a third of them gone between day 10 and day 60', third >= 10 && third <= 60, third < 0 ? 'never' : `day ${third}`),
+          band('Taiwan, firing its air defence at every strike, runs out of munitions before China has spent a third of its own', dry > 0 && (third < 0 || dry < third), `day ${dry} vs day ${third}`),
         ],
       };
     },
@@ -959,7 +951,7 @@ export const SCENARIOS: Record<string, Scenario> = {
         const seen = believed(run.w, twn, zone, chn, FORCE.ships);
         // The fleet sails one zone on during the night after the look.
         if (moved) { s.amount[forceCell(g, next, chn, FORCE.ships)] = 5_000; s.amount[forceCell(g, zone, chn, FORCE.ships)] = 0; }
-        const missiles = cell(seatHolder(g, twn), munitionKind(MUNITION.missiles)), missiles0 = s.amount[missiles];
+        const missiles = cell(seatHolder(g, twn), KIND.munitions), missiles0 = s.amount[missiles];
         run.order({ verb: 'strike', from: base, to: zone });
         run.step(1);
         const sunk = 5_000 - read.force(run.w, zone, chn, FORCE.ships) - (moved ? read.force(run.w, next, chn, FORCE.ships) : 0);

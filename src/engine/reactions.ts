@@ -42,8 +42,7 @@ export const LIMIT = {
   weather: 36, // index: order id whose landing or sea lift the season's seas cut
   invest: 37, // index: owner whose savings build new capacity
   build: 38, // index: region * BUILDS + build kind under construction
-  reserve: 39, // index: owner * MUNITIONS + munition held back in reserve
-  ban: 40, // index: owner * GOODS + good that bans by other nations keep it from buying
+  ban: 39, // index: owner * GOODS + good that bans by other nations keep it from buying
 } as const;
 export type LimitKind = (typeof LIMIT)[keyof typeof LIMIT];
 export const packLimit = (kind: LimitKind, index: number) => {

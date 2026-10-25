@@ -11,7 +11,7 @@
 
 import { monthOf } from './season';
 import { isSlot, progress } from './sites';
-import { EQUIP_KINDS, FORCE_KINDS, MUNITIONS, SITE_BUILDS, STANCE, buildCell, equipBase, forceBase, munitionKind, cell, seatHolder, siteBase, type Geography, type Label, type Owner, type State, type World } from './world';
+import { EQUIP_KINDS, FORCE_KINDS, KIND, SITE_BUILDS, STANCE, buildCell, equipBase, forceBase, cell, seatHolder, siteBase, type Geography, type Label, type Owner, type State, type World } from './world';
 import type { Intent } from './orders';
 
 /** How a region was last seen, worst to best. Higher looks overwrite lower ones taken the same day. */
@@ -124,7 +124,7 @@ export function createPicture(g: Geography): Picture {
     amount: new Float32Array(O * R * SLOTS * SEEN_KINDS),
     site: new Float32Array(O * g.sites.length).fill(1),
     work: new Float32Array(O * g.sites.length),
-    stock: new Float32Array(O * O * MUNITIONS),
+    stock: new Float32Array(O * O),
     stockDay: new Int32Array(O * O).fill(-1),
     watching: new Uint8Array(O),
   };
@@ -405,10 +405,8 @@ export function look(g: Geography, s: State, intents: readonly Intent[], player:
 
 function estimateStock(g: Geography, s: State, pic: Picture, o: number, b: number, day: number) {
   const O = g.owners.length;
-  for (let m = 0; m < MUNITIONS; m++) {
-    const x = s.amount[cell(seatHolder(g, b), munitionKind(m))];
-    pic.stock[(o * O + b) * MUNITIONS + m] = roundTo(x * (1 + ERROR[LOOK.open] * (2 * hash01(o, b, m, day) - 1)), 1);
-  }
+  const x = s.amount[cell(seatHolder(g, b), KIND.munitions)];
+  pic.stock[o * O + b] = roundTo(x * (1 + ERROR[LOOK.open] * (2 * hash01(o, b, 0, day) - 1)), 1);
   pic.stockDay[o * O + b] = day;
 }
 
@@ -482,11 +480,11 @@ export function workSeen(w: World, o: number, site: number): number {
   return s.picture.work[o * g.sites.length + site];
 }
 
-/** A nation's munition stock as o last estimated it, and the day, or exact for itself and its allies. */
-export function stockSeen(w: World, o: number, b: number, m: number): { readonly value: number; readonly day: number } {
+/** A nation's munitions stock as o last estimated it, and the day, or exact for itself and its allies. */
+export function stockSeen(w: World, o: number, b: number): { readonly value: number; readonly day: number } {
   const g = w.geo, s = w.state, O = g.owners.length;
-  if (knowsExactly(w, o, b)) return { value: s.amount[cell(seatHolder(g, b), munitionKind(m))], day: s.day };
-  return { value: s.picture.stock[(o * O + b) * MUNITIONS + m], day: s.picture.stockDay[o * O + b] };
+  if (knowsExactly(w, o, b)) return { value: s.amount[cell(seatHolder(g, b), KIND.munitions)], day: s.day };
+  return { value: s.picture.stock[o * O + b], day: s.picture.stockDay[o * O + b] };
 }
 
 /**

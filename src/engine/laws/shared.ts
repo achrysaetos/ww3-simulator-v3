@@ -1,7 +1,6 @@
 import { type Params } from '../rules';
-import { EQUIP, GOODS, KIND, MUNITION, MUNITIONS, SETTING, SETTINGS, STANCE, cell, equipCell, forceCell, munitionKind, peopleIn, seatHolder, shareOf, type Geography, type State } from '../world';
-import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
-import { RESERVED } from '../goods';
+import { GOODS, KIND, SETTINGS, STANCE, cell, equipCell, forceCell, peopleIn, seatHolder, shareOf, type Geography, type State } from '../world';
+import { LAW, type Reactions } from '../reactions';
 import { EQUIP_LIST, KIT } from '../kit';
 
 export const people = peopleIn;
@@ -50,21 +49,19 @@ export function strengthOf(g: Geography, s: State, P: Params, r: number, o: numb
   if (raw <= 0) return 0;
   const front = Math.min(raw, P.frontDensity * frontKm(g, r));
   const morale = g.quality[o] * s.readiness[r * g.owners.length + o];
-  if (g.regions[r].kind === 'sea') return front * morale * (1 - P.seaMissileShare * (1 - ammoOf(g, s, o, MUNITION.missiles)));
+  if (g.regions[r].kind === 'sea') return front * morale * (1 - P.seaMissileShare * (1 - ammoOf(g, s, o)));
   const rugged = g.regions[r].rugged;
   const k0 = equipCell(g, r, o, 0);
   const hasKit = s.amount[k0] > 0 || s.amount[k0 + 1] > 0 || s.amount[k0 + 2] > 0;
   if (!hasKit && !defending) return front * morale;
   const urban = urbanFactor(g, P, r);
   let crews = 0, kit = 0;
-  // Guns without shells keep only what mortars and direct fire give them.
-  const shells = P.dryFire + (1 - P.dryFire) * ammoOf(g, s, o, MUNITION.shells);
   for (const e of EQUIP_LIST) {
     const n = s.amount[k0 + e];
     if (n <= 0) continue;
     const K = KIT[e];
     crews += n * K.crew.value;
-    kit += n * K.firepower.value * (1 + (K.mountains.value - 1) * rugged) * urban ** K.urban.value * (defending ? K.defend.value : 1) * (e === EQUIP.artillery ? shells : 1);
+    kit += n * K.firepower.value * (1 + (K.mountains.value - 1) * rugged) * urban ** K.urban.value * (defending ? K.defend.value : 1);
   }
   const manned = crews > front ? front / crews : 1;
   const troops = defending ? front * P.defenderBonus * urban * (1 + P.ruggedDefence * rugged) : front;
@@ -147,10 +144,8 @@ export interface GoodsDay {
   readonly burnRx: Int32Array;
   /** Trade reactions today: reaction index, owner * GOODS + good, and +1 for an import or -1 for an export. */
   readonly trade: number[];
-  /** Munitions fired today: reaction index and owner * MUNITIONS + munition. */
+  /** Munitions fired today: reaction index and owner. */
   readonly fire: number[];
-  /** Per owner x munition, scratch: what today's firings want of it before the reserve is held back. */
-  readonly fireWant: Float64Array;
   /** Per region x good, scratch for the market: each network's stock and need at its root, and what each port ships abroad. */
   readonly netStock: Float64Array;
   readonly netNeed: Float64Array;
@@ -161,7 +156,7 @@ export function createGoodsDay(g: Geography): GoodsDay {
   const R = g.regions.length, O = g.owners.length;
   return {
     need: new Float64Array(R * GOODS), made: new Float64Array(O * GOODS), trend: new Float64Array(O), grid: new Float64Array(R),
-    useRx: new Int32Array(R * GOODS), burnRx: new Int32Array(R * GOODS), trade: [], fire: [], fireWant: new Float64Array(O * MUNITIONS),
+    useRx: new Int32Array(R * GOODS), burnRx: new Int32Array(R * GOODS), trade: [], fire: [],
     netStock: new Float64Array(R * GOODS), netNeed: new Float64Array(R * GOODS), exportDraw: new Float64Array(R * GOODS),
   };
 }
@@ -178,38 +173,13 @@ export function resetGoodsDay(day: GoodsDay) {
   day.exportDraw.fill(0);
 }
 
-/** Share of what it needed of a munition a nation got yesterday; 1 for a nation whose munitions open sources do not give. */
-export const ammoOf = (g: Geography, s: State, o: number, m: number) => (g.goods.armed[o] ? s.ammo[o * MUNITIONS + m] : 1);
+/** Share of what it needed of munitions a nation got yesterday; 1 for a nation whose munitions open sources do not give. */
+export const ammoOf = (g: Geography, s: State, o: number) => (g.goods.armed[o] ? s.ammo[o] : 1);
 
-/** A nation fires a munition today: one reaction drawing it from the seat, read back after rationing as tomorrow's ammo. */
-export function fire(g: Geography, o: number, m: number, want: number, limit: number, day: GoodsDay, rx: Reactions) {
+/** A nation fires `want` US$ of munitions today: one reaction drawing them from the seat, read back after rationing as tomorrow's ammo. */
+export function fire(g: Geography, o: number, want: number, limit: number, day: GoodsDay, rx: Reactions) {
   if (!g.goods.armed[o] || !(want > 0)) return;
   const seat = seatHolder(g, o);
-  day.fire.push(rx.begin(LAW.fire, seat, want, limit), o * MUNITIONS + m);
-  rx.term(cell(seat, munitionKind(m)), -1);
-}
-
-/**
- * A nation fires guided munitions only from what it holds above its reserve, a share of its snapshot
- * stock (SETTING.reserve): when today's firings would dig into it, each is cut in the same proportion.
- * Runs once every law has fired and before rationing. The want stays whole, so the share met, and so
- * tomorrow's ammo, says how much the reserve held back.
- */
-export function holdReserve(g: Geography, s: State, day: GoodsDay, rx: Reactions) {
-  const fire = day.fire, want = day.fireWant;
-  want.fill(0);
-  for (let j = 0; j < fire.length; j += 2) want[fire[j + 1]] += rx.rate[fire[j]];
-  for (let key = 0; key < want.length; key++) {
-    const o = Math.floor(key / MUNITIONS), m = key % MUNITIONS;
-    if (!(want[key] > 0) || !RESERVED[m]) continue;
-    const floor = Math.min(1, setting(s, o, SETTING.reserve)) * g.goods.munitionStock0[key];
-    const free = Math.max(0, s.amount[cell(seatHolder(g, o), munitionKind(m))] - floor);
-    want[key] = free < want[key] ? free / want[key] : 1;
-  }
-  for (let j = 0; j < fire.length; j += 2) {
-    const i = fire[j], key = fire[j + 1];
-    if (want[key] >= 1) continue;
-    rx.rate[i] *= want[key];
-    rx.limit[i] = packLimit(LIMIT.reserve, key);
-  }
+  day.fire.push(rx.begin(LAW.fire, seat, want, limit), o);
+  rx.term(cell(seat, KIND.munitions), -1);
 }

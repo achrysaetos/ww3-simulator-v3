@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createSim } from '../src/engine/sim';
-import { strengthOf } from '../src/engine/laws/shared';
 import { kmToPoint } from '../src/engine/sites';
 import { whyGood } from '../src/engine/why';
-import { declareWar } from '../src/engine/orders';
-import { EQUIP, FORCE, GOOD, GOODS, KIND, MUNITION, MUNITIONS, cell, equipCell, forceCell, goodKind, munitionKind, seatHolder, siteCell } from '../src/engine/world';
+import { FORCE, GOOD, GOODS, KIND, cell, forceCell, goodKind, seatHolder, siteCell } from '../src/engine/world';
 import { raw, sites } from '../tools/data';
 
 /** A world with no habits, so the only difference between twins is what a test does to one of them. */
@@ -17,7 +15,7 @@ function world() {
     sim, g, s, chn: own('CHN'), twn: own('TWN'), jpn: own('JPN'),
     region: (name: string) => g.regions.find((r) => r.name === name)!.id,
     stock: (o: number, k: number) => land(o).reduce((a, r) => a + s.amount[cell(r, goodKind(k))], 0),
-    munition: (o: number, m: number) => cell(seatHolder(g, o), munitionKind(m)),
+    munitions: (o: number) => cell(seatHolder(g, o), KIND.munitions),
   };
 }
 type World = ReturnType<typeof world>;
@@ -63,45 +61,33 @@ describe('prices', () => {
 });
 
 describe('munitions', () => {
-  it('without missiles, a strike does less damage, by the missile share', () => {
+  it('without munitions, a strike does less damage, by the missile share', () => {
     const hit = world(), control = world();
-    hit.s.amount[hit.munition(hit.chn, MUNITION.missiles)] = 0;
-    hit.s.ammo[hit.chn * MUNITIONS + MUNITION.missiles] = 0;
+    hit.s.amount[hit.munitions(hit.chn)] = 0;
+    hit.s.ammo[hit.chn] = 0;
     const target = hit.region('Taichung');
     for (const w of [hit, control]) strikeFromEverywhere(w, target);
     const damage = (w: World) => w.sim.advance(1)[0].strikes.reduce((a, x) => a + (x.owner === w.chn ? x.damage : 0), 0);
     expect(damage(hit) / damage(control)).toBeCloseTo(1 - hit.sim.params.missileShare, 6);
   }, 30_000);
 
-  it('without interceptors, air defence lets more of a strike through', () => {
+  it('without munitions, air defence lets more of a strike through', () => {
     const hit = world(), control = world();
-    hit.s.amount[hit.munition(hit.twn, MUNITION.interceptors)] = 0;
-    hit.s.ammo[hit.twn * MUNITIONS + MUNITION.interceptors] = 0;
+    hit.s.amount[hit.munitions(hit.twn)] = 0;
+    hit.s.ammo[hit.twn] = 0;
     const target = hit.region('Taipei');
     for (const w of [hit, control]) strikeFromEverywhere(w, target);
     const damage = (w: World) => w.sim.advance(1)[0].strikes.reduce((a, x) => a + (x.owner === w.chn ? x.damage : 0), 0);
     expect(damage(hit)).toBeGreaterThan(damage(control));
   }, 30_000);
 
-  it('without shells, guns keep only their dry-fire share and an army fights weaker', () => {
-    const hit = world(), control = world();
-    const r = hit.region('Taichung');
-    for (const w of [hit, control]) {
-      declareWar(w.s, w.g.owners.length, w.chn, w.twn);
-      w.s.amount[equipCell(w.g, r, w.twn, EQUIP.artillery)] = 1000;
-    }
-    hit.s.ammo[hit.twn * MUNITIONS + MUNITION.shells] = 0;
-    const strength = (w: World) => strengthOf(w.g, w.s, w.sim.params, r, w.twn, true);
-    expect(strength(hit)).toBeLessThan(strength(control));
-  });
-
-  it('fired, run down the stock: heavy strikes empty China\'s missiles in weeks', () => {
+  it('fired, run down the stock: heavy strikes empty China\'s munitions in weeks to months', () => {
     const w = world();
     const target = w.region('Taipei');
     strikeFromEverywhere(w, target);
-    const start = w.s.amount[w.munition(w.chn, MUNITION.missiles)];
+    const start = w.s.amount[w.munitions(w.chn)];
     const firstDay = w.sim.advance(1);
-    const perDay = start - w.s.amount[w.munition(w.chn, MUNITION.missiles)];
+    const perDay = start - w.s.amount[w.munitions(w.chn)];
     expect(firstDay[0].strikes.length).toBeGreaterThan(0);
     expect(start / perDay).toBeGreaterThan(14);
     expect(start / perDay).toBeLessThan(120);

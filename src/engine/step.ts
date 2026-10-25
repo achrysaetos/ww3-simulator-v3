@@ -15,7 +15,7 @@
 // Determinism: loops run in index order, no randomness, and the same inputs give the same bits.
 
 import { type Params } from './rules';
-import { COHORTS, FORCE_KINDS, GOOD, GOODS, KIND, KINDS, MUNITIONS, cell, equipBase, forceBase, munitionKind, peopleIn, seatHolder, type Geography, type State, type World } from './world';
+import { COHORTS, FORCE_KINDS, GOOD, GOODS, KIND, KINDS, cell, equipBase, forceBase, peopleIn, seatHolder, type Geography, type State, type World } from './world';
 import type { Intent } from './orders';
 import { LAW, Reactions, apply, ration, type Causes } from './reactions';
 import { emptyReport, snapshotReport, type DayReport } from './report';
@@ -29,7 +29,7 @@ import { battleLaws, captures, moveLaws, readinessDrift, strikeLaws } from './la
 import { politics } from './laws/politics';
 import { favourDrift, keepLedger } from './statecraft';
 import { nationalShares } from './beliefs';
-import { createGoodsDay, holdReserve, resetGoodsDay, type GoodsDay } from './laws/shared';
+import { createGoodsDay, resetGoodsDay, type GoodsDay } from './laws/shared';
 import { look } from './knowledge';
 import { createArmySupply, planSupply, readSupply, supplyLaws, type ArmySupply } from './laws/supply';
 
@@ -84,7 +84,6 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   moveLaws(g, s, P, intents, rx, prev.supplied);
   battleLaws(g, s, P, report, rx, sc.goods);
   strikeLaws(g, s, P, intents, report, rx, sc.goods);
-  holdReserve(g, s, sc.goods, rx);
 
   ration(g, s, sc);
   readSupply(g, P, sc.supply, rx, report.supplied);
@@ -186,16 +185,16 @@ function sow(g: Geography, s: State, P: Params, report: DayReport) {
   }
 }
 
-/** Each nation's share of what it needed of each munition today, which tomorrow's fighting runs on. */
+/** Each nation's share of what it needed of munitions today, which tomorrow's fighting runs on. */
 function readAmmo(g: Geography, s: State, sc: StepScratch) {
-  const rx = sc.rx, fire = sc.goods.fire, M = MUNITIONS;
-  const got = new Float64Array(g.owners.length * M), want = new Float64Array(g.owners.length * M);
+  const rx = sc.rx, fire = sc.goods.fire, O = g.owners.length;
+  const got = new Float64Array(O), want = new Float64Array(O);
   for (let j = 0; j < fire.length; j += 2) {
     got[fire[j + 1]] += rx.rate[fire[j]];
     want[fire[j + 1]] += rx.want[fire[j]];
   }
-  for (let key = 0; key < want.length; key++) {
-    if (want[key] > 0) s.ammo[key] = got[key] / want[key];
-    else if (s.amount[cell(seatHolder(g, Math.floor(key / M)), munitionKind(key % M))] >= 1) s.ammo[key] = 1;
+  for (let o = 0; o < O; o++) {
+    if (want[o] > 0) s.ammo[o] = got[o] / want[o];
+    else if (s.amount[cell(seatHolder(g, o), KIND.munitions)] >= 1) s.ammo[o] = 1;
   }
 }

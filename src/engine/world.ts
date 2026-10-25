@@ -26,33 +26,29 @@ export const KIND = {
   young: 0, working: 1, old: 2, backing: 3,
   food: 4, crude: 5, fuel: 6, gas: 7, coal: 8, chips: 9,
   capacity: 10, money: 11, reservists: 12, arms: 13,
-  missiles: 14, interceptors: 15, shells: 16,
-  war: 17, loyalty: 18, wrecked: 19,
+  munitions: 14,
+  war: 15, loyalty: 16, wrecked: 17,
 } as const;
-export const KINDS = 20;
+export const KINDS = 18;
 export type Kind = (typeof KIND)[keyof typeof KIND];
 export const KIND_NAMES = ['children', 'working-age people', 'elderly', 'people backing the government', 'food', 'crude oil', 'fuel', 'gas', 'coal', 'chips',
-  'capacity', 'money', 'reservists', 'arms industry', 'missiles', 'interceptors', 'shells', 'people backing the war', 'people loyal to their nation', 'wrecked capacity'] as const;
+  'capacity', 'money', 'reservists', 'arms industry', 'munitions', 'people backing the war', 'people loyal to their nation', 'wrecked capacity'] as const;
 /**
  * Units of each kind. A belief (backing, war, loyalty) is stored as the number of people who hold it, so
  * moving people moves their beliefs with them; its share is that number over the region's civilians.
- * Goods (food to chips) are held in every region and in the world market's seat; munitions (missiles,
- * interceptors, shells) only in a nation's seat. Reservists sit at a nation's seat; an overseas power's
+ * Goods (food to chips) are held in every region and in the world market's seat; munitions (missiles
+ * and interceptors, counted by what they cost) only in a nation's seat. Reservists sit at a nation's seat; an overseas power's
  * seat also holds the forces it can send from outside the map (its 'reinforcements' fact), which arrive
  * by lift (laws/convert). Wrecked capacity is output capacity strikes destroyed that the region has not yet
  * rebuilt (laws/build).
  */
 export const KIND_UNITS = ['persons aged 0-14', 'persons aged 15-64', 'persons aged 65+', 'persons', 'person-days of food',
   'barrels of crude oil', 'barrels of refined fuel', 'tonnes of LNG equivalent', 'tonnes of coal (6,000 kcal)', 'US$ of chips at 2024 prices',
-  'US$ per day of output', 'US$', 'persons', 'US$ per day of military equipment', 'missiles', 'interceptors', 'shells', 'persons', 'persons', 'US$ per day of output'] as const;
+  'US$ per day of output', 'US$', 'persons', 'US$ per day of military equipment', 'US$ of munitions', 'persons', 'persons', 'US$ per day of output'] as const;
 /** The goods, in kind order: index g holds kind KIND.food + g. */
 export const GOOD = { food: 0, crude: 1, fuel: 2, gas: 3, coal: 4, chips: 5 } as const;
 export const GOODS = 6;
 export const goodKind = (g: number) => (KIND.food + g) as Kind;
-/** The munitions, in kind order: index m holds kind KIND.missiles + m. */
-export const MUNITION = { missiles: 0, interceptors: 1, shells: 2 } as const;
-export const MUNITIONS = 3;
-export const munitionKind = (m: number) => (KIND.missiles + m) as Kind;
 /**
  * What people believe, each a share of the people who hold it: that their government should stay,
  * that their nation's war (or a war to defend it) is worth fighting, and that they belong to the
@@ -183,12 +179,10 @@ export interface GoodsGeo {
   readonly worldStock: Float64Array;
   /** Per good: what the rest of the world can add to or hold back from its sales a day at once, and grow them by each year. */
   readonly worldSpare: Float64Array;
-  /** Per owner x munition: made per day in peacetime, counting only what serves in the region. */
+  /** Per owner: US$ of munitions made per day in peacetime, counting only what serves in the region. */
   readonly munitionsMade: Float64Array;
-  /** Per owner x munition: the stock at the snapshot, against which a reserve is kept. */
+  /** Per owner: US$ of munitions held at the snapshot, against which the AI keeps a reserve. */
   readonly munitionStock0: Float64Array;
-  /** Per munition: US$ a unit, weighted by the box's stocks of the types it counts. */
-  readonly munitionCost: Float64Array;
   /** Per owner: 1 where open sources give its munitions, so that running short of them matters. */
   readonly armed: Uint8Array;
   /** Per owner: its arms works at home at the snapshot, the yardstick of its munition production. */
@@ -243,9 +237,8 @@ export const COMMIT = { none: 0, limited: 1, full: 2 } as const;
 export type Commit = (typeof COMMIT)[keyof typeof COMMIT];
 
 /** Owner-level settings: laws and policies. Changed with the `change` verb. */
-export const SETTING = { taxRate: 0, militaryBudget: 1, reserve: 2 } as const;
-export const SETTINGS = 3;
-export const SETTING_NAMES = ['tax rate', 'military budget', 'munitions reserve'] as const;
+export const SETTING = { taxRate: 0, militaryBudget: 1 } as const;
+export const SETTINGS = 2;
 
 /** Things that never change after load. */
 export interface Geography {
@@ -341,7 +334,7 @@ export interface State {
   readonly casualties: Float64Array;
   /** Per owner: 1 while protests and strikes are spreading because few back the government. */
   readonly protesting: Uint8Array;
-  /** Per owner x munition: share of yesterday's need for it that was met, 1 when none was needed. */
+  /** Per owner: share of yesterday's need for munitions that was met, 1 when none was needed. */
   readonly ammo: Float64Array;
   /** Per good: the box's net purchase from the rest of the world per day, as the rest of the world has come to expect it. */
   readonly worldTrade: Float64Array;

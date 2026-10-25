@@ -32,7 +32,7 @@ import type { DayReport } from './report';
 import { findSafePath, type Intent, type Order } from './orders';
 import { plan } from './plans';
 import { RESERVE } from './goods';
-import { COMMIT, FORCE, GOOD, GOODS, KIND, MUNITION, MUNITIONS, SETTING, SETTINGS, STANCE, cell, munitionKind, commitment, debtYears, forceCell, seatHolder, seedOf, type Commit, type Geography, type State, type World, peopleIn } from './world';
+import { COMMIT, FORCE, GOOD, GOODS, KIND, SETTING, SETTINGS, STANCE, cell, commitment, debtYears, forceCell, seatHolder, seedOf, type Commit, type Geography, type State, type World, peopleIn } from './world';
 
 // Every constant below is a guess: judgement about how governments behave, not data.
 
@@ -136,7 +136,7 @@ const ATTACK_DAYS = 30;
 const LANDING_SEASON = 0.85;
 /** Odds of its fleet against the enemy's navy, as last seen, at which a nation blockades. A guess. */
 const BLOCKADE_ODDS = 2;
-/** Days over which a nation spreads the missiles it holds above its reserve on a strike campaign. A guess. */
+/** Days over which a nation spreads the munitions it holds above its reserve on a strike campaign. A guess. */
 const PACE_DAYS = 90;
 /**
  * How much more a strike is worth against a force closing its side's food and energy lanes than
@@ -157,7 +157,7 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
     // war budget, attacks and strikes nothing, and only holds its ground while it sues. For the
     // player's nation this stops only the habits; every order the player gives still goes out.
     const suing = s.fellDay[o] >= 0;
-    if (o !== player) orders.push(...sanctions(w, o), ...counterMeasures(w, o), ...(suing ? [] : enterWars(w, o, intents, P, report)), ...plan(w, o, report, P), ...(suing ? [] : reserve(w, o, intents)));
+    if (o !== player) orders.push(...sanctions(w, o), ...counterMeasures(w, o), ...(suing ? [] : enterWars(w, o, intents, P, report)), ...plan(w, o, report, P));
     if (!atWarWithAnyone(s, O, o)) {
       if (o !== player) orders.push(...aid(w, o, intents).slice(0, MAX_ORDERS));
       continue;
@@ -355,18 +355,6 @@ function warBudget(w: World, o: number, P: Params, out: Order[]) {
 }
 
 /**
- * A nation keeps its reserve of guided munitions for the decisive battle and spends it there: once an
- * enemy stands on its home land, or its own troops are on their way to take enemy land.
- */
-function reserve(w: World, o: number, intents: readonly Intent[]): Order[] {
-  const s = w.state, O = w.geo.owners.length;
-  let decisive = intents.some((it) => it.owner === o && it.verb === 'take' && it.status === 'moving');
-  for (let e = 0; e < O && !decisive; e++) decisive = s.stance[o * O + e] === STANCE.war && invades(w, o, e, o);
-  const want = decisive ? 0 : RESERVE.value;
-  return Math.abs(s.setting[o * SETTINGS + SETTING.reserve] - want) > 1e-9 ? [{ owner: o, origin: 'habit', act: { verb: 'change', setting: SETTING.reserve, value: want } }] : [];
-}
-
-/**
  * Own land an enemy holds is retaken from every friendly neighbour at once, when together they
  * clearly outnumber the enemy there.
  */
@@ -543,7 +531,7 @@ function aimAgainst(w: World, o: number, e: number): Aim {
  * Campaigns against each enemy it fights in full, with the verbs the player has: for land it claims, a
  * blockade where its fleet outweighs the enemy's, attacks where its troops can gather the odds, and a
  * landing in the crossing window; to make an enemy pay, strikes on its air and naval bases, paced to
- * the missiles it can spare. A nation the war gains nothing in the end talks (peace).
+ * the munitions it can spare. A nation the war gains nothing in the end talks (peace).
  */
 function campaigns(v: View, report: DayReport, out: Order[]) {
   const { s, g } = v, O = g.owners.length;
@@ -699,12 +687,12 @@ function gatherLift(v: View, port: number, out: Order[]) {
 
 /**
  * Idle wings strike the enemy's air and naval bases in reach, the biggest standing first as last seen,
- * as many as the missiles the nation can spare a day allow: what its works make, and what it holds
+ * as many as the munitions the nation can spare a day allow: what its works make, and what it holds
  * above its reserve spread over a season.
  */
 function punish(v: View, e: number, out: Order[]) {
   const { g, s, P } = v, o = v.owner;
-  let spare = missilesSpare(v);
+  let spare = munitionsSpare(v);
   if (spare <= 0) return;
   const struck = new Set<number>();
   for (const it of v.intents) if (it.owner === o && it.verb === 'strike' && it.status === 'striking' && it.site >= 0) struck.add(it.site);
@@ -713,7 +701,7 @@ function punish(v: View, e: number, out: Order[]) {
   for (let r = 0; r < g.regions.length && targets.length; r++) {
     const planes = v.own(r, FORCE.planes);
     if (planes * P.planeWeight < MIN_SEND || v.striking.has(r) || v.busy.has(r) || !v.canFlyFrom(r)) continue;
-    const use = P.missilesPerSortie * planes * g.quality[o] * s.readiness[r * g.owners.length + o];
+    const use = P.munitionsPerSortie * planes * g.quality[o] * s.readiness[r * g.owners.length + o];
     if (use > spare) break;
     const k = targets.findIndex((t) => kmToPoint(g, r, t.lon, t.lat) <= P.airRangeKm && v.airDefence(t.region) < planes);
     if (k < 0) continue;
@@ -723,17 +711,23 @@ function punish(v: View, e: number, out: Order[]) {
   }
 }
 
-/** Missiles a nation can fire a day on new strikes: what it makes and a season's share of its stock above the reserve, less what its strikes already fire. */
-function missilesSpare(v: View): number {
-  const { g, s, P } = v, o = v.owner, key = o * MUNITIONS + MUNITION.missiles;
+/**
+ * US$ of munitions a nation can fire a day on new strikes: what it makes and a season's share of its
+ * stock above the reserve it keeps for the decisive battle, less what its strikes already fire. Once
+ * an enemy stands on its home land, or its own troops are on their way to take enemy land, it keeps
+ * none back.
+ */
+function munitionsSpare(v: View): number {
+  const { g, s, P } = v, o = v.owner, O = g.owners.length;
   if (!g.goods.armed[o]) return Infinity;
-  const stock = s.amount[cell(seatHolder(g, o), munitionKind(MUNITION.missiles))];
-  const floor = Math.min(1, s.setting[o * SETTINGS + SETTING.reserve]) * g.goods.munitionStock0[key];
-  let spare = g.goods.munitionsMade[key] + Math.max(0, stock - floor) / PACE_DAYS;
+  let decisive = v.intents.some((it) => it.owner === o && it.verb === 'take' && it.status === 'moving');
+  for (let e = 0; e < O && !decisive; e++) decisive = s.stance[o * O + e] === STANCE.war && invades(v.w, o, e, o);
+  const floor = decisive ? 0 : RESERVE.value * g.goods.munitionStock0[o];
+  let spare = g.goods.munitionsMade[o] + Math.max(0, s.amount[cell(seatHolder(g, o), KIND.munitions)] - floor) / PACE_DAYS;
   for (const it of v.intents) {
     if (it.owner !== o || it.verb !== 'strike' || it.status !== 'striking') continue;
     const r = it.path[0];
-    spare -= P.missilesPerSortie * v.own(r, FORCE.planes) * g.quality[o] * s.readiness[r * g.owners.length + o];
+    spare -= P.munitionsPerSortie * v.own(r, FORCE.planes) * g.quality[o] * s.readiness[r * O + o];
   }
   return spare;
 }

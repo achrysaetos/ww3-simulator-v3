@@ -6,12 +6,12 @@ import type { DayReport } from './report';
 import { navalDenial, worstZone } from './laws/sea';
 import type { Params } from './rules';
 import {
-  BUILDS, BUILD_KINDS, EQUIP_KINDS, EQUIP_NAMES, FORCE_KINDS, FORCE_NAMES, GOOD, GOODS, KIND, KINDS, KIND_NAMES, MUNITIONS, SETTING, SETTINGS, beliefIndex, buildBase, cell, equipBase, forceBase, goodKind, seedOf, shareOf,
+  BUILDS, BUILD_KINDS, EQUIP_KINDS, EQUIP_NAMES, FORCE_KINDS, FORCE_NAMES, GOOD, GOODS, KIND, KINDS, KIND_NAMES, SETTING, SETTINGS, beliefIndex, buildBase, cell, equipBase, forceBase, goodKind, seedOf, shareOf,
   siteBase, siteCell, type Belief, type World,
 } from './world';
 import { BUILD_DEFS, aBuild, buildWord } from './build';
 import { POLLS } from './beliefs';
-import { GOOD_DEFS, MUNITION_DEFS } from './goods';
+import { GOOD_DEFS } from './goods';
 import { STATECRAFT, banAt, exportLoss, importCut } from './statecraft';
 import { DONE, condition, gridShares, powerLoss, regionShare, siteWord, worstIn } from './sites';
 import { WEATHER_TEXT, seaStateIn } from './season';
@@ -275,12 +275,6 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
     case LIMIT.reserves:
       steps.push({ text: `${g.owners[lim.index].name} is calling up its reservists as fast as they can report.` });
       break;
-    case LIMIT.reserve: {
-      const o = Math.floor(lim.index / MUNITIONS), m = lim.index % MUNITIONS;
-      const share = Math.round(Math.min(1, s.setting[o * SETTINGS + SETTING.reserve]) * 100);
-      steps.push({ text: `${g.owners[o].name} keeps ${share}% of its ${MUNITION_DEFS[m].name} in reserve and fires only what it holds above that.` });
-      break;
-    }
     case LIMIT.arms:
       steps.push({ text: `${g.owners[lim.index].name}'s arms works are making all the equipment they can.` });
       break;

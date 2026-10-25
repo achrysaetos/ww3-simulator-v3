@@ -23,7 +23,7 @@ This directory is the maintained source for verifying what a player can do on th
 ## Features
 
 - [What the player's nation knows](./fog.md) covers foreign forces shown as last seen, with their age, the haze over land not looked at lately, and strikes refused or ended for want of a look.
-- [Region panel and why-chains](./region-panel.md) covers clicking a region, the details shown under fog, following a row's why-chain, and the tax, budget and munitions reserve sliders.
+- [Region panel and why-chains](./region-panel.md) covers clicking a region, the details shown under fog, following a row's why-chain, and the tax and budget sliders.
 - [Places, rail and shipping](./places.md) covers the real sites drawn by zoom, their panels, rail, and merchant ships on the engine's lanes.
 - [Commands and zoom](./commands.md) covers forces drawn one mark per real command zoomed out, garrisons behind the lines in between, and every formation at the strait view.
 - [Motion](./motion.md) covers formations moving along their paths, landings as boats, sorties, strike flashes, fronts, contested ground and captures, and what pausing stops.

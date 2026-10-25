@@ -143,14 +143,12 @@ export const PARAM_DEFS = {
   repairPerDay: p(0.006, 'guess', 'share of a wrecked site restored per day while its nation holds it; about five months from wrecked to whole, as Ukraine\'s grid repairs took'),
 
   // Munitions
-  missilesPerSortie: p(0.002, 'guess', 'missiles fired a day per unit of striking air strength (air force members times quality and readiness); every Chinese wing in range of Taiwan striking fires a few hundred a day, near the opening salvos war games assume'),
+  munitionsPerSortie: p(3600, 'guess', 'US$ of munitions fired a day (0.002 missiles at about $1.8M, the box\'s stock-weighted cost) per unit of striking air strength (air force members times quality and readiness); every Chinese wing in range of Taiwan striking fires a few hundred a day, near the opening salvos war games assume'),
   missileShare: p(0.6, 'guess', 'share of a strike\'s damage that stand-off missiles do; without them aircraft must fly into air defence with bombs, and Russia\'s strikes on Ukraine fell off whenever its missile stocks ran low'),
-  interceptPerSortie: p(0.002, 'guess', 'interceptors fired a day per unit of incoming strike strength met by surface-to-air defence: about two per incoming missile, the usual doctrine'),
-  shellsPerGun: p(10, 'guess', 'shells an artillery system fires per day of battle; Russia fired up to 20k shells a day in 2022 from a few thousand guns, Ukraine a third of that'),
-  dryFire: p(0.25, 'guess', 'share of its fighting weight artillery keeps with no shells: mortars, direct fire and a trickle from the front-line dumps'),
-  seaMissilesPerSailor: p(0.0002, 'guess', 'anti-ship missiles a fleet fires per crew member per day of battle at sea: a fleet of 20k sailors fires a few a day'),
+  interceptPerSortie: p(4200, 'guess', 'US$ of munitions fired a day as interceptors (0.002 at about $2.1M) per unit of incoming strike strength met by surface-to-air defence: about two per incoming missile, the usual doctrine'),
+  munitionsPerSailor: p(370, 'guess', 'US$ of munitions a fleet fires as anti-ship missiles (0.0002 at about $1.9M) per crew member per day of battle at sea: a fleet of 20k sailors fires a few a day'),
   seaMissileShare: p(0.5, 'guess', 'share of a fleet\'s fighting strength that rests on its missiles; guns and torpedoes carry the rest'),
-  munitionSurge: p(3, 'guess', 'most a nation\'s arms works can make of each munition in war, as a multiple of peacetime output; US 155 mm output roughly tripled in two years after 2022'),
+  munitionSurge: p(3, 'guess', 'most a nation\'s arms works can make of munitions in war, as a multiple of peacetime output; US 155 mm output roughly tripled in two years after 2022'),
 } satisfies Record<string, ParamDef>;
 
 export type ParamName = keyof typeof PARAM_DEFS;
