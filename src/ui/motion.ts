@@ -36,6 +36,8 @@ export interface Convoy {
   readonly y: number;
   /** The stretch of path just behind it, oldest first, ending at its position. */
   readonly trail: readonly Pt[];
+  /** The formations it carries. */
+  readonly forms: readonly number[];
 }
 
 /** How much trail a convoy draws behind it: at most this share of a hop, and at most this many screen pixels. */
@@ -81,7 +83,7 @@ export class Trips {
       for (let u = back; u < m.drawn; u = Math.floor(u) + 1) trail.push(at(u));
       const [x, y] = at(m.drawn);
       trail.push([x, y]);
-      out.push({ id: it.id, owner: it.owner, arm, afloat, will: it.origin === 'will', here, next, carry, pos: m.drawn, x, y, trail });
+      out.push({ id: it.id, owner: it.owner, arm, afloat, will: it.origin === 'will', here, next, carry, pos: m.drawn, x, y, trail, forms: it.forms });
     }
     for (const id of this.memo.keys()) if (!live.has(id)) this.memo.delete(id);
     return out;

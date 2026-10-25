@@ -34,13 +34,12 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const lanes = Number((/(\d+)\s*\n\s*sea lanes in/.exec(portText) ?? [])[1]);
   assert(/Port ·/.test(portText) && lanes > 0, `the port panel counts the lanes that serve it (${lanes})`);
   await shot('port-panel');
-  // Air wings sit on their bases and a press picks the formation first, so press a base with no badge on it.
+  // Air wings sit on their bases; a press on the base's own mark picks the base, not the wing beside it.
   await page.keyboard.press('Escape');
   await game(() => window.game.zoomToPoint(120.5, 23.2, 600));
   await page.waitForTimeout(200);
-  const badges = await game(() => window.game.badges());
-  const base = (await count('southern Taiwan k=600')).find((p) => p.kind === 'airbase' && badges.every((b) => Math.hypot(b.x - p.x, b.y - p.y) > 24));
-  assert(base, 'an air base with no badge on it is drawn in southern Taiwan');
+  const base = (await count('southern Taiwan k=600')).find((p) => p.kind === 'airbase');
+  assert(base, 'an air base is drawn in southern Taiwan');
   await mouse.click([base.x, base.y]);
   await page.waitForTimeout(200);
   const baseText = await game(() => window.game.panelText());

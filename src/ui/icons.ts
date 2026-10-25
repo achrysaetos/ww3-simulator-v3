@@ -83,12 +83,12 @@ export function drawGlyph(ctx: Ctx, g: Glyph, x: number, y: number, s: number) {
 
 /** The glyph and chip colour of each kind of place. */
 export const PLACE_STYLE: Record<Exclude<PlaceKind, 'city'>, { glyph: Glyph; colour: string; label: string }> = {
-  port: { glyph: 'anchor', colour: '#2f74c0', label: 'Port' },
-  power: { glyph: 'bolt', colour: '#d29a12', label: 'Power plant' },
-  refinery: { glyph: 'drop', colour: '#8b6a4f', label: 'Refinery' },
-  terminal: { glyph: 'drop', colour: '#3d8a9a', label: 'LNG terminal' },
-  airbase: { glyph: 'plane', colour: '#5d6670', label: 'Air base' },
-  airport: { glyph: 'plane', colour: '#8f9aa6', label: 'Airport' },
+  port: { glyph: 'anchor', colour: '#3f6680', label: 'Port' },
+  power: { glyph: 'bolt', colour: '#9a7a2a', label: 'Power plant' },
+  refinery: { glyph: 'drop', colour: '#7a6450', label: 'Refinery' },
+  terminal: { glyph: 'drop', colour: '#4a7a80', label: 'LNG terminal' },
+  airbase: { glyph: 'plane', colour: '#59616a', label: 'Air base' },
+  airport: { glyph: 'plane', colour: '#8a949c', label: 'Airport' },
   navalbase: { glyph: 'star', colour: '#3c5878', label: 'Naval base' },
 };
 

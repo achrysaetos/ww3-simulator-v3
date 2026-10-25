@@ -122,7 +122,7 @@ export function buildDots(w: World, shapes: Shapes, geometry: Geometry, pop: Pop
  * any leading run is a fair sample.
  */
 export function drawDots(ctx: CanvasRenderingContext2D, w: World, dots: Dots, size: number, perDot: number, box: readonly [number, number, number, number]) {
-  ctx.fillStyle = 'rgba(150,96,60,0.32)';
+  ctx.fillStyle = 'rgba(72,88,102,0.2)';
   for (const r of w.geo.regions) {
     const places = dots.at[r.id];
     if (!places || !places.length) continue;

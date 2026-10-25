@@ -3,8 +3,8 @@
 
 import type { Sim } from '../engine/sim';
 import {
-  BUILDS, BUILD_KINDS, EQUIP_NAMES, GOOD, GOODS, KIND, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, equipCell, forceCell, gdp0, goodKind, seatHolder,
-  seedOf, shareOf, peopleIn, siteCell, type Belief, type BuildKind, type Geography, type SiteBuildKind,
+  BUILDS, BUILD_KINDS, EQUIP, EQUIP_NAMES, GOOD, GOODS, KIND, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, equipCell, forceCell, gdp0, goodKind, seatHolder,
+  seedOf, shareOf, peopleIn, siteCell, type Belief, type BuildKind, type EquipKind, type Geography, type SiteBuildKind,
 } from '../engine/world';
 import { POLLS, nationalShares } from '../engine/beliefs';
 import { GOOD_DEFS } from '../engine/goods';
@@ -12,6 +12,8 @@ import { EQUIP_LIST } from '../engine/kit';
 import { LOOK, believed, lastLook, siteSeen, workSeen, type Look } from '../engine/knowledge';
 import { BUILD_STYLE, drawGlyph, PLACE_STYLE, type Glyph } from './icons';
 import { ARM_FORCE, type BadgeArm } from './badges';
+import { kitSvg, type Kit } from './kit';
+import { formationName, formationParent } from '../engine/formations';
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
 import { goodDays, why, whyBelief, whyGood, whyOutput, type WhyStep } from '../engine/why';
@@ -411,7 +413,7 @@ function describe(site: Site): string {
 export function placeHtml(sim: Sim, place: Place, source: SiteSource | undefined, lanes: readonly number[], whyFor: number): string {
   const w = sim.world, g = w.geo, s = w.state, rep = sim.report(), site = place.site, r = site.region, holder = s.holder[r], p = sim.player;
   const own = holder === p || p < 0, nation = holder >= 0 ? g.owners[holder].name : 'Unheld';
-  const style = place.kind === 'city' ? { glyph: 'star' as Glyph, colour: '#3a4250', label: 'City' } : PLACE_STYLE[place.kind];
+  const style = place.kind === 'city' ? { glyph: 'star' as Glyph, colour: '#1d2933', label: 'City' } : PLACE_STYLE[place.kind];
   const known = (x: number | null) => (x === null ? 'unseen' : `${own ? '' : '~'}${fmt(x)}`);
   const list: [string, string, string?][] = [];
   let text = '';
@@ -559,6 +561,11 @@ export interface UnitPick {
   regions: readonly number[];
   /** The command it was picked as, when the map shows whole commands; its garrisons behind the lines when it shows them so. */
   command?: { name: string; whole: boolean };
+  /** The named formations it is, for the player's own and its allies'; none for forces known only by sightings. */
+  forms: readonly number[];
+  name: string;
+  kit: Kit;
+  echelon: string;
 }
 
 const SERVICE: Record<string, Record<BadgeArm, string>> = {
@@ -569,35 +576,53 @@ const SERVICE: Record<string, Record<BadgeArm, string>> = {
   PRK: { army: 'KPA Ground Force', fleet: 'KPA Navy', air: 'KPA Air Force' },
   USA: { army: 'US Army', fleet: 'US Navy', air: 'US Air Force' },
 };
-const ARM_GLYPH: Record<BadgeArm, Glyph> = { army: 'tank', fleet: 'ship', air: 'jet' };
 export const ARM_WORD: Record<BadgeArm, string> = { army: 'troops', fleet: 'sailors', air: 'air crews' };
 
-/** The panel for one formation: who, how strong, what it carries, and what dragging it does. */
+/** The pieces of kit an army's card lists, each with its silhouette. */
+const KIT_ROWS: readonly [EquipKind, Kit, string][] = [[EQUIP.armour, 'tank', 'armour'], [EQUIP.artillery, 'gun', 'guns and rocket launchers'], [EQUIP.airDefence, 'sam', 'air defence launchers']];
+/** How many formations a card lists by name before it stops. */
+const LISTED = 8;
+
+/** The card for one formation, or a group of them: its name and parent, its strength and kit, what it is made of, and what dragging it does. */
 export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
-  const w = sim.world, g = w.geo, s = w.state, rep = sim.report(), p = sim.player, O = g.owners.length;
-  const mine = u.owner === p || p < 0, iso = g.owners[u.owner].iso, f = ARM_FORCE[u.arm];
-  const at = (r: number) => believed(w, p, r, u.owner, f);
-  const strength = u.regions.reduce((a, r) => a + at(r), 0);
+  const w = sim.world, g = w.geo, s = w.state, rep = sim.report(), p = sim.player, O = g.owners.length, f = s.forms;
+  const mine = u.owner === p || p < 0, iso = g.owners[u.owner].iso, arm = ARM_FORCE[u.arm];
+  const at = (r: number) => believed(w, p, r, u.owner, arm);
+  const named = u.forms.length > 0;
+  const strength = named ? u.forms.reduce((a, i) => a + f.people[i], 0) : u.regions.reduce((a, r) => a + at(r), 0);
   const looks = u.regions.map((r) => lastLook(w, p, r));
-  const exact = mine || s.stance[p * O + u.owner] === STANCE.ally || looks.every((l) => l.how === LOOK.own);
+  const exact = named || mine || s.stance[p * O + u.owner] === STANCE.ally || looks.every((l) => l.how === LOOK.own);
   const how = Math.min(...looks.map((l) => l.how)) as Look, age = s.day - Math.min(...looks.map((l) => l.day));
   const biggest = [...u.regions].sort((a, b) => at(b) - at(a))[0];
-  const name = SERVICE[iso]?.[u.arm] ?? `${g.owners[u.owner].name} ${u.arm}`;
-  const where = !u.command ? `around ${g.regions[biggest].name}` : u.command.whole ? u.command.name : `${u.command.name}, behind the lines`;
-  const list: [string, string, string?][] = [[ARM_WORD[u.arm], `${exact ? '' : '~'}${fmt(strength)}`], ['districts', `${u.regions.length}`]];
-  if (mine && u.arm === 'army') {
-    for (const e of EQUIP_LIST) {
-      const n = u.regions.reduce((a, r) => a + s.amount[equipCell(g, r, u.owner, e)], 0);
-      if (n >= 1) list.push([EQUIP_NAMES[e], fmt(n)]);
-    }
-  }
+  const name = u.name || (SERVICE[iso]?.[u.arm] ?? `${g.owners[u.owner].name} ${u.arm}`);
+  const parent = u.forms.length === 1 ? formationParent(g, f, u.forms[0]) : '';
+  const where = u.command ? (u.command.whole ? u.command.name : `${u.command.name}, behind the lines`) : u.regions.length > 1 ? `around ${g.regions[biggest].name}` : `at ${g.regions[biggest].name}`;
+  const sub = [parent, mine ? where : `${g.owners[u.owner].name}, ${seenWhen(how, age)}`].filter(Boolean).join(' · ');
+  const card = `<button class="close" aria-label="Close">×</button><div class="card${exact ? '' : ' ghost'}">${u.echelon ? `<div class="ech">${u.echelon}</div>` : ''}<h2>${name}</h2>`
+    + `<div class="sub"><span class="sideline" style="background:${colour};border-color:${colour}"></span>${sub}</div></div>`;
+  const list: [string, string, string?][] = [[ARM_WORD[u.arm], `${exact ? '' : '~'}${fmt(strength)}`]];
+  if (u.forms.length > 1) list.push(['formations', `${u.forms.length}`]);
+  else if (u.regions.length > 1) list.push(['districts', `${u.regions.length}`]);
   if (mine) {
     const sup = Math.min(...u.regions.map((r) => rep.supplied[r * O + u.owner]));
     list.push(['supplied', `${Math.round(sup * 100)}%`, sup < 0.5 ? 'bad' : sup < 0.95 ? 'warn' : 'ok']);
   }
+  let kit = '';
+  if (named && u.arm === 'army') {
+    for (const [e, k, word] of KIT_ROWS) {
+      const n = u.forms.reduce((a, i) => a + f.kit[i * 3 + e], 0);
+      if (n >= 1) kit += `<div class="kitrow">${kitSvg(k, colour)}<b>${fmt(n)}</b><span>${word}</span></div>`;
+    }
+  }
+  let parts = '';
+  if (u.forms.length > 1) {
+    const rows = [...u.forms].sort((a, b) => f.people[b] - f.people[a]);
+    parts = `<div class="section">Made up of</div>${rows.slice(0, LISTED).map((i) => `<div class="row" tabindex="0" data-form="${i}"><span>${formationName(g, f, i)}</span><span>${fmt(f.people[i])}</span></div>`).join('')}`
+      + (rows.length > LISTED ? `<div class="row"><span class="faint">and ${rows.length - LISTED} more</span><span></span></div>` : '');
+  }
   const text = !mine ? `${exact ? 'Counted exactly' : `${capital(seenWhen(how, age))}${how <= LOOK.open ? ', a rough count' : ''}${age > 1 ? '. It may have moved since' : ''}`}. Drag your own forces onto it to fight it; generals run the battle.`
-    : u.arm === 'army' ? 'The outlined districts are a day\'s march. Drag the chip onto any of them, or onto enemy ground to take it.'
-      : u.arm === 'fleet' ? 'Drag the chip onto a sea zone to sail, or onto an enemy coast to blockade it.'
-        : 'The ring is its reach. Drag the chip onto a target inside it to strike every day.';
-  return head(chip(ARM_GLYPH[u.arm], colour), name, `${mine ? 'Yours' : g.owners[u.owner].name} · ${where}`) + facts(list) + hint(u.command ? `${text} Zoom in to see its formations.` : text);
+    : u.arm === 'army' ? 'The outlined districts are a day\'s march. Drag the token onto any of them, or onto enemy ground to take it.'
+      : u.arm === 'fleet' ? 'Drag the token onto a sea zone to sail, or onto an enemy coast to blockade it.'
+        : 'The ring is its reach. Drag the token onto a target inside it to strike every day.';
+  return card + facts(list) + kit + parts + hint(u.command ? `${text} Zoom in to see its formations.` : text);
 }

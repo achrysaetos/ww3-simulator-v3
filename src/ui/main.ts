@@ -5,6 +5,7 @@ import worldUrl from '../../data-build/out/world.json?url';
 import geometryUrl from '../../data-build/out/geometry.json?url';
 import sitesUrl from '../../data-build/out/sites.json?url';
 import popgridUrl from '../../data-build/out/popgrid.json?url';
+import reliefUrl from '../../data-build/out/relief.jpg?url';
 import goodsUrl from '../../data-build/out/goods.json?url';
 import { createSim, type Opened, type Sim } from '../engine/sim';
 import { allSites, type RawWorld } from '../engine/snapshot';
@@ -18,7 +19,8 @@ import type { DayReport } from '../engine/report';
 import { buildRefusal, noLift, planRoute, seaLift, type Act, type Arm, type Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { commandsFor, type Commands } from './commands';
-import { ARMS, ARM_FORCE, THEATRE_K, anchorsFor, drawBadges, groupForces, type Anchors, type BadgeArm, type Group } from './badges';
+import { formationName, formationsAt } from '../engine/formations';
+import { ARMS, ARM_FORCE, THEATRE_K, TOKEN_H, TOKEN_W, anchorsFor, drawBadges, echelonOf, groupForces, type Anchors, type BadgeArm, type Group } from './badges';
 import { buildDots, drawDots, type Dots } from './dots';
 import { COAST, OWNER_INK, SEA, pointAt, buildRail, buildShipping, drawLabels, drawOrders, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
 import { ARM_WORD, baseMilitary, chip, dateOf, fmt, lanesAt, panelHtml, placeHtml, seasonOf, settingLabel, unitHtml, worksAdd, type UnitPick } from './panel';
@@ -69,6 +71,11 @@ function monthOf(day: number): number {
   return d.getUTCFullYear() * 12 + d.getUTCMonth();
 }
 
+/** A group with no formations named: orders made of it send a share of each place's forces. */
+/** The relief image's corners, longitude and latitude: the ETOPO1 grid's edges over the snapshot's box. */
+const RELIEF_NW: [number, number] = [71.9833, 55.0167], RELIEF_SE: [number, number] = [150.0167, 3.9833];
+const NO_GROUP: Group = { owner: -1, arm: 'army', regions: [], total: 0, how: LOOK.own, age: 0, x: 0, y: 0, sx: 0, sy: 0, radius: 0, command: -1, forms: [], name: '', kit: 'tank', echelon: '' };
+
 class Game {
   private readonly canvas = document.getElementById('map') as HTMLCanvasElement;
   private readonly ctx = this.canvas.getContext('2d')!;
@@ -107,6 +114,8 @@ class Game {
   private shown: Place[] = [];
   private pickPlace: Place | null = null;
   private pickUnit: UnitPick | null = null;
+  /** Hill shading and sea depth from ETOPO1, multiplied over the map (data-build/scripts/relief.py). */
+  private readonly relief = new Image();
   private readonly anchors: Anchors;
   private readonly commands: Commands;
   private readonly shapes: Shapes;
@@ -155,6 +164,8 @@ class Game {
 
   constructor(private readonly sim: Sim, geometry: Geometry, private readonly raw: RawWorld, private readonly sites: RawSites, pop: PopGrid, private readonly autosaved: Opened | null) {
     const g = sim.world.geo;
+    this.relief.onload = () => { this.dirty = true; };
+    this.relief.src = reliefUrl;
     this.shapes = buildShapes(g, geometry);
     this.places = this.basePlaces = buildPlaces(sites.sites, g);
     const bases = (kinds: Place['kind'][]) => this.places.filter((p) => kinds.includes(p.kind)).map((p) => ({ region: p.site.region, x: p.x, y: p.y }));
@@ -202,22 +213,24 @@ class Game {
   }
 
   /** The place whose mark is under the pointer, nearest first. */
-  private placeAt(px: number, py: number): Place | null {
+  private placeAt(px: number, py: number, slack = 4): Place | null {
     let hit: Place | null = null, best = Infinity;
     for (const p of this.shown) {
       const d = Math.hypot(p.x * this.k + this.tx - px, p.y * this.k + this.ty - py);
-      if (d <= p.radius + 4 && d < best) { best = d; hit = p; }
+      if (d <= p.radius + slack && d < best) { best = d; hit = p; }
     }
     return hit;
   }
 
-  /** The formation chip under the pointer, of any nation. */
+  /** The formation token under the pointer, of any nation: inside its frame or within 3 px of it, nearest centre first. */
   private groupAt(px: number, py: number, owner = -2): Group | null {
     let hit: Group | null = null, best = Infinity;
     for (const gr of this.groups) {
       if (owner !== -2 && gr.owner !== owner) continue;
-      const d = Math.hypot(px - gr.sx, py - gr.sy);
-      if (d <= gr.radius + 4 && d / gr.radius < best) { best = d / gr.radius; hit = gr; }
+      const dx = Math.abs(px - gr.sx), dy = Math.abs(py - gr.sy);
+      if (dx > gr.radius + 3 || dy > gr.radius * TOKEN_H / TOKEN_W + 3) continue;
+      const d = Math.hypot(dx, dy) / gr.radius;
+      if (d < best) { best = d; hit = gr; }
     }
     return hit;
   }
@@ -435,15 +448,19 @@ class Game {
     const arm = [...prefer, ...ARMS].find((k) => a[forceCell(g, r, p, ARM_FORCE[k])] > 0);
     if (!arm) return null;
     const [x, y] = place ? [place.x, place.y] : this.shapes.centre[r];
-    return { owner: p, arm, regions: [r], total: a[forceCell(g, r, p, ARM_FORCE[arm])], how: LOOK.own, age: 0, x, y, sx: px, sy: py, radius: 0, command: -1 };
+    const forms = formationsAt(this.sim.world.state.forms, r, p, [ARM_FORCE[arm]]);
+    return { owner: p, arm, regions: [r], total: a[forceCell(g, r, p, ARM_FORCE[arm])], how: LOOK.own, age: 0, x, y, sx: px, sy: py, radius: 0, command: -1, forms, name: '', kit: 'tank', echelon: '' };
   }
 
   /** A click picks, in order, a formation, a real place, or the district under the pointer. */
   private pickAt(px: number, py: number) {
+    // A place's own mark wins over a token beside it; a token wins over the ground around a place.
+    const onMark = this.placeAt(px, py, 1);
+    if (onMark) return this.selectPlace(onMark);
     const gr = this.groupAt(px, py);
     if (gr) {
       const command = gr.command < 0 ? undefined : { name: this.commands.name[gr.command], whole: this.k < THEATRE_K };
-      return this.selectUnit({ owner: gr.owner, arm: gr.arm, regions: gr.regions, command });
+      return this.selectUnit({ owner: gr.owner, arm: gr.arm, regions: gr.regions, command, forms: gr.forms, name: gr.name, kit: gr.kit, echelon: gr.echelon });
     }
     const place = this.placeAt(px, py);
     if (place) return this.selectPlace(place);
@@ -475,7 +492,7 @@ class Game {
     const asks = (items: RingItem[]) => (px: number, py: number) => this.showRing(px, py, items);
     if (site) {
       const holder = s.holder[site.site.region], atWar = s.stance[p * O + holder] === STANCE.war;
-      const strike = () => this.strikeSite(group.regions, site, share);
+      const strike = () => this.strikeSite(group, site, share);
       return {
         tag: `Strike ${site.site.name}${size}${atWar ? '' : ' · means war'}`, war: !atWar,
         drop: atWar ? strike : asks([{ label: `Strike ${site.site.name} (war with ${g.owners[holder].name})`, danger: true, run: strike }, cancel]),
@@ -487,21 +504,21 @@ class Game {
     const stance = holder >= 0 ? s.stance[p * O + holder] : STANCE.peace;
     const nation = g.owners[holder]?.name ?? '';
     const part = share < 1 ? `${Math.round(share * 100)}% of ` : '';
-    const give: RingItem = { label: `Give ${part}these forces to ${nation}`, run: () => this.send('give', from, to, group.arm, share) };
+    const give: RingItem = { label: `Give ${part}these forces to ${nation}`, run: () => this.send('give', group, from, to, group.arm, share) };
     const lift = group.arm === 'army' ? this.liftFor(from, to, share) : null;
     const lifted = lift && lift.lift < lift.troops ? ` · ships lift ${fmt(lift.lift)} of ${fmt(lift.troops)}` : '';
     if (holder >= 0 && holder !== p && stance === STANCE.ally) {
-      return { tag: `Station at ${name} or give${size}${lifted}`, war: false, drop: asks([{ label: `Move to ${name}`, run: () => this.send('move', from, to, group.arm, share) }, give, cancel]) };
+      return { tag: `Station at ${name} or give${size}${lifted}`, war: false, drop: asks([{ label: `Move to ${name}`, run: () => this.send('move', group, from, to, group.arm, share) }, give, cancel]) };
     }
     const foreign = holder >= 0 && holder !== p;
     const hostileAtSea = holder < 0 && group.arm === 'air' && this.enemiesAt(to);
     if (!foreign && !hostileAtSea) {
       if (lift?.refusal) return { tag: capitalise(lift.refusal), war: false, drop: () => this.toast(`Cannot move to ${name}: ${lift.refusal}.`, 'order') };
-      return { tag: `Move to ${name}${size}${lifted}`, war: false, drop: () => this.send('move', from, to, group.arm, share) };
+      return { tag: `Move to ${name}${size}${lifted}`, war: false, drop: () => this.send('move', group, from, to, group.arm, share) };
     }
-    const act: RingItem = group.arm === 'fleet' ? { label: `Blockade ${nation}'s coast`, run: () => this.blockade(from, to, share) }
-      : group.arm === 'air' ? { label: `Strike ${name}`, run: () => this.strike(from, to, share) }
-        : { label: `Take ${name}`, run: () => this.send('take', from, to, 'army', share) };
+    const act: RingItem = group.arm === 'fleet' ? { label: `Blockade ${nation}'s coast`, run: () => this.blockade(group, from, to, share) }
+      : group.arm === 'air' ? { label: `Strike ${name}`, run: () => this.strike(group, from, to, share) }
+        : { label: `Take ${name}`, run: () => this.send('take', group, from, to, 'army', share) };
     const friend = !hostileAtSea && stance !== STANCE.war && this.friendOf(holder);
     if (lift?.refusal) return { tag: capitalise(lift.refusal), war: false, drop: () => this.toast(`Cannot ${friend ? 'give' : 'take'} ${name}: ${lift.refusal}.`, 'order') };
     if (hostileAtSea || stance === STANCE.war) return { tag: `${act.label}${size}${lifted}`, war: false, drop: act.run };
@@ -542,8 +559,8 @@ class Game {
     return { troops, lift, refusal: marching || lift > 0 ? null : refusal };
   }
 
-  private strikeSite(from: readonly number[], place: Place, share: number) {
-    const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'strike', from: r, to: place.site.region, site: place.siteId, share })));
+  private strikeSite(group: Group, place: Place, share: number) {
+    const { sent, reason, note } = this.orders(group.regions.map((r) => ({ verb: 'strike', from: r, to: place.site.region, site: place.siteId, share: this.partOf(group, r, share) })));
     this.toast(sent ? `Air wings striking ${place.site.name} every day${note ? `: ${note}` : ''}.` : `Cannot strike ${place.site.name}: ${reason}.`, 'order');
     this.dirty = true;
   }
@@ -576,24 +593,39 @@ class Game {
     return false;
   }
 
-  private strike(from: number[], to: number, share: number) {
+  private strike(group: Group, from: number[], to: number, share: number) {
     const name = this.sim.world.geo.regions[to].name;
-    const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'strike', from: r, to, share })));
+    const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'strike', from: r, to, share: this.partOf(group, r, share) })));
     this.toast(sent ? `Air wings striking ${name} every day${note ? `: ${note}` : ''}.` : `Cannot strike ${name}: ${reason}.`, 'order');
     this.dirty = true;
   }
 
-  private blockade(from: number[], coast: number, share: number) {
+  private blockade(group: Group, from: number[], coast: number, share: number) {
     const g = this.sim.world.geo;
-    const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'blockade', from: r, coast, share })));
+    const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'blockade', from: r, coast, share: this.partOf(group, r, share) })));
     this.toast(sent ? `Fleet sailing to blockade ${g.owners[this.sim.world.state.holder[coast]].name}: ${note}.` : `Cannot blockade: ${reason}.`, 'order');
     this.dirty = true;
   }
 
-  /** One order per region of the dragged group; the toast says how many set off. */
-  private send(verb: 'move' | 'take' | 'give', from: number[], to: number, arm: Arm = 'all', share = 1) {
-    const g = this.sim.world.geo;
-    const { sent, reason, note } = this.orders(from.map((r) => ({ verb, from: r, to, share, arm })));
+  /**
+   * The share of a region's forces of the group's arm that the group's formations hold there, or the
+   * share asked for when the player has picked a part of it (keys 1 to 9) or it is known only by sightings.
+   */
+  private partOf(group: Group, r: number, share: number): number {
+    if (!group.forms.length || share < 1) return share;
+    const f = this.sim.world.state.forms, here = this.sim.world.state.amount[forceCell(this.sim.world.geo, r, group.owner, ARM_FORCE[group.arm])];
+    const held = group.forms.reduce((a, i) => a + (f.region[i] === r ? f.people[i] : 0), 0);
+    return here > 0 ? Math.min(1, held / here) : 0;
+  }
+
+  /** One order per region of the dragged group, naming its formations there; the toast says how many set off. */
+  private send(verb: 'move' | 'take' | 'give', group: Group, from: number[], to: number, arm: Arm = 'all', share = 1) {
+    const g = this.sim.world.geo, f = this.sim.world.state.forms;
+    const acts = from.map((r): Act => {
+      const formations = share < 1 ? [] : group.forms.filter((i) => f.region[i] === r);
+      return formations.length ? { verb, from: r, to, share: 1, arm, formations } : { verb, from: r, to, share, arm };
+    });
+    const { sent, reason, note } = this.orders(acts);
     const left = sent < from.length ? ` ${from.length - sent} of ${from.length} places could not go: ${reason}.` : '';
     const doing = { move: 'Moving to', take: 'Taking', give: 'Sending a gift to' }[verb];
     this.toast(sent ? `${doing} ${g.regions[to].name}${note ? `: ${note}` : ''}.${left}` : `Cannot ${verb} ${g.regions[to].name}: ${reason}.`, 'order');
@@ -810,6 +842,12 @@ class Game {
       ctx.fillStyle = regionFill(w, rep, this.sim.player, r.id);
       ctx.fill(this.shapes.paths[r.id]);
     }
+    if (this.relief.naturalWidth) {
+      const [x0, y0] = project(...RELIEF_NW), [x1, y1] = project(...RELIEF_SE);
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.drawImage(this.relief, x0, y0, x1 - x0, y1 - y0);
+      ctx.globalCompositeOperation = 'source-over';
+    }
     // A faint haze over land the player's nation has not looked at for days, deepening as the look ages.
     // The sea is left clear: its zones are a grid, and hazing them draws rectangles.
     if (this.sim.player >= 0) {
@@ -821,12 +859,14 @@ class Game {
         ctx.fill(this.shapes.paths[r.id]);
       }
     }
-    ctx.lineWidth = 0.8 * px;
-    ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+    // Districts in a fine dotted rule, firmer as the map zooms in; nations in a dash and dot.
+    ctx.lineWidth = 0.5 * px;
+    ctx.strokeStyle = `rgba(72,88,102,${Math.min(0.42, Math.max(0.14, 0.14 + (this.k - 100) / 1500)).toFixed(2)})`;
+    ctx.setLineDash([2 * px, 1.6 * px]);
     for (const r of g.regions) if (r.kind === 'land') ctx.stroke(this.shapes.paths[r.id]);
-    ctx.lineWidth = 1.3 * px;
-    ctx.strokeStyle = 'rgba(110,96,120,0.55)';
-    ctx.setLineDash([4 * px, 2.5 * px]);
+    ctx.lineWidth = 1 * px;
+    ctx.strokeStyle = 'rgba(29,41,51,0.5)';
+    ctx.setLineDash([5 * px, 2 * px, 1 * px, 2 * px]);
     // Borders between nations at war are drawn as fronts, over this layer.
     const O = g.owners.length;
     for (const b of this.shapes.borders) {
@@ -837,15 +877,15 @@ class Game {
     drawDots(ctx, w, this.dots, 1.6 * px, 250_000 * (this.fitK / this.k) ** 2, this.viewBox());
     drawRail(ctx, this.rail, this.k, px);
     if (this.selected >= 0) {
-      ctx.fillStyle = 'rgba(29,111,224,0.07)';
+      ctx.fillStyle = 'rgba(29,41,51,0.07)';
       ctx.fill(this.shapes.paths[this.selected]);
       ctx.lineWidth = (this.pickPlace ? 1.2 : 2.2) * px;
-      ctx.strokeStyle = 'rgba(29,111,224,0.8)';
+      ctx.strokeStyle = 'rgba(29,41,51,0.8)';
       ctx.stroke(this.shapes.paths[this.selected]);
     }
   }
 
-  /** The sea with a soft coastline, every land outline stroked wide in shallow-water blue for the land to be filled over. */
+  /** The sea with an inked coastline: every land outline stroked in a pale band and a fine ink line, for the land to be filled over. */
   private coastLayer(): HTMLCanvasElement {
     const dpr = devicePixelRatio, c = this.coast;
     const view = `${this.base.width}x${this.base.height} ${dpr} ${this.k} ${this.tx} ${this.ty}`;
@@ -858,9 +898,13 @@ class Game {
     ctx.fillRect(0, 0, c.width, c.height);
     ctx.setTransform(this.k * dpr, 0, 0, this.k * dpr, this.tx * dpr, this.ty * dpr);
     ctx.lineJoin = 'round';
-    ctx.lineWidth = 4 / this.k;
+    const land = this.sim.world.geo.regions.filter((r) => r.kind !== 'sea');
+    ctx.lineWidth = 5 / this.k;
+    ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+    for (const r of land) ctx.stroke(this.shapes.paths[r.id]);
+    ctx.lineWidth = 1.5 / this.k;
     ctx.strokeStyle = COAST;
-    for (const r of this.sim.world.geo.regions) if (r.kind !== 'sea') ctx.stroke(this.shapes.paths[r.id]);
+    for (const r of land) ctx.stroke(this.shapes.paths[r.id]);
     return c;
   }
 
@@ -873,8 +917,8 @@ class Game {
     if (pl?.kind === 'airbase') ring = [pl.x, pl.y];
     if (ring) {
       const rad = this.sim.params.airRangeKm / KM_PER_UNIT;
-      ctx.fillStyle = 'rgba(29,111,224,0.05)';
-      ctx.strokeStyle = 'rgba(29,111,224,0.6)';
+      ctx.fillStyle = 'rgba(29,41,51,0.05)';
+      ctx.strokeStyle = 'rgba(29,41,51,0.6)';
       ctx.lineWidth = 1.5 * px;
       ctx.setLineDash([6 * px, 5 * px]);
       ctx.beginPath();
@@ -892,9 +936,9 @@ class Game {
           if (!u.regions.includes(o) && (u.arm === 'army' ? kind === 'land' : kind === 'sea')) next.add(o);
         }
       }
-      ctx.fillStyle = 'rgba(29,111,224,0.08)';
-      ctx.strokeStyle = 'rgba(29,111,224,0.55)';
-      ctx.lineWidth = 1.2 * px;
+      ctx.fillStyle = 'rgba(29,41,51,0.035)';
+      ctx.strokeStyle = 'rgba(29,41,51,0.5)';
+      ctx.lineWidth = 0.9 * px;
       ctx.setLineDash([4 * px, 3 * px]);
       for (const o of next) {
         ctx.fill(this.shapes.paths[o]);
@@ -937,7 +981,7 @@ class Game {
     this.linesDrawn = { raids: drawRaids(ctx, this.sim, raids, this.shapes.centre, this.k, this.t, picked), lanes, orders };
     this.flashesDrawn = this.flashes.draw(ctx, this.t, px);
     this.raidMarks = markRaids(raids, this.k, picked);
-    drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, this.shown, this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty)), this.commands.name);
+    drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, this.shown, this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty)));
     drawBadges(ctx, w, this.groups, px, selGroup);
     drawRaidMarks(ctx, this.raidMarks);
     if (this.drag?.from && this.drag.moved) {
@@ -951,13 +995,13 @@ class Game {
         ctx.arc(site.x, site.y, (site.radius + 5) * px, 0, Math.PI * 2);
         ctx.stroke();
       } else if (this.hover >= 0) {
-        ctx.fillStyle = 'rgba(29,111,224,0.12)';
+        ctx.fillStyle = 'rgba(29,41,51,0.12)';
         ctx.fill(this.shapes.paths[this.hover]);
-        ctx.strokeStyle = 'rgba(29,111,224,0.9)';
+        ctx.strokeStyle = 'rgba(29,41,51,0.9)';
         ctx.lineWidth = 2 * px;
         ctx.stroke(this.shapes.paths[this.hover]);
       }
-      ctx.strokeStyle = '#1d6fe0';
+      ctx.strokeStyle = '#1d2933';
       ctx.setLineDash([6 * px, 4 * px]);
       ctx.lineDashOffset = -this.real * 30 * px;
       ctx.lineWidth = 2.5 * px;
@@ -970,7 +1014,7 @@ class Game {
       const key = `${this.hover}|${site?.siteId ?? -1}|${this.drag.share}|${this.sim.world.state.day}|${this.drag.from.regions.join()}`;
       if (key !== this.tag.key) this.tag = { key, drop: this.dropAt(this.drag.from, this.hover, site, this.drag.share) };
       const drop = this.tag.drop;
-      if (drop) this.pill(drop.tag, this.drag.x, this.drag.y, drop.war ? '#b23a26' : '#1f242c');
+      if (drop) this.pill(drop.tag, this.drag.x, this.drag.y, drop.war ? '#b23a26' : '#1d2933');
     }
     if (this.buildDrag?.moved) this.drawBuildDrag(ctx, px, this.buildDrag);
   }
@@ -996,16 +1040,16 @@ class Game {
     const g = this.sim.world.geo, r = this.buildHover;
     const refusal = r >= 0 && !isCraft(d.what) ? buildRefusal(g, this.sim.world.state, this.sim.player, r, d.what) : null;
     if (r >= 0 && !refusal && (!isCraft(d.what) || this.craftDrop(r, d.what).ok)) {
-      ctx.fillStyle = 'rgba(29,111,224,0.12)';
+      ctx.fillStyle = 'rgba(29,41,51,0.12)';
       ctx.fill(this.shapes.paths[r]);
-      ctx.strokeStyle = 'rgba(29,111,224,0.9)';
+      ctx.strokeStyle = 'rgba(29,41,51,0.9)';
       ctx.lineWidth = 2 * px;
       ctx.stroke(this.shapes.paths[r]);
     }
     if (isCraft(d.what)) {
       const drop = r >= 0 ? this.craftDrop(r, d.what) : null;
       ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
-      if (drop) this.pill(drop.tag, d.x, d.y, drop.ok ? '#1f242c' : '#6b7280');
+      if (drop) this.pill(drop.tag, d.x, d.y, drop.ok ? '#1d2933' : '#6b7280');
       return;
     }
     const st = BUILD_STYLE[d.what], dpr = devicePixelRatio;
@@ -1019,7 +1063,7 @@ class Game {
     if (r < 0) return;
     const { cost, time } = buildTerms(d.what);
     if (refusal) this.pill(`Cannot build here: ${refusal}`, d.x, d.y, '#6b7280');
-    else this.pill(`Build ${aBuild(d.what)} at ${g.regions[r].name} · ${cost}, ${time}`, d.x, d.y, '#1f242c');
+    else this.pill(`Build ${aBuild(d.what)} at ${g.regions[r].name} · ${cost}, ${time}`, d.x, d.y, '#1d2933');
   }
 
   /** Adds to the places each site the player knows is being built or built, and drops those whose work is gone. */
@@ -1107,6 +1151,13 @@ class Game {
         this.renderPanel();
       });
     }
+    for (const el of panel.querySelectorAll<HTMLElement>('.row[data-form]')) {
+      el.addEventListener('click', () => {
+        const i = Number(el.dataset.form), f = this.sim.world.state.forms, g = this.sim.world.geo;
+        const one = this.groups.find((gr) => gr.forms.length === 1 && gr.forms[0] === i);
+        this.selectUnit({ owner: f.owner[i], arm: ARMS[f.arm[i]], regions: [f.region[i]], forms: [i], name: formationName(g, f, i), kit: one?.kit ?? u!.kit, echelon: echelonOf(ARMS[f.arm[i]], formationName(g, f, i), f.people[i]) });
+      });
+    }
     panel.querySelector<HTMLButtonElement>('button[data-peace]')?.addEventListener('click', (e) => {
       const b = Number((e.currentTarget as HTMLButtonElement).dataset.peace);
       const res = this.will({ verb: 'peace', with: b });
@@ -1178,6 +1229,7 @@ class Game {
       },
       /** Milliseconds of work per recent frame; `reset` starts a fresh count. */
       frames: (reset = false) => (reset ? void (this.work = []) : [...this.work]),
+      formationName: (i: number) => formationName(g, this.sim.world.state.forms, i),
       zoomToPoint: (lon: number, lat: number, k: number) => {
         const [x, y] = project(lon, lat);
         this.k = k;
@@ -1194,8 +1246,8 @@ class Game {
       },
       setSpeed: (d: number) => this.setSpeed(d),
       advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.advanced(); this.seen = sight(this.sim.world, this.sim.player); this.dirty = true; this.renderPanel(); },
-      order: (verb: 'move' | 'take' | 'give', from: string, to: string, arm?: Arm) => this.send(verb, [byName(from)], byName(to), arm),
-      badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, age: gr.age, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1, command: gr.command >= 0 ? this.commands.name[gr.command] : '' })),
+      order: (verb: 'move' | 'take' | 'give', from: string, to: string, arm?: Arm) => this.send(verb, { ...NO_GROUP, owner: this.sim.player }, [byName(from)], byName(to), arm),
+      badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, age: gr.age, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1, command: gr.command >= 0 ? this.commands.name[gr.command] : '', name: gr.name, forms: gr.forms.length })),
       /** The real number of a nation's forces of one kind in a region (0 troops, 1 ships, 2 planes), to check what the player is shown against. */
       truth: (name: string, iso: string, kind = 0) => this.sim.world.state.amount[forceCell(g, byName(name), g.owners.findIndex((o) => o.iso === iso), kind as 0 | 1 | 2)],
       /** The player's nation's latest look at a region: days ago, and how (LOOK: 1 open sources, 2 strike, 3 patrols and radar, 4 own ground). */
@@ -1244,10 +1296,12 @@ class Game {
         this.renderOverlay();
         const r = byName(name), [cx, cy] = this.shapes.centre[r];
         const px = cx * this.k + this.tx, py = cy * this.k + this.ty;
-        for (let ring = 0; ring <= 60; ring += 3) {
+        // The margin column covers the right of the map on a wide screen.
+        const right = innerWidth > 640 ? innerWidth - 360 : innerWidth;
+        for (let ring = 0; ring <= 120; ring += 3) {
           for (let a = 0; a < 16; a++) {
             const x = px + ring * Math.cos((a * Math.PI) / 8), y = py + ring * Math.sin((a * Math.PI) / 8);
-            if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue;
+            if (x < 0 || y < 0 || x > right || y > innerHeight) continue;
             if (this.regionAt(x, y) === r && !this.groupAt(x, y) && !this.placeAt(x, y)) return [x, y];
           }
         }

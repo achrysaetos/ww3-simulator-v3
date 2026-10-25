@@ -3,7 +3,7 @@
 
 import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';
-import { THEATRE_K, type Group } from './badges';
+import { TOKEN_H, TOKEN_W, inkOf, type Group } from './badges';
 import { LOOK } from '../engine/knowledge';
 import { GOOD, GOODS, KIND, cell, seedOf, shareOf, type Geography, type World, peopleIn } from '../engine/world';
 import { project } from './shapes';
@@ -11,17 +11,28 @@ import { drawGlyph, PLACE_STYLE } from './icons';
 import { INFRA_R, type Place } from './places';
 import type { RailLine } from './sites';
 
-/** Soft territory fills: each nation reads as a tint on calm paper. */
-export const OWNER_COLOURS: Record<string, string> = {
-  CHN: '#f4e6dd', TWN: '#e1ede6', JPN: '#f3e7ef', KOR: '#e6edf6', PRK: '#ece6f3', RUS: '#efebe1', USA: '#e4eaf2',
-};
-/** Each nation's ink, for its formations and its name. */
+/** The printed-atlas palette: paper, land and sea, and four greys of ink. */
+export const INK = {
+  paper: '#f5f6f4', land: '#f3f2ee', sea: '#dfe7ec', ink: '#1d2933', ink2: '#485866', ink3: '#7d8b96', ink4: '#a9b4bc', hair: '#cbd3d9',
+} as const;
+/** Each nation's ink, for its formations, its name and the faint wash over its ground. */
 export const OWNER_INK: Record<string, string> = {
-  CHN: '#c4523b', TWN: '#2f8a5f', JPN: '#b14a7d', KOR: '#3f6fb3', PRK: '#7a5cb0', RUS: '#8a7848', USA: '#34507a',
+  CHN: '#9c4a42', TWN: '#3f5f86', JPN: '#86566f', KOR: '#4f7a72', PRK: '#6a5a86', RUS: '#7a6c4a', USA: '#5d7491',
 };
-export const NEUTRAL = '#efede8';
-export const SEA = '#cfe1f0';
-export const COAST = '#b3cde4';
+/** Land in its holder's ink, washed over the paper at this strength. */
+const WASH = 0.045;
+export const OWNER_COLOURS: Record<string, string> = Object.fromEntries(Object.entries(OWNER_INK).map(([iso, ink]) => [iso, mix(INK.land, ink, WASH)]));
+export const NEUTRAL = INK.land;
+export const SEA = INK.sea;
+export const COAST = INK.ink2;
+export const SANS = '"Barlow Semi Condensed", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif';
+export const SERIF = '"Newsreader", "Iowan Old Style", Palatino, Georgia, serif';
+
+/** Two hex colours mixed, t of the way from a to b. */
+function mix(a: string, b: string, t: number): string {
+  const ch = (h: string, i: number) => parseInt(h.slice(1 + 2 * i, 3 + 2 * i), 16);
+  return `#${[0, 1, 2].map((i) => Math.round(ch(a, i) + (ch(b, i) - ch(a, i)) * t).toString(16).padStart(2, '0')).join('')}`;
+}
 
 function condition(w: World, rep: DayReport, r: number): number {
   const o = w.state.holder[r];
@@ -46,8 +57,8 @@ export function regionFill(w: World, rep: DayReport, player: number, r: number):
   const base = o >= 0 ? OWNER_COLOURS[g.owners[o].iso] ?? NEUTRAL : NEUTRAL;
   if (o >= 0 && o === player) {
     const c = condition(w, rep, r);
-    if (c < 0.6) return '#f0c8bc';
-    if (c < 0.85) return '#f3e0b8';
+    if (c < 0.6) return mix(base, OWNER_INK.CHN, 0.22);
+    if (c < 0.85) return mix(base, '#b9862a', 0.18);
   }
   return base;
 }
@@ -104,7 +115,7 @@ export function drawOrders(ctx: CanvasRenderingContext2D, sim: Sim, centre: read
     const now = travelling.get(it.id);
     if (now) pts[0] = now;
     const fade = Math.max(0.3, 1 - (day - it.issuedDay) / ORDER_FADE_DAYS);
-    ctx.strokeStyle = ctx.fillStyle = `rgba(29,111,224,${(0.85 * fade).toFixed(2)})`;
+    ctx.strokeStyle = ctx.fillStyle = `rgba(29,41,51,${(0.85 * fade).toFixed(2)})`;
     ctx.lineWidth = 1.6 * px;
     ctx.setLineDash([6 * px, 4 * px]);
     ctx.lineDashOffset = -t * 24 * px;
@@ -363,21 +374,21 @@ export function drawPlaces(ctx: CanvasRenderingContext2D, shown: readonly Place[
     if (p.site.kind !== 'city') continue;
     const r = p.radius * px;
     ctx.fillStyle = '#fff';
-    ctx.strokeStyle = '#3a4250';
+    ctx.strokeStyle = INK.ink;
     ctx.lineWidth = 1.3 * px;
     ctx.beginPath();
     ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
     if (p.site.population >= 5e6) {
-      ctx.fillStyle = '#3a4250';
+      ctx.fillStyle = INK.ink;
       ctx.beginPath();
       ctx.arc(p.x, p.y, r * 0.42, 0, Math.PI * 2);
       ctx.fill();
     }
   }
   if (selected) {
-    ctx.strokeStyle = '#1d6fe0';
+    ctx.strokeStyle = '#1d2933';
     ctx.lineWidth = 2.5 * px;
     ctx.beginPath();
     ctx.arc(selected.x, selected.y, (selected.radius + 5) * px, 0, Math.PI * 2);
@@ -389,22 +400,26 @@ const SEAS: readonly [string, number, number, number][] = [
   ['Taiwan Strait', 119.55, 24.0, -0.95], ['East China Sea', 123.2, 28.6, 0], ['South China Sea', 117.3, 21.6, 0], ['Philippine Sea', 123.4, 22.6, 0],
 ];
 const NATIONS: readonly [string, string, number, number][] = [['CHINA', 'CHN', 117.3, 27.4], ['TAIWAN', 'TWN', 121.08, 23.62]];
-const SANS = '"Inter", system-ui, sans-serif';
 
 function halo(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, px: number) {
   ctx.lineWidth = 3 * px;
-  ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+  ctx.strokeStyle = 'rgba(245,246,244,0.9)';
   ctx.lineJoin = 'round';
   ctx.strokeText(text, x, y);
   ctx.fillText(text, x, y);
 }
 
+/** A head count in words: 840, 12k, 1.2m. */
+const count = (x: number) => (x >= 1e6 ? `${(x / 1e6).toFixed(1)}m` : x >= 1e4 ? `${Math.round(x / 1e3)}k` : x >= 1e3 ? `${(x / 1e3).toFixed(1)}k` : `${Math.round(x)}`);
+const CREW: Record<Group['arm'], string> = { army: 'troops', fleet: 'sailors', air: 'airmen' };
+const SERVICE_WORD: Record<Group['arm'], string> = { army: 'ground forces', fleet: 'warships', air: 'air wing' };
+
 /**
- * Names, quiet to loud: seas and nations underneath, then cities by size, then infrastructure when
- * zoomed in, then district names wherever no city already names the place. A name that would cover
- * a formation or a louder name is skipped.
+ * Names, quiet to loud: seas and nations underneath, then formations, then cities by size, then
+ * infrastructure when zoomed in, then district names wherever no city already names the place. A
+ * name that would cover a formation or a louder name is skipped.
  */
-export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: readonly [number, number][], k: number, badges: readonly Group[], shown: readonly Place[], avoid: readonly Box[], commands: readonly string[]) {
+export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: readonly [number, number][], k: number, badges: readonly Group[], shown: readonly Place[], avoid: readonly Box[]) {
   // Text is set in screen pixels: fonts a fraction of a world unit tall render with broken metrics.
   const m = ctx.getTransform(), dpr = devicePixelRatio;
   const toScreen = (x: number, y: number): [number, number] => [(m.a * x + m.e) / dpr, (m.d * y + m.f) / dpr];
@@ -413,8 +428,8 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
   ctx.textAlign = 'center';
   ctx.textBaseline = 'alphabetic';
   if (k >= 60) {
-    ctx.font = `italic 500 13px ${SANS}`;
-    ctx.fillStyle = 'rgba(70,115,160,0.75)';
+    ctx.font = `italic 400 14px ${SERIF}`;
+    ctx.fillStyle = 'rgba(70,98,120,0.72)';
     for (const [name, lon, lat, rot] of SEAS) {
       const [x, y] = toScreen(...project(lon, lat));
       ctx.save();
@@ -423,14 +438,17 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
       ctx.fillText(name, 0, 0);
       ctx.restore();
     }
-    ctx.font = `600 15px ${SANS}`;
+    ctx.font = `500 15px ${SANS}`;
     for (const [name, iso, lon, lat] of NATIONS) {
       const [x, y] = toScreen(...project(lon, lat));
-      ctx.fillStyle = `${OWNER_INK[iso] ?? '#555555'}70`;
-      ctx.fillText(name.split('').join(' '), x, y);
+      ctx.fillStyle = `${OWNER_INK[iso] ?? INK.ink2}80`;
+      ctx.fillText(name.split('').join('\u2009'), x, y);
     }
   }
-  const taken: Box[] = [...avoid, ...badges.map((b) => ({ x0: b.sx - (b.radius + 2), y0: b.sy - (b.radius + 2), x1: b.sx + (b.radius + 2), y1: b.sy + (b.radius + 2) }))];
+  const taken: Box[] = [...avoid, ...badges.map((b) => {
+    const hw = b.radius + 2, hh = b.radius * TOKEN_H / TOKEN_W + 2;
+    return { x0: b.sx - hw, y0: b.sy - hh - (b.echelon ? 10 : 0), x1: b.sx + hw, y1: b.sy + hh };
+  })];
   // Infrastructure icons block other infrastructure names, but a city's name may run over them:
   // a reader looks for Xiamen before the power plant beside it.
   const icons: Box[] = [];
@@ -439,26 +457,42 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
     (p.kind === 'city' ? taken : icons).push({ x0: x - r, y0: y - r, x1: x + r, y1: y + r });
   }
   const overlaps = (a: Box, list: Box[]) => list.some((b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1);
-  // Zoomed out, each command's name sits above its mark, or below it, the strongest first and ahead of the cities.
-  if (k < THEATRE_K) {
-    ctx.font = `600 10.5px ${SANS}`;
-    const heads = badges.filter((b) => b.command >= 0 && (b.arm === 'army' || !badges.some((o) => o.command === b.command && o.arm === 'army')))
-      .sort((a, b) => b.total - a.total);
-    const named = new Set<number>();
-    for (const b of heads) {
-      if (named.has(b.command)) continue;
-      named.add(b.command);
-      const text = commands[b.command], w = ctx.measureText(text).width;
-      for (const base of [b.sy - b.radius - 6, b.sy + b.radius + 13]) {
-        const box = { x0: b.sx - w / 2, y0: base - 10, x1: b.sx + w / 2, y1: base + 3 };
-        if (overlaps(box, taken)) continue;
-        taken.push(box);
-        ctx.fillStyle = OWNER_INK[g.owners[b.owner].iso] ?? '#555555';
-        halo(ctx, text, b.sx, base, 1);
-        break;
+  // A formation's name sits to its right, else its left, else below, with what it is in italics under
+  // it once zoomed in; the player's own first, then the strongest. A command's fleet and air wing
+  // leave the name to its army.
+  const sub = k >= 140;
+  const order = [...badges].sort((a, b) => Number(b.how === LOOK.own) - Number(a.how === LOOK.own) || b.total - a.total);
+  for (const b of order) {
+    if (b.command >= 0 && b.arm !== 'army' && badges.some((o) => o.command === b.command && o.arm === 'army')) continue;
+    const own = b.how === LOOK.own;
+    const name = b.name || `${g.owners[b.owner].name} ${SERVICE_WORD[b.arm]}`;
+    const note = own ? `${count(b.total)} ${CREW[b.arm]}` : `about ${count(b.total)}${b.age > 1 ? `, seen ${b.age} days ago` : ''}`;
+    ctx.font = `500 12px ${SANS}`;
+    const w1 = ctx.measureText(name).width;
+    ctx.font = `italic 400 11.5px ${SERIF}`;
+    const w2 = sub ? ctx.measureText(note).width : 0, w = Math.max(w1, w2), h = sub ? 26 : 13;
+    const hw = b.radius, hh = b.radius * TOKEN_H / TOKEN_W;
+    const spots: [number, number, CanvasTextAlign][] = [[b.sx + hw + 7, b.sy + (sub ? -1 : 4), 'left'], [b.sx - hw - 7, b.sy + (sub ? -1 : 4), 'right'], [b.sx, b.sy + hh + 13, 'center']];
+    for (const [x, y, align] of spots) {
+      const x0 = align === 'left' ? x : align === 'right' ? x - w : x - w / 2;
+      const box = { x0, y0: y - 10, x1: x0 + w, y1: y - 10 + h };
+      if (overlaps(box, taken)) continue;
+      taken.push(box);
+      ctx.globalAlpha = inkOf(b);
+      ctx.textAlign = align;
+      ctx.font = `500 12px ${SANS}`;
+      ctx.fillStyle = own ? INK.ink : OWNER_INK[g.owners[b.owner].iso] ?? INK.ink2;
+      halo(ctx, name, x, y, 1);
+      if (sub) {
+        ctx.font = `italic 400 11.5px ${SERIF}`;
+        ctx.fillStyle = INK.ink2;
+        halo(ctx, note, x, y + 13, 1);
       }
+      ctx.globalAlpha = 1;
+      break;
     }
   }
+  ctx.textAlign = 'center';
   // A name tries above its mark, then below, right, left and the four corners, and is dropped if all are taken.
   const label = (text: string, x: number, y: number, dy: number, font: string, colour: string, overIcons = false) => {
     ctx.font = font;
@@ -478,7 +512,7 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
   for (const { p, pop } of cities) {
     const [x, y] = toScreen(p.x, p.y);
     const big = pop >= 3e6;
-    label(p.site.name, x, y, -(p.radius + 4), `${big ? 600 : 500} ${big ? 12.5 : 11}px ${SANS}`, big ? '#1f242c' : '#39404b', pop >= 1e6);
+    label(p.site.name, x, y, -(p.radius + 4), `${big ? 500 : 400} ${big ? 13 : 11.5}px ${SERIF}`, big ? INK.ink : INK.ink2, pop >= 1e6);
   }
   if (k >= 220) {
     for (const p of shown) {
@@ -495,7 +529,7 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
   for (const r of regions) {
     const [x, y] = toScreen(...centre[r.id]);
     if (named.has(r.name) || cityXY.some(([cx, cy]) => Math.hypot(cx - x, cy - y) < 0.3 * k)) continue;
-    label(r.name, x, y, 4, `400 10.5px ${SANS}`, 'rgba(95,102,114,0.85)');
+    label(r.name.toUpperCase(), x, y, 4, `500 9.5px ${SANS}`, INK.ink3);
   }
   ctx.restore();
 }

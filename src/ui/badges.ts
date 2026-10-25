@@ -1,10 +1,11 @@
 // Formations: what the player can see of every nation's forces, merged by screen distance, cut to
-// the ones that matter at this zoom and pushed apart. Each is a chip with a tank, ship or jet.
+// the ones that matter at this zoom and pushed apart. Each is a framed token with its kit inside.
 
 import { FADE_DAYS, LOOK, believed, lastLook, type Look } from '../engine/knowledge';
-import { FORCE, STANCE, forceCell, type Geography, type World } from '../engine/world';
-import { OWNER_INK } from './paint';
-import { drawGlyph, type Glyph } from './icons';
+import { EQUIP, FORCE, STANCE, type Geography, type World } from '../engine/world';
+import { MAX_FORMATIONS, formationName, formationParent } from '../engine/formations';
+import { INK, OWNER_INK, SANS } from './paint';
+import { kitPath, type Kit } from './kit';
 import type { Convoy } from './motion';
 import type { Commands } from './commands';
 
@@ -33,13 +34,28 @@ export interface Group {
   moving?: Convoy;
   /** The command whose forces it gathers (all of them zoomed out, its garrisons behind the lines in between), else -1. */
   command: number;
+  /** The formations it is made of, for the player's own and its allies'; none for forces known only by sightings. */
+  forms: number[];
+  /** What it is called: a formation's name, the command its formations share, or '' for forces known only by sightings. */
+  name: string;
+  /** The kit drawn on its token, and its size mark (XXX a corps or group army, XX a division, X a brigade), '' for fleets and air wings. */
+  kit: Kit;
+  echelon: string;
 }
+
+/** A token's frame in pixels at scale 1; its radius is half its width. */
+export const TOKEN_W = 38;
+export const TOKEN_H = 22;
 
 /** Forces of one owner and arm closer than this on screen share a badge. */
 const MERGE_PX = 90;
+/** Formations of one command (a group army, a corps) closer than this share its badge, above CLOSE_K. */
+const PARENT_PX = 170;
+/** From this scale up each formation has a badge of its own. */
+export const CLOSE_K = 240;
 /** Personnel below which a formation is not drawn at the strait zoom; zoomed out the bar rises. */
 const MIN_SHOWN: Record<BadgeArm, number> = { army: 6000, fleet: 3000, air: 2500 };
-const LABEL_PX = 6;
+const LABEL_PX = 10;
 const SPREAD_ROUNDS = 8;
 /** Below this scale a nation's forces at home are drawn one mark per command and arm, at its headquarters. */
 export const THEATRE_K = 45;
@@ -102,7 +118,15 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
   }
   // Biggest forces seed badges first; a smaller one joins the nearest seed of its owner and arm in
   // reach, so badges never split along an arbitrary grid line.
-  const parts: { r: number; o: number; arm: BadgeArm; total: number; sx: number; sy: number; how: Look; age: number; command: number }[] = [];
+  const parts: { r: number; o: number; arm: BadgeArm; total: number; sx: number; sy: number; how: Look; age: number; command: number; form: number; parent: string }[] = [];
+  // The player's own and its allies' forces are their formations, those not on the move.
+  const f = s.forms, close = v.k >= CLOSE_K, carried = new Set(moving.flatMap((c) => c.forms));
+  const formsAt = new Map<number, number[]>();
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    if (!f.alive[i] || carried.has(i) || !exact(f.owner[i])) continue;
+    const key = f.region[i] * O + f.owner[i];
+    (formsAt.get(key) ?? formsAt.set(key, []).get(key)!).push(i);
+  }
   for (const r of g.regions) {
     const [x, y] = centre[r.id];
     const sx = x * v.k + v.tx, sy = y * v.k + v.ty;
@@ -112,30 +136,40 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
     for (let o = 0; o < O; o++) {
       const known = exact(o);
       if (!known && look.how === LOOK.none) continue;
-      const base = forceCell(g, r.id, o, 0);
+      const command = () => (theatre || (rear[r.id] && s.holder[r.id] === o) ? cmds.of[o * R + r.id] : -1);
+      if (known) {
+        for (const i of formsAt.get(r.id * O + o) ?? []) {
+          const arm = ARMS[f.arm[i]], c = command();
+          if (offscreen && c < 0) continue;
+          const [ax, ay] = anchors[arm]?.[r.id] ?? [x, y];
+          parts.push({ r: r.id, o, arm, total: f.people[i], sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, how: LOOK.own, age: 0, command: c, form: i, parent: formationParent(g, f, i) });
+        }
+        continue;
+      }
       for (const arm of ARMS) {
         // Most regions hold none of most owners' forces: those are passed over before a key is built.
-        const here = known ? s.amount[base + ARM_FORCE[arm]] : believed(w, player, r.id, o, ARM_FORCE[arm]);
+        const here = believed(w, player, r.id, o, ARM_FORCE[arm]);
         if (here < 1) continue;
         // A convoy is drawn apart where the player watches it; elsewhere the sighting already left it out or never saw it go.
-        const gone = known || live ? (away.get(`${r.id},${o},${arm}`) ?? 0) : 0;
+        const gone = live ? (away.get(`${r.id},${o},${arm}`) ?? 0) : 0;
         const total = here - gone;
         if (total < 1) continue;
         // Zoomed out, forces at home join their command; in between, so do garrisons behind the lines.
-        const command = theatre || (rear[r.id] && s.holder[r.id] === o) ? cmds.of[o * R + r.id] : -1;
-        if (offscreen && command < 0) continue;
+        const c = command();
+        if (offscreen && c < 0) continue;
         const [ax, ay] = anchors[arm]?.[r.id] ?? [x, y];
-        parts.push({ r: r.id, o, arm, total, sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, how: known ? LOOK.own : look.how, age: known ? 0 : s.day - look.day, command });
+        parts.push({ r: r.id, o, arm, total, sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, how: look.how, age: s.day - look.day, command: c, form: -1, parent: '' });
       }
     }
   }
   parts.sort((a, b) => b.total - a.total || a.r - b.r);
   const seeds = new Map<string, Seed[]>();
   for (const p of parts) {
-    // Forces gathered by command share its one mark; the rest join the nearest seed in reach.
-    const key = p.command >= 0 ? `c${p.command},${p.arm}` : `${p.o},${p.arm}`;
+    // Forces gathered by command share its one mark. Close in, each formation is its own; further out a
+    // command's formations gather, and the rest join the nearest seed in reach.
+    const key = p.command >= 0 ? `c${p.command},${p.arm}` : close && p.form >= 0 ? `f${p.form}` : p.parent ? `p${p.o},${p.arm},${p.parent}` : `${p.o},${p.arm}`;
     const list = seeds.get(key) ?? [];
-    let near: Seed | undefined = p.command >= 0 ? list[0] : undefined, best = MERGE_PX;
+    let near: Seed | undefined = p.command >= 0 ? list[0] : undefined, best = p.parent ? PARENT_PX : MERGE_PX;
     if (p.command < 0) {
       for (const sd of list) {
         const d = Math.hypot(sd.sx - p.sx, sd.sy - p.sy);
@@ -143,12 +177,13 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
       }
     }
     if (!near) {
-      near = { group: { owner: p.o, arm: p.arm, regions: [], total: 0, how: LOOK.own, age: 0, x: 0, y: 0, sx: 0, sy: 0, radius: 0, command: p.command }, sx: p.sx, sy: p.sy };
+      near = { group: { owner: p.o, arm: p.arm, regions: [], total: 0, how: LOOK.own, age: 0, x: 0, y: 0, sx: 0, sy: 0, radius: 0, command: p.command, forms: [], name: '', kit: 'tank', echelon: '' }, sx: p.sx, sy: p.sy };
       list.push(near);
       seeds.set(key, list);
     }
     const gr = near.group;
-    gr.regions.push(p.r);
+    if (!gr.regions.includes(p.r)) gr.regions.push(p.r);
+    if (p.form >= 0) gr.forms.push(p.form);
     gr.how = Math.min(gr.how, p.how) as Look;
     gr.age = Math.max(gr.age, p.age);
     gr.sx += p.sx * p.total;
@@ -168,9 +203,10 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
       lead.total += total;
       lead.regions.push(c.here);
       lead.how = Math.min(lead.how, seen[c.here]) as Look;
+      if (exact(c.owner)) lead.forms.push(...c.forms);
       continue;
     }
-    columns.push({ owner: c.owner, arm: c.arm, regions: [c.here], total, how: seen[c.here] as Look, age: 0, x: 0, y: 0, sx, sy, radius: 0, moving: c, command: -1 });
+    columns.push({ owner: c.owner, arm: c.arm, regions: [c.here], total, how: seen[c.here] as Look, age: 0, x: 0, y: 0, sx, sy, radius: 0, moving: c, command: -1, forms: exact(c.owner) ? [...c.forms] : [], name: '', kit: 'tank', echelon: '' });
   }
   for (const gr of columns) {
     gr.sx *= gr.total;
@@ -179,19 +215,22 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
   groups.push(...columns);
   // Only formations that matter at this zoom are drawn; small garrisons stay in their district's panel.
   // A column the player ordered always shows while it travels.
-  const zoomFactor = v.k < 60 ? 3 : 1;
+  const zoomFactor = v.k < 60 ? 3 : close ? 0.1 : 1;
   const formations = groups.filter((gr) => gr.total >= MIN_SHOWN[gr.arm] * zoomFactor * (gr.moving ? 0.25 : 1) || (gr.moving?.will && gr.owner === player));
   for (const gr of formations) {
+    gr.name = groupName(g, f, gr, cmds);
+    gr.kit = kitOf(f, gr);
+    gr.echelon = echelonOf(gr.arm, gr.name, gr.total);
     gr.sx /= gr.total;
     gr.sy /= gr.total;
-    gr.radius = Math.min(19, Math.max(8, 8 + 3.4 * Math.log10(gr.total / 2000))) * (gr.moving ? 0.85 : 1);
+    gr.radius = tokenScale(gr.total) * (gr.moving ? 0.85 : 1) * TOKEN_W / 2;
   }
   // A command's army sits on its headquarters, sized by its strength, with its fleet and air wing tucked beside it.
   const armyOf = new Map(formations.filter((gr) => gr.command >= 0 && gr.arm === 'army').map((gr) => [gr.command, gr]));
   for (const gr of formations) {
     if (gr.command < 0 || !theatre) continue;
-    if (gr.arm === 'army') gr.radius = commandRadius(gr.total);
-    else gr.radius = Math.min(9, gr.radius);
+    gr.echelon = echelonOf(gr.arm, gr.name, Math.max(gr.total, 25000));
+    gr.radius = (gr.arm === 'army' ? 1.1 : 0.7) * TOKEN_W / 2;
     const [hx, hy] = cmds.hq[gr.command], ar = armyOf.get(gr.command)?.radius ?? 0, [dx, dy] = ARM_SLOT[gr.arm];
     gr.sx = hx * v.k + v.tx + dx * (ar + gr.radius) * 0.8;
     gr.sy = hy * v.k + v.ty + dy * (ar + gr.radius) * 0.8;
@@ -204,9 +243,45 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
   return formations;
 }
 
-/** A command's army mark: 12 px for a corps of 20,000, growing with the log of its strength to 26 px. */
-function commandRadius(total: number): number {
-  return Math.min(26, Math.max(10, 12 + 7 * Math.log10(total / 20000)));
+/** One formation's name; the command its formations all belong to; or, for several, the biggest and how many more. */
+function groupName(g: Geography, f: World['state']['forms'], gr: Group, cmds: Commands): string {
+  if (gr.command >= 0) return cmds.name[gr.command];
+  if (!gr.forms.length) return '';
+  if (gr.forms.length === 1) return formationName(g, f, gr.forms[0]);
+  const parent = formationParent(g, f, gr.forms[0]);
+  if (parent && gr.forms.every((i) => formationParent(g, f, i) === parent)) return parent;
+  const big = [...gr.forms].sort((a, b) => f.people[b] - f.people[a])[0];
+  return `${formationName(g, f, big)} and ${gr.forms.length - 1} more`;
+}
+
+/** A token's scale: 0.75 for a battalion-sized force, 1 for a brigade of 5,000, growing with the log of strength to 1.15. */
+function tokenScale(total: number): number {
+  return Math.min(1.15, Math.max(0.75, 1 + 0.3 * Math.log10(total / 5000)));
+}
+
+/** What its token shows: a ship or a carrier, a jet, or for an army the kit it holds most of, weighted by what each piece does. */
+function kitOf(f: World['state']['forms'], gr: Group): Kit {
+  if (gr.arm === 'air') return 'jet';
+  if (gr.arm === 'fleet') return /carrier/i.test(gr.name) ? 'carrier' : 'ship';
+  let armour = 0, guns = 0, sams = 0;
+  for (const i of gr.forms) {
+    armour += f.kit[i * 3 + EQUIP.armour];
+    guns += f.kit[i * 3 + EQUIP.artillery] * 1.5;
+    sams += f.kit[i * 3 + EQUIP.airDefence] * 2;
+  }
+  if (!gr.forms.length || armour >= guns && armour >= sams) return gr.forms.length && armour < 1 ? 'ifv' : 'tank';
+  return guns >= sams ? 'gun' : 'sam';
+}
+
+/** Its size mark, from what its name says it is, else from its strength. */
+export function echelonOf(arm: BadgeArm, name: string, total: number): string {
+  if (arm !== 'army') return '';
+  if (/theat(re|er)|front\b/i.test(name)) return 'XXXX';
+  if (/group army|corps|expeditionary force|army\b/i.test(name)) return 'XXX';
+  if (/division/i.test(name)) return 'XX';
+  if (/brigade/i.test(name)) return 'X';
+  if (/regiment|battalion/i.test(name)) return 'III';
+  return total >= 25000 ? 'XXX' : total >= 9000 ? 'XX' : total >= 2500 ? 'X' : '';
 }
 
 /** Push overlapping badges apart, counts included, each by half the overlap, for a few rounds. */
@@ -238,44 +313,73 @@ export function inkOf(gr: Group): number {
   return far * (1 - 0.6 * Math.min(1, gr.age / FADE_DAYS));
 }
 
-const ARM_GLYPH: Record<BadgeArm, Glyph> = { army: 'tank', fleet: 'ship', air: 'jet' };
-
-/** Formations as round chips in the nation's ink with a white silhouette of what they are. */
+/** A formation's mark: a framed paper token, its nation's bar down the left and its kit inside; a sighting is a dotted ghost. */
 export function drawBadges(ctx: CanvasRenderingContext2D, w: World, groups: readonly Group[], px: number, selected?: Group | null) {
   const g = w.geo;
   for (const gr of groups) {
-    const r = gr.radius * px;
+    if (!gr.moving) continue;
     ctx.globalAlpha = inkOf(gr);
-    if (gr.moving) drawWake(ctx, gr, OWNER_INK[g.owners[gr.owner].iso] ?? '#6b7280', px);
-    ctx.save();
-    ctx.shadowColor = 'rgba(20,30,45,0.28)';
-    ctx.shadowBlur = 6;
-    ctx.shadowOffsetY = 1.5;
-    ctx.fillStyle = '#fff';
-    ctx.beginPath();
-    ctx.arc(gr.x, gr.y, r + 2 * px, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    ctx.fillStyle = OWNER_INK[g.owners[gr.owner].iso] ?? '#6b7280';
-    ctx.beginPath();
-    ctx.arc(gr.x, gr.y, r, 0, Math.PI * 2);
-    ctx.fill();
-    if (selected && selected.owner === gr.owner && selected.arm === gr.arm && selected.regions[0] === gr.regions[0]) {
-      ctx.strokeStyle = '#1d6fe0';
-      ctx.lineWidth = 2.5 * px;
-      ctx.beginPath();
-      ctx.arc(gr.x, gr.y, r + 4.5 * px, 0, Math.PI * 2);
-      ctx.stroke();
-    }
-    ctx.fillStyle = '#fff';
-    ctx.strokeStyle = '#fff';
-    drawGlyph(ctx, gr.moving?.afloat ? 'ship' : ARM_GLYPH[gr.arm], gr.x, gr.y, r * 0.62);
+    drawWake(ctx, gr, OWNER_INK[g.owners[gr.owner].iso] ?? INK.ink2, px);
   }
+  ctx.save();
+  const dpr = devicePixelRatio;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  for (const gr of groups) {
+    const ink = OWNER_INK[g.owners[gr.owner].iso] ?? INK.ink2, own = gr.how === LOOK.own;
+    const s = gr.radius / TOKEN_W * 2, w = TOKEN_W * s, h = TOKEN_H * s, x = gr.sx - w / 2, y = gr.sy - h / 2;
+    ctx.globalAlpha = inkOf(gr);
+    if (selected && sameGroup(selected, gr)) {
+      ctx.strokeStyle = INK.ink;
+      ctx.lineWidth = 0.75;
+      ctx.strokeRect(x - 4, y - 4, w + 8, h + 8);
+    }
+    ctx.fillStyle = own ? 'rgba(250,250,247,0.96)' : 'rgba(245,246,244,0.55)';
+    ctx.fillRect(x, y, w, h);
+    ctx.strokeStyle = own ? INK.ink : ink;
+    ctx.lineWidth = own ? 1.1 : 1;
+    if (!own) ctx.setLineDash([1.6, 2.2]);
+    ctx.strokeRect(x, y, w, h);
+    ctx.setLineDash([]);
+    if (own) {
+      ctx.fillStyle = ink;
+      ctx.fillRect(x, y, 2.2 * s, h);
+    }
+    const ks = (w - 12 * s) / 24;
+    ctx.save();
+    ctx.translate(gr.sx - 12 * ks + (own ? s : 0), gr.sy - 6 * ks);
+    ctx.scale(ks, ks);
+    ctx.fillStyle = ink;
+    ctx.fill(kitPath(gr.moving?.afloat ? 'amphib' : gr.kit));
+    ctx.restore();
+    if (gr.echelon) {
+      ctx.font = `600 ${Math.round(8 * s)}px ${SANS}`;
+      ctx.fillStyle = own ? INK.ink : ink;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      spaced(ctx, gr.echelon, gr.sx, y - 1.5, 1.2);
+    }
+  }
+  ctx.restore();
   ctx.globalAlpha = 1;
 }
 
+/** Text with extra letter spacing, centred on x. */
+function spaced(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, gap: number) {
+  const chars = [...text], widths = chars.map((c) => ctx.measureText(c).width);
+  let at = x - (widths.reduce((a, b) => a + b, 0) + gap * (chars.length - 1)) / 2;
+  ctx.textAlign = 'left';
+  chars.forEach((c, i) => { ctx.fillText(c, at, y); at += widths[i] + gap; });
+}
+
+/** The same mark from one frame to the next: same owner and arm, and the same formations or the same first district. */
+export function sameGroup(a: Group, b: Group): boolean {
+  if (a.owner !== b.owner || a.arm !== b.arm) return false;
+  if (a.forms.length && b.forms.length) return a.forms.some((f) => b.forms.includes(f));
+  return a.regions[0] === b.regions[0];
+}
+
 /**
- * Behind a moving group, the road it just covered in its nation's ink; at sea, a white wake as well,
+ * Behind a moving group, the road it just covered in its nation's ink; at sea, a pale wake as well,
  * so a landing reads as boats crossing.
  */
 function drawWake(ctx: CanvasRenderingContext2D, gr: Group, ink: string, px: number) {
@@ -292,8 +396,10 @@ function drawWake(ctx: CanvasRenderingContext2D, gr: Group, ink: string, px: num
     pts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
     ctx.stroke();
   };
-  ctx.globalAlpha = alpha * 0.45;
-  if (c.afloat || gr.arm === 'fleet') line(gr.radius * 0.9, 'rgba(255,255,255,0.9)');
-  line(2.4, ink);
+  ctx.globalAlpha = alpha * 0.5;
+  if (c.afloat || gr.arm === 'fleet') line(gr.radius * 0.7, 'rgba(255,255,255,0.8)');
+  ctx.setLineDash([3 * px, 2.5 * px]);
+  line(1.2, ink);
+  ctx.setLineDash([]);
   ctx.globalAlpha = alpha;
 }
