@@ -293,6 +293,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     embargo: new Uint8Array(O * O),
     aim: new Int8Array(O),
     aimAt: new Int32Array(O).fill(-1),
+    makes: new Int8Array(O).fill(-1),
     commit: new Int8Array(O * O),
     front: new Int32Array(O * O),
     setting: new Float64Array(O * SETTINGS),
@@ -312,6 +313,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     works: new Float64Array(R * BUILDS),
     ledger: new Float64Array(O * LEDGER),
     forms: createFormations(),
+    battles: [],
   };
   const a = state.amount;
   for (const r of raw.regions) {

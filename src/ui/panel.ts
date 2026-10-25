@@ -3,7 +3,7 @@
 
 import type { Sim } from '../engine/sim';
 import {
-  BUILDS, BUILD_KINDS, EQUIP, EQUIP_NAMES, GOOD, GOODS, KIND, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, equipCell, forceCell, gdp0, goodKind, seatHolder,
+  BUILDS, BUILD_KINDS, EQUIP, EQUIP_NAMES, FORCE, GOOD, GOODS, KIND, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, equipCell, forceCell, gdp0, goodKind, seatHolder,
   seedOf, shareOf, peopleIn, siteCell, type Belief, type BuildKind, type EquipKind, type Geography, type SiteBuildKind,
 } from '../engine/world';
 import { POLLS, nationalShares } from '../engine/beliefs';
@@ -13,6 +13,12 @@ import { LOOK, believed, lastLook, siteSeen, workSeen, type Look } from '../engi
 import { BUILD_STYLE, drawGlyph, PLACE_STYLE, type Glyph } from './icons';
 import { ARM_FORCE, type BadgeArm } from './badges';
 import { kitSvg, type Kit } from './kit';
+import { OWNER_INK } from './paint';
+import { typesOf } from '../engine/arsenal';
+import { battlesOf, liveBattles, reservesFor, sideOf, strengths, type Battle, type Beat } from '../engine/battles';
+import { fallBack } from '../engine/laws/contest';
+import { sourceOf } from '../engine/laws/supply';
+import { friendly } from '../engine/laws/shared';
 import { obstacles, type Aim, type AimVerb } from '../engine/aims';
 import { formationName, formationParent } from '../engine/formations';
 import type { Place } from './places';
@@ -297,7 +303,7 @@ function nationControls(sim: Sim): string {
   const mil = s.setting[p * SETTINGS + SETTING.militaryBudget] / (baseMilitary(sim, p) || 1);
   return `<div class="sub" style="margin-top:10px">Your nation</div>${nationBeliefs(sim)}${nationEconomy(sim)}
     <label><span>${settingLabel(SETTING.taxRate, tax)}</span><input type="range" min="0.05" max="0.5" step="0.01" value="${tax}" data-setting="${SETTING.taxRate}"></label>
-    <label><span>${settingLabel(SETTING.militaryBudget, mil)}</span><input type="range" min="0.5" max="4" step="0.1" value="${mil}" data-setting="${SETTING.militaryBudget}"></label>${craftLine(sim)}`;
+    <label><span>${settingLabel(SETTING.militaryBudget, mil)}</span><input type="range" min="0.5" max="4" step="0.1" value="${mil}" data-setting="${SETTING.militaryBudget}"></label>${makesLine(sim)}${craftLine(sim)}`;
 }
 
 /** What the last month did to output and the treasury, and what has changed since the start, in plain words. */
@@ -313,6 +319,28 @@ function nationEconomy(sim: Sim): string {
     `The treasury ${month >= 0 ? 'gained' : 'lost'} $${fmt(Math.abs(month))} last month, with taxes at ${pct(s.setting[p * SETTINGS + SETTING.taxRate])} of output and the military budget at ${mil.toFixed(1)} times its peacetime size.`,
   ];
   return `<p class="note">${lines.join(' ')}</p>`;
+}
+
+/**
+ * What the arms works make with war money beyond the peacetime budget: whatever the army is furthest
+ * short of, or one kind the player picks by its silhouette.
+ */
+function makesLine(sim: Sim): string {
+  const g = sim.world.geo, p = sim.player, now = sim.world.state.makes[p], ink = OWNER_INK[g.owners[p].iso] ?? '#485866';
+  const pick = (kind: number, inner: string, title: string) => `<button class="makechip${now === kind ? ' on' : ''}" data-make="${kind}" title="${title}" aria-pressed="${now === kind}">${inner}</button>`;
+  const chips = [pick(-1, 'Most needed', 'Make whatever the army is furthest short of'),
+    ...KIT_ROWS.map(([e, k, word]) => pick(e, kitSvg(k, ink), `Make ${word}${typesOf(g.owners[p].iso, e).length ? `: ${typesOf(g.owners[p].iso, e)[0]}` : ''}`))];
+  return `<div class="build"><span>Arms works make</span>${chips.join('')}</div>`;
+}
+
+/**
+ * What the arms works delivered over a month, in whole pieces by kind with the leading type named.
+ * With war money spent and nothing made, says where the money went; otherwise empty when nothing was made.
+ */
+export function deliveredText(iso: string, made: ArrayLike<number>, warMoney: boolean): string {
+  const parts = KIT_ROWS.filter(([e]) => made[e] >= 1).map(([e, , word]) => `${fmt(made[e])} ${word}${typesOf(iso, e).length ? ` (${typesOf(iso, e)[0]})` : ''}`);
+  if (parts.length) return `This month your arms works made ${parts.join(', ')}.`;
+  return warMoney ? 'Your arms works made no heavy equipment this month: the war money went first to troops and munitions.' : '';
 }
 
 /**
@@ -580,7 +608,7 @@ const SERVICE: Record<string, Record<BadgeArm, string>> = {
 export const ARM_WORD: Record<BadgeArm, string> = { army: 'troops', fleet: 'sailors', air: 'air crews' };
 
 /** The pieces of kit an army's card lists, each with its silhouette. */
-const KIT_ROWS: readonly [EquipKind, Kit, string][] = [[EQUIP.armour, 'tank', 'armour'], [EQUIP.artillery, 'gun', 'guns and rocket launchers'], [EQUIP.airDefence, 'sam', 'air defence launchers']];
+const KIT_ROWS: readonly [EquipKind, Kit, string][] = [[EQUIP.armour, 'tank', 'tanks'], [EQUIP.artillery, 'gun', 'guns and rocket launchers'], [EQUIP.airDefence, 'sam', 'air defence launchers']];
 /** How many formations a card lists by name before it stops. */
 const LISTED = 8;
 
@@ -608,14 +636,21 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
     const sup = Math.min(...u.regions.map((r) => rep.supplied[r * O + u.owner]));
     list.push(['supplied', `${Math.round(sup * 100)}%`, sup < 0.5 ? 'bad' : sup < 0.95 ? 'warn' : 'ok']);
   }
+  const stores = mine && u.arm !== 'air' ? suppliesHtml(sim, u.regions.length === 1 ? u.regions[0] : biggest, u.owner) : '';
   let kit = '';
   if (named && u.arm === 'army') {
     for (const [e, k, word] of KIT_ROWS) {
       const n = u.forms.reduce((a, i) => a + f.kit[i * 3 + e], 0);
-      if (n >= 1) kit += `<div class="kitrow">${kitSvg(k, colour)}<b>${fmt(n)}</b><span>${word}</span></div>`;
+      const types = typesOf(iso, e);
+      if (n >= 1) kit += `<div class="kitrow">${kitSvg(k, colour)}<b>${fmt(n)}</b><span>${word}${types.length ? `<i>${types.join(', ')}</i>` : ''}</span></div>`;
     }
   }
   let parts = '';
+  if (u.forms.length === 1) {
+    const i = u.forms[0], fought = battlesOf(s, i);
+    if (f.seasoned[i] >= 1) list.push(['days in battle', `${Math.round(f.seasoned[i])}`]);
+    if (fought.length) parts = `<div class="section">Battles</div>${fought.slice(-LISTED).reverse().map((b) => `<div class="row"><span>${battleLine(sim, b, f.owner[i])}</span><span class="faint">${dateOf(b.ended >= 0 ? b.ended : b.started)}</span></div>`).join('')}`;
+  }
   if (u.forms.length > 1) {
     const rows = [...u.forms].sort((a, b) => f.people[b] - f.people[a]);
     parts = `<div class="section">Made up of</div>${rows.slice(0, LISTED).map((i) => `<div class="row" tabindex="0" data-form="${i}"><span>${formationName(g, f, i)}</span><span>${fmt(f.people[i])}</span></div>`).join('')}`
@@ -625,7 +660,88 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
     : u.arm === 'army' ? 'The outlined districts are a day\'s march. Drag the token onto any of them, or onto enemy ground to take it.'
       : u.arm === 'fleet' ? 'Drag the token onto a sea zone to sail, or onto an enemy coast to blockade it.'
         : 'The ring is its reach. Drag the token onto a target inside it to strike every day.';
-  return card + facts(list) + kit + parts + hint(u.command ? `${text} Zoom in to see its formations.` : text);
+  return card + facts(list) + stores + kit + parts + hint(u.command ? `${text} Zoom in to see its formations.` : text);
+}
+
+/**
+ * Where a force draws its food and fuel, and how many days of each that place holds at today's use:
+ * its own district, or on enemy ground the friendly one behind it.
+ */
+function suppliesHtml(sim: Sim, r: number, o: number): string {
+  const w = sim.world, g = w.geo, src = sourceOf(g, w.state, r, o);
+  if (src < 0) return `<div class="supplies bad">Cut off: no friendly ground behind it to draw food and fuel from.</div>`;
+  const left = (k: number) => {
+    const { days, normal } = goodDays(w, sim.report(), src, k);
+    const cls = days < 3 || days < 0.25 * normal ? 'bad' : days < 0.6 * normal ? 'warn' : '';
+    return `<span class="${cls}">${!Number.isFinite(days) ? 'plenty of' : days < 1 ? 'under a day of' : `${Math.round(days)} days of`} ${GOOD_DEFS[k].name.toLowerCase()}</span>`;
+  };
+  return `<div class="supplies">Draws on ${src === r ? 'the stores' : `${g.regions[src].name}`} ${src === r ? 'here' : 'behind it'}: ${left(GOOD.fuel)}, ${left(GOOD.food)}.</div>`;
+}
+
+/** One battle as a formation's history reads it, from its own side. */
+function battleLine(sim: Sim, b: Battle, owner: number): string {
+  const s = sim.world.state, place = sim.world.geo.regions[b.region].name, side = sideOf(s, sim.world.geo.owners.length, b, owner);
+  if (b.outcome === 'fighting') return `Fighting at ${place}`;
+  return side === 0 ? (b.outcome === 'taken' ? `Took ${place}` : `Beaten off at ${place}`) : b.outcome === 'taken' ? `Lost ${place}` : `Held ${place}`;
+}
+
+/** A formation named by slot and generation, with its nation unless it is the player's, if it still lives; else the side's nation. */
+function beatWho(sim: Sim, b: Battle, beat: Beat): string {
+  const g = sim.world.geo, f = sim.world.state.forms, [i, gen] = beat.form;
+  const nation = g.owners[b.sides[beat.side]].name;
+  if (i < 0 || !f.alive[i] || f.gen[i] !== gen) return nation;
+  return f.owner[i] === sim.player ? formationName(g, f, i) : `${g.owners[f.owner[i]].name}'s ${formationName(g, f, i)}`;
+}
+
+/** A moment of a battle in one plain line. */
+export function beatText(sim: Sim, b: Battle, beat: Beat): string {
+  const place = sim.world.geo.regions[b.region].name, who = beatWho(sim, b, beat);
+  switch (beat.kind) {
+    case 'breakthrough': return `${who} broke through at ${place}.`;
+    case 'rout': return `${who} fell back from ${place}.`;
+    case 'last stand': return `${who} holds on at ${place}, outnumbered three to one for a week.`;
+    case 'out of supply': return `${who} at ${place} is out of supply.`;
+  }
+}
+
+/** Odds as a person says them: "3 to 2 in your favour", whole numbers to one from two to one up. */
+export function oddsText(mine: number, theirs: number): string {
+  if (theirs <= 0) return 'nothing left against you';
+  if (mine <= 0) return 'nothing left on your side';
+  const r = mine / theirs, hi = Math.max(r, 1 / r);
+  if (hi < 1.12) return 'even';
+  const near = ODDS.reduce((a, b) => (Math.abs(b[0] / b[1] - hi) < Math.abs(a[0] / a[1] - hi) ? b : a));
+  const words = hi > 5.5 ? 'more than 5 to 1' : hi >= 1.85 ? `${Math.round(hi)} to 1` : `${near[0]} to ${near[1]}`;
+  return `${words} ${r > 1 ? 'in your favour' : 'against you'}`;
+}
+const ODDS: readonly [number, number][] = [[5, 4], [4, 3], [3, 2], [5, 3]];
+
+/** The player's battles, the largest first: where, how long, each side's troops and strength, the odds, the last moment and the two calls. */
+export function battlesHtml(sim: Sim, shown = 3): string {
+  const g = sim.world.geo, s = sim.world.state, p = sim.player, O = g.owners.length;
+  const live = liveBattles(s, O, p).map((b) => ({ b, st: strengths(b) })).sort((x, y) => y.st[0] + y.st[1] - (x.st[0] + x.st[1]));
+  if (!live.length) return '';
+  // Troops on land, sailors at sea.
+  const troops = (b: Battle, side: 0 | 1) => {
+    const kind = g.regions[b.region].kind === 'sea' ? FORCE.ships : FORCE.troops;
+    let n = 0;
+    for (let o = 0; o < O; o++) if (friendly(s, O, o, b.sides[side])) n += s.amount[forceCell(g, b.region, o, kind)];
+    return n;
+  };
+  const cards = live.slice(0, shown).map(({ b, st }) => {
+    const me = sideOf(s, O, b, p), them = (1 - me) as 0 | 1, share = st[0] + st[1] > 0 ? st[me] / (st[0] + st[1]) : 0.5;
+    const inkOf = (side: 0 | 1) => OWNER_INK[g.owners[b.sides[side]].iso] ?? '#485866';
+    const last = b.beats[b.beats.length - 1];
+    const reserves = reservesFor(g, s, p, b.region).reduce((a, v) => a + s.amount[forceCell(g, v, p, FORCE.troops)], 0);
+    const back = fallBack(g, s, b.region, p);
+    return `<div class="battle" data-battle="${b.id}"><div class="head"><span class="k">Battle · day ${s.day - b.started + 1}</span><button class="v" data-zoom="${b.region}">${g.regions[b.region].name}</button></div>`
+      + `<div class="bar"><i style="width:${(share * 100).toFixed(1)}%;background:${inkOf(me)}"></i><i style="background:${inkOf(them)}"></i></div>`
+      + `<div class="sides"><span>${g.owners[b.sides[me]].name} ${fmt(troops(b, me))}</span><span>${fmt(troops(b, them))} ${g.owners[b.sides[them]].name}</span></div>`
+      + `<div class="odds">Odds ${oddsText(st[me], st[them])}</div>${last ? `<div class="beat">${beatText(sim, b, last)}</div>` : ''}`
+      + `<div class="calls"><button data-commit="${b.id}"${reserves >= 1 ? '' : ' disabled'} title="${reserves >= 1 ? 'Send your troops from the quiet districts next to it' : 'No quiet district of yours next to it has troops'}">Commit reserve${reserves >= 1 ? ` · ${fmt(reserves)}` : ''}</button>`
+      + `<button data-pullback="${b.id}"${back >= 0 ? '' : ' disabled'} title="${back >= 0 ? `Fall back to ${g.regions[back].name}` : 'Nowhere safe to fall back to'}">Pull back</button></div></div>`;
+  });
+  return cards.join('') + (live.length > shown ? `<div class="more">and ${live.length - shown} more battles</div>` : '');
 }
 
 /** A small pennant in a nation's ink: the player's will, dragged onto the map to set an aim. */

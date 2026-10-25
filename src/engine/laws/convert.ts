@@ -1,6 +1,6 @@
 import { type Params } from '../rules';
 import {
-  COMMIT, FORCE, FORCE_KINDS, GOOD, GOODS, KIND, SETTING, cell, commitment, debtYears, equipCell, forceCell, gdp0, goodKind, seatHolder,
+  COMMIT, EQUIP_KINDS, FORCE, FORCE_KINDS, GOOD, GOODS, KIND, SETTING, cell, commitment, debtYears, equipCell, forceCell, gdp0, goodKind, seatHolder,
   type EquipKind, type Geography, type State,
 } from '../world';
 import { EQUIP_LIST, KIT } from '../kit';
@@ -169,7 +169,7 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
     // snapshot's share. A nation whose works lie outside the map makes its share.
     const works = gd.arms0[o] > 0 ? armsLive[o] / gd.arms0[o] : 1;
     if (gd.armed[o]) makeMunitions(g, s, o, gd.munitionsMade[o] * works, 0, works < 0.999 ? packLimit(LIMIT.arms, o) : packLimit(LIMIT.trend, o), rx);
-    if (extra > 0) raiseForces(g, s, P, o, extra, willingToServe(P, war[o * 3 + 1]), works, armsLive[o], rx);
+    if (extra > 0) raiseForces(g, s, P, o, extra, willingToServe(P, war[o * 3 + 1]), works, armsLive[o], rx, report);
     lift(g, s, o, rx);
     const debt = debtYears(g, s, o);
     if (debt > 0) {
@@ -271,7 +271,7 @@ export function reservistsLeft(g: Geography, s: State, P: Params, o: number): nu
  * months to train and ships and aircraft years to build, whatever the budget. What is left buys
  * munitions beyond the peacetime pace, then heavy equipment.
  */
-function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number, willing: number, works: number, armsLive: number, rx: Reactions) {
+function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number, willing: number, works: number, armsLive: number, rx: Reactions, report: DayReport) {
   const cost = [P.troopCostUsd, P.shipCostUsd, P.planeCostUsd];
   const total = [0, 0, 0];
   for (let r = 0; r < g.regions.length; r++) {
@@ -303,7 +303,7 @@ function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number
   rx.term(cell(seatHolder(g, o), KIND.money), -1);
   join(g, s, o, total.map((x) => x / personnel / perPerson), total, rate, P.recruitReadiness, rx);
   const left = surgeMunitions(g, s, P, o, extra - rate, works, rx);
-  makeKit(g, s, o, left, armsLive, rx);
+  makeKit(g, s, o, left, armsLive, rx, report);
 }
 
 /** War money buys munitions beyond the peacetime pace, up to what the arms works can surge to. Returns the money left. */
@@ -316,11 +316,11 @@ function surgeMunitions(g: Geography, s: State, P: Params, o: number, money: num
 
 /**
  * War money left buys heavy equipment from the arms works in the nation's hands, up to what they can
- * make in a day with the power they have. The works make the kind the army is furthest short of
- * against its doctrine (KIT perThousand), and the new kit joins the forces at home where troops
- * stand. At the peacetime budget nothing is made: upkeep and replacement are already in that budget.
+ * make in a day with the power they have. The works make the kind the nation's will has set, else the
+ * kind the army is furthest short of against its doctrine (KIT perThousand), and the new kit joins the
+ * forces at home where troops stand. At the peacetime budget nothing is made: upkeep and replacement are already in that budget.
  */
-function makeKit(g: Geography, s: State, o: number, money: number, works: number, rx: Reactions) {
+function makeKit(g: Geography, s: State, o: number, money: number, works: number, rx: Reactions, report: DayReport) {
   if (money <= 0 || works <= 0) return;
   let troops = 0, homeTroops = 0;
   const kit = [0, 0, 0];
@@ -336,7 +336,10 @@ function makeKit(g: Geography, s: State, o: number, money: number, works: number
     const ratio = kit[e] / (troops * KIT[e].perThousand.value);
     if (ratio < least) { least = ratio; short = e; }
   }
+  // The nation's will may set what the works make instead.
+  if (s.makes[o] >= 0) short = s.makes[o] as EquipKind;
   const rate = Math.min(money, works);
+  report.made[o * EQUIP_KINDS + short] += rate / KIT[short].cost.value;
   rx.begin(LAW.equip, seatHolder(g, o), rate, rate < money ? packLimit(LIMIT.arms, o) : packLimit(LIMIT.budget, o));
   rx.term(cell(seatHolder(g, o), KIND.money), -1);
   for (let r = 0; r < g.regions.length; r++) {

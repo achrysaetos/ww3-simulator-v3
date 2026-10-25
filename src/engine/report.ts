@@ -1,4 +1,4 @@
-import { GOOD, GOODS, type BuildKind, type Geography } from './world';
+import { EQUIP_KINDS, GOOD, GOODS, type BuildKind, type Geography } from './world';
 import type { Intent, IntentStatus } from './orders';
 
 /** What the day produced, per region and per owner, for the map and the harness. */
@@ -29,9 +29,11 @@ export interface DayReport {
   readonly imports: Float64Array; // per owner x good, bought abroad today
   readonly exports: Float64Array; // per owner x good, sold abroad today
   readonly casualties: Float64Array; // per owner, its people and forces killed or wounded by the enemy today (battles and strikes)
+  readonly made: Float64Array; // per owner x EQUIP_KINDS, heavy equipment its arms works made today
   readonly shares: Float64Array; // per owner x 3 (backing, war, loyalty), the share of the people on the home land it holds as the day begins; -1 where it holds none
   readonly captures: { region: number; from: number; to: number; order: number }[];
-  readonly battles: { region: number; sides: number[]; losses: number }[];
+  /** Each region fought over today: the owners fighting, each one's strength as the day began, and those that fell back. */
+  readonly battles: { region: number; sides: number[]; str: number[]; fell: number[]; losses: number }[];
   /** Each strike today; `site` is the site aimed at or -1, and `hit` is false when nothing it could damage was left. */
   readonly strikes: { from: number; to: number; site: number; owner: number; damage: number; hit: boolean }[];
   /** Intents that stopped being live today: arrived, or ended with a reason. */
@@ -96,7 +98,7 @@ export function snapshotReport(g: Geography): DayReport {
 /** A fresh report. Its arrays share one buffer: a report is made every day, and one allocation costs far less than twenty. */
 export function emptyReport(g: Geography): DayReport {
   const R = g.regions.length, O = g.owners.length, L = g.lanes.length;
-  const f64 = R * 9 + GOODS + L + R * O + O * 6 + O * GOODS * 2, f32 = R * GOODS * 4;
+  const f64 = R * 9 + GOODS + L + R * O + O * (6 + EQUIP_KINDS) + O * GOODS * 2, f32 = R * GOODS * 4;
   const buf = new ArrayBuffer(f64 * 8 + f32 * 4 + R * 4);
   let at = 0;
   const d = (n: number, fill = 0) => { const a = new Float64Array(buf, at, n); at += n * 8; if (fill) a.fill(fill); return a; };
@@ -117,6 +119,7 @@ export function emptyReport(g: Geography): DayReport {
     imports: d(O * GOODS),
     exports: d(O * GOODS),
     casualties: d(O),
+    made: d(O * EQUIP_KINDS),
     shares: d(O * 3, -1),
     met: f(R * GOODS, 1),
     burnMet: f(R * GOODS, 1),

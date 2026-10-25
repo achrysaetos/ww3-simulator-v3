@@ -22,6 +22,7 @@
 
 import type { Picture } from './knowledge';
 import type { FormationDef, Formations } from './formations';
+import type { Battle } from './battles';
 
 export const KIND = {
   young: 0, working: 1, old: 2, backing: 3,
@@ -357,9 +358,13 @@ export interface State {
   readonly ledger: Float64Array;
   /** The formations every force belongs to (formations.ts). */
   readonly forms: Formations;
+  /** Every battle fought, oldest first (battles.ts). */
+  readonly battles: Battle[];
   /** Per owner: what its will aims at (aims.ts AIM, 0 for none), and the region it aims at, -1 for none. */
   readonly aim: Int8Array;
   readonly aimAt: Int32Array;
+  /** Per owner: the kind of heavy equipment its arms works make (EquipKind), or -1 for whichever its army is furthest short of. */
+  readonly makes: Int8Array;
 }
 
 export interface World {
@@ -437,6 +442,7 @@ export function cloneState(s: State): State {
     embargo: s.embargo.slice(),
     aim: s.aim.slice(),
     aimAt: s.aimAt.slice(),
+    makes: s.makes.slice(),
     commit: s.commit.slice(),
     front: s.front.slice(),
     setting: s.setting.slice(),
@@ -456,6 +462,7 @@ export function cloneState(s: State): State {
     works: s.works.slice(),
     ledger: s.ledger.slice(),
     forms: Object.fromEntries(Object.entries(s.forms).map(([k, v]) => [k, v.slice()])) as unknown as Formations,
+    battles: s.battles.map((b) => ({ ...b, forms: b.forms.slice(), log: b.log.slice(), beats: b.beats.slice(), outnumbered: [...b.outnumbered] as [number, number] })),
   };
 }
 
@@ -477,6 +484,7 @@ export function fingerprint(s: State): string {
   mix(s.embargo);
   mix(s.aim);
   mix(s.aimAt);
+  mix(s.makes);
   mix(s.commit);
   mix(s.front);
   mix(s.readiness);

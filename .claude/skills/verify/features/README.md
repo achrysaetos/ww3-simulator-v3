@@ -27,6 +27,9 @@ This directory is the maintained source for verifying what a player can do on th
 - [Region panel and why-chains](./region-panel.md) covers clicking a region, the details shown under fog, following a row's why-chain, and the tax and budget sliders.
 - [Places, rail and shipping](./places.md) covers the real sites drawn by zoom, their panels, rail, and merchant ships on the engine's lanes.
 - [The aim](./aim.md) covers dragging the flag to set an aim to take or protect a district, the obstacle strip, the target's mark and dropping the aim.
+- [The arsenal](./arsenal.md) covers kit named by type on an army's card, the arms works line that sets what war money makes, and the monthly delivery toast.
+- [Battles](./battles.md) covers the battle card under the aim strip (place, day, troops, strength bar, odds, last moment), Commit reserve and Pull back, the slowed clock, moment toasts, and a formation's days in battle and history lines.
+- [Supply](./supply.md) covers the card line saying where a force draws food and fuel and how many days that place holds, the cut-off card, red supply lines to a starved front, and the out-of-supply toast.
 - [Formations](./formations.md) covers named formations drawn as framed kit tokens with their names, the formation card, and dragging one formation.
 - [Commands and zoom](./commands.md) covers forces drawn one mark per real command zoomed out, garrisons behind the lines in between, and every formation at the strait view.
 - [Motion](./motion.md) covers formations moving along their paths, landings as boats, sorties, strike flashes, fronts, contested ground and captures, and what pausing stops.

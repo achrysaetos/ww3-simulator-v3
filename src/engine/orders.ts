@@ -6,8 +6,8 @@
 
 import { AIM, aimRefusal, type AimVerb } from './aims';
 import {
-  BUILD, BUILDS, COMMIT, EQUIP_KINDS, FORCE, GOOD, GOODS, SITE_BUILDS, STANCE, SETTINGS, forceCell,
-  type BuildKind, type Commit, type Geography, type SiteBuildKind, type State, type World,
+  BUILD, BUILDS, COMMIT, EQUIP_KINDS, EQUIP_NAMES, FORCE, GOOD, GOODS, SITE_BUILDS, STANCE, SETTINGS, forceCell,
+  type BuildKind, type Commit, type EquipKind, type Geography, type SiteBuildKind, type State, type World,
 } from './world';
 import { buildTerms } from './build';
 import { isBuilt, progress, siteWord, slotOf } from './sites';
@@ -38,6 +38,8 @@ export type Act =
   /** A strike on a place, or with `site` on one site in it (`to` is then the site's region), by `share` of the planes (all when left out). */
   | { readonly verb: 'strike'; readonly from: number; readonly to: number; readonly site?: number; readonly share?: number }
   | { readonly verb: 'hold'; readonly at: number }
+  /** Set the kind of heavy equipment the nation's arms works make, or -1 for whatever its army is furthest short of. */
+  | { readonly verb: 'produce'; readonly kind: EquipKind | -1 }
   /** Set what the nation's will aims at, or with no aim drop it. */
   | { readonly verb: 'aim'; readonly aim: AimVerb | null; readonly at: number }
   | { readonly verb: 'change'; readonly setting: number; readonly value: number }
@@ -418,6 +420,11 @@ export function issue(w: World, P: Params, intents: Intent[], order: Order, next
       if (!(act.usd > 0)) return { ok: false, reason: 'nothing to give' };
       const warmer = giveMoney(g, s, a, b, act.usd);
       return { ok: true, note: `${Math.round(s.favour[b * O + a] * 100)}% of its people now view you favourably, ${(warmer * 100).toFixed(1)} points more` };
+    }
+    case 'produce': {
+      const kind = act.kind;
+      s.makes[order.owner] = kind;
+      return { ok: true, note: kind === -1 ? 'the arms works make what the army is furthest short of' : `the arms works make ${EQUIP_NAMES[kind]}` };
     }
     case 'aim': {
       if (!act.aim) {

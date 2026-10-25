@@ -13,7 +13,7 @@ import { watch } from './knowledge';
 import { distanceKm } from './laws/shared';
 import { kmToPoint } from './sites';
 import { openSave, writeSave, type SaveFile, type SimParts } from './save';
-import { BUILD_KINDS, COMMIT, SETTINGS, cellCount, cloneState, fingerprint, type World } from './world';
+import { BUILD_KINDS, COMMIT, EQUIP_KINDS, SETTINGS, cellCount, cloneState, fingerprint, type World } from './world';
 
 export interface Sim {
   readonly world: World;
@@ -125,6 +125,7 @@ function malformed(w: World, order: Order): string | null {
       return Number.isInteger(act.site) && act.site >= 0 && act.site < w.geo.sites.length ? (w.geo.sites[act.site].region === act.to ? null : 'that site is not in that place') : 'no such site';
     case 'blockade': return place(act.from) && place(act.coast) ? (act.share === undefined || Number.isFinite(act.share) ? null : 'no share given') : 'no such place';
     case 'hold': return place(act.at) ? null : 'no such place';
+    case 'produce': return act.kind === -1 || (Number.isInteger(act.kind) && act.kind >= 0 && act.kind < EQUIP_KINDS) ? null : 'no such equipment';
     case 'aim': return act.aim === null || AIM_VERBS.includes(act.aim) ? (act.aim === null || place(act.at) ? null : 'no such place') : 'no such aim';
     case 'peace': case 'trade': return nation(act.with) ? null : 'no such nation';
     case 'ban': return nation(act.with) ? (Number.isInteger(act.good) && act.good >= 0 && act.good < BANS ? null : 'no such good') : 'no such nation';

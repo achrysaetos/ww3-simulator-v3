@@ -34,8 +34,8 @@ export function createArmySupply(g: Geography): ArmySupply {
   };
 }
 
-/** The friendly region a force at `r` draws on: `r` itself, or the neighbour with the most fuel. */
-function sourceOf(g: Geography, s: State, r: number, o: number): number {
+/** The friendly region a force at `r` draws on: `r` itself, or the neighbour with the most fuel; -1 if none. */
+export function sourceOf(g: Geography, s: State, r: number, o: number): number {
   const O = g.owners.length;
   const ours = (x: number) => g.regions[x].kind === 'land' && s.holder[x] >= 0 && friendly(s, O, o, s.holder[x]);
   if (ours(r)) return r;

@@ -1,0 +1,31 @@
+# Battles
+
+Battles are recorded from the engine's battle report each day (`src/engine/battles.ts` `trackBattles`, run after captures and reconcile in `step.ts`). The maths stay in `battleLaws` (`laws/contest.ts`). A battle has a region, attacker and defender (the defender holds the ground), a day-by-day strength log, beats, the formations that fought (slot and generation pairs) and an outcome: `taken` or `held` for the attackers. Each day a formation fights it gains a day in `forms.seasoned`; up to 30 days it adds up to 25% strength (`veteranBonus`, `veteranDays`, guesses). New recruits dilute it. A beaten side's formations fall back whole, under their names.
+
+- **Card.** For each live battle the player fights on either side, a card under the aim strip (`#battles .battle`): `Battle · day N`, the place (a button that centres the map on it), a bar of the two sides' strength in their inks, each side's troops there (sailors at sea), `Odds 3 to 2 in your favour` (or `even`, `more than 5 to 1 ...`), the last beat in italics. Up to three, largest first, then `and N more battles`.
+- **Beats.** Breakthrough (a side's strength halves in a day while outmatched), rout (a side falls back), last stand (a week at three to one against), out of supply (lead owner meets under half its needs). Each names the largest living formation of that side, with its nation unless it is the player's. Each is toasted once.
+- **Clock.** A new battle of the player's drops the clock to a day a second.
+- **Calls.** `Commit reserve · 50k` sends the player's troops from every quiet district next to it (own ground, troops there, bordering no enemy ground or forces but this battle), as move or take orders. `Pull back` moves everything there to the place a beaten side would fall back to. Each is disabled, with a title saying why, when it cannot be done.
+- **History.** A single formation's card shows `days in battle` and a `Battles` list: `Took`, `Beaten off at`, `Lost`, `Held` or `Fighting at` the place, with the date.
+
+## Sub-features
+
+- `battle-card`: a battle of the player's shows its card with place, day, troops and odds in words; the clock is at a day a second.
+- `battle-zoom`: the place name centres the map on it.
+- `commit-reserve`: the button sends orders from the quiet districts next to it, and the troops there rise.
+- `battle-history`: when it ends, a formation that fought shows its days in battle and a history line.
+
+## How to get to it (user POV)
+
+Fight anywhere: drag troops onto enemy ground, or be attacked. The card appears at the top left while the battle lasts.
+
+## Driving it with drive.cjs
+
+Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/battles.cjs play=KOR`. It sets war between the Koreas, plants 250k North Korean troops in Suwon (`window.game.plant`, setup only), presses Week, advances a day, reads `#battles .battle`, presses `button.v` and checks Suwon is centred, presses `button[data-commit]` and checks the orders and Suwon's troops, runs to the end, then opens a South Korean formation that fought.
+
+On 2026-10-25 the North Korean attack was beaten off in 4 days; beats were out of supply, then rout.
+
+## Gotchas
+
+- Planting troops skips the war toasts' order; the card still opens because battles are read from the engine.
+- Sea battles show too; their sides count sailors.

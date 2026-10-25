@@ -46,6 +46,10 @@ export interface Formations {
   readonly naming: Uint8Array;
   /** For NAMING.def and detachment: the def index; for garrison: the region it was gathered in. */
   readonly nameOf: Int32Array;
+  /** Days of battle its people have lived through, on average: new people dilute it. */
+  readonly seasoned: Float32Array;
+  /** How many formations have held this slot: a record names a formation by slot and generation. */
+  readonly gen: Uint32Array;
 }
 
 export function createFormations(): Formations {
@@ -53,15 +57,15 @@ export function createFormations(): Formations {
   return {
     alive: new Uint8Array(M), owner: new Int16Array(M), region: new Int32Array(M), arm: new Uint8Array(M),
     people: new Float64Array(M), kit: new Float64Array(M * EQUIP_KINDS), full: new Float64Array(M),
-    naming: new Uint8Array(M), nameOf: new Int32Array(M),
+    naming: new Uint8Array(M), nameOf: new Int32Array(M), seasoned: new Float32Array(M), gen: new Uint32Array(M),
   };
 }
 
 const ARM_WORD = ['garrison', 'fleet', 'air wing'] as const;
 
-/** What the player reads: "179th Combined Arms Brigade", "Detachment of 179th Combined Arms Brigade", "Fuzhou garrison". */
+/** What the player reads: "179th Combined Arms Brigade", "Detachment of 179th Combined Arms Brigade", "Fuzhou garrison", or for troops gathered on foreign ground "Taichung task force". */
 export function formationName(g: Geography, f: Formations, i: number): string {
-  if (f.naming[i] === NAMING.garrison) return `${g.regions[f.nameOf[i]].name} ${ARM_WORD[f.arm[i]]}`;
+  if (f.naming[i] === NAMING.garrison) return `${g.regions[f.nameOf[i]].name} ${g.homeOwner[f.nameOf[i]] === f.owner[i] || f.arm[i] !== 0 ? ARM_WORD[f.arm[i]] : 'task force'}`;
   const name = g.formations[f.nameOf[i]].name;
   return f.naming[i] === NAMING.detachment ? `Detachment of ${name}` : name;
 }
@@ -73,7 +77,8 @@ function claim(f: Formations): number {
   const i = f.alive.indexOf(0);
   if (i < 0) throw new Error(`more than ${MAX_FORMATIONS} formations`);
   f.alive[i] = 1;
-  f.people[i] = f.full[i] = 0;
+  f.gen[i]++;
+  f.people[i] = f.full[i] = f.seasoned[i] = 0;
   f.kit.fill(0, i * EQUIP_KINDS, (i + 1) * EQUIP_KINDS);
   return i;
 }
@@ -95,6 +100,7 @@ export function split(f: Formations, i: number, people: number): number {
   const j = addFormation(f, f.owner[i], f.region[i], f.arm[i], f.people[i] * share, f.naming[i] === NAMING.garrison ? NAMING.garrison : NAMING.detachment, f.nameOf[i]);
   f.full[j] = f.full[i] * share;
   f.full[i] -= f.full[j];
+  f.seasoned[j] = f.seasoned[i];
   f.people[i] -= f.people[j];
   for (let e = 0; e < EQUIP_KINDS; e++) {
     const k = f.kit[i * EQUIP_KINDS + e] * share;
@@ -187,19 +193,19 @@ function fitPeople(f: Formations, list: number[], total: number, o: number, r: n
   for (const i of list) short += Math.max(0, f.full[i] - f.people[i]);
   if (short > 0) {
     const x = Math.min(1, gain / short);
-    for (const i of list) f.people[i] += Math.max(0, f.full[i] - f.people[i]) * x;
+    for (const i of list) grow(f, i, Math.max(0, f.full[i] - f.people[i]) * x);
     gain -= Math.min(gain, short);
   }
   if (gain <= 0) return;
   let home = -1;
   for (const i of list) if (f.naming[i] === NAMING.garrison) { home = i; break; }
   if (home < 0 && gain < NEW_GARRISON && sum > 0) {
-    const x = (sum + gain) / sum;
-    for (const i of list) f.people[i] *= x;
+    const x = gain / sum;
+    for (const i of list) grow(f, i, f.people[i] * x);
     return;
   }
   if (home < 0) list.push((home = addFormation(f, o, r, k, 0, NAMING.garrison, r)));
-  f.people[home] += gain;
+  grow(f, home, gain);
   f.full[home] = Math.max(f.full[home], f.people[home]);
 }
 
@@ -215,6 +221,13 @@ function fitKit(g: Geography, s: State, list: readonly number[], r: number, o: n
       f.kit[i * EQUIP_KINDS + e] = total * w;
     }
   }
+}
+
+/** New people join formation i, green: its experience is shared over more of them. */
+function grow(f: Formations, i: number, people: number) {
+  if (people <= 0) return;
+  f.seasoned[i] *= f.people[i] / (f.people[i] + people);
+  f.people[i] += people;
 }
 
 function rejoin(f: Formations, list: number[], busy: ReadonlySet<number>) {
@@ -233,6 +246,8 @@ function rejoin(f: Formations, list: number[], busy: ReadonlySet<number>) {
 
 /** Formation i joins formation j. */
 function merge(f: Formations, i: number, j: number) {
+  const all = f.people[i] + f.people[j];
+  if (all > 0) f.seasoned[j] = (f.seasoned[i] * f.people[i] + f.seasoned[j] * f.people[j]) / all;
   f.people[j] += f.people[i];
   f.full[j] += f.full[i];
   for (let e = 0; e < EQUIP_KINDS; e++) f.kit[j * EQUIP_KINDS + e] += f.kit[i * EQUIP_KINDS + e];

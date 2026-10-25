@@ -32,6 +32,7 @@ import { nationalShares } from './beliefs';
 import { createGoodsDay, resetGoodsDay, type GoodsDay } from './laws/shared';
 import { look } from './knowledge';
 import { reconcile } from './formations';
+import { trackBattles } from './battles';
 import { createArmySupply, planSupply, readSupply, supplyLaws, type ArmySupply } from './laws/supply';
 
 export interface StepScratch {
@@ -95,6 +96,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   sow(g, s, P, report);
   captures(g, s, P, intents, report);
   reconcile(g, s, carried(intents));
+  trackBattles(g, s, report);
   finishBuilds(s, report);
   readinessDrift(g, s, P, report.supplied);
   politics(g, s, P, report, intents);

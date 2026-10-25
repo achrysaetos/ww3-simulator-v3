@@ -5,7 +5,8 @@
 // The engine reports imports per nation and how open each lane is, not cargo per lane, so a lane's
 // flow is its nation's imports against their first day, times the share of the lane left open, close
 // to how the engine shares a nation's imports among its lanes. Supply on land is drawn from the forces' needs at the front
-// (troops there, times the share of their food and fuel they got) back along their own network.
+// (troops there, times the share of their food and fuel they got) back along their own network; a front
+// getting under half its needs draws a thin line in the colour of trouble.
 
 import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';
@@ -47,6 +48,11 @@ const FULL_ARMY = 30_000;
 /** How many legs back from the front a supply line is drawn, and how much it thins each leg. */
 const SUPPLY_DEPTH = 3;
 const SUPPLY_FALLOFF = 0.6;
+/** A front getting less than this share of its food and fuel draws its line in CUT_INK. */
+const CUT = 0.5;
+const CUT_INK = '#9c3a30';
+/** The share of a full line a cut one is drawn at: thin, but there. */
+const CUT_SHOWN = 0.25;
 
 export class Flows {
   /** Per lane: the share of its normal cargo it carries today, 0 to about 1. */
@@ -179,10 +185,10 @@ export class Flows {
  */
 function supplyLegs(sim: Sim, rep: DayReport, seen: Uint8Array, centre: readonly [number, number][]): Leg[] {
   const w = sim.world, g = w.geo, s = w.state, O = g.owners.length, p = sim.player;
-  const legs = new Map<string, { a: number; b: number; need: number; o: number }>();
-  const add = (a: number, b: number, need: number, o: number) => {
+  const legs = new Map<string, { a: number; b: number; need: number; o: number; cut: boolean }>();
+  const add = (a: number, b: number, need: number, o: number, cut: boolean) => {
     const key = `${a},${b}`, leg = legs.get(key);
-    if (leg) leg.need += need; else legs.set(key, { a, b, need, o });
+    if (leg) { leg.need += need; leg.cut ||= cut; } else legs.set(key, { a, b, need, o, cut });
   };
   const neighbours = (r: number) => {
     const out: number[] = [];
@@ -202,13 +208,15 @@ function supplyLegs(sim: Sim, rep: DayReport, seen: Uint8Array, centre: readonly
       const near = neighbours(r.id);
       const atFront = war(s.holder[r.id]) || near.some((x) => war(s.holder[x]));
       if (!atFront) continue;
-      let need = (troops * rep.supplied[r.id * O + o]) / FULL_ARMY;
+      const got = rep.supplied[r.id * O + o], cut = got < CUT;
+      // A starved front still draws a thin line, in the colour of trouble, so the cut shows.
+      let need = (troops * (cut ? CUT_SHOWN : got)) / FULL_ARMY;
       // A force on enemy ground is fed from the friendly district behind it.
       let head = r.id;
       if (s.holder[r.id] !== o) {
         const from = near.find((x) => s.holder[x] === o && rep.network[x] >= 0);
         if (from === undefined) continue;
-        add(from, r.id, need, o);
+        add(from, r.id, need, o, cut);
         head = from;
       }
       const net = rep.network[head];
@@ -222,7 +230,7 @@ function supplyLegs(sim: Sim, rep: DayReport, seen: Uint8Array, centre: readonly
           for (const a of neighbours(b)) {
             if (seenAt.has(a) || s.holder[a] !== o || rep.network[a] !== net) continue;
             seenAt.add(a);
-            add(a, b, need / ring.length, o);
+            add(a, b, need / ring.length, o, cut);
             next.push(a);
           }
         }
@@ -231,9 +239,9 @@ function supplyLegs(sim: Sim, rep: DayReport, seen: Uint8Array, centre: readonly
     }
   }
   const out: Leg[] = [];
-  for (const { a, b, need, o } of legs.values()) {
+  for (const { a, b, need, o, cut } of legs.values()) {
     const [ax, ay] = centre[a], [bx, by] = centre[b];
-    out.push({ ax, ay, bx, by, len: Math.hypot(bx - ax, by - ay), share: Math.min(1, need), ink: OWNER_INK[g.owners[o].iso] ?? '#555' });
+    out.push({ ax, ay, bx, by, len: Math.hypot(bx - ax, by - ay), share: Math.min(1, need), ink: cut ? CUT_INK : OWNER_INK[g.owners[o].iso] ?? '#555' });
   }
   return out.filter((l) => l.share > 0.02).sort((x, y) => (x.ink < y.ink ? -1 : 1));
 }

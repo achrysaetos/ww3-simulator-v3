@@ -2,7 +2,7 @@ import { type Params } from '../rules';
 import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, buildCell, cell, equipCell, forceCell, peopleIn, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
 import { EQUIP_LIST, KIT } from '../kit';
 import { loadOf, type Intent } from '../orders';
-import { split } from '../formations';
+import { MAX_FORMATIONS, formationsAt, split } from '../formations';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { condition, effectivePorts, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
@@ -191,6 +191,7 @@ function lostReason(g: Geography, it: Intent, supplied: number): string {
 export function battleLaws(g: Geography, s: State, P: Params, report: DayReport, rx: Reactions, day: GoodsDay) {
   const O = g.owners.length;
   const str = new Float64Array(O);
+  let seasoned: Float64Array | undefined;
   // A battle needs two owners at war standing in one region. Strength is never above zero without
   // forces, so regions where no warring pair stands are passed over before strengths are weighed.
   const warring: number[] = [];
@@ -218,7 +219,10 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
     // Defenders of their own ground fight at an advantage, more so in a dense city or in mountains.
     const holder = s.holder[r];
     if (holder >= 0) for (let o = 0; o < O; o++) if (str[o] > 0 && friendly(s, O, o, holder)) str[o] = strengthOf(g, s, P, r, o, true);
-    const sides: number[] = [];
+    // Formations that have fought before fight better.
+    seasoned ??= seasonedAt(g, s);
+    for (let o = 0; o < O; o++) if (str[o] > 0) str[o] *= 1 + P.veteranBonus * Math.min(1, seasoned[r * O + o] / P.veteranDays);
+    const sides: number[] = [], fell: number[] = [];
     let losses = 0;
     for (let o = 0; o < O; o++) {
       if (str[o] <= 0) continue;
@@ -243,6 +247,9 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
         for (let b = 0; b < O; b++) if (b !== o && str[b] > 0 && atWar(s, O, o, b)) fresh += depthOf(g, s, P, r, b);
         const c0 = forceCell(g, r, o, 0), beaten = fightingWeight(g, P, r, s.amount[c0], s.amount[c0 + 1], s.amount[c0 + 2]);
         const retreatLoss = P.retreatLoss * Math.min(P.pursuitMax, 1 + fresh / Math.max(beaten, 1));
+        fell.push(o);
+        // The formations fall back whole, under their own names.
+        if (to >= 0) for (const i of formationsAt(s.forms, r, o)) s.forms.region[i] = to;
         rx.begin(LAW.battle, r, 1, packLimit(LIMIT.enemy, worstEnemy));
         for (let f = 0; f < FORCE_KINDS; f++) {
           const c = forceCell(g, r, o, f as 0 | 1 | 2);
@@ -275,7 +282,7 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
         if (s.amount[c] > 0) rx.term(c, (-s.amount[c] * (loss >= total ? 1 : 1 - KIT[e].protection.value)) / total);
       }
     }
-    report.battles.push({ region: r, sides, losses });
+    report.battles.push({ region: r, sides, str: sides.map((o) => str[o]), fell, losses });
   }
 }
 
@@ -416,8 +423,21 @@ function siteStrike(g: Geography, s: State, P: Params, aim: number, damage: numb
   return true;
 }
 
-/** Where a beaten side retreats: the neighbouring region held by it or an ally with most of its own forces. */
-function fallBack(g: Geography, s: State, r: number, o: number): number {
+/** Per region and owner, the days of battle its formations have lived through, weighted by their people. */
+function seasonedAt(g: Geography, s: State): Float64Array {
+  const f = s.forms, O = g.owners.length, out = new Float64Array(g.regions.length * O), people = new Float64Array(out.length);
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    if (!f.alive[i]) continue;
+    const k = f.region[i] * O + f.owner[i];
+    out[k] += f.seasoned[i] * f.people[i];
+    people[k] += f.people[i];
+  }
+  for (let k = 0; k < out.length; k++) if (people[k] > 0) out[k] /= people[k];
+  return out;
+}
+
+/** Where a beaten side retreats: the neighbouring region held by it or an ally with most of its own forces, free of enemies; -1 if none. */
+export function fallBack(g: Geography, s: State, r: number, o: number): number {
   const O = g.owners.length;
   let best = -1, bestForces = -1;
   for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {

@@ -10,7 +10,7 @@ import goodsUrl from '../../data-build/out/goods.json?url';
 import { createSim, type Opened, type Sim } from '../engine/sim';
 import { allSites, type RawWorld } from '../engine/snapshot';
 import type { RawGoods } from '../engine/goods';
-import { BUILD, BUILDS, COMMIT, FORCE, KIND, SETTING, STANCE, forceCell, gdp0, type BuildKind, type SiteBuildKind, type World } from '../engine/world';
+import { BUILD, BUILDS, COMMIT, EQUIP_KINDS, FORCE, KIND, SETTING, SETTINGS, STANCE, forceCell, gdp0, type BuildKind, type EquipKind, type SiteBuildKind, type World } from '../engine/world';
 import { national } from '../engine/beliefs';
 import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, lastLook, sight, siteSeen, workSeen } from '../engine/knowledge';
 import { DONE, progress } from '../engine/sites';
@@ -21,10 +21,12 @@ import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { commandsFor, type Commands } from './commands';
 import { formationName, formationsAt } from '../engine/formations';
 import { aimOf, aimRefusal } from '../engine/aims';
+import { liveBattles, reservesFor } from '../engine/battles';
+import { fallBack } from '../engine/laws/contest';
 import { ARMS, ARM_FORCE, THEATRE_K, TOKEN_H, TOKEN_W, anchorsFor, drawBadges, echelonOf, groupForces, type Anchors, type BadgeArm, type Group } from './badges';
 import { buildDots, drawDots, type Dots } from './dots';
 import { COAST, INK, OWNER_INK, SEA, pointAt, buildRail, buildShipping, drawLabels, drawOrders, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
-import { ARM_WORD, aimHtml, baseMilitary, flagSvg, chip, dateOf, fmt, lanesAt, panelHtml, placeHtml, seasonOf, settingLabel, unitHtml, worksAdd, type UnitPick } from './panel';
+import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, beatText, deliveredText, flagSvg, chip, dateOf, fmt, lanesAt, panelHtml, placeHtml, seasonOf, settingLabel, unitHtml, worksAdd, type UnitPick } from './panel';
 import { BANS, BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
 import { GOOD_DEFS } from '../engine/goods';
 import { INFRA_R, buildPlaces, builtPlace, byShowing, placesShown, type Place } from './places';
@@ -116,6 +118,11 @@ class Game {
   private pickPlace: Place | null = null;
   private pickUnit: UnitPick | null = null;
   private aimShown = '';
+  private battlesShown = '';
+  /** Districts where the player's troops were short of supply yesterday, out of battle. */
+  private short = new Set<number>();
+  /** Beats already told, per battle id. */
+  private beatsTold = new Map<number, number>();
   /** Hill shading and sea depth from ETOPO1, multiplied over the map (data-build/scripts/relief.py). */
   private readonly relief = new Image();
   private readonly anchors: Anchors;
@@ -163,6 +170,8 @@ class Game {
   private bansSeen = new Uint8Array(0);
   /** The month of the last autosave check: a new month saves the game. */
   private month: number;
+  /** Heavy equipment the player's arms works made since the month began, by kind. */
+  private made = new Float64Array(EQUIP_KINDS);
 
   constructor(private readonly sim: Sim, geometry: Geometry, private readonly raw: RawWorld, private readonly sites: RawSites, pop: PopGrid, private readonly autosaved: Opened | null) {
     const g = sim.world.geo;
@@ -442,10 +451,16 @@ class Game {
     this.trips = new Trips(g, (r, arm) => this.anchors[arm]?.[r] ?? this.shapes.centre[r]);
   }
 
-  /** Days have passed: the first day of a new month saves the game. */
+  /** Days have passed: the first day of a new month saves the game and tells what the arms works delivered. */
   private advanced() {
     const m = monthOf(this.sim.world.state.day);
-    if (m !== this.month) writeAutosave(this.sim.save());
+    if (m !== this.month) {
+      writeAutosave(this.sim.save());
+      const p = this.sim.player, s = this.sim.world.state;
+      const text = p >= 0 ? deliveredText(this.sim.world.geo.owners[p].iso, this.made, s.setting[p * SETTINGS + SETTING.militaryBudget] > baseMilitary(this.sim, p) * 1.01) : '';
+      if (text) this.toast(text);
+      this.made.fill(0);
+    }
     this.month = m;
   }
 
@@ -768,6 +783,7 @@ class Game {
     this.fronts.record(this.sim, rep, this.seen);
     this.flashes.record(rep, this.seen, p, (to, site) => (site >= 0 ? project(g.sites[site].lon, g.sites[site].lat) : this.shapes.centre[to]), this.t);
     if (p >= 0) {
+      for (let e = 0; e < EQUIP_KINDS; e++) this.made[e] += rep.made[p * EQUIP_KINDS + e];
       for (let b = 0; b < O; b++) {
         const offer = s.offers[b * O + p] === 1;
         if (offer && !this.offersSeen[b]) {
@@ -801,6 +817,23 @@ class Game {
         }
       }
       this.syncRelations();
+    }
+    if (p >= 0) {
+      // Troops cut off out of battle are told once, when the food and fuel stop getting through; a battle's own beat tells it there.
+      const fighting = new Set(rep.battles.map((b) => b.region)), now = new Set<number>();
+      for (let r = 0; r < g.regions.length; r++) if (s.amount[forceCell(g, r, p, FORCE.troops)] >= 100 && rep.supplied[r * O + p] < 0.5 && !fighting.has(r)) now.add(r);
+      const fresh = [...now].filter((r) => !this.short.has(r));
+      if (fresh.length) {
+        this.toast(`Your troops at ${fresh.slice(0, 3).map((r) => g.regions[r].name).join(', ')}${fresh.length > 3 ? ` and ${fresh.length - 3} more` : ''} are out of supply: food and fuel are not getting through.`);
+        if (this.speed > 1) this.setSpeed(1);
+      }
+      this.short = now;
+    }
+    if (p >= 0) for (const b of liveBattles(s, O, p)) {
+      const told = this.beatsTold.get(b.id);
+      if (told === undefined && this.speed > 1) this.setSpeed(1);
+      for (const beat of b.beats.slice(told ?? 0)) this.toast(beatText(this.sim, b, beat));
+      this.beatsTold.set(b.id, b.beats.length);
     }
     for (const it of rep.ended) {
       if (it.owner !== p || it.origin !== 'will') continue;
@@ -860,6 +893,7 @@ class Game {
     seasonEl.textContent = season.text;
     seasonEl.title = season.title;
     this.renderAim();
+    this.renderBattles();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(this.coastLayer(), 0, 0);
     ctx.setTransform(this.k * dpr, 0, 0, this.k * dpr, this.tx * dpr, this.ty * dpr);
@@ -1194,6 +1228,41 @@ class Game {
   }
 
   /** The strip along the top: the player's aim and what stands in its way; and the flag in its nation's ink. */
+  /** The player's battles under the aim strip, with the two calls a commander makes during one. */
+  private renderBattles() {
+    const el = document.getElementById('battles')!;
+    const html = this.sim.player >= 0 ? battlesHtml(this.sim) : '';
+    if (html === this.battlesShown) return;
+    this.battlesShown = html;
+    el.hidden = !html;
+    el.innerHTML = html;
+    const g = this.sim.world.geo, s = this.sim.world.state, p = this.sim.player;
+    const battle = (id: string | undefined) => s.battles.find((b) => b.id === Number(id))!;
+    for (const b of el.querySelectorAll<HTMLButtonElement>('button[data-zoom]')) b.addEventListener('click', () => this.centreOn(Number(b.dataset.zoom)));
+    for (const b of el.querySelectorAll<HTMLButtonElement>('button[data-commit]')) b.addEventListener('click', () => {
+      const r = battle(b.dataset.commit).region, from = reservesFor(g, s, p, r);
+      const verb = s.holder[r] === p ? 'move' : 'take';
+      const sent = from.filter((v) => this.will({ verb, from: v, to: r, share: 1, arm: 'army' }).ok);
+      this.toast(sent.length ? `Reserves from ${sent.map((v) => g.regions[v].name).join(', ')} march on ${g.regions[r].name}.` : `No reserves could set off for ${g.regions[r].name}.`, 'order');
+      this.dirty = true;
+    });
+    for (const b of el.querySelectorAll<HTMLButtonElement>('button[data-pullback]')) b.addEventListener('click', () => {
+      const r = battle(b.dataset.pullback).region, to = fallBack(g, s, r, p);
+      const res = to >= 0 ? this.will({ verb: 'move', from: r, to, share: 1, arm: 'all' }) : null;
+      this.toast(res?.ok ? `Falling back from ${g.regions[r].name} to ${g.regions[to].name}.` : `Cannot pull back from ${g.regions[r].name}${res && !res.ok ? `: ${res.reason}` : ''}.`, 'order');
+      this.dirty = true;
+    });
+  }
+
+  /** Brings a region to the middle of the open map, closing in if far out. */
+  private centreOn(r: number) {
+    const [x, y] = this.shapes.centre[r];
+    this.k = Math.max(this.k, 60);
+    this.tx = (innerWidth > 640 ? innerWidth - 360 : innerWidth) / 2 - x * this.k;
+    this.ty = innerHeight / 2 - y * this.k;
+    this.dirty = true;
+  }
+
   private renderAim() {
     const el = document.getElementById('aim')!, p = this.sim.player, g = this.sim.world.geo;
     document.getElementById('flag')!.innerHTML = p < 0 ? '' : flagSvg(OWNER_INK[g.owners[p].iso] ?? '#485866');
@@ -1260,6 +1329,13 @@ class Game {
         document.body.classList.add('ordering');
       });
     }
+    for (const el of panel.querySelectorAll<HTMLButtonElement>('button[data-make]')) {
+      el.addEventListener('click', () => {
+        const res = this.will({ verb: 'produce', kind: Number(el.dataset.make) as EquipKind | -1 });
+        this.toast(res.ok ? `${capitalise(res.note)}.` : `Cannot change what the arms works make: ${res.reason}.`, 'order');
+        this.renderPanel();
+      });
+    }
     for (const el of panel.querySelectorAll<HTMLInputElement>('input[data-setting]')) {
       const k = Number(el.dataset.setting);
       el.addEventListener('input', () => { el.previousElementSibling!.textContent = settingLabel(k, Number(el.value)); });
@@ -1322,6 +1398,12 @@ class Game {
       badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, age: gr.age, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1, command: gr.command >= 0 ? this.commands.name[gr.command] : '', name: gr.name, forms: gr.forms.length })),
       /** The real number of a nation's forces of one kind in a region (0 troops, 1 ships, 2 planes), to check what the player is shown against. */
       truth: (name: string, iso: string, kind = 0) => this.sim.world.state.amount[forceCell(g, byName(name), g.owners.findIndex((o) => o.iso === iso), kind as 0 | 1 | 2)],
+      /** Setup for a recipe, never a player's path: puts a nation's forces of one kind in a region, as if they had marched there unseen. */
+      plant: (name: string, iso: string, kind: number, amount: number) => {
+        const o = g.owners.findIndex((x) => x.iso === iso);
+        this.sim.world.state.amount[forceCell(g, byName(name), o, kind as 0 | 1 | 2)] += amount;
+        this.dirty = true;
+      },
       /** The player's nation's latest look at a region: days ago, and how (LOOK: 1 open sources, 2 strike, 3 patrols and radar, 4 own ground). */
       look: (name: string) => { const l = lastLook(this.sim.world, this.sim.player, byName(name)); return { age: this.sim.world.state.day - l.day, how: l.how }; },
       /**
