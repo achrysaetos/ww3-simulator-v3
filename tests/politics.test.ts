@@ -117,6 +117,8 @@ describe('a war its people no longer back', () => {
     const run = () => {
       const w = world({ collapseDays: 10 });
       declareWar(w.s, w.O, w.o('PRK'), w.o('KOR'));
+      // Two publics against the war would make peace in a week; as the player, Korea accepts no offer.
+      w.sim.player = w.o('KOR');
       w.set('PRK', KIND.war, 0.1);
       w.set('KOR', KIND.war, 0.1);
       const events: string[] = [];

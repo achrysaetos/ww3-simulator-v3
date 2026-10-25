@@ -28,7 +28,7 @@ import { flowLaws } from './laws/flow';
 import { battleLaws, captures, moveLaws, readinessDrift, strikeLaws } from './laws/contest';
 import { politics } from './laws/politics';
 import { nationalShares } from './beliefs';
-import { createGoodsDay, resetGoodsDay, type GoodsDay } from './laws/shared';
+import { createGoodsDay, holdReserve, resetGoodsDay, type GoodsDay } from './laws/shared';
 import { look } from './knowledge';
 import { createArmySupply, planSupply, readSupply, supplyLaws, type ArmySupply } from './laws/supply';
 
@@ -83,6 +83,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   moveLaws(g, s, P, intents, rx, prev.supplied);
   battleLaws(g, s, P, report, rx, sc.goods);
   strikeLaws(g, s, P, intents, report, rx, sc.goods);
+  holdReserve(g, s, sc.goods, rx);
 
   ration(g, s, sc);
   readSupply(g, P, sc.supply, rx, report.supplied);

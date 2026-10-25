@@ -1,4 +1,4 @@
-// play=CHN. Drag the tax slider in Beijing's panel to 23% and the military budget slider up: each
+// play=CHN. Drag the tax slider in Beijing's panel to 23%, the military budget slider up and the reserve to half: each
 // label follows the thumb while it moves and after it is let go. A month later the government's
 // backing in Beijing has fallen, and its why-chain names the tax.
 const assert = require('assert');
@@ -29,9 +29,14 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('budget label while dragging:', milDuring, 'after:', await label(1));
   assert.strictEqual(milDuring, 'Military budget ×2.0', 'the budget label follows the thumb');
   assert.strictEqual(await label(1), 'Military budget ×2.0', 'the budget label stays');
-  const rate = await game(() => window.game.sim.world.state.setting[window.game.sim.player * 2]);
+  const rate = await game(() => window.game.sim.world.state.setting[window.game.sim.player * 3]);
   log('tax setting', rate, 'toasts:', (await page.locator('#toasts').innerText()).replace(/\n/g, ' | '));
   assert(Math.abs(rate - 0.23) < 0.005, 'the world taxes at the new rate');
+  const keepDuring = await slide(2, 0.5);
+  log('reserve label while dragging:', keepDuring, 'after:', await label(2));
+  assert.strictEqual(keepDuring, 'Keep in reserve 50%', 'the reserve label follows the thumb');
+  const keep = await game(() => window.game.sim.world.state.setting[window.game.sim.player * 3 + 2]);
+  assert(Math.abs(keep - 0.5) < 0.03, 'the world keeps the new share of missiles in reserve');
   await shot('sliders');
 
   const backing = () => game(() => window.game.panelText()).then((t) => Number((/(\d+)% back the government/.exec(t) ?? [])[1]));
