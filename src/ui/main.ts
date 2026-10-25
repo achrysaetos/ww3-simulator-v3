@@ -61,7 +61,7 @@ class Game {
   private flashesDrawn = 0;
   /** Lines the war layer drew in the last frame: raid arcs, denied-lane segments, order segments. */
   private linesDrawn = { raids: 0, lanes: 0, orders: 0 };
-  /** Raid rings as last drawn. */
+  /** Raid marks as last drawn. */
   private raidMarks: RaidMark[] = [];
   /** Every real place, in the order they show as you zoom in. */
   private readonly places: Place[];
@@ -884,7 +884,7 @@ class Game {
       flashes: () => this.flashesDrawn,
       /** Lines the war layer drew in the last frame: raid arcs, denied-lane segments and order segments. */
       lines: () => ({ ...this.linesDrawn }),
-      /** Raid rings as last drawn: each ring's screen point, the strike orders and planes it bundles, and its targets. */
+      /** Raid marks as last drawn: each target's screen point, the strike orders and planes it bundles, and its targets. */
       raids: () => this.raidMarks.map((m) => ({ x: m.x * this.k + this.tx, y: m.y * this.k + this.ty, wings: m.wings, planes: Math.round(m.planes), targets: m.targets.map((r) => g.regions[r].name) })),
       /** Groups on the move as last drawn, at their screen points along their paths. */
       convoys: () => this.convoys.map((c) => ({

@@ -1,4 +1,4 @@
-// Air raids on the map. A live strike reads as a quiet ring on its target, shared by every raid on
+// Air raids on the map. A live strike reads as a quiet mark on its target, shared by every raid on
 // that spot and, at wide views, by raids close by, with jets flying out and back. The arcs from the
 // bases show only for what the player has selected: the target, or a wing flying at it.
 
@@ -24,7 +24,7 @@ export interface Raid {
   readonly from: Map<number, number>;
 }
 
-/** Raids on screen together: one ring, counting every strike order in it. */
+/** Raids on screen together: one mark, counting every strike order in it. */
 export interface RaidMark {
   readonly x: number;
   readonly y: number;
@@ -54,12 +54,12 @@ export function gatherRaids(sim: Sim, seen: Uint8Array, centre: readonly Pt[]): 
   return [...raids.values()];
 }
 
-/** Screen pixels within which raids share one ring: wide at the East Asia view, tight closer in. */
+/** Screen pixels within which raids share one mark: wide at the East Asia view, tight closer in. */
 const BUNDLE_PX = (k: number) => (k < 60 ? 48 : 14);
 /** Degrees of bearing from the target within which a selected raid's bases share one arc. */
 const BASES_DEG = 15;
-/** Screen radius of a raid's ring: just outside a formation's badge or a place's mark, so what is struck reads as ringed. */
-const RING_PX = 15;
+/** Screen pixels a raid's mark sits up and right of its target, clear of a formation's badge or a place's mark. */
+const MARK_PX = 12;
 const RED = 'rgba(196,82,59,0.85)';
 
 /** The bend of a raid's arc: a fifth of its length to one side, so arcs into one target fan out. */
@@ -102,23 +102,16 @@ export function drawRaids(ctx: CanvasRenderingContext2D, sim: Sim, raids: readon
 }
 
 /**
- * Raids as thin red rings round what they strike, raids close together on screen sharing a ring
- * with the count of strike orders beside it. Drawn over the formations; a selected raid's ring is
- * bolder. Returns the rings, in world coordinates.
+ * Raids as a small red jet diving at what they strike, set off to its upper right so it clears the
+ * formation or place under it, with the count of strike orders beside it when there are several.
+ * Raids close together on screen share one mark. Drawn over the formations, in screen pixels; a
+ * selected raid's mark is larger. Returns the marks, in world coordinates.
  */
 export function drawRaidMarks(ctx: CanvasRenderingContext2D, raids: readonly Raid[], k: number, picked: (r: Raid) => boolean): RaidMark[] {
-  const px = 1 / k;
   const marks = cluster(raids, (r) => r.at, (r) => r.planes, BUNDLE_PX(k) / k).map((c) => ({
     x: c.x, y: c.y, planes: c.weight, wings: c.members.reduce((n, r) => n + r.wings, 0), targets: c.members.map((r) => r.target), lit: c.members.some(picked),
   }));
-  ctx.strokeStyle = RED;
-  for (const m of marks) {
-    ctx.lineWidth = (m.lit ? 2.4 : 1.5) * px;
-    ctx.beginPath();
-    ctx.arc(m.x, m.y, RING_PX * px, 0, Math.PI * 2);
-    ctx.stroke();
-  }
-  // Counts are set in screen pixels: fonts a fraction of a world unit tall render with broken metrics.
+  // Text a fraction of a world unit tall renders with broken metrics, so the marks are set in screen pixels.
   const tr = ctx.getTransform(), dpr = devicePixelRatio;
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -126,14 +119,23 @@ export function drawRaidMarks(ctx: CanvasRenderingContext2D, raids: readonly Rai
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
-  ctx.lineWidth = 3;
-  ctx.strokeStyle = 'rgba(255,255,255,0.9)';
-  ctx.fillStyle = '#b23a26';
   for (const m of marks) {
+    const x = (tr.a * m.x + tr.e) / dpr + MARK_PX, y = (tr.d * m.y + tr.f) / dpr - MARK_PX, size = m.lit ? 7.5 : 5.5;
+    ctx.save();
+    ctx.translate(x, y);
+    // Nose toward the target, down and to the left.
+    ctx.rotate((5 * Math.PI) / 4);
+    ctx.fillStyle = 'rgba(255,255,255,0.95)';
+    drawGlyph(ctx, 'jet', 0, 0, size * 1.45);
+    ctx.fillStyle = '#b23a26';
+    drawGlyph(ctx, 'jet', 0, 0, size);
+    ctx.restore();
     if (m.wings < 2) continue;
-    const x = (tr.a * m.x + tr.e) / dpr + RING_PX * 0.7, y = (tr.d * m.y + tr.f) / dpr - RING_PX * 0.8;
-    ctx.strokeText(String(m.wings), x, y);
-    ctx.fillText(String(m.wings), x, y);
+    ctx.lineWidth = 3;
+    ctx.strokeStyle = 'rgba(255,255,255,0.9)';
+    ctx.fillStyle = '#b23a26';
+    ctx.strokeText(String(m.wings), x + size + 2, y);
+    ctx.fillText(String(m.wings), x + size + 2, y);
   }
   ctx.restore();
   return marks;
