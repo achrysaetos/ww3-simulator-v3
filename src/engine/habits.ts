@@ -24,7 +24,7 @@ import type { Params } from './rules';
 import type { DayReport } from './report';
 import { findSafePath, type Intent, type Order } from './orders';
 import { plan } from './plans';
-import { COMMIT, FORCE, KIND, SETTING, SETTINGS, STANCE, cell, commitment, debtYears, forceCell, seatHolder, type Commit, type Geography, type State, type World, peopleIn } from './world';
+import { COMMIT, FORCE, KIND, SETTING, SETTINGS, STANCE, cell, commitment, debtYears, forceCell, seatHolder, seedOf, type Commit, type Geography, type State, type World, peopleIn } from './world';
 
 // Every constant below is a guess: judgement about how governments behave, not data.
 
@@ -75,6 +75,18 @@ const THREAT_KM = 500;
  * over a blockade line: China's opening strikes in published wargames come from dozens of bases. A guess.
  */
 const CAMPAIGN_WINGS = 5;
+/**
+ * Days without land changing hands after which a nation the war gains nothing offers or accepts peace
+ * on current lines. In Korea the sides opened talks in July 1951, weeks after the front settled; a
+ * season is a guess.
+ */
+const IDLE_PATIENCE = 120;
+/** The same for a nation holding enemy land, starving the enemy by blockade, or with land to win back: Korea's talks ran two more years. A guess. */
+const HOLD_PATIENCE = 360;
+/** Share of a nation's sea lanes an enemy fleet must close for its blockade to count. A guess. */
+const BLOCKADE_SHUT = 0.5;
+/** Share of food and energy (added) a blockaded people must go without for the blockade to bite. A guess. */
+const SIEGE_BITES = 0.1;
 
 export function decide(w: World, intents: readonly Intent[], report: DayReport, P: Params, player: number): Order[] {
   const g = w.geo, s = w.state, O = g.owners.length;
@@ -99,7 +111,7 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
       breakBlockade(view, report, mine);
     }
     airSupport(view, intents, mine, full);
-    if (o !== player) peace(w, o, intents, mine);
+    if (o !== player) peace(w, o, intents, report, mine);
     orders.push(...attacks, ...mine.slice(0, MAX_ORDERS));
   }
   return orders;
@@ -413,9 +425,10 @@ function newGovernment(w: World, o: number, player: number, out: Order[]) {
  * Peace on current lines, offered or accepted (the same act): when the nation holds none of the
  * enemy's land and has lost none of its own, and neither side is on the way to or striking the
  * other, the war can gain it nothing; when it has lost a quarter of its people to enemy rule or its
- * people have turned against the war, it sues.
+ * people have turned against the war, it sues; and when no land has changed hands between them for
+ * longer than its patience, the war is a stalemate and it talks.
  */
-function peace(w: World, o: number, intents: readonly Intent[], out: Order[]) {
+function peace(w: World, o: number, intents: readonly Intent[], report: DayReport, out: Order[]) {
   const g = w.geo, s = w.state, O = g.owners.length;
   let home = 0, lost = 0;
   for (let r = 0; r < g.regions.length; r++) {
@@ -439,8 +452,57 @@ function peace(w: World, o: number, intents: readonly Intent[], out: Order[]) {
       else if (beside(home) && (h !== home || believedForces(w, o, r, b) > 0)) quiet = false;
       else if (g.regions[r].kind === 'sea' && believedForces(w, o, r, b) > 0 && offCoast(g, s, r, beside)) quiet = false;
     }
-    if (suing || quiet) out.push({ owner: o, origin: 'habit', act: { verb: 'peace', with: b } });
+    const stalled = s.day - s.front[o * O + b] >= patience(w, o, b, report);
+    if (suing || quiet || stalled) out.push({ owner: o, origin: 'habit', act: { verb: 'peace', with: b } });
   }
+}
+
+/**
+ * How long a nation fights on while no land changes hands with an enemy. One the war gains nothing
+ * tires first; one holding the enemy's land, starving it by blockade, or with its own land still to
+ * win back holds out longer. Falling backing for the war at home, or for a distant power its losses,
+ * shortens either.
+ */
+function patience(w: World, o: number, b: number, report: DayReport): number {
+  const g = w.geo, s = w.state;
+  let stake = false;
+  for (let r = 0; r < g.regions.length && !stake; r++) {
+    if (g.regions[r].kind !== 'land') continue;
+    stake = (g.homeOwner[r] === b && s.holder[r] === o) || (g.homeOwner[r] === o && s.holder[r] === b);
+  }
+  const days = stake || starving(w, o, b, report) ? HOLD_PATIENCE : IDLE_PATIENCE;
+  const war = warSupport(w, o), seed = seedOf(g, o, KIND.war);
+  const will = war >= 0 ? (seed > 0 ? Math.min(1, war / seed) : 1) : Math.max(0, 1 - forcesLost(w, o) / SUE_FORCES);
+  return days * will;
+}
+
+/** Whether a's fleets close most of b's sea lanes and b's people go hungry or dark: a blockade that bites. */
+function starving(w: World, a: number, b: number, report: DayReport): boolean {
+  const { closed, hunger, dark } = siege(w, a, b, report);
+  return closed >= BLOCKADE_SHUT && hunger + dark > SIEGE_BITES;
+}
+
+/**
+ * What a's blockade does to b, as the world can see it: the share of b's sea lanes a's fleets close,
+ * and the share of b's food and energy its people go without. Famine and blackouts are not secrets.
+ */
+function siege(w: World, a: number, b: number, report: DayReport): { closed: number; hunger: number; dark: number } {
+  const g = w.geo, s = w.state;
+  let lanes = 0, closed = 0;
+  for (const lane of g.lanes) {
+    if (s.holder[lane.to] !== b) continue;
+    lanes++;
+    if (report.laneOpen[lane.id] < 0.5 && lane.via.some((z) => s.amount[forceCell(g, z, a, FORCE.ships)] > 0)) closed++;
+  }
+  let people = 0, fed = 0, lit = 0;
+  for (let r = 0; r < g.regions.length; r++) {
+    if (g.homeOwner[r] !== b || s.holder[r] !== b || g.regions[r].kind !== 'land') continue;
+    const p = peopleIn(s, r);
+    people += p;
+    fed += report.foodMet[r] * p;
+    lit += report.energyMet[r] * p;
+  }
+  return { closed: lanes ? closed / lanes : 0, hunger: people ? 1 - fed / people : 0, dark: people ? 1 - lit / people : 0 };
 }
 
 /**

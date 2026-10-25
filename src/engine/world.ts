@@ -321,6 +321,8 @@ export interface State {
   readonly embargo: Uint8Array;
   /** owners x owners: how far the row owner has committed to its war with the column owner (COMMIT); none at peace. */
   readonly commit: Int8Array;
+  /** owners x owners: the day the pair's war began or land last changed hands between them; how long a war has gone nowhere. */
+  readonly front: Int32Array;
   /** owners x SETTINGS. */
   readonly setting: Float64Array;
   /** Per owner: the day of its next election, or -1 where none are held. */
@@ -417,6 +419,7 @@ export function cloneState(s: State): State {
     started: s.started.slice(),
     embargo: s.embargo.slice(),
     commit: s.commit.slice(),
+    front: s.front.slice(),
     setting: s.setting.slice(),
     nextElection: s.nextElection.slice(),
     unrest: s.unrest.slice(),
@@ -447,6 +450,7 @@ export function fingerprint(s: State): string {
   mix(s.started);
   mix(s.embargo);
   mix(s.commit);
+  mix(s.front);
   mix(s.readiness);
   mix(s.holder);
   mix(s.setting);

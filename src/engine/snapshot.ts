@@ -281,6 +281,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     started: new Uint8Array(O * O),
     embargo: new Uint8Array(O * O),
     commit: new Int8Array(O * O),
+    front: new Int32Array(O * O),
     setting: new Float64Array(O * SETTINGS),
     nextElection: Int32Array.from(owners, (o) => (o.facts.nextElectionDay && electionTerm[o.id] > 0 ? Math.round(o.facts.nextElectionDay.value) : -1)),
     unrest: new Int32Array(O),

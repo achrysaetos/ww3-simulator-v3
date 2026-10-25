@@ -406,7 +406,7 @@ export function captures(g: Geography, s: State, P: Params, intents: Intent[], r
     // Only troops take ground; ships and planes can beat its defenders but not hold it.
     if (bestEnemy >= 0 && defend < P.captureRatio * bestStr && s.amount[forceCell(g, r, bestEnemy, FORCE.troops)] > 0) {
       const order = intents.find((it) => it.owner === bestEnemy && it.path.includes(r))?.id ?? -1;
-      s.holder[r] = bestEnemy;
+      changeHands(s, O, r, holder, bestEnemy);
       report.captures.push({ region: r, from: holder, to: bestEnemy, order });
     }
   }
@@ -425,9 +425,15 @@ export function captures(g: Geography, s: State, P: Params, intents: Intent[], r
     }
     if (taker < 0 || defenders > 0) continue;
     const order = intents.find((it) => it.owner === taker && it.path[it.at] === r)?.id ?? -1;
-    s.holder[r] = taker;
+    changeHands(s, O, r, holder, taker);
     report.captures.push({ region: r, from: holder, to: taker, order });
   }
+}
+
+/** A region passes to a new holder, and the front between the two has moved today. */
+function changeHands(s: State, O: number, r: number, from: number, to: number) {
+  s.holder[r] = to;
+  if (from >= 0) s.front[from * O + to] = s.front[to * O + from] = s.day;
 }
 
 /**
