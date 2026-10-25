@@ -43,7 +43,7 @@ const LABEL_PX = 6;
 const SPREAD_ROUNDS = 8;
 /** Below this scale a nation's forces at home are drawn one mark per command and arm, at its headquarters. */
 export const THEATRE_K = 45;
-/** Below this scale a nation at peace keeps its garrisons behind the lines in one mark per command and arm. */
+/** Below this scale a nation keeps its garrisons behind the lines in one mark per command and arm. */
 const RESERVE_K = 100;
 /** Where a command's fleet and air wing sit beside its army, in units of the army's radius. */
 const ARM_SLOT: Record<BadgeArm, readonly [number, number]> = { army: [0, 0], fleet: [1.25, 0.55], air: [-1.25, 0.55] };
@@ -78,7 +78,19 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
   const g = w.geo, s = w.state, O = g.owners.length, R = g.regions.length;
   const theatre = v.k < THEATRE_K;
   const reserve = v.k < RESERVE_K;
-  const fighting = g.owners.map((_, o) => s.stance.subarray(o * O, o * O + O).includes(STANCE.war));
+  // Behind the lines: inland ground whose neighbours all have the same holder, so no front touches it.
+  const rear = new Uint8Array(R);
+  if (reserve) {
+    for (let r = 0; r < R; r++) {
+      if (!cmds.inland[r]) continue;
+      let calm = 1;
+      for (let k = g.adjStart[r]; k < g.adjStart[r + 1] && calm; k++) {
+        const l = g.links[g.adjLink[k]];
+        if (s.holder[l.a === r ? l.b : l.a] !== s.holder[r]) calm = 0;
+      }
+      rear[r] = calm;
+    }
+  }
   const exact = (o: number) => player < 0 || o === player || s.stance[player * O + o] === STANCE.ally;
   // Forces on the move are drawn where they travel, so they leave the badge of the region they are counted in.
   const away = new Map<string, number>();
@@ -109,8 +121,8 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
         const gone = known || live ? (away.get(`${r.id},${o},${arm}`) ?? 0) : 0;
         const total = here - gone;
         if (total < 1) continue;
-        // Zoomed out, forces at home join their command; in between, so do a nation at peace's garrisons behind the lines.
-        const command = theatre || (reserve && !fighting[o] && cmds.inland[r.id]) ? cmds.of[o * R + r.id] : -1;
+        // Zoomed out, forces at home join their command; in between, so do garrisons behind the lines.
+        const command = theatre || (rear[r.id] && s.holder[r.id] === o) ? cmds.of[o * R + r.id] : -1;
         if (offscreen && command < 0) continue;
         const [ax, ay] = anchors[arm]?.[r.id] ?? [x, y];
         parts.push({ r: r.id, o, arm, total, sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, how: known ? LOOK.own : look.how, age: known ? 0 : s.day - look.day, command });
