@@ -393,19 +393,23 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
     }
   }
   const taken: Box[] = badges.map((b) => ({ x0: b.sx - (b.radius + 2), y0: b.sy - (b.radius + 2), x1: b.sx + (b.radius + 2), y1: b.sy + (b.radius + 2) }));
+  // Infrastructure icons block other infrastructure names, but a city's name may run over them:
+  // a reader looks for Xiamen before the power plant beside it.
+  const icons: Box[] = [];
   for (const p of shown) {
     const [x, y] = toScreen(p.x, p.y), r = p.radius;
-    taken.push({ x0: x - r, y0: y - r, x1: x + r, y1: y + r });
+    (p.kind === 'city' ? taken : icons).push({ x0: x - r, y0: y - r, x1: x + r, y1: y + r });
   }
-  const hits = (a: Box) => taken.some((b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1);
-  // A name tries above its mark, then below, right and left, and is dropped if all four are taken.
-  const label = (text: string, x: number, y: number, dy: number, font: string, colour: string) => {
+  const overlaps = (a: Box, list: Box[]) => list.some((b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1);
+  // A name tries above its mark, then below, right, left and the four corners, and is dropped if all are taken.
+  const label = (text: string, x: number, y: number, dy: number, font: string, colour: string, overIcons = false) => {
     ctx.font = font;
-    const w = ctx.measureText(text).width, gap = Math.abs(dy);
-    const spots: [number, number][] = [[x, y + dy], [x, y + gap + 9], [x + gap + w / 2 + 2, y + 4], [x - gap - w / 2 - 2, y + 4]];
+    const w = ctx.measureText(text).width, gap = Math.abs(dy), side = gap + w / 2 + 2;
+    const spots: [number, number][] = [[x, y + dy], [x, y + gap + 9], [x + side, y + 4], [x - side, y + 4],
+      [x + side, y + dy], [x - side, y + dy], [x + side, y + gap + 9], [x - side, y + gap + 9]];
     for (const [cx, base] of spots) {
       const box = { x0: cx - w / 2, y0: base - 10, x1: cx + w / 2, y1: base + 3 };
-      if (hits(box)) continue;
+      if (overlaps(box, taken) || (!overIcons && overlaps(box, icons))) continue;
       taken.push(box);
       ctx.fillStyle = colour;
       halo(ctx, text, cx, base, 1);
@@ -416,7 +420,7 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
   for (const { p, pop } of cities) {
     const [x, y] = toScreen(p.x, p.y);
     const big = pop >= 3e6;
-    label(p.site.name, x, y, -(p.radius + 4), `${big ? 600 : 500} ${big ? 12.5 : 11}px ${SANS}`, big ? '#1f242c' : '#39404b');
+    label(p.site.name, x, y, -(p.radius + 4), `${big ? 600 : 500} ${big ? 12.5 : 11}px ${SANS}`, big ? '#1f242c' : '#39404b', pop >= 1e6);
   }
   if (k >= 220) {
     for (const p of shown) {
