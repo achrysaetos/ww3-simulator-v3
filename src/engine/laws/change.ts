@@ -53,6 +53,8 @@ interface NationTerms {
   readonly prices: Float64Array;
   /** Per owner: share of hardship at home its people lay at their government's door (1 unless it is defending against a war it did not start). */
   readonly blame: Float64Array;
+  /** Per owner: share of dear living and lost work its relief covers, 0 to 1. */
+  readonly relief: Float64Array;
 }
 
 function nationTerms(g: Geography, s: State, P: Params): NationTerms {
@@ -70,11 +72,12 @@ function nationTerms(g: Geography, s: State, P: Params): NationTerms {
   }
   const t: NationTerms = {
     rally: new Float64Array(O), casualties: new Float64Array(O), lost, won, capitalLost: new Uint8Array(O),
-    tax: new Float64Array(O), prices: new Float64Array(O), blame: new Float64Array(O).fill(1),
+    tax: new Float64Array(O), prices: new Float64Array(O), blame: new Float64Array(O).fill(1), relief: new Float64Array(O),
   };
   for (let o = 0; o < O; o++) {
     t.tax[o] = g.revenueShare[o] > 0 ? P.costTax * Math.max(0, setting(s, o, SETTING.taxRate) / g.revenueShare[o] - 1) : 0;
     t.prices[o] = P.costDebt * Math.max(0, debtYears(g, s, o) - P.debtTolerance);
+    t.relief[o] = Math.min(1, setting(s, o, SETTING.relief) / P.reliefFull);
     const cap = g.capital[o];
     t.capitalLost[o] = cap >= 0 && s.holder[cap] !== o && s.holder[cap] >= 0 && s.stance[o * O + s.holder[cap]] === STANCE.war ? 1 : 0;
     lost[o] = home[o] > 0 ? lost[o] / home[o] : 0;
@@ -149,15 +152,20 @@ function beliefLaws(g: Geography, s: State, P: Params, prev: DayReport, lived: N
       const energyWhy = prev.met[r * GOODS + GOOD.fuel] <= prev.energyMet[r] ? packLimit(LIMIT.input, cell(r, KIND.fuel)) : prev.gridWhy[r];
       // Hunger, cold and dark homes, dear living and lost work are one hardship felt four ways: each
       // turns its share of those still backing the government, so no one is counted twice.
-      const hungry = P.costHunger * (1 - prev.foodMet[r]), dark = P.costEnergy * (1 - prev.energyMet[r]), idle = P.costWork * (1 - util);
-      const felt = 1 - (1 - hungry) * (1 - dark) * (1 - living) * (1 - idle);
-      const sum = hungry + dark + living + idle, k = sum > 0 ? (lived.blame[h] * felt) / sum : 0;
+      // Relief pays households for dear living and lost work; it cannot put food on shelves or power in the grid.
+      const covered = lived.relief[h];
+      const hungry = P.costHunger * (1 - prev.foodMet[r]), dark = P.costEnergy * (1 - prev.energyMet[r]), idle = P.costWork * (1 - util) * (1 - covered);
+      const dear = living * (1 - covered);
+      const felt = 1 - (1 - hungry) * (1 - dark) * (1 - dear) * (1 - idle);
+      const sum = hungry + dark + dear + idle, k = sum > 0 ? (lived.blame[h] * felt) / sum : 0;
       target += pick.pull(-k * hungry, packLimit(LIMIT.hunger, r))
         + pick.pull(-k * dark, energyWhy)
-        + pick.pull(-k * living, packLimit(LIMIT.price, r * GOODS + dearest))
+        + pick.pull(-k * dear, packLimit(LIMIT.price, r * GOODS + dearest))
         + pick.pull(-k * idle, packLimit(LIMIT.idle, r))
         + pick.pull(-lived.tax[h], packLimit(LIMIT.tax, h))
-        + pick.pull(-lived.prices[h], packLimit(LIMIT.debt, h));
+        + pick.pull(-lived.prices[h], packLimit(LIMIT.debt, h))
+        + pick.pull(P.reliefGain * covered, packLimit(LIMIT.relief, h))
+        + pick.pull(-P.crackdownCost * setting(s, h, SETTING.crackdown), packLimit(LIMIT.crackdown, h));
     }
   }
   relax(s, r, pp, KIND.backing, target, tau, rx);

@@ -239,8 +239,12 @@ export const COMMIT = { none: 0, limited: 1, full: 2 } as const;
 export type Commit = (typeof COMMIT)[keyof typeof COMMIT];
 
 /** Owner-level settings: laws and policies. Changed with the `change` verb. */
-export const SETTING = { taxRate: 0, militaryBudget: 1 } as const;
-export const SETTINGS = 2;
+/**
+ * A nation's standing policies. Relief is the share of output a year paid to households to cover dear
+ * living and lost work; crackdown is 1 while police and troops break up protests and strikes.
+ */
+export const SETTING = { taxRate: 0, militaryBudget: 1, relief: 2, crackdown: 3 } as const;
+export const SETTINGS = 4;
 
 /** Things that never change after load. */
 export interface Geography {

@@ -892,6 +892,10 @@ class Game {
     const season = seasonOf(this.sim.world.state.day, g.owners[this.sim.player]?.iso ?? ''), seasonEl = document.getElementById('season')!;
     seasonEl.textContent = season.text;
     seasonEl.title = season.title;
+    const backs = document.getElementById('backs')!, p = this.sim.player;
+    const share = p >= 0 ? national(g, s, p, KIND.backing) : 0;
+    backs.textContent = p >= 0 ? `${Math.round(share * 100)}% back you` : '';
+    backs.className = p >= 0 && share < this.sim.params.protestLine ? 'bad' : '';
     this.renderAim();
     this.renderBattles();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1327,6 +1331,14 @@ class Game {
         e.preventDefault();
         this.buildDrag = { what: el.dataset.craft as Craft, from: this.selected, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, moved: false };
         document.body.classList.add('ordering');
+      });
+    }
+    for (const el of panel.querySelectorAll<HTMLButtonElement>('button[data-crackdown]')) {
+      el.addEventListener('click', () => {
+        const on = Number(el.dataset.crackdown);
+        this.will({ verb: 'change', setting: SETTING.crackdown, value: on });
+        this.toast(on ? 'Police and troops break up protests and strikes from now on.' : 'Protesters may march again.', 'order');
+        this.renderPanel();
       });
     }
     for (const el of panel.querySelectorAll<HTMLButtonElement>('button[data-make]')) {

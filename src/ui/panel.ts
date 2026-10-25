@@ -18,6 +18,7 @@ import { typesOf } from '../engine/arsenal';
 import { battlesOf, liveBattles, reservesFor, sideOf, strengths, type Battle, type Beat } from '../engine/battles';
 import { fallBack } from '../engine/laws/contest';
 import { sourceOf } from '../engine/laws/supply';
+import { voicesHtml } from './voices';
 import { friendly } from '../engine/laws/shared';
 import { obstacles, type Aim, type AimVerb } from '../engine/aims';
 import { formationName, formationParent } from '../engine/formations';
@@ -110,6 +111,7 @@ export function panelHtml(sim: Sim, r: number, whyFor: number, header?: string):
     if (row.cell !== undefined && row.cell === whyFor) html += whyHtml(row.why ? row.why() : why(w, sim.params, sim.causes, rep, sim.intents, row.cell));
   }
   if (!rows.length) html += `<div class="sub">${look.how === LOOK.none ? 'Your nation has no picture of here.' : 'Nothing here.'}</div>`;
+  if (own || look.how !== LOOK.none) html += voicesHtml(sim, r);
   if (sim.player >= 0 && holder === sim.player) html += buildLine(sim, r) + nationControls(sim);
   else if (sim.player >= 0 && holder >= 0) html += diplomacy(sim, holder);
   return html;
@@ -301,9 +303,12 @@ function nationControls(sim: Sim): string {
   const s = sim.world.state, p = sim.player;
   const tax = s.setting[p * SETTINGS + SETTING.taxRate];
   const mil = s.setting[p * SETTINGS + SETTING.militaryBudget] / (baseMilitary(sim, p) || 1);
+  const relief = s.setting[p * SETTINGS + SETTING.relief], crack = s.setting[p * SETTINGS + SETTING.crackdown] > 0;
   return `<div class="sub" style="margin-top:10px">Your nation</div>${nationBeliefs(sim)}${nationEconomy(sim)}
     <label><span>${settingLabel(SETTING.taxRate, tax)}</span><input type="range" min="0.05" max="0.5" step="0.01" value="${tax}" data-setting="${SETTING.taxRate}"></label>
-    <label><span>${settingLabel(SETTING.militaryBudget, mil)}</span><input type="range" min="0.5" max="4" step="0.1" value="${mil}" data-setting="${SETTING.militaryBudget}"></label>${makesLine(sim)}${craftLine(sim)}`;
+    <label><span>${settingLabel(SETTING.militaryBudget, mil)}</span><input type="range" min="0.5" max="4" step="0.1" value="${mil}" data-setting="${SETTING.militaryBudget}"></label>${makesLine(sim)}
+    <label><span>${settingLabel(SETTING.relief, relief)}</span><input type="range" min="0" max="0.05" step="0.005" value="${relief}" data-setting="${SETTING.relief}"></label>
+    <div class="build"><span>Protests</span><button class="makechip${crack ? ' on' : ''}" data-crackdown="${crack ? 0 : 1}" aria-pressed="${crack}" title="${crack ? 'Stop breaking up protests by force' : 'Break up protests and strikes by force'}">${crack ? 'Crackdown on' : 'Let them march'}</button></div>${craftLine(sim)}`;
 }
 
 /** What the last month did to output and the treasury, and what has changed since the start, in plain words. */
@@ -363,7 +368,9 @@ function craftLine(sim: Sim): string {
 
 /** A national setting's label, at a slider's value: the tax rate, or the military budget against its peacetime size. */
 export function settingLabel(setting: number, value: number): string {
-  return setting === SETTING.taxRate ? `Tax rate ${(value * 100).toFixed(0)}%` : `Military budget ×${value.toFixed(1)}`;
+  if (setting === SETTING.taxRate) return `Tax rate ${(value * 100).toFixed(0)}%`;
+  if (setting === SETTING.relief) return value > 0 ? `Relief ${(value * 100).toFixed(1)}% of output` : 'No relief for households';
+  return `Military budget ×${value.toFixed(1)}`;
 }
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;

@@ -50,7 +50,9 @@ export function politics(g: Geography, s: State, P: Params, report: DayReport, i
     // A new government's grace shows as negative unrest: bad days count it up, good days leave it.
     const elections = g.electionTerm[o] > 0;
     const generals = !elections && war && warSupport < P.coupWar;
-    s.unrest[o] = (backing < P.collapseLine || generals) && s.fellDay[o] < 0 ? s.unrest[o] + 1 : Math.min(0, s.unrest[o]);
+    // Under a crackdown the street cannot bring the government down; only the generals or the ballot can.
+    const street = backing < P.collapseLine && s.setting[o * SETTINGS + SETTING.crackdown] <= 0;
+    s.unrest[o] = (street || generals) && s.fellDay[o] < 0 ? s.unrest[o] + 1 : Math.min(0, s.unrest[o]);
     const due = s.nextElection[o] >= 0 && s.day >= s.nextElection[o];
     let fell = s.unrest[o] >= P.collapseDays;
     if (fell) {
@@ -72,6 +74,7 @@ export function politics(g: Geography, s: State, P: Params, report: DayReport, i
     s.fellDay[o] = s.day;
     s.setting[o * SETTINGS + SETTING.taxRate] = g.revenueShare[o];
     s.setting[o * SETTINGS + SETTING.militaryBudget] = (g.owners[o].facts.militaryUsd?.value ?? 0) / 365;
+    s.setting[o * SETTINGS + SETTING.crackdown] = 0;
     for (const it of intents) {
       if (it.owner !== o || it.status !== 'striking') continue;
       it.status = 'cancelled';

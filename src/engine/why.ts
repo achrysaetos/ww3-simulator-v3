@@ -286,6 +286,14 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
       steps.push({ text: `${g.owners[o].name} taxes ${pct(rate)} of output, above the ${pct(g.revenueShare[o])} its people are used to; a doubling costs the government about ${pct(P.costTax)} of its backing (guess).` });
       break;
     }
+    case LIMIT.relief: {
+      const o = lim.index;
+      steps.push({ text: `${g.owners[o].name} pays households relief of ${pct(s.setting[o * SETTINGS + SETTING.relief])} of output a year, which covers ${pct(Math.min(1, s.setting[o * SETTINGS + SETTING.relief] / P.reliefFull))} of what dear living and lost work cost them (guess).` });
+      break;
+    }
+    case LIMIT.crackdown:
+      steps.push({ text: `${g.owners[lim.index].name} breaks up protests and strikes by force. People stay home, but while it lasts about ${pct(P.crackdownCost)} fewer of them back the government (guess).` });
+      break;
     case LIMIT.debt:
       steps.push({ text: `${g.owners[lim.index].name} is in debt and pays interest on it. Past what lenders will take, it prints money and prices rise.` });
       break;

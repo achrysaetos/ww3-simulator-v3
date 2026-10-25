@@ -43,6 +43,8 @@ export const LIMIT = {
   invest: 37, // index: owner whose savings build new capacity
   build: 38, // index: region * BUILDS + build kind under construction
   ban: 39, // index: owner * GOODS + good that bans by other nations keep it from buying
+  relief: 40, // index: owner paying households relief
+  crackdown: 41, // index: owner breaking up protests by force
 } as const;
 export type LimitKind = (typeof LIMIT)[keyof typeof LIMIT];
 export const packLimit = (kind: LimitKind, index: number) => {

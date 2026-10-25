@@ -1,5 +1,5 @@
 import { type Params } from '../rules';
-import { GOODS, KIND, SETTINGS, STANCE, cell, equipCell, forceCell, peopleIn, seatHolder, shareOf, type Geography, type State } from '../world';
+import { GOODS, KIND, SETTING, SETTINGS, STANCE, cell, equipCell, forceCell, peopleIn, seatHolder, shareOf, type Geography, type State } from '../world';
 import { LAW, type Reactions } from '../reactions';
 import { EQUIP_LIST, KIT } from '../kit';
 
@@ -7,10 +7,11 @@ export const people = peopleIn;
 /**
  * Share of its work a region still does while protests and strikes spread against its government:
  * all of it while at least protestLine back the government, down to 1 - protestWork when no one
- * does. People under a foreign holder do not strike against their own government.
+ * does. People under a foreign holder do not strike against their own government, and a crackdown
+ * breaks the strikes up.
  */
 export function workFactor(g: Geography, s: State, P: Params, r: number): number {
-  if (s.holder[r] !== g.homeOwner[r]) return 1;
+  if (s.holder[r] !== g.homeOwner[r] || setting(s, s.holder[r], SETTING.crackdown) > 0) return 1;
   return 1 - (P.protestWork * Math.max(0, P.protestLine - shareOf(s, r, KIND.backing))) / P.protestLine;
 }
 

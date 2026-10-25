@@ -164,6 +164,11 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
       rx.begin(LAW.spend, seatHolder(g, o), spend, packLimit(LIMIT.trend, o));
       rx.term(cell(seatHolder(g, o), KIND.money), -1);
     }
+    const relief = (setting(s, o, SETTING.relief) * gdp0(g, o) * day.trend[o]) / 365;
+    if (relief > 0) {
+      rx.begin(LAW.spend, seatHolder(g, o), relief, packLimit(LIMIT.relief, o));
+      rx.term(cell(seatHolder(g, o), KIND.money), -1);
+    }
     // Arms works make munitions at their peacetime pace for each of the snapshot's works standing with
     // power, so works lost make less and works built make more; the peacetime budget pays for the
     // snapshot's share. A nation whose works lie outside the map makes its share.
