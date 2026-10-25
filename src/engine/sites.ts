@@ -34,6 +34,9 @@ export const SITE_KINDS: Record<SiteKind, SiteKindDef> = {
   navalbase: { label: 'Naval base', size: 'role (fleet headquarters 3, main base 2, base 1)', repairUsd: fact(300e6, 'US$ per role weight', 'guess', 'dry docks, piers, fuel and munitions stores') },
 };
 
+/** A kind of site as a word inside a sentence: lower case, except an acronym such as LNG. */
+export const siteWord = (kind: SiteKind) => (/^[A-Z]{2}/.test(SITE_KINDS[kind].label) ? SITE_KINDS[kind].label : SITE_KINDS[kind].label.toLowerCase());
+
 /** guess: a refinery whose capacity no source records counts as this many barrels a day. */
 const UNKNOWN_BPD = 100_000;
 const CLASS_WEIGHT = { large: 3, medium: 2, base: 2, small: 1 } as const;

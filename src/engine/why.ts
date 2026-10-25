@@ -9,7 +9,7 @@ import {
   EQUIP_KINDS, EQUIP_NAMES, FORCE_KINDS, FORCE_NAMES, GOOD, GOODS, KIND, KINDS, KIND_NAMES, cell, equipBase, forceBase, goodKind, siteBase, siteCell, type World,
 } from './world';
 import { GOOD_DEFS } from './goods';
-import { SITE_KINDS, condition, gridShares, regionShare, worstIn } from './sites';
+import { condition, gridShares, regionShare, siteWord, worstIn } from './sites';
 import type { Intent } from './orders';
 
 export interface WhyStep {
@@ -147,7 +147,7 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
       const holder = s.holder[site.region], home = g.homeOwner[site.region];
       steps.push({ text: holder !== home && home >= 0
         ? `${site.name} is in ${g.owners[holder]?.name ?? 'enemy'} hands.`
-        : `${site.name} (${SITE_KINDS[site.kind].label.toLowerCase()}, ${g.regions[site.region].name}) is at ${Math.round(left * 100)}% after damage.`, region: site.region });
+        : `${site.name} (${siteWord(site.kind)}, ${g.regions[site.region].name}) is at ${Math.round(left * 100)}% after damage.`, region: site.region });
       if (holder === home) next = siteCell(g, site.id);
       break;
     }
@@ -200,7 +200,8 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
 function goodsCause(w: World, P: Params, report: DayReport, r: number, k: number, steps: WhyStep[]): number {
   const g = w.geo, s = w.state, gd = g.goods, o = s.holder[r], here = cell(r, goodKind(k));
   const normal = o >= 0 ? gd.net0[o * GOODS + k] : 0;
-  if (o >= 0 && normal > 0) {
+  // The snapshot's report has traded nothing yet; from the first day on, imports are real.
+  if (o >= 0 && normal > 0 && s.day > 0) {
     const landed = report.imports[o * GOODS + k] / normal;
     if (landed < 0.9) {
       steps.push({ text: `${g.owners[o].name} is landing ${Math.round(landed * 100)}% of the ${KIND_NAMES[goodKind(k)]} it normally imports.` });
@@ -237,7 +238,8 @@ export function goodDays(w: World, report: DayReport, r: number, k: number): { d
 export function whyGood(w: World, P: Params, causes: Causes, report: DayReport, intents: readonly Intent[], r: number, k: number): WhyStep[] {
   const g = w.geo, { days, normal } = goodDays(w, report, r, k), ratio = report.price[r * GOODS + k] / g.goods.price0[k];
   const price = Math.abs(ratio - 1) < 0.05 ? 'its price is near 2024\'s' : `it costs ${Math.round(Math.abs(ratio - 1) * 100)}% ${ratio > 1 ? 'more' : 'less'} than in 2024`;
-  const steps: WhyStep[] = [{ text: `${GOOD_DEFS[k].name} in ${g.regions[r].name} lasts ${Math.round(days)} days at today's use, against the ${Math.round(normal)} its nation normally keeps (sourced); ${price}.`, region: r }];
+  const lasts = days < 1 ? 'under a day' : `${Math.round(days)} days`;
+  const steps: WhyStep[] = [{ text: `${GOOD_DEFS[k].name} in ${g.regions[r].name} lasts ${lasts} at today's use, against the ${Math.round(normal)} its nation normally keeps (sourced); ${price}.`, region: r }];
   const next = goodsCause(w, P, report, r, k, steps);
   return next < 0 ? steps : follow(w, P, causes, report, intents, steps, next);
 }

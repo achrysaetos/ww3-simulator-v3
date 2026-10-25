@@ -13,7 +13,7 @@ import { ARM_FORCE, type BadgeArm } from './badges';
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
 import { goodDays, why, whyGood, whyOutput, type WhyStep } from '../engine/why';
-import { SITE_KINDS, condition, gridShares, nationShares, regionShare } from '../engine/sites';
+import { SITE_KINDS, condition, gridShares, nationShares, regionShare, siteWord } from '../engine/sites';
 import { reservistsLeft } from '../engine/laws/convert';
 
 /** A game day as a calendar date. */
@@ -117,7 +117,7 @@ function munitionRows(sim: Sim, o: number): Row[] {
   for (let m = 0; m < MUNITIONS; m++) {
     const c = cell(seatHolder(g, o), munitionKind(m)), got = s.ammo[o * MUNITIONS + m];
     const name = MUNITION_DEFS[m].name;
-    rows.push({ label: capital(name), value: `${fmt(s.amount[c])}${got < 0.95 ? `, ${Math.round(got * 100)}% of yesterday's firing` : ''}`, cell: c, cls: got < 0.5 ? 'bad' : got < 0.95 ? 'warn' : '' });
+    rows.push({ label: capital(name), value: `${fmt(s.amount[c])}${got < 0.95 ? ', ran short' : ''}`, cell: c, cls: got < 0.5 ? 'bad' : got < 0.95 ? 'warn' : '' });
   }
   return rows;
 }
@@ -362,7 +362,7 @@ function supplies(sim: Sim, id: number): string {
 /** What dragging onto a site does, from where the player stands with its holder. */
 function siteHint(sim: Sim, id: number): string {
   const s = sim.world.state, g = sim.world.geo, holder = s.holder[g.sites[id].region], p = sim.player, O = g.owners.length;
-  const label = SITE_KINDS[g.sites[id].kind].label.toLowerCase();
+  const label = siteWord(g.sites[id].kind);
   if (p < 0) return `Pick a nation to strike or defend its ${label}s.`;
   if (holder === p) return `Your ${label}. Enemy jets within reach can strike it; repairs take months and treasury money.`;
   if (holder >= 0 && s.stance[p * O + holder] === STANCE.ally) return `An ally's ${label}.`;
