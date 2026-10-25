@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 import { createSim, type Sim } from '../src/engine/sim';
 import type { RawWorld } from '../src/engine/snapshot';
 import type { Act, Order } from '../src/engine/orders';
+import { seedKit } from './kitseed';
 import { FORCE, KIND, SETTINGS, STANCE, cell, forceCell, seatHolder, peopleIn } from '../src/engine/world';
 
 const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
@@ -76,7 +77,7 @@ function broken(sim: Sim, prev: { stance: Int8Array }, ordered: boolean, capture
     if (g.regions[c.region].kind !== 'land') out.push(`${g.regions[c.region].name} (${g.regions[c.region].kind}) captured`);
     if (s.amount[forceCell(g, c.region, c.to, FORCE.troops)] <= 0) out.push(`${g.regions[c.region].name} taken by ${g.owners[c.to].iso} with no troops there`);
   }
-  for (const it of sim.intents) if (it.carry.some((x) => !Number.isFinite(x) || x < 0)) out.push(`intent ${it.id} carries ${it.carry}`);
+  for (const it of sim.intents) if ([...it.carry, ...it.kit].some((x) => !Number.isFinite(x) || x < 0)) out.push(`intent ${it.id} carries ${it.carry} and kit ${it.kit}`);
   return out;
 }
 
@@ -96,6 +97,8 @@ export function playGame(seed: number, days: number): GameResult {
   const r = rng(seed);
   const sim = createSim(raw);
   const g = sim.world.geo;
+  // Even seeds field equipment at each army's doctrine mix, so the kit laws play whole games too.
+  if (seed % 2 === 0) seedKit(sim);
   sim.player = r.int(g.owners.length);
   const log: string[] = [], failures: string[] = [], warnings: string[] = [];
   let monthAgo = peopleOf(sim);

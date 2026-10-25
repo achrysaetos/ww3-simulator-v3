@@ -1,0 +1,56 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+import { createSim, type Sim } from '../src/engine/sim';
+import type { RawWorld } from '../src/engine/snapshot';
+import { EQUIP, FORCE, STANCE, equipCell, forceCell, type EquipKind } from '../src/engine/world';
+
+const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
+
+function world() {
+  const sim = createSim(raw, { habits: false });
+  const g = sim.world.geo, s = sim.world.state;
+  const iso = (code: string) => g.owners.findIndex((o) => o.iso === code);
+  const id = (name: string) => g.regions.find((r) => r.name === name)!.id;
+  const kit = (r: number, o: number, e: EquipKind) => s.amount[equipCell(g, r, o, e)];
+  const setKit = (r: number, o: number, e: EquipKind, n: number) => { s.amount[equipCell(g, r, o, e)] = n; };
+  return { sim, g, s, iso, id, kit, setKit, chn: iso('CHN'), twn: iso('TWN') };
+}
+
+const war = (sim: Sim, a: number, b: number) => {
+  const O = sim.world.geo.owners.length;
+  sim.world.state.stance[a * O + b] = sim.world.state.stance[b * O + a] = STANCE.war;
+};
+
+describe('equipment', () => {
+  it('moves with its troops, in the same share', () => {
+    const { sim, g, id, kit, setKit, twn } = world();
+    const from = id('Taipei'), to = id('New Taipei');
+    expect(g.adjStart[from + 1] > g.adjStart[from]).toBe(true);
+    setKit(from, twn, EQUIP.armour, 200);
+    setKit(from, twn, EQUIP.artillery, 80);
+    const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'move', from, to, share: 0.5, arm: 'army' } });
+    expect(res.ok).toBe(true);
+    sim.advance(10);
+    expect(res.ok && res.intent?.status).toBe('arrived');
+    expect(kit(to, twn, EQUIP.armour)).toBeCloseTo(100, 6);
+    expect(kit(from, twn, EQUIP.armour)).toBeCloseTo(100, 6);
+    expect(kit(to, twn, EQUIP.artillery)).toBeCloseTo(40, 6);
+  }, 30_000);
+
+  it('travels with a take and fights where it arrives', () => {
+    const { sim, g, s, id, kit, setKit, chn, twn } = world();
+    const from = id('Changhua'), to = id('Taichung');
+    war(sim, chn, twn);
+    for (let o = 0; o < g.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(g, to, o, f)] = 0;
+    s.amount[forceCell(g, to, chn, FORCE.troops)] = 1_000;
+    s.holder[to] = chn;
+    setKit(from, twn, EQUIP.armour, 300);
+    const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'take', from, to, share: 1, arm: 'army' } });
+    expect(res.ok).toBe(true);
+    sim.advance(20);
+    expect(s.holder[to]).toBe(twn);
+    expect(kit(from, twn, EQUIP.armour)).toBe(0);
+    expect(kit(to, twn, EQUIP.armour)).toBeGreaterThan(200);
+    expect(kit(to, twn, EQUIP.armour)).toBeLessThanOrEqual(300);
+  }, 30_000);
+});

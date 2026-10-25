@@ -1,5 +1,6 @@
 import { type Params } from '../rules';
-import { COHORTS, FORCE, FORCE_KINDS, KIND, cell, forceCell, type Geography, type State} from '../world';
+import { COHORTS, FORCE, FORCE_KINDS, KIND, cell, equipCell, forceCell, type Geography, type State } from '../world';
+import { EQUIP_LIST } from '../kit';
 import type { Intent } from '../orders';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
@@ -102,6 +103,14 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
       moved += amount;
       rx.term(forceCell(g, here, it.owner, f as 0 | 1 | 2), -amount);
       rx.term(forceCell(g, next, taker, f as 0 | 1 | 2), amount);
+    }
+    // Kit rides with its troops, through the same roads and on the same ships, and lands with them.
+    for (const e of EQUIP_LIST) {
+      const amount = it.carry[FORCE.troops] > 0 ? Math.min(it.kit[e], s.amount[equipCell(g, here, it.owner, e)]) * liftShare : 0;
+      it.kit[e] = amount;
+      if (amount <= 0) continue;
+      rx.term(equipCell(g, here, it.owner, e), -amount);
+      rx.term(equipCell(g, next, taker, e), amount);
     }
     // Readiness travels with the force: merge by weight at arrival.
     const rFrom = here * O + it.owner, rTo = next * O + taker;

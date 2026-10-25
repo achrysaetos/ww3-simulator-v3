@@ -2,7 +2,9 @@
 // something unusual would, adapting to what happens, and the result is held against what real wars
 // allow. A band that fails is either a bug, an exploit, or a law that needs calibrating.
 //
-//   npx tsx tools/personas.ts [name]
+//   npx tsx tools/personas.ts [name] [--kit]
+//
+// --kit fields equipment at each army's doctrine mix wherever its troops stand (tools/kitseed.ts).
 //
 // Every band is a guess anchored on a named historical case; the anchors are in each band's text.
 
@@ -11,8 +13,10 @@ import { createSim, type Sim } from '../src/engine/sim';
 import type { RawWorld } from '../src/engine/snapshot';
 import type { DayReport } from '../src/engine/report';
 import type { Act } from '../src/engine/orders';
+import { seedKit } from './kitseed';
 import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, forceCell, moodOf, seatHolder, peopleIn } from '../src/engine/world';
 
+const withKit = process.argv.includes('--kit');
 const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 
 /** A game under way, with the helpers a persona plays through. */
@@ -24,6 +28,7 @@ export class Game {
   readonly taken = new Map<number, { day: number; to: number }>();
   constructor(player: string) {
     this.sim = createSim(raw);
+    if (withKit) seedKit(this.sim);
     this.sim.player = this.o(player);
   }
   get g() { return this.sim.world.geo; }
@@ -380,7 +385,7 @@ const PERSONAS: Record<string, Persona> = {
 };
 
 function main() {
-  const pick = process.argv[2];
+  const pick = process.argv.slice(2).find((a) => !a.startsWith('--'));
   let failed = 0, total = 0;
   for (const [name, p] of Object.entries(PERSONAS)) {
     if (pick && name !== pick) continue;

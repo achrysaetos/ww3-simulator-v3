@@ -3,7 +3,7 @@
 // as long as the world allows. Limits are consequences: an order the world cannot carry out stalls
 // and says why, it is not refused.
 
-import { FORCE, STANCE, SETTINGS, forceCell, type Geography, type State, type World } from './world';
+import { EQUIP_KINDS, FORCE, STANCE, SETTINGS, equipCell, forceCell, type EquipKind, type Geography, type State, type World } from './world';
 
 export type Verb = 'take' | 'hold' | 'strike' | 'give' | 'move' | 'change' | 'watch';
 
@@ -52,6 +52,8 @@ export interface Intent {
   readonly recipient: number;
   /** Troops, ships and planes this group carries; set from the order's share when it is issued. */
   readonly carry: number[];
+  /** Armour, artillery and air defence moving with the troops: the order's share of the kit where it starts. */
+  readonly kit: number[];
   status: IntentStatus;
   reason: string;
   readonly issuedDay: number;
@@ -180,6 +182,7 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
         if (it.origin === 'will') {
           if (share < 1 || !ARM_KINDS[arm].some((f) => it.carry[f] > 0)) continue;
           for (const f of ARM_KINDS[arm]) it.carry[f] = 0;
+          if (it.carry[FORCE.troops] <= 0) it.kit.fill(0);
           const stranded = it.carry[FORCE.troops] > 0 && it.carry[FORCE.ships] <= 0 && it.path.slice(it.at).some((r) => g.regions[r].kind === 'sea');
           if (it.carry.some((x) => x > 0) && !stranded) continue;
           redirected = it.path[it.path.length - 1];
@@ -200,9 +203,11 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       }
       const carry = [FORCE.troops, FORCE.ships, FORCE.planes].map((f) => (ARM_KINDS[arm].includes(f) ? share * s.amount[forceCell(g, act.from, order.owner, f)] : 0));
       if (carry.every((x) => x <= 0)) return { ok: false, reason: 'no forces there to send' };
+      // Kit goes where its troops go: the same share of the place's equipment as of its troops.
+      const kit = Array.from({ length: EQUIP_KINDS }, (_, e) => (carry[FORCE.troops] > 0 ? share * s.amount[equipCell(g, act.from, order.owner, e as EquipKind)] : 0));
       const intent: Intent = {
         id: nextId(), owner: order.owner, verb: act.verb, origin: order.origin, path, at: 0, progressKm: 0, queued: 0, recipient: act.verb === 'give' ? recipient : -1,
-        carry,
+        carry, kit,
         status: 'moving', reason: '', issuedDay: s.day,
       };
       intents.push(intent);
@@ -248,7 +253,7 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       }
       const intent: Intent = {
         id: nextId(), owner: order.owner, verb: 'strike', origin: order.origin, path: [act.from, act.to], at: 0, progressKm: 0, queued: 0, recipient: -1,
-        carry: [0, 0, planes], status: 'striking', reason: '', issuedDay: s.day,
+        carry: [0, 0, planes], kit: [0, 0, 0], status: 'striking', reason: '', issuedDay: s.day,
       };
       intents.push(intent);
       return { ok: true, intent, note };
