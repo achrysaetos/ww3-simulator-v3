@@ -20,12 +20,13 @@ import { LAW, LAW_NAMES, LIMIT, unpackLimit } from '../src/engine/reactions';
 import { why } from '../src/engine/why';
 import { distanceKm } from '../src/engine/laws/shared';
 import {
-  FORCE, FORCE_KINDS, KIND, KINDS, SETTING, SETTINGS, STANCE, cell, cellCount, cloneState, fingerprint, forceBase, forceCell, gdp0,
+  COHORTS, FORCE, FORCE_KINDS, KIND, KINDS, SETTING, SETTINGS, STANCE, cell, cellCount, cloneState, equipBase, fingerprint, forceBase, forceCell, gdp0, peopleIn,
   seatHolder, type Geography, type World,
 } from '../src/engine/world';
 
 const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 const LAWS = LAW_NAMES.length;
+const isCohort = (k: number) => (COHORTS as readonly number[]).includes(k);
 
 // ---------------------------------------------------------------------------------------------
 // Reading the world. Every check reads state through these, so when people get age groups, forces
@@ -35,7 +36,7 @@ const read = {
   /** People living in the nation's home land, wherever its borders now run. */
   civilians(w: World, o: number): number {
     let p = 0;
-    for (const r of w.geo.regions) if (r.kind === 'land' && w.geo.homeOwner[r.id] === o) p += w.state.amount[cell(r.id, KIND.people)];
+    for (const r of w.geo.regions) if (r.kind === 'land' && w.geo.homeOwner[r.id] === o) p += peopleIn(w.state, r.id);
     return p;
   },
   /** Everyone in the nation's uniform, all services, anywhere on the map. */
@@ -47,30 +48,30 @@ const read = {
   force(w: World, r: number, o: number, f: number): number {
     return w.state.amount[forceCell(w.geo, r, o, f as 0 | 1 | 2)];
   },
-  /**
-   * Workers the economy can use: the working share of civilians less those called up beyond
-   * peacetime strength. With age groups this becomes working-age civilians.
-   */
-  labour(w: World, workforceShare: number, o: number): number {
-    return read.civilians(w, o) * workforceShare - Math.max(0, read.forces(w, o) - w.geo.personnel0[o]);
+  /** Workers the economy can use: working-age civilians in the nation's home land. */
+  labour(w: World, o: number): number {
+    let p = 0;
+    for (const r of w.geo.regions) if (r.kind === 'land' && w.geo.homeOwner[r.id] === o) p += w.state.amount[cell(r.id, KIND.working)];
+    return p;
   },
   /**
    * The demographic account each cell belongs to: a nation's civilians (people in its home regions)
    * and its forces. Returns the owner, or -1 for cells outside every account.
    */
   personAccount(g: Geography): (c: number) => number {
-    const fb = forceBase(g), O = g.owners.length, R = g.regions.length;
+    const fb = forceBase(g), eb = equipBase(g), O = g.owners.length, R = g.regions.length;
     return (c) => {
+      if (c >= eb) return -1;
       if (c >= fb) return Math.floor((c - fb) / FORCE_KINDS) % O;
       const h = Math.floor(c / KINDS);
-      return h < R && c % KINDS === KIND.people && g.regions[h].kind === 'land' ? g.homeOwner[h] : -1;
+      return h < R && isCohort(c % KINDS) && g.regions[h].kind === 'land' ? g.homeOwner[h] : -1;
     };
   },
   /** An account over force cells: 0 for owner a's forces, 1 for owner b's, -1 otherwise; only in `region` when given. */
   sides(g: Geography, a: number, b: number, region = -1): (c: number) => number {
-    const fb = forceBase(g), O = g.owners.length;
+    const fb = forceBase(g), eb = equipBase(g), O = g.owners.length;
     return (c) => {
-      if (c < fb) return -1;
+      if (c < fb || c >= eb) return -1;
       const ro = Math.floor((c - fb) / FORCE_KINDS), o = ro % O;
       if (region >= 0 && Math.floor(ro / O) !== region) return -1;
       return o === a ? 0 : o === b ? 1 : -1;
@@ -86,14 +87,14 @@ const read = {
     let p = 0, m = 0;
     for (const r of w.geo.regions) {
       if (r.kind !== 'land' || w.geo.homeOwner[r.id] !== o || w.state.holder[r.id] !== o) continue;
-      p += w.state.amount[cell(r.id, KIND.people)];
+      p += peopleIn(w.state, r.id);
       m += w.state.amount[cell(r.id, KIND.mood)];
     }
     return p ? m / p : 0;
   },
   money(w: World, o: number): number { return w.state.amount[cell(seatHolder(w.geo, o), KIND.money)]; },
   capacity(w: World, r: number): number { return w.state.amount[cell(r, KIND.capacity)]; },
-  people(w: World, r: number): number { return w.state.amount[cell(r, KIND.people)]; },
+  people(w: World, r: number): number { return peopleIn(w.state, r); },
   /** Equipment of one kind in a formation. Null until forces carry equipment. */
   equipment(_w: World, _r: number, _o: number, _kind: 'armour' | 'artillery' | 'air defence'): number | null { return null; },
   /** How rugged a region's ground is. Null until terrain is modelled beyond population density. */
@@ -340,7 +341,7 @@ const callUpRun = once(() => {
       if (rx.law[i] === LAW.produce && run.s.holder[rx.site[i]] === me && unpackLimit(rx.limit[i]).kind === LIMIT.labour) labourLimited++;
     }
   });
-  const at180 = { forces: read.forces(run.w, me), civ: read.civilians(run.w, me), labour: read.labour(run.w, run.P.workforceShare, me), output: read.output(run.w, run.rep, me) };
+  const at180 = { forces: read.forces(run.w, me), civ: read.civilians(run.w, me), labour: read.labour(run.w, me), output: read.output(run.w, run.rep, me) };
   run.order({ verb: 'change', setting: SETTING.militaryBudget, value: 0 });
   run.step(180, () => ledger.watch());
   const at360 = { forces: read.forces(run.w, me), civ: read.civilians(run.w, me) };
@@ -357,7 +358,7 @@ const koreanWar = once(() => {
   const ledger = populationLedger(run, deep(run.g));
   const fb = forceBase(run.g);
   const prkForces = read.sides(run.g, prk, -1);
-  const korCivilians = (c: number) => (c < fb && c % KINDS === KIND.people && run.g.homeOwner[Math.floor(c / KINDS)] === kor ? 0 : -1);
+  const korCivilians = (c: number) => (c < fb && isCohort(c % KINDS) && run.g.homeOwner[Math.floor(c / KINDS)] === kor ? 0 : -1);
   const prkAfter = new Float64Array(LAWS);
   let fledFromSuwon = 0, korDeaths = 0, prkLost = 0;
   run.order({ verb: 'take', from: kaesong, to: suwon, share: 60_000 / read.force(run.w, kaesong, prk, FORCE.troops), arm: 'army' });
@@ -367,7 +368,7 @@ const koreanWar = once(() => {
     const civ = run.flows(korCivilians, 1), mil = run.flows(prkForces, 1);
     korDeaths -= civ[LAW.strike] + civ[LAW.battle];
     prkLost -= mil[LAW.strike] + mil[LAW.battle];
-    fledFromSuwon -= run.flows((c) => (c === cell(suwon, KIND.people) ? 0 : -1), 1)[LAW.flight];
+    fledFromSuwon -= run.flows((c) => (Math.floor(c / KINDS) === suwon && isCohort(c % KINDS) ? 0 : -1), 1)[LAW.flight];
   });
   const at60 = { suwonPeople: read.people(run.w, suwon) };
   run.order({ verb: 'peace', with: kor }, prk);
@@ -456,7 +457,7 @@ export const SCENARIOS: Record<string, Scenario> = {
       const base = untouched(180).w;
       const raised = at180.forces - read.forces(base, me);
       const civDrop = read.civilians(base, me) - at180.civ;
-      const labourDrop = read.labour(base, run.P.workforceShare, me) - at180.labour;
+      const labourDrop = read.labour(base, me) - at180.labour;
       const stoodDown = at180.forces - at360.forces, civBack = at360.civ - at180.civ;
       const bands = [
         ledger.verdict('Raising forces moves people from civilians into uniform: the nation\'s civilians plus forces stay reconciled'),
@@ -890,7 +891,7 @@ export const SCENARIOS: Record<string, Scenario> = {
         if (!steps.length || steps[0].text.includes('has not changed')) empty++;
         if (steps.length < 5) rooted++;
       }
-      const named = [cell(seoul, KIND.capacity), cell(suwon, KIND.people), forceCell(g, suwon, kor, FORCE.troops)];
+      const named = [cell(seoul, KIND.capacity), cell(suwon, KIND.working), forceCell(g, suwon, kor, FORCE.troops)];
       const facts = named.map((cl) => why(run.w, run.P, c, run.rep, run.sim.intents, cl).map((s) => s.text).join(' '));
       return {
         facts,
