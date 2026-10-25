@@ -20,11 +20,12 @@ import type { Params } from '../src/engine/rules';
 import { SITE_KINDS, kmToPoint } from '../src/engine/sites';
 import { distanceKm } from '../src/engine/laws/shared';
 import {
-  COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, KINDS, KIND_NAMES, SETTING, SETTINGS, STANCE, cell, cellCount, cloneState, equipBase, equipCell, fingerprint, forceBase, forceCell, gdp0, peopleIn,
+  COHORTS, COMMIT, EQUIP, FORCE, FORCE_KINDS, KIND, KINDS, KIND_NAMES, SETTING, SETTINGS, STANCE, cell, cellCount, cloneState, equipBase, equipCell, fingerprint, forceBase, forceCell, gdp0, peopleIn,
   seatHolder, siteCell, type EquipKind, type Geography, type World,
 } from '../src/engine/world';
 import { EQUIP_LIST, KIT } from '../src/engine/kit';
 import { raw, sites } from './data';
+import { SCENARIOS as SHOCKS } from './scenario';
 
 const LAWS = LAW_NAMES.length;
 const isCohort = (k: number) => (COHORTS as readonly number[]).includes(k);
@@ -898,8 +899,11 @@ export const SCENARIOS: Record<string, Scenario> = {
       const open = (x: typeof a, l: (typeof lanes)[number]) => x.run.reports.reduce((s, rep) => s + rep.laneOpen[l.id], 0) / x.run.reports.length;
       const otherDiff = Math.max(0, ...others.map((l) => Math.abs(open(a, l) - open(b, l))));
       let worst = 0, worstWho = 'none';
+      // A nation that entered the war in either game has a part in it.
+      const joined = (o: number) => [a, b].some((x) => x.run.s.stance[o * g.owners.length + chn] === STANCE.war);
+      const entered = g.owners.filter((o) => o.id !== twn && joined(o.id)).map((o) => o.iso);
       for (const o of g.owners) {
-        if (o.id === twn || o.id === chn) continue;
+        if (o.id === twn || o.id === chn || joined(o.id)) continue;
         const measures: [string, (w: World, rep: DayReport) => number][] = [
           ['people', (w) => read.civilians(w, o.id)], ['output', (w, rep) => read.output(w, rep, o.id)], ['mood', (w) => read.mood(w, o.id)],
           ['treasury', (w) => read.money(w, o.id)], ['forces', (w) => read.forces(w, o.id)],
@@ -917,11 +921,65 @@ export const SCENARIOS: Record<string, Scenario> = {
           `fleet from ${g.regions[a.port].name} (${a.sail.ok ? 'sailed' : 'refused'}) to ${g.regions[b.zone].name} (cut, ${pct(b.fleetLeft)} afloat on day 90) or ${g.regions[a.control].name} (control, ${pct(a.fleetLeft)} afloat)`,
           `mean open share of the lane through the cut zone: control ${through.map((l) => pct(open(a, l))).join(', ')}, cut ${through.map((l) => pct(open(b, l))).join(', ')}`,
           `Taiwan output with the lane cut ${pct(twnOut)} of control; energy imports over 90 days ${pct(imports(b) / imports(a))} of control`,
+          `entered the war in either game: ${entered.join(', ') || 'nobody'}`,
         ],
         bands: [
           band('The cut lane carries less: its open share over the 90 days falls', through.length > 0 && through.every((l) => open(b, l) < open(a, l) - 0.05), through.map((l) => `${pct(open(a, l))} -> ${pct(open(b, l))}`).join(', ')),
           band('Taiwan\'s other lanes are not touched by a cut elsewhere', otherDiff < 1e-9, otherDiff.toExponential(1)),
           band('Nations with no lane through the cut zone and no part in the war see no difference at all', worst < 1e-12, worst === 0 ? 'identical' : `${worst.toExponential(2)} (${worstWho})`),
+        ],
+      };
+    },
+  },
+
+  'us-entry': {
+    criterion: 6,
+    plan: 'Twin worlds with every nation on its habits: China blockades Taiwan, or blockades and lands on it (120 days each); and China\'s wings in range strike Kadena, a US-run base in Japan, or Taiwan\'s biggest air base instead (one day each)',
+    play() {
+      const war = (run: Run, a: string, b: string) => run.s.stance[run.o(a) * run.g.owners.length + run.o(b)] === STANCE.war;
+      const level = (run: Run, a: string, b: string) => (war(run, a, b) ? run.s.commit[run.o(a) * run.g.owners.length + run.o(b)] : COMMIT.none);
+      const taiwan = (shock: string) => {
+        const run = new Run('CHN');
+        SHOCKS[shock].setup(run.sim);
+        const twn = run.o('TWN'), chn = run.me;
+        let landed = -1, usIn = -1, japanIn = -1, koreaIn = -1;
+        run.step(120, () => {
+          if (landed < 0 && run.g.regions.some((r) => run.g.homeOwner[r.id] === twn && read.force(run.w, r.id, chn, FORCE.troops) > 0)) landed = run.day;
+          if (usIn < 0 && war(run, 'USA', 'CHN')) usIn = run.day;
+          if (japanIn < 0 && war(run, 'JPN', 'CHN')) japanIn = run.day;
+          if (koreaIn < 0 && war(run, 'KOR', 'CHN')) koreaIn = run.day;
+        });
+        const usa = run.o('USA'), gifts = run.sim.intents.filter((i) => i.owner === usa && i.verb === 'give').length;
+        return { run, landed, usIn, japanIn, koreaIn, gifts, usLevel: level(run, 'USA', 'CHN'), japanLevel: level(run, 'JPN', 'CHN') };
+      };
+      const blockade = taiwan('blockade-taiwan'), invasion = taiwan('invade-taiwan');
+      const strike = (atKadena: boolean) => {
+        const run = new Run('CHN'), chn = run.me;
+        const site = atKadena ? run.g.sites.find((x) => x.name === 'Kadena Air Base')!
+          : run.g.sites.filter((x) => x.kind === 'airbase' && run.g.homeOwner[x.region] === run.o('TWN')).sort((a, b) => b.size - a.size || a.id - b.id)[0];
+        const kadena = run.g.sites.find((x) => x.name === 'Kadena Air Base')!;
+        // The same wings in both games: those in range of both targets.
+        const wings = run.g.regions.filter((r) => run.s.holder[r.id] === chn && read.force(run.w, r.id, chn, FORCE.planes) > 0 &&
+          kmToPoint(run.g, r.id, kadena.lon, kadena.lat) <= run.P.airRangeKm && kmToPoint(run.g, r.id, site.lon, site.lat) <= run.P.airRangeKm).map((r) => r.id);
+        for (const b of wings) run.order({ verb: 'strike', from: b, to: site.region, site: site.id });
+        run.step(1);
+        return { run, site, wings: wings.length, usa: level(run, 'USA', 'CHN') };
+      };
+      const atKadena = strike(true), atTaiwan = strike(false);
+      const day = (d: number) => (d < 0 ? 'never' : `day ${d}`);
+      return {
+        facts: [
+          `blockade: US at war ${day(blockade.usIn)}, ${blockade.gifts} US gifts of planes to Taiwan in the last month; Japan at war ${day(blockade.japanIn)}`,
+          `invasion: Chinese troops ashore ${day(invasion.landed)}; US at war ${day(invasion.usIn)} (commitment ${invasion.usLevel}); Japan ${day(invasion.japanIn)} (commitment ${invasion.japanLevel}); South Korea ${day(invasion.koreaIn)}`,
+          `${atKadena.wings} Chinese wings strike Kadena or ${atTaiwan.site.name}: US commitment after one day ${atKadena.usa} or ${atTaiwan.usa}`,
+        ],
+        bands: [
+          band('A blockade alone keeps the United States out for 120 days while it arms Taiwan (the Taiwan Relations Act promises arms, not war)', blockade.usIn < 0 && blockade.gifts > 0, `${day(blockade.usIn)}, ${blockade.gifts} gifts`),
+          band('Troops landing on Taiwan bring the United States in, in full, within a week (published wargames assume the US fights an invasion)',
+            invasion.landed >= 0 && invasion.usIn >= invasion.landed && invasion.usIn - invasion.landed <= 7 && invasion.usLevel === COMMIT.full, invasion.landed < 0 ? 'no landing' : `${invasion.usIn - invasion.landed} days after landing, commitment ${invasion.usLevel}`),
+          band('Japan lets US bases be used, and becomes a belligerent, within two weeks of the US fighting in full off its shores; South Korea, out of range of the fight, stays out',
+            invasion.usIn >= 0 && invasion.japanIn > invasion.usIn && invasion.japanIn - invasion.usIn <= 14 && invasion.koreaIn < 0, `Japan ${invasion.japanIn < 0 ? 'never' : `${invasion.japanIn - invasion.usIn} days after the US`}, Korea ${day(invasion.koreaIn)}`),
+          band('Striking a US-run base brings the United States in at once, in full; the same wings striking a Taiwanese base do not', atKadena.usa === COMMIT.full && atTaiwan.usa === COMMIT.none, `${atKadena.usa} vs ${atTaiwan.usa}`),
         ],
       };
     },

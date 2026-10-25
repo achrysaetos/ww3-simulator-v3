@@ -65,13 +65,13 @@ def facts(locate) -> dict:
     """The far reinforcement pool: forces the United States can send from Hawaii, Alaska and its west coast,
     arriving at Guam at the pace sea and air lift allow."""
     return {
-        "reinforcements": fact(120_000, "people", "guess",
-                               "what the Indo-Pacific Command could add within months: two more carrier groups, I Marine Expeditionary Force units, "
-                               "the 25th Infantry Division and fighter wings from Hawaii, Alaska and the west coast"),
+        "reinforcements": fact(80_000, "people", "guess",
+                               "the naval and air forces the Indo-Pacific Command could add within months: two or three more carrier groups, "
+                               "submarines, and fighter and bomber wings from Hawaii, Alaska and the west coast"),
         "liftPerDay": fact(2_000, "people a day", "guess",
                            "near the pace of Operation Desert Shield, which moved about 240,000 to the Gulf in its first three months (1990), over a longer ocean"),
-        "liftTroops": fact(0.5, "share of arrivals", "guess", "half ground forces"),
-        "liftShips": fact(0.3, "share of arrivals", "guess", "the carrier and amphibious groups' crews"),
+        "liftTroops": fact(0, "share of arrivals", "guess", "no ground forces: nations' habits send no troops overseas, so troops landed at Guam would only wait there"),
+        "liftShips": fact(0.5, "share of arrivals", "guess", "the carrier groups' and submarines' crews; the rest air wings"),
         "arrivalRegion": fact(locate(ARRIVAL["lon"], ARRIVAL["lat"], True), "region id", "sourced", "Guam, the US forward hub in the western Pacific"),
     }
 

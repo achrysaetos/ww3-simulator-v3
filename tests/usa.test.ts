@@ -1,40 +1,56 @@
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
 import { kmToPoint } from '../src/engine/sites';
-import { FORCE, STANCE, forceCell } from '../src/engine/world';
+import { COMMIT, FORCE, KIND, STANCE, cell, forceCell, peopleIn, seatHolder } from '../src/engine/world';
+import { SCENARIOS } from '../tools/scenario';
 import { raw, sites } from '../tools/data';
 
 function game(player = 'CHN') {
   const sim = createSim(raw, sites);
-  const g = sim.world.geo, O = g.owners.length;
+  const g = sim.world.geo, s = sim.world.state, O = g.owners.length;
   const o = (iso: string) => g.owners.findIndex((x) => x.iso === iso);
   sim.player = o(player);
-  const stance = (a: string, b: string) => sim.world.state.stance[o(a) * O + o(b)];
+  const stance = (a: string, b: string) => s.stance[o(a) * O + o(b)];
+  const commit = (a: string, b: string) => s.commit[o(a) * O + o(b)];
   const site = (name: string) => g.sites.find((x) => x.name === name)!;
-  const planes = (region: number, iso: string) => sim.world.state.amount[forceCell(g, region, o(iso), FORCE.planes)];
-  return { sim, g, o, stance, site, planes };
+  const planes = (region: number, iso: string) => s.amount[forceCell(g, region, o(iso), FORCE.planes)];
+  const pool = (iso: string) => s.amount[cell(seatHolder(g, o(iso)), KIND.reservists)];
+  /** Days until the test holds, stepping a day at a time, or -1 within the limit. */
+  const until = (test: () => boolean, days: number) => {
+    for (let d = 1; d <= days; d++) { sim.advance(1); if (test()) return d; }
+    return -1;
+  };
+  return { sim, g, s, O, o, stance, commit, site, planes, pool, until };
 }
 
-/** The player's air bases within range of a site, biggest wing first. */
+/** The player's air bases within range of a point, biggest wing first. */
 function basesInRange(sim: Sim, lon: number, lat: number): number[] {
   const g = sim.world.geo, s = sim.world.state, me = sim.player;
   return g.regions.filter((r) => s.holder[r.id] === me && s.amount[forceCell(g, r.id, me, FORCE.planes)] > 0 && kmToPoint(g, r.id, lon, lat) <= sim.params.airRangeKm)
     .sort((a, b) => s.amount[forceCell(g, b.id, me, FORCE.planes)] - s.amount[forceCell(g, a.id, me, FORCE.planes)]).map((r) => r.id);
 }
 
+/** US strike orders flown from Japanese soil so far. */
+const strikesFromJapan = (sim: Sim) => {
+  const g = sim.world.geo, usa = g.owners.findIndex((x) => x.iso === 'USA'), jpn = g.owners.findIndex((x) => x.iso === 'JPN');
+  return sim.intents.filter((i) => i.owner === usa && i.verb === 'strike' && g.homeOwner[i.path[0]] === jpn).length;
+};
+
 describe('a US base', () => {
-  it('struck by China puts the United States at war with China, and its planes are caught on the ground', () => {
-    const { sim, stance, site, planes, o } = game();
+  it('struck by China puts the United States at war with China at once, and its planes, not Japan\'s, are caught on the ground', () => {
+    const { sim, stance, commit, site, planes, o } = game();
     const kadena = site('Kadena Air Base');
     expect(kadena.operator).toBe(o('USA'));
-    const before = planes(kadena.region, 'USA');
+    const us0 = planes(kadena.region, 'USA'), jp0 = planes(kadena.region, 'JPN');
     const from = basesInRange(sim, kadena.lon, kadena.lat);
     expect(from.length).toBeGreaterThan(0);
     for (const b of from) expect(sim.order({ owner: sim.player, origin: 'will', act: { verb: 'strike', from: b, to: kadena.region, site: kadena.id } }).ok).toBe(true);
     expect(stance('USA', 'CHN')).toBe(STANCE.war);
+    expect(commit('USA', 'CHN')).toBe(COMMIT.full);
     expect(stance('JPN', 'CHN')).toBe(STANCE.war);
-    sim.advance(5);
-    expect(planes(kadena.region, 'USA')).toBeLessThan(before * 0.97);
+    sim.advance(1);
+    expect(planes(kadena.region, 'USA')).toBeLessThan(us0);
+    expect(planes(kadena.region, 'JPN')).toBe(jp0);
   }, 30_000);
 
   it('cannot be struck by a nation allied to the one that runs it', () => {
@@ -44,4 +60,67 @@ describe('a US base', () => {
     const res = sim.order({ owner: o('KOR'), origin: 'will', act: { verb: 'strike', from: from[0], to: kadena.region, site: kadena.id } });
     expect(res.ok).toBe(false);
   });
+});
+
+describe('the United States decides whether to fight for Taiwan', () => {
+  it('stays out of a blockade alone, arming Taiwan and stopping trade with China (Taiwan Relations Act, 1979)', () => {
+    const { sim, stance, o, s, O } = game();
+    SCENARIOS['blockade-taiwan'].setup(sim);
+    sim.advance(90);
+    expect(stance('USA', 'CHN')).toBe(STANCE.peace);
+    expect(stance('JPN', 'CHN')).toBe(STANCE.peace);
+    expect(sim.intents.some((i) => i.owner === o('USA') && i.verb === 'give')).toBe(true);
+    expect(s.embargo[o('USA') * O + o('CHN')]).toBe(1);
+  }, 60_000);
+
+  it('enters in full within a week of Chinese troops landing, as Taiwan\'s ally, and sends what it has at home', () => {
+    const { sim, stance, commit, pool, until, g, s, o } = game();
+    SCENARIOS['invade-taiwan'].setup(sim);
+    const pool0 = pool('USA');
+    const ashore = () => g.regions.some((r) => g.homeOwner[r.id] === o('TWN') && s.amount[forceCell(g, r.id, o('CHN'), FORCE.troops)] > 0);
+    const landed = until(ashore, 30);
+    expect(landed).toBeGreaterThan(0);
+    const entered = until(() => stance('USA', 'CHN') === STANCE.war, 7);
+    expect(entered).toBeGreaterThanOrEqual(0);
+    expect(commit('USA', 'CHN')).toBe(COMMIT.full);
+    expect(stance('USA', 'TWN')).toBe(STANCE.ally);
+    sim.advance(10);
+    expect(pool0 - pool('USA')).toBeGreaterThan(9 * g.owners[o('USA')].facts.liftPerDay.value);
+  }, 60_000);
+
+  it('answers a bombing campaign with air strikes only: no alliance, no fleet sent, nothing sent from home', () => {
+    const { sim, stance, commit, pool, until, g, o } = game();
+    SCENARIOS['strike-taiwan'].setup(sim);
+    const pool0 = pool('USA');
+    expect(until(() => stance('USA', 'CHN') === STANCE.war, 8)).toBeGreaterThan(0);
+    expect(commit('USA', 'CHN')).toBe(COMMIT.limited);
+    sim.advance(30);
+    expect(stance('USA', 'TWN')).toBe(STANCE.peace);
+    expect(pool('USA')).toBe(pool0);
+    expect(sim.intents.some((i) => i.owner === o('USA') && i.verb === 'move' && g.regions[i.path[i.path.length - 1]].kind === 'sea')).toBe(false);
+  }, 60_000);
+});
+
+describe('Japan decides whether US bases on its soil may be used', () => {
+  it('lets them be used once the US fights in full near its shores, and is then a belligerent; Korea, out of range, stays out', () => {
+    const { sim, stance, commit, until } = game();
+    SCENARIOS['invade-taiwan'].setup(sim);
+    expect(until(() => commit('USA', 'CHN') === COMMIT.full, 30)).toBeGreaterThan(0);
+    expect(stance('JPN', 'CHN')).toBe(STANCE.peace);
+    expect(until(() => stance('JPN', 'CHN') === STANCE.war, 8)).toBeGreaterThan(0);
+    expect(commit('JPN', 'CHN')).toBe(COMMIT.limited);
+    sim.advance(30);
+    expect(strikesFromJapan(sim)).toBeGreaterThan(0);
+    expect(stance('KOR', 'CHN')).toBe(STANCE.peace);
+  }, 60_000);
+
+  it('keeps them grounded when its public has turned against war, and the US flies from the sea alone', () => {
+    const { sim, stance, commit, until, g, s, o } = game();
+    for (const r of g.regions) if (g.homeOwner[r.id] === o('JPN')) s.amount[cell(r.id, KIND.mood)] = 0.3 * peopleIn(s, r.id);
+    SCENARIOS['invade-taiwan'].setup(sim);
+    expect(until(() => commit('USA', 'CHN') === COMMIT.full, 30)).toBeGreaterThan(0);
+    sim.advance(30);
+    expect(stance('JPN', 'CHN')).toBe(STANCE.peace);
+    expect(strikesFromJapan(sim)).toBe(0);
+  }, 60_000);
 });

@@ -23,7 +23,9 @@ Topics are rows in `src/engine/rules.ts`. A new kind of thing is a new row, neve
 
 **Owners see pictures, not the truth.** Each deep owner keeps an estimate, age and uncertainty for what it can watch in foreign regions. The map and every AI read the world only through a `View`, which has no method that returns the truth.
 
-**One order type for everyone.** An order is an owner applying one of seven verbs (take, hold, strike, give, move, change, watch) to a target. It becomes an intent, and intents become reactions, so orders take as long as the world allows. An order the player gives overrides the nation's habit for the same thing.
+**One order type for everyone.** An order is an owner applying one of seven verbs (take, hold, strike, give, move, change, watch) to a target; making peace, stopping trade and entering a war are orders too. It becomes an intent, and intents become reactions, so orders take as long as the world allows. An order the player gives overrides the nation's habit for the same thing.
+
+**Entering a war is a decision; starting one is the player's.** An attack is war with the target and, at once, with its treaty allies (`declareWar`). Any other nation that fights does so through the `enter` order, which joins a war already under way and so is open to habits. Each pair at war carries a commitment (`State.commit`): full, or limited, which is air strikes from bases the nation may fly from and nothing more. Every AI nation enters by the same rule (`habits.ts` `enterWars`): full once its own land or bases are struck; for a partner, limited against a bombing campaign and full against troops ashore, when its forces can reach; and as the host of an ally's bases, limited once that ally fights in full and the enemy fights near its shores, if its public is not against it. An ally's wings fly from a host's land only once the host is at war too. An overseas power fighting in full brings in forces from outside the map by lift (`laws/convert` `lift`).
 
 **Determinism.** Fixed loop order, no random state (noise is a hash of seed, place and day), and only `+ - * / sqrt min max` inside the step.
 

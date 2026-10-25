@@ -401,7 +401,10 @@ describe('politics', () => {
       sim.player = twn;
       const id = (name: string) => g.regions.find((r) => r.name === name)!.id;
       for (const port of ['Quanzhou', 'Shanghai', 'Guangzhou']) sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id(port), coast: id('Kaohsiung') } });
-      const toppled = sim.advance(40).some((rep) => rep.politics.some((e) => e.owner === twn && e.kind === 'toppled'));
+      // Read the table a few days after the fall: later, war with the US can bring China's government down too.
+      let toppled = false;
+      for (let d = 0; d < 40 && !toppled; d++) toppled = sim.advance(1)[0].politics.some((e) => e.owner === twn && e.kind === 'toppled');
+      if (toppled) sim.advance(3);
       return { toppled, offered: s.offers[twn * O + chn] === 1, peaceOnTable: s.offers[twn * O + chn] + s.offers[chn * O + twn] > 0, war: s.stance[twn * O + chn] === STANCE.war };
     };
     expect(run(0)).toMatchObject({ toppled: false, offered: false, war: true });

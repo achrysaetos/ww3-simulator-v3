@@ -1,5 +1,5 @@
 import { type Params } from '../rules';
-import { FORCE, FORCE_KINDS, KIND, SETTING, cell, debtYears, equipCell, forceCell, gdp0, seatHolder, type EquipKind, type Geography, type State } from '../world';
+import { COMMIT, FORCE, FORCE_KINDS, KIND, SETTING, cell, commitment, debtYears, equipCell, forceCell, gdp0, seatHolder, type EquipKind, type Geography, type State } from '../world';
 import { EQUIP_LIST, KIT } from '../kit';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
@@ -78,12 +78,39 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
       rx.term(cell(seatHolder(g, o), KIND.money), -1);
     }
     if (extra > 0) raiseForces(g, s, P, o, extra, rx);
+    lift(g, s, o, rx);
     const debt = debtYears(g, s, o);
     if (debt > 0) {
       rx.begin(LAW.interest, seatHolder(g, o), (debt * gdp0(g, o) * (P.interestRate + P.riskPremium * debt)) / 365, packLimit(LIMIT.debt, o));
       rx.term(cell(seatHolder(g, o), KIND.money), -1);
     }
   }
+}
+
+/** guess: readiness of forces arriving from outside the map, trained units that have just crossed an ocean. */
+const LIFT_READINESS = 0.8;
+
+/**
+ * An overseas power fighting a war in full sends the forces it holds outside the map to its arrival
+ * region, as fast as sea and air lift carry them, split between the services as its facts say.
+ */
+function lift(g: Geography, s: State, o: number, rx: Reactions) {
+  const f = g.owners[o].facts;
+  if (!f.reinforcements || !f.arrivalRegion || commitment(s, g.owners.length, o) !== COMMIT.full) return;
+  const pool = cell(seatHolder(g, o), KIND.reservists);
+  const rate = Math.min(f.liftPerDay?.value ?? 0, s.amount[pool]);
+  if (rate <= 0) return;
+  const at = f.arrivalRegion.value, troops = f.liftTroops?.value ?? 0, ships = f.liftShips?.value ?? 0;
+  const share = [troops, ships, Math.max(0, 1 - troops - ships)];
+  rx.begin(LAW.lift, at, rate, packLimit(LIMIT.war, o));
+  rx.term(pool, -1);
+  let here = 0;
+  for (let k = 0; k < FORCE_KINDS; k++) {
+    here += s.amount[forceCell(g, at, o, k as 0 | 1 | 2)];
+    if (share[k] > 0) rx.term(forceCell(g, at, o, k as 0 | 1 | 2), share[k]);
+  }
+  const i = at * g.owners.length + o;
+  s.readiness[i] = (s.readiness[i] * here + LIFT_READINESS * rate) / (here + rate);
 }
 
 /** Reservists a nation can still call up: those it can arm, less those already serving. The rest of the paper reserve has no kit. */

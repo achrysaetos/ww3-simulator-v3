@@ -264,6 +264,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     offers: new Uint8Array(O * O),
     started: new Uint8Array(O * O),
     embargo: new Uint8Array(O * O),
+    commit: new Int8Array(O * O),
     setting: new Float64Array(O * SETTINGS),
     nextElection: Int32Array.from(owners, (o) => (o.facts.nextElectionDay && electionTerm[o.id] > 0 ? Math.round(o.facts.nextElectionDay.value) : -1)),
     unrest: new Int32Array(O),
@@ -282,7 +283,8 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
   }
   for (const o of owners) {
     a[cell(seatHolder(geo, o.id), KIND.money)] = spend0[o.id] * START_TREASURY_DAYS;
-    a[cell(seatHolder(geo, o.id), KIND.reservists)] = fact(o.id, 'reservists', 0);
+    // An overseas power's seat also holds the forces it can send from outside the map (see laws/convert lift).
+    a[cell(seatHolder(geo, o.id), KIND.reservists)] = fact(o.id, 'reservists', 0) + fact(o.id, 'reinforcements', 0);
     state.setting[o.id * SETTINGS + SETTING.taxRate] = revenueShare[o.id];
     state.setting[o.id * SETTINGS + SETTING.militaryBudget] = fact(o.id, 'militaryUsd', 0) / 365;
   }
