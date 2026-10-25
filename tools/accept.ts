@@ -27,7 +27,7 @@ import {
 } from '../src/engine/world';
 import { EQUIP_LIST, KIT } from '../src/engine/kit';
 import { POLLS, national } from '../src/engine/beliefs';
-import { STRIKE_SEEN_DAYS, believed, believedForces, lastLook, sight } from '../src/engine/knowledge';
+import { LOOK, believed, lastLook, sight } from '../src/engine/knowledge';
 import { raw, sites } from './data';
 import { SCENARIOS as SHOCKS } from './scenario';
 import { BOYCOTT, bans } from '../src/engine/statecraft';
@@ -931,7 +931,7 @@ export const SCENARIOS: Record<string, Scenario> = {
   },
   information: {
     criterion: 4,
-    plan: 'Three twins where only knowledge differs: Taiwan strikes a Chinese fleet that has or has not sailed on since the last look; the United States watches a Chinese landing on Taiwan with satellites that pass daily or not at all; Taiwan reads China with and without the United States sharing its imagery',
+    plan: 'Two twins where only knowledge differs: Taiwan strikes a Chinese fleet that has or has not sailed on since the last look; Japan reads the region with and without the United States as an ally',
     play() {
       // A Chinese fleet of 5k at sea beyond Taiwan's own patrols but in reach of one of its air bases.
       const strike = (moved: boolean) => {
@@ -957,48 +957,29 @@ export const SCENARIOS: Record<string, Scenario> = {
         const sunk = 5_000 - read.force(run.w, zone, chn, FORCE.ships) - (moved ? read.force(run.w, next, chn, FORCE.ships) : 0);
         return { seen, sunk, fired: missiles0 - s.amount[missiles], zone: run.name(zone) };
       };
-      // China, the player, keeps a 20k lodgement on the Taiwanese district the US does not patrol and Taiwan holds most strongly.
-      const entry = (revisit: number) => {
-        const run = new Run('CHN'), g = run.g, s = run.s, O = g.owners.length, chn = run.me, twn = run.o('TWN'), usa = run.o('USA');
-        for (const iso of ['USA', 'JPN', 'KOR']) (g.revisit as Float64Array)[run.o(iso)] = revisit;
-        const live = sight(run.w, usa);
-        const target = g.regions.filter((r) => s.holder[r.id] === twn && r.kind === 'land' && !live[r.id])
-          .sort((a, b) => read.force(run.w, b.id, twn, FORCE.troops) - read.force(run.w, a.id, twn, FORCE.troops))[0].id;
-        declareWar(s, O, chn, twn);
-        run.step(1);
-        const c = forceCell(g, target, chn, FORCE.troops);
-        let seen = 0;
-        for (let d = 0; d < 14; d++) {
-          s.amount[c] = Math.max(20_000, s.amount[c]);
-          run.step(1);
-          seen = Math.max(seen, believedForces(run.w, usa, target, chn));
-        }
-        return { commit: s.commit[usa * O + chn], seen, place: run.name(target) };
-      };
-      // Share of China's land beyond 800 km of Taipei that Taiwan has looked at in the last 3 days, after 10 days.
-      const picture = (shared: boolean) => {
-        const run = new Run(null, false), g = run.g, O = g.owners.length, twn = run.o('TWN'), chn = run.o('CHN');
-        if (!shared) (g.shares as Uint8Array)[run.o('USA') * O + twn] = 0;
-        run.sim.player = twn;
-        run.step(10);
-        const far = g.regions.filter((r) => r.kind === 'land' && g.homeOwner[r.id] === chn && distanceKm(g, r.id, run.r('Taipei')) > 800);
-        return far.filter((r) => run.day - lastLook(run.w, twn, r.id).day <= STRIKE_SEEN_DAYS).length / far.length;
+      // Share of the regions Japan sees only through the United States that it looked at yesterday or today, after 3 days, allied or not.
+      const picture = (allied: boolean) => {
+        const run = new Run(null, false), g = run.g, s = run.s, O = g.owners.length, jpn = run.o('JPN'), usa = run.o('USA');
+        run.sim.player = jpn;
+        const ally = sight(run.w, jpn);
+        s.stance[jpn * O + usa] = s.stance[usa * O + jpn] = STANCE.peace;
+        const alone = sight(run.w, jpn);
+        if (allied) s.stance[jpn * O + usa] = s.stance[usa * O + jpn] = STANCE.ally;
+        run.step(3);
+        const byUs = g.regions.filter((r) => ally[r.id] && !alone[r.id]);
+        return byUs.filter((r) => lastLook(run.w, jpn, r.id).how === LOOK.watched && run.day - lastLook(run.w, jpn, r.id).day <= 1).length / byUs.length;
       };
       const moved = strike(true), stayed = strike(false);
-      const blind = entry(10_000), seeing = entry(1);
       const shared = picture(true), alone = picture(false);
-      const commit = (c: number) => (c === COMMIT.full ? 'full' : c === COMMIT.none ? 'none' : 'limited');
       return {
         facts: [
           `strike on ${moved.zone} (fleet seen as about ${k(moved.seen)}): sailed on after the look, ${k(moved.sunk)} ships sunk for ${k(moved.fired)} missiles; still there, ${k(stayed.sunk)} sunk for ${k(stayed.fired)}`,
-          `lodgement in ${blind.place}: US satellites never passing, the US sees at most ${k(blind.seen)} there and commits ${commit(blind.commit)}; passing daily, at most ${k(seeing.seen)} and commits ${commit(seeing.commit)}`,
-          `Taiwan's looks at far China under 3 days old after 10 days: ${pct(shared)} with US sharing, ${pct(alone)} without`,
+          `Japan's fresh looks at what only the US sees, after 3 days: ${pct(shared)} allied, ${pct(alone)} not`,
         ],
         bands: [
           band('What a side knows changes the battle: a strike on a fleet that sailed on after the last look hits empty sea and still spends its missiles, where the same strike on a fleet still there sinks ships', moved.sunk < 1 && moved.fired > 0 && stayed.sunk > 100, `${k(moved.sunk)} vs ${k(stayed.sunk)} sunk`),
-          band('A nation decides on what it sees: the United States stays out of a war over Taiwan while its satellites miss a Chinese landing, and joins in full when they see it', blind.commit === COMMIT.none && seeing.commit === COMMIT.full, `${commit(blind.commit)} vs ${commit(seeing.commit)}`),
-          band('Allies sharing imagery changes the picture: Taiwan sees most of far China freshly with US sharing and none of it without', shared > 0.8 && alone === 0, `${pct(shared)} vs ${pct(alone)}`),
-          notBuilt('Deception changes the battle: decoys or feints make a side misjudge', 'only cloud hides movement; there are no decoys, feints or deception orders'),
+          band('Allies see for each other: Japan sees what the United States sees while they are allied, and none of it once they are not', shared > 0.8 && alone === 0, `${pct(shared)} vs ${pct(alone)}`),
+          notBuilt('Deception changes the battle: decoys or feints make a side misjudge', 'only distance from a nation\'s forces hides movement; there are no decoys, feints or deception orders'),
         ],
       };
     },

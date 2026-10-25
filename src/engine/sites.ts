@@ -11,6 +11,10 @@
 //   navalbase  the readiness its nation's fleets recover to
 //
 // Where a region or nation has no site of a kind, nothing it does depends on that kind.
+//
+// Only the big sites are named, strikeable and drawn: the biggest of each kind in each province
+// (snapshot buildSites), about 380 of 2,470. The rest fold into their region's capacity (Geography.rest), which
+// counts toward every share below as whole, so totals by region stay those of all the real sites.
 
 import type { RawSite } from './snapshot';
 import { BUILD, GOODS, SITE_BUILDS, buildCell, siteCell, type Fact, type Geography, type Site, type SiteBuildKind, type SiteKind, type State } from './world';
@@ -39,6 +43,19 @@ export const SITE_KINDS: Record<SiteKind, SiteKindDef> = {
 
 /** A kind of site as a word inside a sentence: lower case, except an acronym such as LNG. */
 export const siteWord = (kind: SiteKind) => (/^[A-Z]{2}/.test(SITE_KINDS[kind].label) ? SITE_KINDS[kind].label : SITE_KINDS[kind].label.toLowerCase());
+
+const REST_COL: Readonly<Record<SiteKind, number>> = { port: 0, power: 1, refinery: 2, terminal: 3, airbase: 4, navalbase: 5 };
+/** Columns of Geography.rest per region: one per site kind, then power by the good it burns (none first). */
+export const REST = 6 + GOODS + 1;
+/** Adds a real site too small to name to its region's folded capacity. */
+export function fold(rest: Float64Array, site: { readonly region: number; readonly kind: SiteKind; readonly good: number; readonly size: number }) {
+  rest[site.region * REST + REST_COL[site.kind]] += site.size;
+  if (site.kind === 'power') rest[site.region * REST + 7 + site.good] += site.size;
+}
+/** Folded size of a kind in region r. */
+export const restOf = (g: Geography, r: number, kind: SiteKind) => g.rest[r * REST + REST_COL[kind]];
+/** Folded MW of power plants in region r burning good k (-1 for none). */
+export const restPower = (g: Geography, r: number, k: number) => g.rest[r * REST + 7 + k];
 
 /** guess: a refinery whose capacity no source records counts as this many barrels a day. */
 const UNKNOWN_BPD = 100_000;
@@ -131,12 +148,13 @@ export function regionShare(g: Geography, s: State, r: number, kind: SiteKind): 
   }
   const b = slotIn(g, r, kind), size = b >= 0 ? siteSize(g, s, g.sites[b]) : 0;
   if (size > 0) { whole += size; now += size * condition(g, s, b); }
-  return whole > 0 ? now / whole : 1;
+  const rest = restOf(g, r, kind);
+  return whole + rest > 0 ? (now + rest) / (whole + rest) : 1;
 }
 
 /** The size of all standing sites of a kind in region r, damaged or not. */
 export function sizeIn(g: Geography, s: State, r: number, kind: SiteKind): number {
-  let size = 0;
+  let size = restOf(g, r, kind);
   for (let i = g.siteStart[r]; i < g.siteStart[r + 1]; i++) if (g.sites[i].kind === kind) size += g.sites[i].size;
   const b = slotIn(g, r, kind);
   return b >= 0 ? size + siteSize(g, s, g.sites[b]) : size;
@@ -189,6 +207,16 @@ export function gridShares(g: Geography, s: State, network: Int32Array, burnMet:
     if (l > most[net]) { most[net] = l; worst[net] = site.id; }
     if (load) load[net] += size * condition(g, s, site.id);
   }
+  for (let r = 0; r < R; r++) {
+    const net = network[r] >= 0 ? network[r] : r;
+    for (let k = -1; k < GOODS; k++) {
+      const mw = restPower(g, r, k);
+      if (!(mw > 0)) continue;
+      whole[net] += mw;
+      share[net] += mw * (k >= 0 ? burnMet[r * GOODS + k] : 1);
+      if (load) load[net] += mw;
+    }
+  }
   // Demand on a grid is what its snapshot plants carried; plants built since are spare until others fail.
   for (let r = 0; r < R; r++) {
     if (load) load[r] = load[r] > whole[r] && whole[r] > 0 ? whole[r] / load[r] : 1;
@@ -215,6 +243,12 @@ export function nationShares(g: Geography, s: State, kind: SiteKind, share: Floa
     // A site lost to an enemy is lost whole to its home nation.
     const l = h === o ? lost(g, s, site) : size;
     if (l > most[h]) { most[h] = l; worst[h] = site.id; }
+  }
+  for (let r = 0; r < g.regions.length; r++) {
+    const rest = restOf(g, r, kind), h = g.homeOwner[r], o = s.holder[r];
+    if (!(rest > 0)) continue;
+    if (o >= 0) share[o] += rest;
+    if (h >= 0) home[h] += rest;
   }
   for (let o = 0; o < O; o++) share[o] = home[o] > 0 ? Math.min(1, share[o] / home[o]) : 1;
 }

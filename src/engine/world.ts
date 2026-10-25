@@ -252,6 +252,8 @@ export interface Geography {
    */
   readonly sites: readonly Site[];
   readonly siteStart: Int32Array;
+  /** Per region x REST (sites.ts): the size of its sites too small to name, which no strike reaches. */
+  readonly rest: Float64Array;
   /** Per region x site build kind (BUILD below SITE_BUILDS): the site that can be built there, or -1. */
   readonly slots: Int32Array;
   readonly owners: readonly Owner[];
@@ -286,10 +288,6 @@ export interface Geography {
   /** Per owner: share of output that depends on export lanes: the value its own economy adds to its exports, against its output. */
   readonly exportShare: Float64Array;
   readonly quality: Float64Array;
-  /** Per owner: days between its imaging satellites' looks at any one place, 0 for none (knowledge.ts). */
-  readonly revisit: Float64Array;
-  /** owners x owners: 1 where the row nation passes every look it takes to the column nation (knowledge.ts). */
-  readonly shares: Uint8Array;
   /** Per owner: the region that is its seat of government, or -1. */
   readonly capital: Int32Array;
   /** Per owner: days between the elections that decide who governs; 0 where none are held. */

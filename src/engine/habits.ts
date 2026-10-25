@@ -22,7 +22,7 @@
 
 import { believed, believedForces, siteSeen, strikeUnseen } from './knowledge';
 import { seaStateIn } from './season';
-import { kmToPoint, progress } from './sites';
+import { kmToPoint, progress, restOf } from './sites';
 import { national } from './beliefs';
 import { counterMeasures } from './statecraft';
 import { distanceKm, fightingWeight, linkBetween } from './laws/shared';
@@ -510,6 +510,7 @@ function forward(v: View, targets: readonly number[], striking: ReadonlySet<numb
 }
 
 const hasAirBase = (g: Geography, r: number) => {
+  if (restOf(g, r, 'airbase') > 0) return true;
   for (let i = g.siteStart[r]; i < g.siteStart[r + 1]; i++) if (g.sites[i].kind === 'airbase') return true;
   return false;
 };
@@ -959,6 +960,7 @@ function wingsBombing(w: World, intents: readonly Intent[], a: number, v: number
   const firing = new Set(intents.filter((it) => it.owner === v && it.verb === 'strike').map((it) => it.path[0]));
   const g = w.geo;
   const airfield = (r: number) => {
+    if (restOf(g, r, 'airbase') > 0) return true;
     for (let i = g.siteStart[r]; i < g.siteStart[r + 1]; i++) if (g.sites[i].kind === 'airbase') return true;
     return w.state.amount[forceCell(g, r, v, FORCE.planes)] > 0;
   };

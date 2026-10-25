@@ -1,5 +1,5 @@
 // Click a region on the map, read its panel, open a why-chain, and check fog on foreign regions:
-// China sees Taiwan from orbit as rough counts, and Taiwan, with no satellites, sees nothing inland.
+// China knows inland Taiwan from open sources as rough counts, and Taiwan knows inland China the same way.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   await game(() => window.game.zoomTo('Shanghai', 60));
@@ -29,10 +29,10 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(!/Equipment\s*\|?\s*\d/.test(foreign), 'foreign equipment shows only as a rough count');
   await shot('foreign');
   const rough = foreign.match(/Taiwan forces\s+about ([\d.]+)(k|m) troops/);
-  assert(rough && /^[1-9]0*$/.test(rough[1]), 'China sees Taiwan\'s troops from orbit, to one significant figure');
+  assert(rough && /^[1-9]0*$/.test(rough[1]), 'China knows Taiwan\'s troops from open sources, to one significant figure');
   await page.selectOption('#who', { label: 'Play Taiwan' });
   await game(() => window.game.select('Chengdu'));
   const shared = await game(() => window.game.panelText());
   log('Taiwan on Chengdu:', shared.replace(/\n/g, ' | '));
-  assert(/China forces\s+about/.test(shared) && /Last look\s+seen .* from orbit/.test(shared), 'Taiwan, with no satellites of its own, sees inland China roughly through US imagery');
+  assert(/China forces\s+about/.test(shared) && /Last look\s+open sources/.test(shared), 'Taiwan knows inland China only roughly, from open sources');
 };

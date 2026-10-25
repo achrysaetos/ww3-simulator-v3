@@ -30,5 +30,5 @@ Preconditions:
 - `exportAccess` in the report is the openness of the nation's import lanes, despite its name.
 - Already at war, the drag sails at once with no ring.
 - A refusal toasts `Cannot blockade: not a foreign coast.` or `Cannot blockade: no sea the fleet can reach along that coast.`
-- A lane closed by damage rather than a fleet shows a short red stub, 22 px, into its port, darker the more closed. Stubs show only for lanes the player watches (next to its land or forces; satellites are not enough) and only once a lane is less than 95% open. `window.game.lines().lanes` counts them.
+- A lane closed by damage rather than a fleet shows a short red stub, 22 px, into its port, darker the more closed. Stubs show only for lanes the player watches (within reach of its land or forces) and only once a lane is less than 95% open. `window.game.lines().lanes` counts them.
 - Output falls by the nation's export share of the lost access, not one for one. The number of sea zones depends on the region dropped on.

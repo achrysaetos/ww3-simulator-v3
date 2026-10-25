@@ -15,19 +15,19 @@ import { ARM_FORCE, type BadgeArm } from './badges';
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
 import { goodDays, why, whyBelief, whyGood, whyOutput, type WhyStep } from '../engine/why';
-import { DONE, SITE_KINDS, gridShares, powerLoss, nationShares, regionShare, siteSize, siteWord } from '../engine/sites';
+import { DONE, SITE_KINDS, gridShares, powerLoss, nationShares, regionShare, restOf, siteSize, siteWord } from '../engine/sites';
 import { BUILD_DEFS, aBuild, buildTerms } from '../engine/build';
 import { buildRefusal } from '../engine/orders';
 import { reservistsLeft } from '../engine/laws/convert';
 import { seaState, seasonWord } from '../engine/season';
 import { BOYCOTT, LEDGER, STATECRAFT, bans, favourSource, sells } from '../engine/statecraft';
 
-/** How the player's nation came to know something and how long ago, as a phrase: 'seen 3 days ago from orbit'. */
+/** How the player's nation came to know something and how long ago, as a phrase: 'seen 3 days ago by patrols and radar'. */
 export function seenWhen(how: Look, age: number): string {
   const when = age <= 0 ? 'today' : age === 1 ? 'yesterday' : `${age} days ago`;
   return how === LOOK.open ? `open sources, ${when}` : `seen ${when} ${HOW_SEEN[how]}`;
 }
-const HOW_SEEN: Readonly<Record<Look, string>> = { 0: '', 1: '', 2: 'from orbit', 3: 'by its strikes', 4: 'by patrols and radar', 5: '' };
+const HOW_SEEN: Readonly<Record<Look, string>> = { 0: '', 1: '', 2: 'by its strikes', 3: 'by patrols and radar', 4: '' };
 
 /** A game day as a calendar date. */
 export function dateOf(day: number): string {
@@ -470,14 +470,14 @@ function siteHtml(sim: Sim, id: number, whyFor: number): string {
   const own = s.holder[r] === sim.player || sim.player < 0, left = siteSeen(w, sim.player, id), c = siteCell(g, id);
   const look = lastLook(w, sim.player, r), work = workSeen(w, sim.player, id);
   // A look taken today saw what the why-chain would explain, so it may be asked; an older one may not.
-  const asks = own || (look.how >= LOOK.orbit && look.day === s.day);
+  const asks = own || (look.how >= LOOK.strike && look.day === s.day);
   if (work < DONE) {
     const kind = site.kind as SiteBuildKind, mine = buildRow(sim, r, kind, s.building[r * BUILDS + BUILD_KINDS.indexOf(kind)] >= 0 ? 'Being built' : 'Work stopped');
     const row: Row = own ? mine : { label: 'Being built', value: `about ${Math.round(work * 100)}%, ${seenWhen(look.how, s.day - look.day)}`, cell: asks ? mine.cell : undefined };
     return `<div class="row" data-cell="${row.cell ?? ''}"><span>${row.label}</span><span>${row.value}</span></div>${row.cell !== undefined && whyFor === row.cell ? whyHtml(why(w, P, sim.causes, sim.report(), sim.intents, row.cell)) : ''}`;
   }
-  const value = own ? `${Math.round(left * 100)}%` : look.how >= LOOK.orbit ? `about ${Math.round(left * 100)}%, ${seenWhen(look.how, s.day - look.day)}` : 'unseen';
-  const cls = !own && look.how < LOOK.orbit ? '' : left >= 0.9 ? 'ok' : left >= 0.5 ? 'warn' : 'bad';
+  const value = own ? `${Math.round(left * 100)}%` : look.how >= LOOK.strike ? `about ${Math.round(left * 100)}%, ${seenWhen(look.how, s.day - look.day)}` : 'unseen';
+  const cls = !own && look.how < LOOK.strike ? '' : left >= 0.9 ? 'ok' : left >= 0.5 ? 'warn' : 'bad';
   let html = `<div class="row" data-cell="${asks ? c : ''}"><span>Condition</span><span class="${cls}">${value}</span></div>`;
   if (whyFor === c) html += whyHtml(why(w, P, sim.causes, sim.report(), sim.intents, c));
   html += `<p class="note">${supplies(sim, id, own)}</p>`;
@@ -499,7 +499,8 @@ function carries(sim: Sim, id: number): [string, string] {
   const w = sim.world, g = w.geo, s = w.state, P = sim.params, rep = sim.report(), site = g.sites[id], r = site.region;
   const pct = (x: number) => `${Math.round(x * 100)}%`;
   const place = g.regions[r].name, home = g.homeOwner[r], nation = home >= 0 ? g.owners[home].name : place;
-  const sameKind = (test: (i: number) => boolean) => g.sites.reduce((a, x) => a + (x.kind === site.kind && test(x.region) ? siteSize(g, s, x) : 0), 0);
+  const sameKind = (test: (i: number) => boolean) => g.sites.reduce((a, x) => a + (x.kind === site.kind && test(x.region) ? siteSize(g, s, x) : 0), 0)
+    + g.regions.reduce((a, x) => a + (test(x.id) ? restOf(g, x.id, site.kind) : 0), 0);
   const size = siteSize(g, s, site);
   switch (site.kind) {
     case 'power': {
@@ -594,7 +595,7 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
     const sup = Math.min(...u.regions.map((r) => rep.supplied[r * O + u.owner]));
     list.push(['supplied', `${Math.round(sup * 100)}%`, sup < 0.5 ? 'bad' : sup < 0.95 ? 'warn' : 'ok']);
   }
-  const text = !mine ? `${exact ? 'Counted exactly' : `${capital(seenWhen(how, age))}${how <= LOOK.orbit ? ', a rough count' : ''}${age > 1 ? '. It may have moved since' : ''}`}. Drag your own forces onto it to fight it; generals run the battle.`
+  const text = !mine ? `${exact ? 'Counted exactly' : `${capital(seenWhen(how, age))}${how <= LOOK.open ? ', a rough count' : ''}${age > 1 ? '. It may have moved since' : ''}`}. Drag your own forces onto it to fight it; generals run the battle.`
     : u.arm === 'army' ? 'The outlined districts are a day\'s march. Drag the chip onto any of them, or onto enemy ground to take it.'
       : u.arm === 'fleet' ? 'Drag the chip onto a sea zone to sail, or onto an enemy coast to blockade it.'
         : 'The ring is its reach. Drag the chip onto a target inside it to strike every day.';

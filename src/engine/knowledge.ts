@@ -1,21 +1,19 @@
 // What each nation knows of the others. A nation counts its own forces, its allies' and every foreign
-// soldier on its own ground exactly. Everything else it knows from looks: radar and patrols over the
-// ground next to its land and forces (and further out to sea from ships and coasts, and around its air
-// wings), its imaging satellites on a revisit cycle that cloud can spoil, the strikes it flies (which
-// see what they hit), what partners share with it, and open sources, which give every nation a rough
-// order of battle of the others at the start. Each look is stored in the nation's picture (State.picture)
-// with its day and manner, so a force that moved after the last look is still believed where it was.
+// soldier on its own ground exactly. Everything else it knows from looks: it sees its own land and
+// whatever lies within reach of its forces (REACH), its allies and partners see for it, the strikes it flies see
+// what they hit, and open sources give every nation a rough order of battle of the others at the
+// start. Each look is stored in the nation's picture (State.picture) with its day and manner, so a
+// force that moved after the last look is still believed where it was.
 // The map and every AI read foreign forces only through the readers at the bottom of this file.
 //
 // Every constant is a guess unless its note says otherwise.
 
-import { monthOf } from './season';
 import { isSlot, progress } from './sites';
-import { EQUIP_KINDS, FORCE_KINDS, KIND, SITE_BUILDS, STANCE, buildCell, equipBase, forceBase, cell, seatHolder, siteBase, type Geography, type Label, type Owner, type State, type World } from './world';
+import { EQUIP_KINDS, FORCE_KINDS, KIND, SITE_BUILDS, STANCE, buildCell, equipBase, forceBase, cell, seatHolder, siteBase, type Geography, type State, type World } from './world';
 import type { Intent } from './orders';
 
 /** How a region was last seen, worst to best. Higher looks overwrite lower ones taken the same day. */
-export const LOOK = { none: 0, open: 1, orbit: 2, strike: 3, watched: 4, own: 5 } as const;
+export const LOOK = { none: 0, open: 1, strike: 2, watched: 3, own: 4 } as const;
 export type Look = (typeof LOOK)[keyof typeof LOOK];
 /** What a sighting counts: troops, ships and planes, then armour, artillery and air defence. */
 export const SEEN_KINDS = FORCE_KINDS + EQUIP_KINDS;
@@ -47,10 +45,10 @@ export interface Picture {
   readonly watching: Uint8Array;
 }
 
-/** Relative error of a count, by how it was seen. Strike damage assessment and orbit are coarser than a patrol's count. */
-const ERROR: Readonly<Record<Look, number>> = { 0: 0, 1: 0.3, 2: 0.25, 3: 0.2, 4: 0.1, 5: 0 };
+/** Relative error of a count, by how it was seen. Strike damage assessment is coarser than a patrol's count. */
+const ERROR: Readonly<Record<Look, number>> = { 0: 0, 1: 0.3, 2: 0.2, 3: 0.1, 4: 0 };
 /** Significant figures a count is given to, by how it was seen. */
-const FIGURES: Readonly<Record<Look, number>> = { 0: 0, 1: 1, 2: 1, 3: 1, 4: 2, 5: 0 };
+const FIGURES: Readonly<Record<Look, number>> = { 0: 0, 1: 1, 2: 1, 3: 2, 4: 0 };
 
 /** Days a strike may be planned on a sighting: an army marches a day's distance in hours, a fleet farther. */
 export const STRIKE_SEEN_DAYS = 3;
@@ -58,62 +56,8 @@ export const STRIKE_SEEN_DAYS = 3;
 export const FADE_DAYS = 30;
 /** Days between intelligence estimates of a nation's munition stocks (spies, budgets, open sources). */
 const SPY_DAYS = 60;
-/** Share of military imaging passes made by radar satellites, which see through cloud. */
-const RADAR_SHARE = 0.5;
-
-interface Revisit { readonly days: number; readonly label: Label; readonly note: string }
-/**
- * Days between looks from orbit at any one place in the region, for nations with imaging satellites.
- * Satellites are tasked, not wide-area: the box is about ten million km2, so the revisit is set by
- * how many images a constellation takes a day, not by its orbits. All guesses from constellation
- * sizes in the UCS Satellite Database (2023), recalled.
- */
-const REVISIT: Readonly<Record<string, Revisit>> = {
-  USA: { days: 2, label: 'guess', note: 'NRO KH-11 and radar satellites plus purchased commercial imagery (Maxar, Planet): the largest tasked capacity' },
-  CHN: { days: 2, label: 'guess', note: 'Yaogan series, over 100 satellites, plus Jilin-1 commercial imagery' },
-  JPN: { days: 4, label: 'guess', note: 'Information Gathering Satellites, about eight optical and radar' },
-  KOR: { days: 5, label: 'guess', note: '425 Project: three to five reconnaissance satellites by 2025' },
-  RUS: { days: 6, label: 'guess', note: 'Persona, Bars-M and Kondor-FKA: a handful of satellites over a far larger country' },
-  IND: { days: 8, label: 'guess', note: 'Cartosat and RISAT, mostly turned toward its own borders' },
-  EUU: { days: 7, label: 'guess', note: 'France CSO, Germany SARah, Italy COSMO-SkyMed, mostly turned elsewhere' },
-  PAK: { days: 20, label: 'guess', note: 'PRSS-1, one satellite' },
-};
-/** Revisit for a nation with satellites the table does not list. */
-const REVISIT_DEFAULT = 10;
-
-/** Who passes what it sees to whom: every look it takes, the same day. */
-const SHARING: readonly { readonly from: string; readonly to: string; readonly label: Label; readonly note: string }[] = [
-  { from: 'USA', to: 'JPN', label: 'sourced', note: 'US-Japan alliance; General Security of Military Information Agreement (2007)' },
-  { from: 'JPN', to: 'USA', label: 'sourced', note: 'US-Japan alliance; General Security of Military Information Agreement (2007)' },
-  { from: 'USA', to: 'KOR', label: 'sourced', note: 'US-ROK Combined Forces Command (1978)' },
-  { from: 'KOR', to: 'USA', label: 'sourced', note: 'US-ROK Combined Forces Command (1978)' },
-  { from: 'JPN', to: 'KOR', label: 'sourced', note: 'Japan-Korea GSOMIA (2016, restored 2023); trilateral real-time missile warning data from December 2023' },
-  { from: 'KOR', to: 'JPN', label: 'sourced', note: 'Japan-Korea GSOMIA (2016, restored 2023); trilateral real-time missile warning data from December 2023' },
-  { from: 'USA', to: 'TWN', label: 'guess', note: 'no treaty; the Taiwan Relations Act (1979) and reported intelligence ties. Whether imagery would flow in a war is a guess' },
-  { from: 'RUS', to: 'PRK', label: 'guess', note: 'Comprehensive Strategic Partnership treaty (June 2024) and reported help with satellites; whether imagery flows is a guess' },
-];
-
-/**
- * Share of days cloud hides the ground from an optical satellite, by month, north and south of 30N.
- * Guesses: the plum rains (meiyu, baiu, changma) cloud June and July; the dry winter monsoon clears the
- * north; southern China and Taiwan stay cloudier all year.
- */
-const CLOUD = {
-  north: [0.35, 0.4, 0.45, 0.5, 0.55, 0.7, 0.75, 0.6, 0.5, 0.35, 0.35, 0.35],
-  south: [0.6, 0.65, 0.7, 0.65, 0.7, 0.8, 0.65, 0.6, 0.55, 0.45, 0.5, 0.55],
-} as const;
-
-/** The intelligence a geography carries: each nation's revisit from orbit (0 for none) and who shares with whom. */
-export function intelligence(owners: readonly Owner[]): { revisit: Float64Array; shares: Uint8Array } {
-  const O = owners.length, revisit = new Float64Array(O), shares = new Uint8Array(O * O);
-  const index = new Map(owners.map((o) => [o.iso, o.id]));
-  for (const o of owners) if ((o.facts.imagingSatellites?.value ?? 0) > 0) revisit[o.id] = REVISIT[o.iso]?.days ?? REVISIT_DEFAULT;
-  for (const x of SHARING) {
-    const a = index.get(x.from), b = index.get(x.to);
-    if (a !== undefined && b !== undefined) shares[a * O + b] = 1;
-  }
-  return { revisit, shares };
-}
+/** Links out a nation sees from its land and from each kind of force (troops, ships, planes): radar and patrols. */
+const REACH = { land: 1, troops: 1, ships: 2, planes: 2 } as const;
 
 export function createPicture(g: Geography): Picture {
   const R = g.regions.length, O = g.owners.length;
@@ -139,18 +83,16 @@ interface Scratch {
   readonly present: Uint32Array;
   /** Per owner: bits of the owner and its allies, whose forces it knows exactly. */
   readonly friends: Uint32Array;
-  /** Per region: the watcher whose live sight last marked it (stamp), and how. */
+  /** Per owner: bits of the owner, its allies and its partners, whose looks it records. */
+  readonly sharers: Uint32Array;
+  /** Per region: the stamp of the latest markLive call that marked it. */
   readonly stamp: Int32Array;
-  readonly live: Uint8Array;
   /** Regions holding each owner's land or forces, as a list per owner (CSR). */
   readonly eyeStart: Int32Array;
   readonly eyes: Int32Array;
   readonly fill: Int32Array;
   /** The regions the latest markLive call marked. */
   readonly marked: Int32Array;
-  /** Per owner: the nations it shares its looks with (CSR). */
-  readonly shareStart: Int32Array;
-  readonly shareTo: Int32Array;
   /** Totals of the owners in the sighting being recorded, by slot. */
   readonly totals: Float64Array;
   /** Where forces, kit and sites start in State.amount. */
@@ -168,14 +110,10 @@ function scratchOf(g: Geography): Scratch {
   if (!sc) {
     const R = g.regions.length, O = g.owners.length;
     sc = {
-      present: new Uint32Array(R), friends: new Uint32Array(O), stamp: new Int32Array(R), live: new Uint8Array(R),
+      present: new Uint32Array(R), friends: new Uint32Array(O), sharers: new Uint32Array(O), stamp: new Int32Array(R),
       eyeStart: new Int32Array(O + 1), eyes: new Int32Array(R * (O + 1)), fill: new Int32Array(O), marked: new Int32Array(R),
-      shareStart: new Int32Array(O + 1), shareTo: new Int32Array(O * O), totals: new Float64Array(SLOTS), fb: forceBase(g), eb: equipBase(g), sb: siteBase(g), fresh: new Uint8Array(O),
+      totals: new Float64Array(SLOTS), fb: forceBase(g), eb: equipBase(g), sb: siteBase(g), fresh: new Uint8Array(O),
     };
-    for (let o = 0, n = 0; o < O; o++) {
-      for (let j = 0; j < O; j++) if (g.shares[o * O + j]) sc.shareTo[n++] = j;
-      sc.shareStart[o + 1] = n;
-    }
     scratches.set(g, sc);
   }
   return sc;
@@ -186,8 +124,13 @@ function survey(g: Geography, s: State, sc: Scratch) {
   const R = g.regions.length, O = g.owners.length, a = s.amount, fb = sc.fb;
   for (let o = 0; o < O; o++) {
     let m = 1 << o;
-    for (let b = 0; b < O; b++) if (s.stance[o * O + b] === STANCE.ally) m |= 1 << b;
+    let shared = 1 << o;
+    for (let b = 0; b < O; b++) {
+      if (s.stance[o * O + b] === STANCE.ally) m |= 1 << b;
+      if (s.stance[o * O + b] === STANCE.ally || g.partners[o * O + b]) shared |= 1 << b;
+    }
     sc.friends[o] = m;
+    sc.sharers[o] = shared;
   }
   sc.eyeStart.fill(0);
   for (let r = 0; r < R; r++) {
@@ -208,41 +151,46 @@ function survey(g: Geography, s: State, sc: Scratch) {
 }
 
 /**
- * Marks what one nation sees today under a fresh stamp, listing the regions in sc.marked: its own
- * land, and from each eye the neighbouring regions; ships and coasts two sea zones out, and air wings
- * two regions out of any kind. Returns how many regions it marked.
+ * Marks what one nation sees today under a fresh stamp, listing the regions in sc.marked: each eye
+ * and every region within REACH links of it, the farthest reach of what stands there. Returns how
+ * many regions it marked.
  */
 function markLive(g: Geography, s: State, sc: Scratch, o: number): number {
-  const stamp = stampNext++, O = g.owners.length, fb = sc.fb, regions = g.regions, links = g.links;
+  const stamp = stampNext++, O = g.owners.length, a = s.amount;
   let n = 0;
   for (let i = sc.eyeStart[o]; i < sc.eyeStart[o + 1]; i++) {
-    const r = sc.eyes[i];
-    if (sc.stamp[r] !== stamp) { sc.stamp[r] = stamp; sc.live[r] = LOOK.watched; sc.marked[n++] = r; }
-    if (s.holder[r] === o) sc.live[r] = LOOK.own;
-    const planes = s.amount[fb + (r * O + o) * FK + 2] > 0;
-    for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
-      const l = links[g.adjLink[k]], v = l.a === r ? l.b : l.a;
-      if (sc.stamp[v] !== stamp) { sc.stamp[v] = stamp; sc.live[v] = LOOK.watched; sc.marked[n++] = v; }
-      const sea = regions[v].kind === 'sea';
-      if (!planes && !sea) continue;
-      for (let k2 = g.adjStart[v]; k2 < g.adjStart[v + 1]; k2++) {
-        const l2 = links[g.adjLink[k2]], u = l2.a === v ? l2.b : l2.a;
-        if (sc.stamp[u] === stamp || (!planes && regions[u].kind !== 'sea')) continue;
-        sc.stamp[u] = stamp; sc.live[u] = LOOK.watched; sc.marked[n++] = u;
-      }
-    }
+    const r = sc.eyes[i], c = sc.fb + (r * O + o) * FK;
+    const reach = Math.max(s.holder[r] === o ? REACH.land : 0, a[c] > 0 ? REACH.troops : 0, a[c + 1] > 0 ? REACH.ships : 0, a[c + 2] > 0 ? REACH.planes : 0);
+    n = spread(g, sc, stamp, r, reach, n);
   }
   return n;
 }
 
-/** Per region: own, watched (seen by patrols and radar today), or none. What a nation sees right now, not what it remembers. */
+/** Marks region r and the regions within `reach` links of it, appending new ones to sc.marked from n. */
+function spread(g: Geography, sc: Scratch, stamp: number, r: number, reach: number, n: number): number {
+  if (sc.stamp[r] !== stamp) { sc.stamp[r] = stamp; sc.marked[n++] = r; }
+  if (reach <= 0) return n;
+  for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
+    const l = g.links[g.adjLink[k]];
+    n = spread(g, sc, stamp, l.a === r ? l.b : l.a, reach - 1, n);
+  }
+  return n;
+}
+
+/** Per region: own, watched (seen by it, an ally or a partner today), or none. What a nation sees right now, not what it remembers. */
 export function sight(w: World, owner: number): Uint8Array {
-  const g = w.geo, R = g.regions.length, out = new Uint8Array(R);
+  const g = w.geo, R = g.regions.length, O = g.owners.length, out = new Uint8Array(R);
   if (owner < 0) return out.fill(LOOK.own);
   const sc = scratchOf(g);
   survey(g, w.state, sc);
-  const n = markLive(g, w.state, sc, owner);
-  for (let i = 0; i < n; i++) out[sc.marked[i]] = sc.live[sc.marked[i]];
+  for (let j = 0; j < O; j++) {
+    if (!(sc.sharers[owner] & (1 << j))) continue;
+    const n = markLive(g, w.state, sc, j);
+    for (let i = 0; i < n; i++) {
+      const r = sc.marked[i];
+      out[r] = Math.max(out[r], w.state.holder[r] === owner ? LOOK.own : LOOK.watched);
+    }
+  }
   return out;
 }
 
@@ -277,7 +225,7 @@ function record(g: Geography, s: State, sc: Scratch, o: number, r: number, how: 
   if (pic.day[k] === day && pic.how[k] >= how) return;
   pic.day[k] = day;
   pic.how[k] = how;
-  if (how >= LOOK.orbit) {
+  if (how >= LOOK.strike) {
     const S = g.sites.length, sb = sc.sb;
     for (let i = g.siteStart[r]; i < g.siteStart[r + 1]; i++) pic.site[o * S + i] = Math.round(s.amount[sb + i] * 10) / 10;
     for (let b = 0; b < SITE_BUILDS; b++) {
@@ -313,19 +261,16 @@ function record(g: Geography, s: State, sc: Scratch, o: number, r: number, how: 
   }
 }
 
-/** A look by o, passed the same day to every watching nation o shares with. Nobody records looks at its own ground. */
+/** A look by o, recorded the same day by o, its allies and its partners. Nobody records looks at its own ground. */
 function see(g: Geography, s: State, sc: Scratch, o: number, r: number, how: Look, day: number) {
-  const watching = s.picture.watching;
-  if (watching[o] && s.holder[r] !== o) record(g, s, sc, o, r, how, day);
-  for (let i = sc.shareStart[o]; i < sc.shareStart[o + 1]; i++) {
-    const j = sc.shareTo[i];
-    if (watching[j] && s.holder[r] !== j) record(g, s, sc, j, r, how, day);
-  }
+  const watching = s.picture.watching, O = g.owners.length, sharers = sc.sharers[o];
+  for (let j = 0; j < O; j++) if (sharers & (1 << j) && watching[j] && s.holder[r] !== j) record(g, s, sc, j, r, how, day);
 }
 
-/** Share of today's passes from orbit that cloud spoils at a latitude. */
-function cloudLoss(lat: number, month: number): number {
-  return (lat >= 30 ? CLOUD.north : CLOUD.south)[month] * (1 - RADAR_SHARE);
+/** Whether o, an ally or a partner keeps its picture, so that what o sees today is recorded. */
+function anyWatching(s: State, sc: Scratch, o: number, O: number): boolean {
+  for (let j = 0; j < O; j++) if (sc.sharers[o] & (1 << j) && s.picture.watching[j]) return true;
+  return false;
 }
 
 /**
@@ -343,31 +288,23 @@ function involved(g: Geography, s: State, o: number, player: number): boolean {
   return false;
 }
 
-/** Whether o has eyes in orbit, its own or a partner's that shares with it. */
-function hasOrbit(g: Geography, o: number): boolean {
-  const O = g.owners.length;
-  if (g.revisit[o] > 0) return true;
-  for (let k = 0; k < O; k++) if (g.shares[k * O + o] && g.revisit[k] > 0) return true;
-  return false;
-}
-
 /**
  * What peacetime intelligence gives a nation of everyone else's standing forces when it starts to keep
- * its picture: a look at every region from orbit where it has eyes there, else from open sources.
+ * its picture: a look from open sources at every region.
  */
 function refresh(g: Geography, s: State, sc: Scratch, o: number) {
-  const R = g.regions.length, O = g.owners.length, how = hasOrbit(g, o) ? LOOK.orbit : LOOK.open;
-  for (let r = 0; r < R; r++) if (s.holder[r] !== o) record(g, s, sc, o, r, how, s.day);
+  const R = g.regions.length, O = g.owners.length;
+  for (let r = 0; r < R; r++) if (s.holder[r] !== o) record(g, s, sc, o, r, LOOK.open, s.day);
   for (let b = 0; b < O; b++) if (b !== o && g.goods.armed[b]) estimateStock(g, s, s.picture, o, b, s.day);
 }
 
 /**
- * Today's looks, taken at the end of the day so tomorrow's decisions read them: patrols and radar over
- * what each nation sees, the strikes it flew, its satellites' passes where cloud allows, and every
- * SPY_DAYS an estimate of each armed nation's munitions. Only nations that keep their picture look.
+ * Today's looks, taken at the end of the day so tomorrow's decisions read them: what each nation
+ * sees, the strikes it flew, and every SPY_DAYS an estimate of each armed nation's munitions. Only
+ * nations that keep their picture record looks, their own and their allies' and partners'.
  */
 export function look(g: Geography, s: State, intents: readonly Intent[], player: number) {
-  const sc = scratchOf(g), R = g.regions.length, O = g.owners.length, day = s.day, pic = s.picture;
+  const sc = scratchOf(g), O = g.owners.length, day = s.day, pic = s.picture;
   let any = false;
   for (let o = 0; o < O; o++) {
     const now = involved(g, s, o, player) ? 1 : 0;
@@ -383,20 +320,11 @@ export function look(g: Geography, s: State, intents: readonly Intent[], player:
     refresh(g, s, sc, o);
   }
   for (let o = 0; o < O; o++) {
-    if (!pic.watching[o] && sc.shareStart[o] === sc.shareStart[o + 1]) continue;
+    if (!anyWatching(s, sc, o, O)) continue;
     const n = markLive(g, s, sc, o);
-    for (let i = 0; i < n; i++) if (sc.live[sc.marked[i]] === LOOK.watched) see(g, s, sc, o, sc.marked[i], LOOK.watched, day);
+    for (let i = 0; i < n; i++) see(g, s, sc, o, sc.marked[i], LOOK.watched, day);
   }
   for (const it of intents) if (it.verb === 'strike' && it.status === 'striking') see(g, s, sc, it.owner, it.path[1], LOOK.strike, day);
-  const month = Math.min(11, Math.floor(monthOf(day)));
-  for (let o = 0; o < O; o++) {
-    const T = g.revisit[o];
-    if (T <= 0) continue;
-    for (let r = (((-(day + 13 * o)) % T) + T) % T; r < R; r += T) {
-      if (hash01(o, r, day, 7) < cloudLoss(g.regions[r].lat, month)) continue;
-      see(g, s, sc, o, r, LOOK.orbit, day);
-    }
-  }
   for (let o = 0; o < O; o++) {
     if (!pic.watching[o]) continue;
     for (let b = 0; b < O; b++) if (b !== o && g.goods.armed[b] && (day + 7 * o + 3 * b) % SPY_DAYS === 0) estimateStock(g, s, pic, o, b, day);

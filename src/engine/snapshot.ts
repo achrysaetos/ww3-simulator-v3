@@ -38,9 +38,9 @@ import {
   type State,
   type World,
 } from './world';
-import { siteOf, siteWord } from './sites';
+import { REST, fold, siteOf, siteWord } from './sites';
 import { DEFAULT_SAVINGS, SAVINGS } from './build';
-import { createPicture, intelligence } from './knowledge';
+import { createPicture } from './knowledge';
 import { beliefTables } from './beliefs';
 import { BANS, LEDGER, favourSeed } from './statecraft';
 import { GOOD_DEFS, buildGoods, type RawGoods } from './goods';
@@ -267,15 +267,15 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     if (i !== undefined && j !== undefined) tradeShare[i * O + j] = t.share;
   }
 
-  const { sites, siteStart, slots } = buildSites(allSites(rawSites, raw.goods), regions, ownerIndex, links, lanes, homeOwner);
-  const goods = buildGoods({ goods: raw.goods, owners, regions: raw.regions, sites, lanes, homeOwner, foodHome });
+  const { sites, siteStart, slots, rest, real } = buildSites(allSites(rawSites, raw.goods), regions, ownerIndex, links, lanes, homeOwner);
+  const goods = buildGoods({ goods: raw.goods, owners, regions: raw.regions, sites: real, lanes, homeOwner, foodHome });
   const beliefs = beliefTables(owners.map((o) => o.iso));
 
   const allied = new Int8Array(O * O);
   for (const t of ties) if (t.kind === 'ally') allied[t.i * O + t.j] = allied[t.j * O + t.i] = STANCE.ally;
   const geo: Geography = {
-    date: raw.date, regions, links, lanes, sites, siteStart, slots, owners, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
-    goods: goods.geo, revenueShare, spend0, outputTrend, savings, birthRate, deathRate, exportShare, quality, ...intelligence(owners), electionTerm, capital,
+    date: raw.date, regions, links, lanes, sites, siteStart, rest, slots, owners, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
+    goods: goods.geo, revenueShare, spend0, outputTrend, savings, birthRate, deathRate, exportShare, quality, electionTerm, capital,
     beliefSeed: beliefs.seed, pressFreedom: beliefs.press, favourSeed: favourSeed(owners.map((o) => o.iso), allied),
   };
 
@@ -379,8 +379,12 @@ function buildSlots(regions: readonly Region[], links: readonly Link[], lanes: r
   return { sites, slots };
 }
 
-/** The infrastructure on land regions, ordered by region so each region's sites are one run of ids, then the sites nations can build. */
-function buildSites(raw: RawSites, regions: readonly Region[], ownerIndex: ReadonlyMap<string, number>, links: readonly Link[], lanes: readonly Lane[], homeOwner: Int32Array): { sites: Site[]; siteStart: Int32Array; slots: Int32Array } {
+/**
+ * The infrastructure on land regions: the named sites ordered by region so each region's
+ * sites are one run of ids, then the sites nations can build; the smaller real sites folded into their
+ * region (rest); and every real site, named or folded, for the goods' shares (real).
+ */
+function buildSites(raw: RawSites, regions: readonly Region[], ownerIndex: ReadonlyMap<string, number>, links: readonly Link[], lanes: readonly Lane[], homeOwner: Int32Array): { sites: Site[]; siteStart: Int32Array; slots: Int32Array; rest: Float64Array; real: Site[] } {
   if (!raw || !Array.isArray(raw.sites)) throw new Error('sites.json: sites must be an array');
   const kept = raw.sites.flatMap((s, index) => {
     const what = siteOf(s);
@@ -389,12 +393,20 @@ function buildSites(raw: RawSites, regions: readonly Region[], ownerIndex: Reado
     const good = s.kind === 'power' ? GOOD_DEFS.findIndex((d) => d.plantFuels.includes(s.fuel)) : -1;
     return [{ ...what, name: s.name, region: s.region, lon: s.lon, lat: s.lat, index, operator, good }];
   }).sort((x, y) => x.region - y.region || x.index - y.index);
-  const sites: Site[] = kept.map((s, id) => ({ id, ...s }));
+  // The biggest site of each kind in each province, and of each foreign-run kind there (US bases), keeps its name; ties go to the first listed.
+  const biggest = new Map<string, number>();
+  for (const s of [...kept].sort((x, y) => y.size - x.size || x.index - y.index)) {
+    const key = `${homeOwner[s.region]} ${regions[s.region].province} ${s.kind} ${s.operator}`;
+    if (!biggest.has(key)) biggest.set(key, s.index);
+  }
+  const named = new Set(biggest.values()), rest = new Float64Array(regions.length * REST);
+  for (const s of kept) if (!named.has(s.index)) fold(rest, s);
+  const sites: Site[] = kept.filter((s) => named.has(s.index)).map((s, id) => ({ id, ...s }));
   const siteStart = new Int32Array(regions.length + 1);
   for (const s of sites) siteStart[s.region + 1]++;
   for (let r = 0; r < regions.length; r++) siteStart[r + 1] += siteStart[r];
   const built = buildSlots(regions, links, lanes, homeOwner, sites.length);
-  return { sites: [...sites, ...built.sites], siteStart, slots: built.slots };
+  return { sites: [...sites, ...built.sites], siteStart, slots: built.slots, rest, real: kept.map((s, id) => ({ id, ...s })) };
 }
 
 function distanceKm(a: { lon: number; lat: number }, b: { lon: number; lat: number }): number {
