@@ -15,11 +15,13 @@ import { declareWar, issue } from '../src/engine/orders';
 import { decide } from '../src/engine/habits';
 import { createScratch, step, type StepScratch } from '../src/engine/step';
 import { LAW, LAW_NAMES, LIMIT, unpackLimit } from '../src/engine/reactions';
-import { why } from '../src/engine/why';
+import { why, whyOutput } from '../src/engine/why';
+import type { Params } from '../src/engine/rules';
+import { SITE_KINDS, kmToPoint } from '../src/engine/sites';
 import { distanceKm } from '../src/engine/laws/shared';
 import {
   COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, KINDS, SETTING, SETTINGS, STANCE, cell, cellCount, cloneState, equipBase, equipCell, fingerprint, forceBase, forceCell, gdp0, peopleIn,
-  seatHolder, type EquipKind, type Geography, type World,
+  seatHolder, siteCell, type EquipKind, type Geography, type World,
 } from '../src/engine/world';
 import { EQUIP_LIST, KIT } from '../src/engine/kit';
 import { raw, sites } from './data';
@@ -133,8 +135,8 @@ class Run {
   private readonly predicted: Float64Array;
   private nextId = 1_000_000;
 
-  constructor(player: string | null, private readonly habits = true) {
-    this.sim = createSim(raw, sites, { habits: false });
+  constructor(player: string | null, private readonly habits = true, params: Partial<Params> = {}) {
+    this.sim = createSim(raw, sites, { habits: false, params });
     this.sim.player = player ? this.o(player) : -1;
     this.sc = createScratch(this.g, cellCount(this.g));
     this.before = new Float64Array(cellCount(this.g));
@@ -406,6 +408,45 @@ const bombing = once(() => {
   return { run, twn, target, cap60, cap150, peace, capAfter, moneyAfter };
 });
 
+/**
+ * China strikes Taiwan's largest power plant, Taizhong Taichung, from every air base in range for 30
+ * days; both sides make peace and the world runs to day 240. No nation acts on its habits. A twin game
+ * plays the same orders in a world where output needs no electricity, the counterfactual for the grid.
+ */
+const plantRun = once(() => {
+  const play = (params: Partial<Params>) => {
+    const run = new Run('CHN', false, params), twn = run.o('TWN');
+    const plant = run.g.sites.find((x) => x.name === 'Taizhong Taichung')!;
+    for (const b of run.bases(run.me, FORCE.planes, plant.region)) {
+      if (kmToPoint(run.g, b, plant.lon, plant.lat) <= run.P.airRangeKm) run.order({ verb: 'strike', from: b, to: plant.region, site: plant.id });
+    }
+    return { run, twn, plant };
+  };
+  const game = play({}), twin = play({ powerDependence: 0 });
+  const { run, twn, plant } = game, c = siteCell(run.g, plant.id), treasury = cell(seatHolder(run.g, twn), KIND.money);
+  const taipei = run.r('Taipei');
+  run.step(30);
+  twin.run.step(30);
+  const at30 = {
+    condition: run.s.amount[c],
+    output: read.output(run.w, run.rep, twn) / read.output(twin.run.w, twin.run.rep, twn),
+    taipei: run.rep.output[taipei] / twin.run.rep.output[taipei],
+    why: whyOutput(run.w, run.P, run.sim.causes, run.rep, run.sim.intents, taipei).map((x) => x.text).join(' '),
+  };
+  run.order({ verb: 'peace', with: twn }, run.me);
+  const peace = run.order({ verb: 'peace', with: run.me }, twn);
+  const siteAfter = new Float64Array(LAWS);
+  let repairPaid = 0, at90 = 0, whole = -1;
+  run.step(210, () => {
+    const f = run.flows((x) => (x === c ? 0 : -1), 1);
+    for (let l = 0; l < LAWS; l++) siteAfter[l] += f[l];
+    repairPaid -= run.flows((x) => (x === treasury ? 0 : -1), 1)[LAW.repair];
+    if (run.day === 90) at90 = run.s.amount[c];
+    if (whole < 0 && run.s.amount[c] >= 1) whole = run.day;
+  });
+  return { run, plant, at30, at90, whole, peace, siteAfter, repairPaid };
+});
+
 /** A sea zone on exactly one of the nation's import lanes and none of its coastal ones, nearest its ports. */
 function laneZone(run: Run, o: number) {
   const g = run.g, mine = g.lanes.filter((l) => run.s.holder[l.to] === o);
@@ -569,6 +610,22 @@ export const SCENARIOS: Record<string, Scenario> = {
           notBuilt('Building a road, railway or port raises how many troops and goods a link carries', 'links have fixed roads, rails and ports; there is no construction'),
           notBuilt('Rebuilding wrecked capacity draws on materials and workers, not only money', 'rebuilding costs treasury money alone'),
           band(`Rebuilding wrecked capacity draws on the treasury (${run.g.owners[twn].iso})`, paid > 0, `${k(paid)} US$`),
+        ],
+      };
+    },
+  },
+
+  'power-plant': {
+    criterion: 2,
+    plan: 'China strikes Taiwan\'s largest power plant (Taizhong Taichung, 5.5 GW) from every air base in range for 30 days; a twin game plays the same war where output needs no electricity',
+    play() {
+      const { plant, at30 } = plantRun();
+      return {
+        facts: [`plant condition on day 30 ${pct(at30.condition)}; Taiwan output ${pct(at30.output)} of the twin, Taipei ${pct(at30.taipei)}`, `Taipei output why: ${at30.why}`],
+        bands: [
+          band(`Bombing ${plant.name} cuts output across its supply network: Taiwan 5 to 20% below the same war with no grid`, at30.output < 0.95 && at30.output > 0.8, pct(at30.output)),
+          band('Output falls where the plant serves, not only where it stands: Taipei, 130 km away, below 95% of the twin', at30.taipei < 0.95, pct(at30.taipei)),
+          band('The why-chain for Taipei\'s output names the plant', at30.why.includes(plant.name), at30.why.includes(plant.name) ? 'named' : 'not named'),
         ],
       };
     },
@@ -794,6 +851,25 @@ export const SCENARIOS: Record<string, Scenario> = {
     },
   },
 
+  'repaired-plant': {
+    criterion: 5,
+    plan: 'The power-plant game: after 30 days of strikes both sides make peace and the world runs to day 240',
+    play() {
+      const { plant, at90, whole, peace, siteAfter, repairPaid } = plantRun();
+      const other = [...Array(LAWS).keys()].filter((l) => l !== LAW.repair && Math.abs(siteAfter[l]) > 1e-12).map((l) => LAW_NAMES[l]);
+      const cost = plant.size * SITE_KINDS.power.repairUsd.value;
+      return {
+        facts: [`peace: ${peace.ok ? peace.note : peace.reason}`, `plant condition on day 90 ${pct(at90)}; whole again on day ${whole < 0 ? 'never' : whole}; Taiwan paid ${k(repairPaid)} US$ for its repair`],
+        bands: [
+          band('The plant stays damaged after the bombing stops: below 50% two months after peace', at90 < 0.5, pct(at90)),
+          band('Repairing it takes months: whole again no sooner than 100 days after peace', whole < 0 || whole - 30 >= 100, whole < 0 ? 'not whole by day 240' : `${whole - 30} days after peace`),
+          band('Repairing it costs money: the treasury pays what restoring it to whole costs', repairPaid > 0.9 * cost && repairPaid < 1.01 * cost, `${k(repairPaid)} of ${k(cost)} US$`),
+          band('It comes back only through repairs', other.length === 0 && siteAfter[LAW.repair] > 0, other.length ? other.join(', ') : 'only repairs'),
+        ],
+      };
+    },
+  },
+
   // 6. Counterfactual behaviour -----------------------------------------------------------------
   'one-lane-cut': {
     criterion: 6,
@@ -941,10 +1017,10 @@ export const SCENARIOS: Record<string, Scenario> = {
     criterion: 8,
     plan: 'Every run above is audited each day; this one reads the audit of the Korean war game and of a fresh untouched year, and checks the harness against sim.advance',
     play() {
-      const war = koreanWar().run, year = new Run(null);
+      const war = koreanWar().run, plant = plantRun().run, year = new Run(null);
       year.step(365);
       const bands: Band[] = [];
-      for (const [label, run] of [['war', war], ['untouched year', year]] as const) {
+      for (const [label, run] of [['war', war], ['plant strikes', plant], ['untouched year', year]] as const) {
         const A = run.audit, leak = Math.max(...A.leak), which = [...A.leak].indexOf(leak);
         bands.push(
           band(`Amounts stay finite and only treasuries go negative (${label}, ${A.days} days)`, A.nonFinite === 0 && A.negative === 0, `${A.nonFinite} non-finite, ${A.negative} negative`),
