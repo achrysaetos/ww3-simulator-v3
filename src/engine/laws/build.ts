@@ -17,15 +17,15 @@ const REBUILD_HANDS = 0.2;
  * private owners the rest. Rebuilding takes materials and workers like any other building.
  */
 export function investLaws(g: Geography, s: State, P: Params, prev: DayReport, report: DayReport, rx: Reactions, day: GoodsDay) {
-  const O = g.owners.length;
-  // Wear is set so that, at the snapshot, investment less wear grows capacity at the sourced rate.
-  const wear = new Float64Array(O);
-  for (let o = 0; o < O; o++) wear[o] = g.savings[o] / (P.rebuildCostYears * 365) - g.outputTrend[o];
   for (let r = 0; r < g.regions.length; r++) {
     const o = s.holder[r];
     if (g.regions[r].kind !== 'land' || o < 0 || g.owners[o].depth !== 'deep') continue;
-    const cap = cell(r, KIND.capacity), lost = cell(r, KIND.wrecked);
-    const net = (g.savings[o] * prev.output[r]) / (P.rebuildCostYears * 365) - wear[o] * s.amount[cap];
+    const cap = cell(r, KIND.capacity), lost = cell(r, KIND.wrecked), reg = g.regions[r];
+    // Wear is set so that while output keeps up with what the region's workers make of its capacity,
+    // investment less wear grows capacity at the sourced rate. Economies whose workforce shrinks keep
+    // growing by putting more capital behind each worker, so fewer workers alone do not shrink it (guess).
+    const per = g.savings[o] / (P.rebuildCostYears * 365), atWork = reg.working0 > 0 ? Math.min(1.2, s.amount[cell(r, KIND.working)] / reg.working0) : 1;
+    const net = per * prev.output[r] - (per * atWork - g.outputTrend[o]) * s.amount[cap];
     if (net !== 0) {
       rx.begin(LAW.invest, r, Math.abs(net), packLimit(LIMIT.invest, o));
       rx.term(cap, net > 0 ? 1 : -1);
@@ -33,7 +33,7 @@ export function investLaws(g: Geography, s: State, P: Params, prev: DayReport, r
     const wrecked = s.amount[lost];
     if (isOccupied(g, s, r) || wrecked <= P.rebuildMinGap * (s.amount[cap] + wrecked)) continue;
     // Rebuilding goes as fast as its pace allows, or as a share of the region's workers can carry it.
-    const cost = 365 * P.rebuildCostYears, reg = g.regions[r];
+    const cost = 365 * P.rebuildCostYears;
     const perUnit = reg.output0 > 0 ? (cost * CONSTRUCTION.labour.value * reg.working0) / reg.output0 : 0;
     const most = perUnit > 0 ? (REBUILD_HANDS * s.amount[cell(r, KIND.working)]) / perUnit : Infinity;
     const rate = Math.min(P.rebuildPerDay * wrecked, most);
