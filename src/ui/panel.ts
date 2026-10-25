@@ -4,7 +4,10 @@
 import type { Sim } from '../engine/sim';
 import { EQUIP_NAMES, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, equipCell, forceCell, moodOf, seatHolder, peopleIn } from '../engine/world';
 import { EQUIP_LIST } from '../engine/kit';
-import { estimate } from '../engine/knowledge';
+import { SIGHT, estimate } from '../engine/knowledge';
+import { drawGlyph, PLACE_STYLE, type Glyph } from './icons';
+import { ARM_FORCE, type BadgeArm } from './badges';
+import type { Place } from './mockup-places';
 import { why } from '../engine/why';
 import { reservistsLeft } from '../engine/laws/convert';
 
@@ -14,13 +17,12 @@ export function dateOf(day: number): string {
 }
 
 /** The panel's markup for region r, with the why-chain open under the row for cell whyFor. */
-export function panelHtml(sim: Sim, seen: Uint8Array, r: number, whyFor: number): string {
+export function panelHtml(sim: Sim, seen: Uint8Array, r: number, whyFor: number, header?: string): string {
   const w = sim.world, g = w.geo, s = w.state, reg = g.regions[r], rep = sim.report();
   const holder = s.holder[r];
   const own = holder === sim.player || sim.player < 0;
   const visible = seen[r] > 0;
   const rows: { label: string; value: string; cell?: number; cls?: string }[] = [];
-  const fmt = (x: number) => x >= 1e9 ? `${(x / 1e9).toFixed(1)}bn` : x >= 1e6 ? `${(x / 1e6).toFixed(1)}m` : x >= 1e3 ? `${Math.round(x / 1e3)}k` : `${Math.round(x)}`;
   const grade = (x: number) => (x >= 0.9 ? 'ok' : x >= 0.6 ? 'warn' : 'bad');
   if (reg.kind === 'land' && holder >= 0) {
     const people = peopleIn(s, r);
@@ -73,7 +75,7 @@ export function panelHtml(sim: Sim, seen: Uint8Array, r: number, whyFor: number)
   }
   const holderName = holder >= 0 ? g.owners[holder].name : reg.kind === 'sea' ? 'Open sea' : '';
   const sub = reg.kind === 'sea' ? 'Sea zone' : `${reg.province} · ${holderName}`;
-  let html = `<button class="close" aria-label="Close">×</button><h2>${reg.name}</h2><div class="sub">${sub}</div>`;
+  let html = header ?? `<button class="close" aria-label="Close">×</button><h2>${reg.name}</h2><div class="sub">${sub}</div>`;
   for (const row of rows) {
     html += `<div class="row" data-cell="${row.cell ?? ''}"><span>${row.label}</span><span class="${row.cls ?? ''}">${row.value}</span></div>`;
     if (row.cell !== undefined && row.cell === whyFor) {
@@ -120,4 +122,137 @@ function nationControls(sim: Sim): string {
   return `<div class="sub" style="margin-top:10px">Your nation</div>
     <label>Tax rate ${(tax * 100).toFixed(0)}%<input type="range" min="0.05" max="0.5" step="0.01" value="${tax}" data-setting="${SETTING.taxRate}" data-name="the tax rate"></label>
     <label>Military budget ×${mil.toFixed(1)}<input type="range" min="0.5" max="4" step="0.1" value="${mil}" data-setting="${SETTING.militaryBudget}" data-name="the military budget"></label>`;
+}
+
+const fmt = (x: number) => x >= 1e9 ? `${(x / 1e9).toFixed(1)}bn` : x >= 1e6 ? `${(x / 1e6).toFixed(1)}m` : x >= 1e3 ? `${Math.round(x / 1e3)}k` : `${Math.round(x)}`;
+
+const chipCache = new Map<string, string>();
+/** A glyph on a coloured disc as an image, the same mark the map draws. */
+function chip(glyph: Glyph, colour: string): string {
+  const key = `${glyph}${colour}`;
+  let url = chipCache.get(key);
+  if (!url) {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const ctx = c.getContext('2d')!;
+    ctx.fillStyle = colour;
+    ctx.beginPath();
+    ctx.arc(32, 32, 32, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = ctx.strokeStyle = '#fff';
+    drawGlyph(ctx, glyph, 32, 32, 19);
+    url = c.toDataURL();
+    chipCache.set(key, url);
+  }
+  return `<img class="chip" src="${url}" alt="">`;
+}
+
+function head(icon: string, title: string, sub: string): string {
+  return `<button class="close" aria-label="Close">×</button><div class="head">${icon}<div><h2>${title}</h2><div class="sub">${sub}</div></div></div>`;
+}
+
+function facts(list: readonly [string, string, string?][]): string {
+  return `<div class="facts">${list.map(([k, v, cls]) => `<div><b class="${cls ?? ''}">${v}</b><span>${k}</span></div>`).join('')}</div>`;
+}
+
+const hint = (text: string) => `<p class="hint">${text}</p>`;
+
+/** Forces of one owner and kind over some regions, as the player would know them, or null when unseen. */
+function forceSeen(sim: Sim, seen: Uint8Array, regions: readonly number[], o: number, f: 0 | 1 | 2): number | null {
+  const x = regions.reduce((a, r) => a + sim.world.state.amount[forceCell(sim.world.geo, r, o, f)], 0);
+  if (o === sim.player || sim.player < 0) return x;
+  const sight = Math.min(...regions.map((r) => seen[r]));
+  return sight ? estimate(x, sight) : null;
+}
+
+/** The panel for a real place: what it is, what it is doing now, and what the map now shows of it. */
+export function placeHtml(sim: Sim, seen: Uint8Array, place: Place, r: number, whyFor: number): string {
+  const w = sim.world, g = w.geo, s = w.state, rep = sim.report(), holder = s.holder[r], p = sim.player;
+  const own = holder === p || p < 0, nation = holder >= 0 ? g.owners[holder].name : 'Unheld';
+  const style = place.kind === 'city' ? { glyph: 'star' as Glyph, colour: '#3a4250', label: 'City' } : PLACE_STYLE[place.kind];
+  const known = (x: number | null) => (x === null ? 'unseen' : `${own ? '' : '~'}${fmt(x)}`);
+  const list: [string, string, string?][] = [];
+  let text = '';
+  // The engine lands lanes on a district's centre, which can sit inland of the real harbour.
+  const near = (t: number) => t === r || Math.hypot((g.regions[t].lon - place.lon) * 0.85, g.regions[t].lat - place.lat) < 0.6;
+  const lanes = g.lanes.filter((l) => g.regions[l.to].kind === 'land' && near(l.to));
+  const based = g.regions.filter((t) => t.kind === 'land' && s.holder[t.id] === holder && near(t.id)).map((t) => t.id);
+  const laneOpen = lanes.length ? lanes.reduce((a, l) => a + rep.laneOpen[l.id], 0) / lanes.length : 1;
+  switch (place.kind) {
+    case 'city': {
+      list.push(['metro people', fmt(place.pop ?? 0)], ['district people now', fmt(peopleIn(s, r))]);
+      if (own) list.push(['public mood', `${Math.round(moodOf(w, r) * 100)}%`]);
+      list.push(['garrison', known(holder >= 0 ? forceSeen(sim, seen, [r], holder, 0) : null)]);
+      text = holder === p ? 'Your city. Drag an army chip onto it to reinforce it.' : 'Drag an army onto it to take it, or a jet to strike it. Nothing happens until you let go.';
+      break;
+    }
+    case 'port':
+      list.push(['sea lanes in', `${lanes.length}`], ['shipping open', `${Math.round(laneOpen * 100)}%`, laneOpen < 0.6 ? 'bad' : laneOpen < 0.95 ? 'warn' : 'ok']);
+      if (holder >= 0) list.push(['sailors alongside', known(forceSeen(sim, seen, based, holder, 1))]);
+      if (own) list.push(['district output', `$${fmt(rep.output[r] * 365)}/yr`]);
+      text = holder === p ? 'The lit lanes are the shipping that feeds this port. Keep enemy fleets off them.' : 'The lit lanes are what feeds it. Drag a fleet onto this coast to cut them.';
+      break;
+    case 'power':
+    case 'refinery': {
+      if (own) {
+        const cap = s.amount[cell(r, KIND.capacity)];
+        list.push(['energy demand met', `${Math.round(rep.energyMet[r] * 100)}%`, rep.energyMet[r] < 0.85 ? 'warn' : 'ok']);
+        list.push(['district output', `${Math.round(cap > 0 ? (rep.output[r] / cap) * 100 : 0)}%`]);
+      } else list.push(['held by', nation]);
+      text = holder === p ? 'It keeps this district running. Enemy jets whose ring covers it can strike it.' : 'Drag a jet onto it to strike its district.';
+      break;
+    }
+    case 'airbase':
+      list.push(['air crews based', known(holder >= 0 ? forceSeen(sim, seen, based, holder, 2) : null)], ['reach', `${fmt(sim.params.airRangeKm)} km`]);
+      text = holder === p ? 'The ring is how far its jets reach. Drag the jet chip onto anything inside it.' : 'The ring is how far its jets reach. Everything inside is under its air cover.';
+      break;
+    case 'navalbase':
+      list.push(['sailors based', known(holder >= 0 ? forceSeen(sim, seen, based, holder, 1) : null)], ['sea lanes in', `${lanes.length}`]);
+      text = holder === p ? 'Drag the ship chip onto a sea zone to sail, or onto an enemy coast to blockade it.' : 'Its fleet can close the lit lanes. Your jets can strike it.';
+      break;
+  }
+  const header = head(chip(style.glyph, style.colour), place.name, `${style.label} · ${nation}`) + (place.note ? `<p class="note">${place.note}</p>` : '') +
+    facts(list) + hint(text) + `<div class="section">District · ${g.regions[r].name}</div>`;
+  return panelHtml(sim, seen, r, whyFor, header);
+}
+
+export interface UnitPick { owner: number; arm: BadgeArm; regions: readonly number[] }
+
+const SERVICE: Record<string, Record<BadgeArm, string>> = {
+  CHN: { army: 'PLA Ground Force', fleet: 'PLA Navy', air: 'PLA Air Force' },
+  TWN: { army: 'ROC Army', fleet: 'ROC Navy', air: 'ROC Air Force' },
+  JPN: { army: 'JGSDF', fleet: 'JMSDF', air: 'JASDF' },
+  KOR: { army: 'ROK Army', fleet: 'ROK Navy', air: 'ROK Air Force' },
+  PRK: { army: 'KPA Ground Force', fleet: 'KPA Navy', air: 'KPA Air Force' },
+  USA: { army: 'US Army', fleet: 'US Navy', air: 'US Air Force' },
+};
+const ARM_GLYPH: Record<BadgeArm, Glyph> = { army: 'tank', fleet: 'ship', air: 'jet' };
+const ARM_WORD: Record<BadgeArm, string> = { army: 'troops', fleet: 'sailors', air: 'air crews' };
+
+/** The panel for one formation: who, how strong, what it carries, and what dragging it does. */
+export function unitHtml(sim: Sim, seen: Uint8Array, u: UnitPick, colour: string): string {
+  const w = sim.world, g = w.geo, s = w.state, rep = sim.report(), p = sim.player, O = g.owners.length;
+  const mine = u.owner === p || p < 0, iso = g.owners[u.owner].iso, f = ARM_FORCE[u.arm];
+  const at = (r: number) => s.amount[forceCell(g, r, u.owner, f)];
+  const total = u.regions.reduce((a, r) => a + at(r), 0);
+  const sightWorst = Math.min(...u.regions.map((r) => seen[r]));
+  const strength = mine ? total : estimate(total, sightWorst);
+  const biggest = [...u.regions].sort((a, b) => at(b) - at(a))[0];
+  const name = SERVICE[iso]?.[u.arm] ?? `${g.owners[u.owner].name} ${u.arm}`;
+  const list: [string, string, string?][] = [[ARM_WORD[u.arm], `${mine ? '' : '~'}${fmt(strength)}`], ['districts', `${u.regions.length}`]];
+  if (mine && u.arm === 'army') {
+    for (const e of EQUIP_LIST) {
+      const n = u.regions.reduce((a, r) => a + s.amount[equipCell(g, r, u.owner, e)], 0);
+      if (n >= 1) list.push([EQUIP_NAMES[e], fmt(n)]);
+    }
+  }
+  if (mine) {
+    const sup = Math.min(...u.regions.map((r) => rep.supplied[r * O + u.owner]));
+    list.push(['supplied', `${Math.round(sup * 100)}%`, sup < 0.5 ? 'bad' : sup < 0.95 ? 'warn' : 'ok']);
+  }
+  const text = !mine ? `Seen ${sightWorst === SIGHT.orbit ? 'from orbit, as a rough count' : 'on the ground'}. Drag your own forces onto it to fight it; generals run the battle.`
+    : u.arm === 'army' ? 'The outlined districts are a day\'s march. Drag the chip onto any of them, or onto enemy ground to take it.'
+      : u.arm === 'fleet' ? 'Drag the chip onto a sea zone to sail, or onto an enemy coast to blockade it.'
+        : 'The ring is its reach. Drag the chip onto a target inside it to strike every day.';
+  return head(chip(ARM_GLYPH[u.arm], colour), name, `${mine ? 'Yours' : g.owners[u.owner].name} · around ${g.regions[biggest].name}`) + facts(list) + hint(text);
 }

@@ -1,10 +1,10 @@
-// Force badges: what the player can see of every nation's forces, merged by screen distance and
-// pushed apart so a national view stays readable. Armies are discs, fleets diamonds and air wings
-// triangles, and each is dragged on its own.
+// Formations: what the player can see of every nation's forces, merged by screen distance, cut to
+// the ones that matter at this zoom and pushed apart. Each is a chip with a tank, ship or jet.
 
 import { SIGHT, estimate } from '../engine/knowledge';
 import { FORCE, forceCell, type World } from '../engine/world';
-import { NEUTRAL, OWNER_COLOURS, shade } from './paint';
+import { OWNER_INK } from './paint';
+import { drawGlyph, type Glyph } from './icons';
 
 export type BadgeArm = 'army' | 'fleet' | 'air';
 export const ARMS: readonly BadgeArm[] = ['army', 'fleet', 'air'];
@@ -26,21 +26,32 @@ export interface Group {
   sx: number;
   sy: number;
   radius: number;
-  /** An air wing drawn small against its own army's disc, unlabelled until the map is zoomed in. */
-  tucked: boolean;
 }
 
 /** Forces of one owner and arm closer than this on screen share a badge. */
-const MERGE_PX = 46;
-/** Scale from which tucked air wings get their own label again. */
-const LABEL_ALL_K = 40;
-/** Room kept below a badge for its count. */
-const LABEL_PX = 12;
+const MERGE_PX = 90;
+/** Personnel below which a formation is not drawn at the strait zoom; zoomed out the bar rises. */
+const MIN_SHOWN: Record<BadgeArm, number> = { army: 6000, fleet: 3000, air: 2500 };
+const LABEL_PX = 6;
 const SPREAD_ROUNDS = 8;
 
 interface Seed { group: Group; sx: number; sy: number }
 
-export function groupForces(w: World, player: number, seen: Uint8Array, centre: readonly [number, number][], v: View): Group[] {
+/** Per arm, the world points its forces gather at: air wings at air bases, fleets at naval bases and ports. */
+export type Anchors = Partial<Record<BadgeArm, readonly (readonly [number, number])[]>>;
+/** How far, in world units, a district's forces will be drawn away from its centre to reach a base. */
+const ANCHOR_REACH = 0.9;
+
+function anchorFor(list: Anchors[BadgeArm], x: number, y: number): readonly [number, number] {
+  let best: readonly [number, number] = [x, y], bd = ANCHOR_REACH;
+  for (const a of list ?? []) {
+    const d = Math.hypot(a[0] - x, a[1] - y);
+    if (d < bd) { bd = d; best = a; }
+  }
+  return best;
+}
+
+export function groupForces(w: World, player: number, seen: Uint8Array, centre: readonly [number, number][], v: View, anchors: Anchors = {}): Group[] {
   const g = w.geo, s = w.state, O = g.owners.length;
   // Biggest forces seed badges first; a smaller one joins the nearest seed of its owner and arm in
   // reach, so badges never split along an arbitrary grid line.
@@ -54,7 +65,9 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
       const base = forceCell(g, r.id, o, 0);
       for (const arm of ARMS) {
         const total = s.amount[base + ARM_FORCE[arm]];
-        if (total >= 1) parts.push({ r: r.id, o, arm, total, sx, sy, seen: seen[r.id] });
+        if (total < 1) continue;
+        const [ax, ay] = anchorFor(anchors[arm], x, y);
+        parts.push({ r: r.id, o, arm, total, sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, seen: seen[r.id] });
       }
     }
   }
@@ -69,7 +82,7 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
       if (d < best) { best = d; near = sd; }
     }
     if (!near) {
-      near = { group: { owner: p.o, arm: p.arm, regions: [], total: 0, sight: SIGHT.own, x: 0, y: 0, sx: 0, sy: 0, radius: 0, tucked: false }, sx: p.sx, sy: p.sy };
+      near = { group: { owner: p.o, arm: p.arm, regions: [], total: 0, sight: SIGHT.own, x: 0, y: 0, sx: 0, sy: 0, radius: 0 }, sx: p.sx, sy: p.sy };
       list.push(near);
       seeds.set(key, list);
     }
@@ -81,45 +94,20 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
     gr.total += p.total;
   }
   const groups = [...seeds.values()].flat().map((sd) => sd.group);
-  for (const gr of groups) {
+  // Only formations that matter at this zoom are drawn; small garrisons stay in their district's panel.
+  const zoomFactor = v.k < 60 ? 3 : 1;
+  const formations = groups.filter((gr) => shown(gr, player) >= MIN_SHOWN[gr.arm] * zoomFactor);
+  for (const gr of formations) {
     gr.sx /= gr.total;
     gr.sy /= gr.total;
-    gr.radius = 5 + Math.log10(Math.max(10, shown(gr, player))) * 1.8;
+    gr.radius = Math.min(19, Math.max(8, 8 + 3.4 * Math.log10(shown(gr, player) / 2000)));
   }
-  // Zoomed out, an air wing tucks small against its own army's disc instead of taking room.
-  const tuck = v.k < LABEL_ALL_K;
-  const armyOf = new Map<Group, Group>();
-  if (tuck) {
-    for (const gr of groups) {
-      if (gr.arm !== 'air') continue;
-      const army = nearest(groups, gr, 'army');
-      if (army) armyOf.set(gr, army);
-    }
-  }
-  spread(groups.filter((gr) => !armyOf.has(gr)));
-  for (const gr of groups) {
-    const army = armyOf.get(gr);
-    if (army) {
-      gr.tucked = true;
-      gr.radius = Math.max(4, army.radius * 0.6);
-      gr.sx = army.sx + army.radius * 0.95;
-      gr.sy = army.sy - army.radius * 0.95;
-    }
+  spread(formations);
+  for (const gr of formations) {
     gr.x = (gr.sx - v.tx) / v.k;
     gr.y = (gr.sy - v.ty) / v.k;
   }
-  return groups;
-}
-
-/** The same owner's badge of another arm within merging reach. */
-function nearest(groups: readonly Group[], of: Group, arm: BadgeArm): Group | undefined {
-  let best: Group | undefined, bd = MERGE_PX;
-  for (const gr of groups) {
-    if (gr.owner !== of.owner || gr.arm !== arm) continue;
-    const d = Math.hypot(gr.sx - of.sx, gr.sy - of.sy);
-    if (d < bd) { bd = d; best = gr; }
-  }
-  return best;
+  return formations;
 }
 
 /** Push overlapping badges apart, counts included, each by half the overlap, for a few rounds. */
@@ -145,33 +133,39 @@ function spread(groups: Group[]) {
 }
 
 /** Own forces exactly; foreign ones as a watcher would estimate them. */
-const shown = (gr: Group, player: number) => (gr.owner === player || player < 0 ? gr.total : estimate(gr.total, gr.sight));
+export const shown = (gr: Group, player: number) => (gr.owner === player || player < 0 ? gr.total : estimate(gr.total, gr.sight));
 
-export function drawBadges(ctx: CanvasRenderingContext2D, w: World, player: number, groups: readonly Group[], px: number) {
+const ARM_GLYPH: Record<BadgeArm, Glyph> = { army: 'tank', fleet: 'ship', air: 'jet' };
+
+/** Formations as round chips in the nation's ink with a white silhouette of what they are. */
+export function drawBadges(ctx: CanvasRenderingContext2D, w: World, player: number, groups: readonly Group[], px: number, selected?: Group | null) {
   const g = w.geo;
-  ctx.font = `${11 * px}px "IBM Plex Sans", system-ui, sans-serif`;
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
   for (const gr of groups) {
-    const own = gr.owner === player, r = gr.radius, n = shown(gr, player);
-    // Forces seen only from orbit are drawn faint: a rough count, not a watch on the ground.
-    ctx.globalAlpha = own || gr.sight !== SIGHT.orbit ? 1 : 0.55;
-    ctx.fillStyle = shade(OWNER_COLOURS[g.owners[gr.owner].iso] ?? NEUTRAL, 0.72);
-    ctx.strokeStyle = own ? '#1f2a33' : 'rgba(31,42,51,0.6)';
-    ctx.lineWidth = (own ? 1.6 : 1) * px;
+    const own = gr.owner === player, r = gr.radius * px;
+    ctx.globalAlpha = own || gr.sight !== SIGHT.orbit ? 1 : 0.72;
+    ctx.save();
+    ctx.shadowColor = 'rgba(20,30,45,0.28)';
+    ctx.shadowBlur = 6;
+    ctx.shadowOffsetY = 1.5;
+    ctx.fillStyle = '#fff';
     ctx.beginPath();
-    const d = r * 1.25 * px;
-    if (gr.arm === 'army') ctx.arc(gr.x, gr.y, r * px, 0, Math.PI * 2);
-    else if (gr.arm === 'fleet') {
-      ctx.moveTo(gr.x, gr.y - d); ctx.lineTo(gr.x + d, gr.y); ctx.lineTo(gr.x, gr.y + d); ctx.lineTo(gr.x - d, gr.y); ctx.closePath();
-    } else {
-      ctx.moveTo(gr.x, gr.y - d); ctx.lineTo(gr.x + d * 0.95, gr.y + d * 0.7); ctx.lineTo(gr.x - d * 0.95, gr.y + d * 0.7); ctx.closePath();
-    }
+    ctx.arc(gr.x, gr.y, r + 2 * px, 0, Math.PI * 2);
     ctx.fill();
-    ctx.stroke();
-    if (gr.tucked) continue;
-    ctx.fillStyle = '#1f2a33';
-    ctx.fillText(n >= 1e6 ? `${(n / 1e6).toFixed(1)}m` : `${Math.max(1, Math.round(n / 1000))}k`, gr.x, gr.y + (r + 7) * px);
+    ctx.restore();
+    ctx.fillStyle = OWNER_INK[g.owners[gr.owner].iso] ?? '#6b7280';
+    ctx.beginPath();
+    ctx.arc(gr.x, gr.y, r, 0, Math.PI * 2);
+    ctx.fill();
+    if (selected && selected.owner === gr.owner && selected.arm === gr.arm && selected.regions[0] === gr.regions[0]) {
+      ctx.strokeStyle = '#1d6fe0';
+      ctx.lineWidth = 2.5 * px;
+      ctx.beginPath();
+      ctx.arc(gr.x, gr.y, r + 4.5 * px, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+    ctx.fillStyle = '#fff';
+    ctx.strokeStyle = '#fff';
+    drawGlyph(ctx, ARM_GLYPH[gr.arm], gr.x, gr.y, r * 0.62);
   }
   ctx.globalAlpha = 1;
 }
