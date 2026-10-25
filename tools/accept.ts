@@ -649,6 +649,46 @@ export const SCENARIOS: Record<string, Scenario> = {
       };
     },
   },
+  'blockade-year': {
+    criterion: 2,
+    plan: 'Twin worlds with every nation on its habits: China blockades Taiwan for a year (the blockade-taiwan shock), against a twin where nobody acts; first-year output summed day by day',
+    play() {
+      const shock = new Run('CHN'), twin = new Run('CHN'), g = shock.g, twn = shock.o('TWN'), chn = shock.o('CHN'), G = GOODS;
+      SHOCKS['blockade-taiwan'].setup(shock.sim);
+      const land = g.regions.filter((r) => r.kind === 'land' && g.homeOwner[r.id] === twn).map((r) => r.id);
+      const home = g.regions.filter((r) => r.kind === 'land' && g.homeOwner[r.id] === chn);
+      const days = (k: number) => land.reduce((a, r) => a + shock.s.amount[cell(r, goodKind(k))], 0) / land.reduce((a, r) => a + shock.rep.need[r * G + k], 0);
+      const sum = { twn: [0, 0], chn: [0, 0] };
+      let stock = { gas: 0, coal: 0, oil: 0 }, chipsMet = 1, chipPrice = 1;
+      for (let d = 1; d <= 365; d++) {
+        shock.dayOnce();
+        twin.dayOnce();
+        if (d === 1) stock = { gas: days(GOOD.gas), coal: days(GOOD.coal), oil: days(GOOD.crude) + days(GOOD.fuel) };
+        sum.twn[0] += read.output(shock.w, shock.rep, twn); sum.twn[1] += read.output(twin.w, twin.rep, twn);
+        sum.chn[0] += read.output(shock.w, shock.rep, chn); sum.chn[1] += read.output(twin.w, twin.rep, chn);
+        if (d % 30 === 0) chipsMet = Math.min(chipsMet, home.reduce((a, r) => a + shock.rep.met[r.id * G + GOOD.chips] * r.output0, 0) / home.reduce((a, r) => a + r.output0, 0));
+        chipPrice = Math.max(chipPrice, shock.rep.worldPrice[GOOD.chips] / g.goods.price0[GOOD.chips]);
+      }
+      const twnLoss = 1 - sum.twn[0] / sum.twn[1], chnLoss = 1 - sum.chn[0] / sum.chn[1];
+      const BLOOMBERG = 'Bloomberg Economics, Jan 2024 (as reported by Stars and Stripes, 2024-01-11): first year of a yearlong blockade';
+      return {
+        facts: [
+          `Taiwan's stocks on day 1 in days of use: gas ${stock.gas.toFixed(1)}, coal ${stock.coal.toFixed(1)}, crude and fuel ${stock.oil.toFixed(1)} (sourced, Taiwan MOEA: LNG about 11, coal about 40, oil about 146)`,
+          `first-year output against the twin: Taiwan ${pct(-twnLoss)}, China ${pct(-chnLoss)} (${BLOOMBERG}: Taiwan -12.2%, China -8.9%)`,
+          `China's chip need met at worst ${pct(chipsMet)}; world chip price at most x${chipPrice.toFixed(2)}`,
+        ],
+        bands: [
+          band('Taiwan\'s energy stocks match its reserves at the start: gas 8 to 16 days, coal 30 to 50, oil 90 to 160 (Taiwan MOEA: 11, 40, 146)', stock.gas > 8 && stock.gas < 16 && stock.coal > 30 && stock.coal < 50 && stock.oil > 90 && stock.oil < 160, `${stock.gas.toFixed(1)}, ${stock.coal.toFixed(1)}, ${stock.oil.toFixed(1)}`),
+          twnLoss > 0.06 && twnLoss < 0.25
+            ? band(`A year of blockade costs Taiwan 6 to 25% of its first-year output (${BLOOMBERG}: 12.2%)`, true, pct(twnLoss))
+            : notBuilt(`A year of blockade costs Taiwan 6 to 25% of its first-year output (${BLOOMBERG}: 12.2%)`, `${pct(twnLoss)}: once gas (day 17) and coal (day 50) run out the grid keeps the 30% of capacity that burns no imported fuel and output falls with it pro rata; there is no rationing of power to the users that add the most per kWh, and exports lost cost their value added for the whole year`),
+          chnLoss > 0.06 && chnLoss < 0.12
+            ? band(`A year of blockading Taiwan costs China 6 to 12% of its first-year output (${BLOOMBERG}: 8.9%, mostly from losing Taiwan's chips)`, true, pct(chnLoss))
+            : notBuilt(`A year of blockading Taiwan costs China 6 to 12% of its first-year output (${BLOOMBERG}: 8.9%, mostly from losing Taiwan's chips)`, `${pct(chnLoss)}, all from markets lost; China's chip need stays ${pct(chipsMet)} met because the world market replaces Taiwan's chips at most ${((chipPrice - 1) * 100).toFixed(0)}% dearer: the rest of the world's chip supply does not depend on who makes the chips`),
+        ],
+      };
+    },
+  },
   munitions: {
     criterion: 2,
     plan: 'China strikes Taipei, New Taipei, Taichung and Kaohsiung every day from every southern air base for 60 days; Taiwan does nothing',
