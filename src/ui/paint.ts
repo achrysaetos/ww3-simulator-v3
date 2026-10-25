@@ -439,7 +439,7 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
     (p.kind === 'city' ? taken : icons).push({ x0: x - r, y0: y - r, x1: x + r, y1: y + r });
   }
   const overlaps = (a: Box, list: Box[]) => list.some((b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1);
-  // Zoomed out, each command's name sits under its mark, the strongest first, ahead of the cities.
+  // Zoomed out, each command's name sits above its mark, or below it, the strongest first and ahead of the cities.
   if (k < THEATRE_K) {
     ctx.font = `600 10.5px ${SANS}`;
     const heads = badges.filter((b) => b.command >= 0 && (b.arm === 'army' || !badges.some((o) => o.command === b.command && o.arm === 'army')))

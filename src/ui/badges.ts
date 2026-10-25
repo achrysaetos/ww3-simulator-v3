@@ -31,7 +31,7 @@ export interface Group {
   radius: number;
   /** Set for a group on the move: drawn where it is along its path, never merged. */
   moving?: Convoy;
-  /** The command it stands for when the map is zoomed out to whole commands, else -1. */
+  /** The command whose forces it gathers (all of them zoomed out, its garrisons behind the lines in between), else -1. */
   command: number;
 }
 
@@ -120,13 +120,15 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
   parts.sort((a, b) => b.total - a.total || a.r - b.r);
   const seeds = new Map<string, Seed[]>();
   for (const p of parts) {
-    // Forces at home in a zoomed-out view all join their command's mark; the rest join the nearest seed in reach.
+    // Forces gathered by command share its one mark; the rest join the nearest seed in reach.
     const key = p.command >= 0 ? `c${p.command},${p.arm}` : `${p.o},${p.arm}`;
     const list = seeds.get(key) ?? [];
     let near: Seed | undefined = p.command >= 0 ? list[0] : undefined, best = MERGE_PX;
-    for (const sd of p.command >= 0 ? [] : list) {
-      const d = Math.hypot(sd.sx - p.sx, sd.sy - p.sy);
-      if (d < best) { best = d; near = sd; }
+    if (p.command < 0) {
+      for (const sd of list) {
+        const d = Math.hypot(sd.sx - p.sx, sd.sy - p.sy);
+        if (d < best) { best = d; near = sd; }
+      }
     }
     if (!near) {
       near = { group: { owner: p.o, arm: p.arm, regions: [], total: 0, how: LOOK.own, age: 0, x: 0, y: 0, sx: 0, sy: 0, radius: 0, command: p.command }, sx: p.sx, sy: p.sy };
@@ -142,7 +144,7 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
     gr.total += p.total;
   }
   const groups = [...seeds.values()].flat().map((sd) => sd.group);
-  // Zoomed out, columns of one owner and arm marching close together share one mark, drawn at the biggest of them.
+  // Below the strait view, columns of one owner and arm marching close together share one mark, drawn at the biggest of them.
   const columns: Group[] = [];
   const byTotal = [...moving].sort((a, b) => b.carry[ARM_FORCE[b.arm]] - a.carry[ARM_FORCE[a.arm]]);
   for (const c of byTotal) {
