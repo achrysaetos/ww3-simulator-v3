@@ -6,7 +6,7 @@ import geometryUrl from '../../data-build/out/geometry.json?url';
 import sitesUrl from '../../data-build/out/sites.json?url';
 import popgridUrl from '../../data-build/out/popgrid.json?url';
 import goodsUrl from '../../data-build/out/goods.json?url';
-import { createSim, type Sim } from '../engine/sim';
+import { createSim, type Opened, type Sim } from '../engine/sim';
 import { allSites, type RawWorld } from '../engine/snapshot';
 import type { RawGoods } from '../engine/goods';
 import { COMMIT, FORCE, SETTING, STANCE, forceCell, type World } from '../engine/world';
@@ -25,6 +25,7 @@ import { Flashes, Trips, motionRate, type Convoy } from './motion';
 import { Fronts } from './fronts';
 import { Flows } from './flows';
 import { drawRaidMarks, drawRaids, gatherRaids, markBox, markRaids, type Raid, type RaidMark } from './raids';
+import { downloadSave, pickSave, readAutosave, writeAutosave } from './saves';
 
 /** Kilometres per world unit: the projection keeps a degree of latitude as one unit. */
 const KM_PER_UNIT = 111;
@@ -44,7 +45,14 @@ async function boot() {
   // The map draws every site the engine knows, LNG terminals from goods.json among them.
   const sites = allSites(listed, goods);
   sim.player = sim.world.geo.owners.findIndex((o) => o.iso === playAs);
-  new Game(sim, geo, raw, sites, pop);
+  const saved = readAutosave();
+  new Game(sim, geo, raw, sites, pop, saved === null ? null : sim.open(saved));
+}
+
+/** Months since the start of year 0, so that a change of month is a change of this number. */
+function monthOf(day: number): number {
+  const d = new Date(Date.UTC(2025, 0, 1 + day));
+  return d.getUTCFullYear() * 12 + d.getUTCMonth();
 }
 
 class Game {
@@ -57,10 +65,10 @@ class Game {
   private t = 0;
   /** Real seconds, for what answers the pointer (the drag line) whatever the clock does. */
   private real = 0;
-  private readonly trips: Trips;
-  private readonly flashes = new Flashes();
-  private readonly fronts: Fronts;
-  private readonly flows: Flows;
+  private trips!: Trips;
+  private flashes!: Flashes;
+  private fronts!: Fronts;
+  private flows!: Flows;
   private frontsDrawn: { fronts: number; contested: number[] } = { fronts: 0, contested: [] };
   /** Groups on the move as last drawn. */
   private convoys: Convoy[] = [];
@@ -108,8 +116,10 @@ class Game {
   /** How far each nation at war with the player has committed to it, as last told. */
   private commitSeen = new Int8Array(0);
   private cutSeen = new Uint8Array(0);
+  /** The month of the last autosave check: a new month saves the game. */
+  private month: number;
 
-  constructor(private readonly sim: Sim, geometry: Geometry, private readonly raw: RawWorld, private readonly sites: RawSites, pop: PopGrid) {
+  constructor(private readonly sim: Sim, geometry: Geometry, private readonly raw: RawWorld, private readonly sites: RawSites, pop: PopGrid, private readonly autosaved: Opened | null) {
     const g = sim.world.geo;
     this.shapes = buildShapes(g, geometry);
     this.places = buildPlaces(sites.sites, g);
@@ -130,10 +140,8 @@ class Game {
       return best;
     });
     this.rail = buildRail(sites.rails);
-    this.fronts = new Fronts(this.shapes);
-    this.flows = new Flows(g, this.shipping);
-    // A group sets off from, and arrives at, the point its badge sits on there.
-    this.trips = new Trips(g, (r, arm) => this.anchors[arm]?.[r] ?? this.shapes.centre[r]);
+    this.resetMotion();
+    this.month = monthOf(sim.world.state.day);
     this.dots = buildDots(sim.world, this.shapes, geometry, pop);
     this.seen = sight(sim.world, sim.player);
     this.fit();
@@ -275,6 +283,25 @@ class Game {
     const closeHelp = () => { help.hidden = true; };
     help.querySelector('.close')!.addEventListener('click', closeHelp);
     document.getElementById('help-go')!.addEventListener('click', closeHelp);
+    const saved = this.autosaved;
+    if (saved?.ok) {
+      const go = document.getElementById('help-continue')!;
+      go.textContent = `Continue ${dateOf(saved.day)}`;
+      go.hidden = false;
+      go.addEventListener('click', () => { this.resume(saved); closeHelp(); });
+    } else if (saved) {
+      this.toast(`Your last game was not continued. ${saved.reason}`);
+    }
+    document.getElementById('save')!.addEventListener('click', () => {
+      const day = new Date(Date.UTC(2025, 0, 1 + this.sim.world.state.day)).toISOString().slice(0, 10);
+      downloadSave(this.sim.save(), `world-${day}.json`);
+    });
+    document.getElementById('open')!.addEventListener('click', async () => {
+      const opened = this.sim.open(await pickSave());
+      if (!opened.ok) return this.toast(opened.reason);
+      this.resume(opened);
+      this.toast(`Continued from ${dateOf(opened.day)}.`);
+    });
     this.syncRelations();
     this.setSpeed(0);
   }
@@ -303,10 +330,42 @@ class Game {
   }
 
   private setSpeed(days: number) {
+    if (days === 0 && this.speed > 0) writeAutosave(this.sim.save());
     this.speed = days;
     for (const b of document.querySelectorAll<HTMLButtonElement>('#bar button[data-speed]')) {
       b.classList.toggle('on', Number(b.dataset.speed) === days);
     }
+  }
+
+  /** Continues a saved game: the world is replaced, so what the map remembered of the old one goes. */
+  private resume(opened: Extract<Opened, { ok: true }>) {
+    opened.resume();
+    this.month = monthOf(this.sim.world.state.day);
+    (document.getElementById('who') as HTMLSelectElement).value = String(this.sim.player);
+    this.resetMotion();
+    this.convoys = [];
+    this.select(-1);
+    this.hideRing();
+    this.setSpeed(0);
+    this.seen = sight(this.sim.world, this.sim.player);
+    this.syncRelations();
+    this.dirty = true;
+  }
+
+  private resetMotion() {
+    const g = this.sim.world.geo;
+    this.flashes = new Flashes();
+    this.fronts = new Fronts(this.shapes);
+    this.flows = new Flows(g, this.shipping);
+    // A group sets off from, and arrives at, the point its badge sits on there.
+    this.trips = new Trips(g, (r, arm) => this.anchors[arm]?.[r] ?? this.shapes.centre[r]);
+  }
+
+  /** Days have passed: the first day of a new month saves the game. */
+  private advanced() {
+    const m = monthOf(this.sim.world.state.day);
+    if (m !== this.month) writeAutosave(this.sim.save());
+    this.month = m;
   }
 
   /** The player's badge under the pointer, or failing that the player's forces in the region under it. */
@@ -517,6 +576,7 @@ class Game {
         this.carry -= n;
         n = Math.min(n, 5);
         for (const rep of this.sim.advance(n)) this.notice(rep);
+        this.advanced();
         this.seen = sight(this.sim.world, this.sim.player);
         this.dirty = true;
         this.renderPanel();
@@ -862,7 +922,7 @@ class Game {
       },
       panelText: () => document.getElementById('panel')!.innerText,
       setSpeed: (d: number) => this.setSpeed(d),
-      advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.seen = sight(this.sim.world, this.sim.player); this.dirty = true; this.renderPanel(); },
+      advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.advanced(); this.seen = sight(this.sim.world, this.sim.player); this.dirty = true; this.renderPanel(); },
       order: (verb: 'move' | 'take' | 'give', from: string, to: string, arm?: Arm) => this.send(verb, [byName(from)], byName(to), arm),
       badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1 })),
       /**
