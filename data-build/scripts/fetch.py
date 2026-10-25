@@ -29,6 +29,12 @@ HTTP = requests.Session()
 HTTP.mount("https://", HTTPAdapter(max_retries=Retry(total=6, backoff_factor=2, status_forcelist=[429, 500, 502, 503, 504])))
 
 WORLD_BANK_ECONOMIES = COUNTRIES + ["USA", "RUS", "EUU", "WLD", "IND", "AUS", "VNM", "PHL", "IDN", "MNG"]
+# Age structure is wanted for every owner on the map, including the thin neighbours.
+AGE_INDICATORS = [
+    "SP.POP.0014.TO.ZS",  # population aged 0-14, % of total
+    "SP.POP.65UP.TO.ZS",  # population aged 65 and over, % of total
+]
+AGE_ECONOMIES = WORLD_BANK_ECONOMIES + ["KAZ", "KGZ", "TJK", "AFG", "PAK", "NPL", "BTN", "MMR", "LAO"]
 
 
 # UN M49 codes: China, Japan, South Korea, the United States and the European Union.
@@ -82,6 +88,16 @@ def main() -> None:
             f"https://api.worldbank.org/v2/country/{economies}/indicator/{ind}?format=json&date=2015:2025&per_page=2000",
             CACHE / "worldbank" / f"{ind}.json",
         )
+    for ind in AGE_INDICATORS:
+        download(
+            f"https://api.worldbank.org/v2/country/{';'.join(AGE_ECONOMIES)}/indicator/{ind}?format=json&date=2015:2025&per_page=2000",
+            CACHE / "worldbank" / f"{ind}.json",
+        )
+    # ETOPO1 relief at 2 arc-minutes over the box, for terrain ruggedness.
+    download("https://coastwatch.pfeg.noaa.gov/erddap/griddap/etopo180.nc?altitude%5B(4.0):2:(55.0)%5D%5B(72.0):2:(150.0)%5D",
+             CACHE / "etopo" / "etopo180_2min.nc")
+    # SIPRI Top 100 arms-producing companies 2023 fact sheet, read by hand for national arms revenue.
+    download("https://www.sipri.org/sites/default/files/2024-11/fs_2412_top_100_2023_0.pdf", CACHE / "sipri" / "fs_2412_top_100_2023.pdf")
     download("https://nyc3.digitaloceanspaces.com/owid-public/data/energy/owid-energy-data.csv", CACHE / "owid" / "energy.csv")
     # Goods trade by partner for every economy that reports it among the nations in play (UN Comtrade, 2023).
     for reporter in COMTRADE_REPORTERS:
