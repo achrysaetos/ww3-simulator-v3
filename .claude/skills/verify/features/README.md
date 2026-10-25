@@ -5,7 +5,7 @@ This directory is the maintained source for verifying what a player can do on th
 ## Baseline preconditions
 
 - Start the server with `.claude/skills/verify/scripts/serve.sh`. Only drive an instance that `doctor.sh` reports as ours, with a build that matches the checkout.
-- Every recipe loads a fresh page, so it starts on 1 Jan 2025 from the sourced snapshot. Nothing persists between runs.
+- Every recipe loads a fresh page, so it starts on 1 Jan 2025 from the sourced snapshot. Nothing persists between runs: each drive opens a new browser, so no autosave carries over.
 - The default player is China (`?play=CHN`).
 
 ## Driving conventions
@@ -37,5 +37,6 @@ This directory is the maintained source for verifying what a player can do on th
 - [Peace](./peace.md) covers offering and accepting peace on current lines from the panel, and AI offers.
 - [Trade](./trade.md) covers trade stopping in war or by choice from the panel, what it costs each side, and AI sanctions.
 - [Politics](./politics.md) covers election dates in the panel, elections held, lost or put off, governments falling to unrest, and the new government's peace offer.
+- [Saved games](./save.md) covers the autosave, continuing from the help card, saving and opening a file, and refusing a save from another build.
 - [Nation picker](./nation-picker.md) covers switching which nation you play, or watching with no fog.
 - [Help card](./help.md) covers the card that opens every page and the ways to close it.

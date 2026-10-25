@@ -1,6 +1,6 @@
 # Help card
 
-Every page opens with a short card (`#help`) over the map. It names the date, says the player is the will of one nation, and teaches the four things to do: drag badges (with the three badge shapes), click a region, space for the clock, and peace from an enemy region's panel. `Start`, ×, or Escape closes it.
+Every page opens with a short card (`#help`) over the map. It names the date, says the player is the will of one nation, and teaches the four things to do: drag badges (with the three badge shapes), click a region, space for the clock, and peace from an enemy region's panel. `Start`, ×, or Escape closes it. When an autosave fits this build, `Continue <date>` sits beside `Start` (see [Saved games](./save.md)).
 
 ## Sub-features
 
