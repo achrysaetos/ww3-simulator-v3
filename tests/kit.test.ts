@@ -5,6 +5,7 @@ import type { RawWorld } from '../src/engine/snapshot';
 import { EQUIP, FORCE, KIND, SETTING, SETTINGS, STANCE, cell, equipCell, forceCell, seatHolder, type EquipKind } from '../src/engine/world';
 import { EQUIP_LIST, KIT } from '../src/engine/kit';
 import { why } from '../src/engine/why';
+import { panelHtml } from '../src/ui/panel';
 
 const raw = JSON.parse(readFileSync(new URL('../data-build/out/world.json', import.meta.url), 'utf8')) as RawWorld;
 
@@ -155,6 +156,24 @@ describe('arms works', () => {
     expect(text).toMatch(/making equipment/);
     expect(text).toMatch(/arms works are making all the equipment they can/);
   }, 30_000);
+});
+
+describe('the region panel', () => {
+  it('lists the player\'s own equipment under its forces, and nobody else\'s', () => {
+    const { sim, g, s, id, setKit, chn, twn } = world();
+    const r = id('Taichung');
+    s.amount[forceCell(g, r, chn, FORCE.troops)] = 1_000;
+    setKit(r, twn, EQUIP.armour, 120);
+    setKit(r, twn, EQUIP.airDefence, 6);
+    setKit(r, chn, EQUIP.artillery, 40);
+    const seen = new Uint8Array(g.regions.length).fill(255);
+    sim.player = twn;
+    const own = panelHtml(sim, seen, r, -1);
+    expect(own).toContain('<span>Equipment</span><span class="">120 armour, 6 air defence</span>');
+    expect(own).not.toContain('artillery');
+    sim.player = g.owners.findIndex((o) => o.iso === 'JPN');
+    expect(panelHtml(sim, seen, r, -1)).not.toContain('Equipment');
+  });
 });
 
 describe('supply', () => {
