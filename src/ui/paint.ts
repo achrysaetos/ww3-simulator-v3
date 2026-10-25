@@ -3,7 +3,7 @@
 
 import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';
-import type { Group } from './badges';
+import { THEATRE_K, type Group } from './badges';
 import { LOOK } from '../engine/knowledge';
 import { GOOD, GOODS, KIND, cell, seedOf, shareOf, type Geography, type World, peopleIn } from '../engine/world';
 import { project } from './shapes';
@@ -404,7 +404,7 @@ function halo(ctx: CanvasRenderingContext2D, text: string, x: number, y: number,
  * zoomed in, then district names wherever no city already names the place. A name that would cover
  * a formation or a louder name is skipped.
  */
-export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: readonly [number, number][], k: number, badges: readonly Group[], shown: readonly Place[], avoid: readonly Box[]) {
+export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: readonly [number, number][], k: number, badges: readonly Group[], shown: readonly Place[], avoid: readonly Box[], commands: readonly string[]) {
   // Text is set in screen pixels: fonts a fraction of a world unit tall render with broken metrics.
   const m = ctx.getTransform(), dpr = devicePixelRatio;
   const toScreen = (x: number, y: number): [number, number] => [(m.a * x + m.e) / dpr, (m.d * y + m.f) / dpr];
@@ -439,6 +439,26 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
     (p.kind === 'city' ? taken : icons).push({ x0: x - r, y0: y - r, x1: x + r, y1: y + r });
   }
   const overlaps = (a: Box, list: Box[]) => list.some((b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1);
+  // Zoomed out, each command's name sits under its mark, the strongest first, ahead of the cities.
+  if (k < THEATRE_K) {
+    ctx.font = `600 10.5px ${SANS}`;
+    const heads = badges.filter((b) => b.command >= 0 && (b.arm === 'army' || !badges.some((o) => o.command === b.command && o.arm === 'army')))
+      .sort((a, b) => b.total - a.total);
+    const named = new Set<number>();
+    for (const b of heads) {
+      if (named.has(b.command)) continue;
+      named.add(b.command);
+      const text = commands[b.command], w = ctx.measureText(text).width;
+      for (const base of [b.sy - b.radius - 6, b.sy + b.radius + 13]) {
+        const box = { x0: b.sx - w / 2, y0: base - 10, x1: b.sx + w / 2, y1: base + 3 };
+        if (overlaps(box, taken)) continue;
+        taken.push(box);
+        ctx.fillStyle = OWNER_INK[g.owners[b.owner].iso] ?? '#555555';
+        halo(ctx, text, b.sx, base, 1);
+        break;
+      }
+    }
+  }
   // A name tries above its mark, then below, right, left and the four corners, and is dropped if all are taken.
   const label = (text: string, x: number, y: number, dy: number, font: string, colour: string, overIcons = false) => {
     ctx.font = font;

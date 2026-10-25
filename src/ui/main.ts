@@ -17,7 +17,8 @@ import { aBuild, buildTerms, buildWord } from '../engine/build';
 import type { DayReport } from '../engine/report';
 import { buildRefusal, noLift, planRoute, seaLift, type Act, type Arm, type Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
-import { ARMS, ARM_FORCE, anchorsFor, drawBadges, groupForces, type Anchors, type BadgeArm, type Group } from './badges';
+import { commandsFor, type Commands } from './commands';
+import { ARMS, ARM_FORCE, THEATRE_K, anchorsFor, drawBadges, groupForces, type Anchors, type BadgeArm, type Group } from './badges';
 import { buildDots, drawDots, type Dots } from './dots';
 import { COAST, OWNER_INK, SEA, pointAt, buildRail, buildShipping, drawLabels, drawOrders, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
 import { ARM_WORD, baseMilitary, chip, dateOf, fmt, lanesAt, panelHtml, placeHtml, seasonOf, settingLabel, unitHtml, type UnitPick } from './panel';
@@ -105,6 +106,7 @@ class Game {
   private pickPlace: Place | null = null;
   private pickUnit: UnitPick | null = null;
   private readonly anchors: Anchors;
+  private readonly commands: Commands;
   private readonly shapes: Shapes;
   private readonly dots: Dots;
   private readonly rail: Rail;
@@ -152,6 +154,7 @@ class Game {
     this.shapes = buildShapes(g, geometry);
     this.places = this.basePlaces = buildPlaces(sites.sites, g);
     const bases = (kinds: Place['kind'][]) => this.places.filter((p) => kinds.includes(p.kind)).map((p) => ({ region: p.site.region, x: p.x, y: p.y }));
+    this.commands = commandsFor(g);
     this.anchors = { air: anchorsFor(g, this.shapes.centre, bases(['airbase'])), fleet: anchorsFor(g, this.shapes.centre, bases(['navalbase', 'port'])) };
     const harbours = new Map<number, [number, number]>();
     for (const p of this.places) if (p.kind === 'port' && !harbours.has(p.site.region)) harbours.set(p.site.region, [p.x, p.y]);
@@ -427,13 +430,16 @@ class Game {
     const arm = [...prefer, ...ARMS].find((k) => a[forceCell(g, r, p, ARM_FORCE[k])] > 0);
     if (!arm) return null;
     const [x, y] = place ? [place.x, place.y] : this.shapes.centre[r];
-    return { owner: p, arm, regions: [r], total: a[forceCell(g, r, p, ARM_FORCE[arm])], how: LOOK.own, age: 0, x, y, sx: px, sy: py, radius: 0 };
+    return { owner: p, arm, regions: [r], total: a[forceCell(g, r, p, ARM_FORCE[arm])], how: LOOK.own, age: 0, x, y, sx: px, sy: py, radius: 0, command: -1 };
   }
 
   /** A click picks, in order, a formation, a real place, or the district under the pointer. */
   private pickAt(px: number, py: number) {
     const gr = this.groupAt(px, py);
-    if (gr) return this.selectUnit({ owner: gr.owner, arm: gr.arm, regions: gr.regions });
+    if (gr) {
+      const command = gr.command < 0 ? undefined : { name: this.commands.name[gr.command], whole: this.k < THEATRE_K };
+      return this.selectUnit({ owner: gr.owner, arm: gr.arm, regions: gr.regions, command });
+    }
     const place = this.placeAt(px, py);
     if (place) return this.selectPlace(place);
     this.select(this.regionAt(px, py));
@@ -876,7 +882,7 @@ class Game {
     this.syncWorks();
     this.shown = placesShown(this.places, { k: this.k, tx: this.tx, ty: this.ty, w: innerWidth, h: innerHeight });
     this.convoys = this.trips.update(this.sim, this.seen, this.carry % 1, 1 / this.k);
-    this.groups = groupForces(w, this.sim.player, this.seen, this.shapes.centre, { k: this.k, tx: this.tx, ty: this.ty }, this.anchors, this.convoys);
+    this.groups = groupForces(w, this.sim.player, this.seen, this.shapes.centre, { k: this.k, tx: this.tx, ty: this.ty }, this.commands, this.anchors, this.convoys);
     const u = this.pickUnit;
     const selGroup = u ? this.groups.find((gr) => gr.owner === u.owner && gr.arm === u.arm && gr.regions.some((r) => u.regions.includes(r))) : null;
     this.drawReach(ctx, px, selGroup);
@@ -894,7 +900,7 @@ class Game {
     this.linesDrawn = { raids: drawRaids(ctx, this.sim, raids, this.shapes.centre, this.k, this.t, picked), lanes, orders };
     this.flashesDrawn = this.flashes.draw(ctx, this.t, px);
     this.raidMarks = markRaids(raids, this.k, picked);
-    drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, this.shown, this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty)));
+    drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, this.shown, this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty)), this.commands.name);
     drawBadges(ctx, w, this.groups, px, selGroup);
     drawRaidMarks(ctx, this.raidMarks);
     if (this.drag?.from && this.drag.moved) {
@@ -1135,7 +1141,7 @@ class Game {
       setSpeed: (d: number) => this.setSpeed(d),
       advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.advanced(); this.seen = sight(this.sim.world, this.sim.player); this.dirty = true; this.renderPanel(); },
       order: (verb: 'move' | 'take' | 'give', from: string, to: string, arm?: Arm) => this.send(verb, [byName(from)], byName(to), arm),
-      badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, age: gr.age, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1 })),
+      badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, age: gr.age, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1, command: gr.command >= 0 ? this.commands.name[gr.command] : '' })),
       /** The real number of a nation's forces of one kind in a region (0 troops, 1 ships, 2 planes), to check what the player is shown against. */
       truth: (name: string, iso: string, kind = 0) => this.sim.world.state.amount[forceCell(g, byName(name), g.owners.findIndex((o) => o.iso === iso), kind as 0 | 1 | 2)],
       /** The player's nation's latest look at a region: days ago, and how (LOOK: 1 open sources, 2 orbit, 3 strike, 4 patrols, 5 own ground). */
