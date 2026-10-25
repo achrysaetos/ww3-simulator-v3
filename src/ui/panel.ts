@@ -360,7 +360,9 @@ function siteHtml(sim: Sim, id: number, whyFor: number): string {
   const look = lastLook(w, sim.player, r);
   const value = own ? `${Math.round(left * 100)}%` : look.how >= LOOK.orbit ? `about ${Math.round(left * 100)}%, ${seenWhen(look.how, s.day - look.day)}` : 'unseen';
   const cls = !own && look.how < LOOK.orbit ? '' : left >= 0.9 ? 'ok' : left >= 0.5 ? 'warn' : 'bad';
-  let html = `<div class="row" data-cell="${own ? c : ''}"><span>Condition</span><span class="${cls}">${value}</span></div>`;
+  // A look taken today saw what the why-chain would explain, so it may be asked; an older one may not.
+  const asks = own || (look.how >= LOOK.orbit && look.day === s.day);
+  let html = `<div class="row" data-cell="${asks ? c : ''}"><span>Condition</span><span class="${cls}">${value}</span></div>`;
   if (whyFor === c) html += whyHtml(why(w, P, sim.causes, sim.report(), sim.intents, c));
   html += `<p class="note">${supplies(sim, id, own)}</p>`;
   if (own && left < 1 && s.holder[r] === g.homeOwner[r]) {

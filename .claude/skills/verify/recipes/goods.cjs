@@ -36,7 +36,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     for (const p of ['Quanzhou', 'Shanghai', 'Guangzhou']) s.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: window.game.regionId(p), coast: window.game.regionId('Kaohsiung') } });
   });
   await game(() => window.game.advance(30));
-  await game(() => window.game.zoomTo('Taipei', 120));
+  await game(() => window.game.zoomTo('Taipei', 160));
   await mouse.click(await game(() => window.game.groundPoint('Taipei')));
   const after = await game(() => window.game.panelText());
   log('Taipei day 30:', after.replace(/\n/g, ' | '));
