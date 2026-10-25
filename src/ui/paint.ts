@@ -123,7 +123,7 @@ export function drawOrders(ctx: CanvasRenderingContext2D, sim: Sim, centre: read
   return segments;
 }
 
-type Box = { x0: number; y0: number; x1: number; y1: number };
+export type Box = { x0: number; y0: number; x1: number; y1: number };
 
 /** Rail lines, built once: every point for close views, a thinned copy for wide ones. */
 export interface Rail { readonly fine: Path2D; readonly coarse: Path2D }
@@ -401,7 +401,7 @@ function halo(ctx: CanvasRenderingContext2D, text: string, x: number, y: number,
  * zoomed in, then district names wherever no city already names the place. A name that would cover
  * a formation or a louder name is skipped.
  */
-export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: readonly [number, number][], k: number, badges: readonly Group[], shown: readonly Place[]) {
+export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: readonly [number, number][], k: number, badges: readonly Group[], shown: readonly Place[], avoid: readonly Box[]) {
   // Text is set in screen pixels: fonts a fraction of a world unit tall render with broken metrics.
   const m = ctx.getTransform(), dpr = devicePixelRatio;
   const toScreen = (x: number, y: number): [number, number] => [(m.a * x + m.e) / dpr, (m.d * y + m.f) / dpr];
@@ -427,7 +427,7 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
       ctx.fillText(name.split('').join(' '), x, y);
     }
   }
-  const taken: Box[] = badges.map((b) => ({ x0: b.sx - (b.radius + 2), y0: b.sy - (b.radius + 2), x1: b.sx + (b.radius + 2), y1: b.sy + (b.radius + 2) }));
+  const taken: Box[] = [...avoid, ...badges.map((b) => ({ x0: b.sx - (b.radius + 2), y0: b.sy - (b.radius + 2), x1: b.sx + (b.radius + 2), y1: b.sy + (b.radius + 2) }))];
   // Infrastructure icons block other infrastructure names, but a city's name may run over them:
   // a reader looks for Xiamen before the power plant beside it.
   const icons: Box[] = [];

@@ -22,7 +22,7 @@ import { loadPopGrid, loadSites, type PopGrid, type RawSites } from './sites';
 import { Flashes, Trips, motionRate, type Convoy } from './motion';
 import { Fronts } from './fronts';
 import { Flows } from './flows';
-import { drawRaidMarks, drawRaids, gatherRaids, type Raid, type RaidMark } from './raids';
+import { drawRaidMarks, drawRaids, gatherRaids, markBox, markRaids, type Raid, type RaidMark } from './raids';
 
 /** Kilometres per world unit: the projection keeps a degree of latitude as one unit. */
 const KM_PER_UNIT = 111;
@@ -706,9 +706,10 @@ class Game {
     const picked = (r: Raid) => r.target === sel || (!!u && (u.regions.includes(r.target) || (u.arm === 'air' && r.byOwner.has(u.owner) && u.regions.some((x) => r.from.has(x)))));
     this.linesDrawn = { raids: drawRaids(ctx, this.sim, raids, this.shapes.centre, this.k, this.t, picked), lanes, orders };
     this.flashesDrawn = this.flashes.draw(ctx, this.t, px);
-    drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, this.shown);
+    this.raidMarks = markRaids(raids, this.k, picked);
+    drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, this.shown, this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty)));
     drawBadges(ctx, w, this.sim.player, this.groups, px, selGroup);
-    this.raidMarks = drawRaidMarks(ctx, raids, this.k, picked);
+    drawRaidMarks(ctx, this.raidMarks);
     if (this.drag?.from && this.drag.moved) {
       const { x: fx, y: fy } = this.drag.from;
       const [hx, hy] = this.toWorld(this.drag.x, this.drag.y);
@@ -884,8 +885,8 @@ class Game {
       flashes: () => this.flashesDrawn,
       /** Lines the war layer drew in the last frame: raid arcs, denied-lane segments and order segments. */
       lines: () => ({ ...this.linesDrawn }),
-      /** Raid marks as last drawn: each target's screen point, the strike orders and planes it bundles, and its targets. */
-      raids: () => this.raidMarks.map((m) => ({ x: m.x * this.k + this.tx, y: m.y * this.k + this.ty, wings: m.wings, planes: Math.round(m.planes), targets: m.targets.map((r) => g.regions[r].name) })),
+      /** Raid marks as last drawn: each target's screen point, the strike orders and planes it bundles, its targets, and whether it is selected. */
+      raids: () => this.raidMarks.map((m) => ({ x: m.x * this.k + this.tx, y: m.y * this.k + this.ty, wings: m.wings, planes: Math.round(m.planes), targets: m.targets.map((r) => g.regions[r].name), lit: m.lit })),
       /** Groups on the move as last drawn, at their screen points along their paths. */
       convoys: () => this.convoys.map((c) => ({
         id: c.id, owner: g.owners[c.owner].iso, arm: c.arm, afloat: c.afloat, here: g.regions[c.here].name, next: g.regions[c.next].name,

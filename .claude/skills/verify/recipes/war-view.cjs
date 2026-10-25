@@ -12,7 +12,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   };
   const look = async (label) => {
     await page.waitForTimeout(150);
-    const seen = await game(() => ({ day: window.game.day(), lines: window.game.lines(), marks: window.game.raids?.() ?? null }));
+    const seen = await game(() => ({ day: window.game.day(), lines: window.game.lines(), marks: window.game.raids() }));
     log(label, JSON.stringify(seen));
     await shot(label);
     return seen;
@@ -36,10 +36,15 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(target, 'someone is raiding');
   await game((n) => window.game.zoomTo(n, 136), target);
   await page.waitForTimeout(150);
-  await look('raid-target-unselected');
+  const unselected = await look('raid-target-unselected');
+  const mark = unselected.marks.find((m) => m.targets.includes(target));
+  assert(mark && mark.wings > 1, `${target} carries one mark counting its raids`);
+  assert.strictEqual(unselected.lines.raids, 0, 'no raid arcs before anything is selected');
   await mouse.click(await game((n) => window.game.groundPoint(n), target));
   const selected = await look('raid-target-selected');
   assert(/./.test(await game(() => window.game.panelText())), 'the target\'s panel is open');
+  assert(selected.lines.raids > 0 && selected.lines.raids < mark.wings, `selecting the target draws its arcs, bases in one direction sharing one (${selected.lines.raids} arcs for ${mark.wings} raids)`);
+  assert(selected.marks.find((m) => m.targets.includes(target)).lit, 'the selected target\'s mark is lit');
 
   await page.reload();
   await page.waitForFunction(() => window.game && window.game.sim);

@@ -31,6 +31,8 @@ export interface RaidMark {
   readonly wings: number;
   readonly planes: number;
   readonly targets: readonly number[];
+  /** Whether it bundles a raid the player selected. */
+  readonly lit: boolean;
 }
 
 /** Live strikes by target. Foreign ones show only where the nation watches the ground at either end. */
@@ -101,16 +103,22 @@ export function drawRaids(ctx: CanvasRenderingContext2D, sim: Sim, raids: readon
   return arcs;
 }
 
-/**
- * Raids as a small red jet diving at what they strike, set off to its upper right so it clears the
- * formation or place under it, with the count of strike orders beside it when there are several.
- * Raids close together on screen share one mark. Drawn over the formations, in screen pixels; a
- * selected raid's mark is larger. Returns the marks, in world coordinates.
- */
-export function drawRaidMarks(ctx: CanvasRenderingContext2D, raids: readonly Raid[], k: number, picked: (r: Raid) => boolean): RaidMark[] {
-  const marks = cluster(raids, (r) => r.at, (r) => r.planes, BUNDLE_PX(k) / k).map((c) => ({
+/** Raids close together on screen share one mark, on the heaviest; `picked` says which raids the player selected. */
+export function markRaids(raids: readonly Raid[], k: number, picked: (r: Raid) => boolean): RaidMark[] {
+  return cluster(raids, (r) => r.at, (r) => r.planes, BUNDLE_PX(k) / k).map((c) => ({
     x: c.x, y: c.y, planes: c.weight, wings: c.members.reduce((n, r) => n + r.wings, 0), targets: c.members.map((r) => r.target), lit: c.members.some(picked),
   }));
+}
+
+/** The screen box a mark and its count cover, given its target's screen point, for names to keep clear of. */
+export const markBox = (sx: number, sy: number) => ({ x0: sx + MARK_PX - 9, y0: sy - MARK_PX - 9, x1: sx + MARK_PX + 26, y1: sy - MARK_PX + 9 });
+
+/**
+ * Raid marks: a small red jet diving at what is struck, set off to its upper right so it clears the
+ * formation or place under it, with the count of strike orders beside it when there are several.
+ * Drawn over the formations, in screen pixels; a selected raid's mark is larger.
+ */
+export function drawRaidMarks(ctx: CanvasRenderingContext2D, marks: readonly RaidMark[]) {
   // Text a fraction of a world unit tall renders with broken metrics, so the marks are set in screen pixels.
   const tr = ctx.getTransform(), dpr = devicePixelRatio;
   ctx.save();
@@ -138,7 +146,6 @@ export function drawRaidMarks(ctx: CanvasRenderingContext2D, raids: readonly Rai
     ctx.fillText(String(m.wings), x + size + 2, y);
   }
   ctx.restore();
-  return marks;
 }
 
 /** The planes-weighted middle of some bases. */
