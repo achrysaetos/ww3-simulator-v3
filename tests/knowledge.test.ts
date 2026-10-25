@@ -122,11 +122,13 @@ describe('what a nation knows', () => {
 
   it('keeps the United States out of a war over Taiwan while it has not seen the landing', () => {
     const play = (revisit: number) => {
-      const sim = createSim(raw, sites, { player: 0 });
+      // China is the player, so only the AI nations around it act on their habits.
+      const sim = createSim(raw, sites);
       const g = sim.world.geo, s = sim.world.state, O = g.owners.length;
       const o = (iso: string) => g.owners.findIndex((x) => x.iso === iso);
       const chn = o('CHN'), twn = o('TWN'), usa = o('USA');
       for (const iso of ['USA', 'JPN', 'KOR']) (g.revisit as Float64Array)[o(iso)] = revisit;
+      sim.player = chn;
       const live = sight(sim.world, usa);
       const target = g.regions.filter((r) => s.holder[r.id] === twn && r.kind === 'land' && !live[r.id])
         .sort((a, b) => s.amount[forceCell(g, b.id, twn, FORCE.troops)] - s.amount[forceCell(g, a.id, twn, FORCE.troops)])[0].id;
