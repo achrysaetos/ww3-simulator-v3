@@ -15,7 +15,7 @@ import { believedEnemies } from '../knowledge';
  * march speed through friendly land, sail speed at sea, and slowly while the next region is held
  * by an enemy whose forces are still there.
  */
-export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], rx: Reactions) {
+export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], rx: Reactions, supplied: Float64Array) {
   const O = g.owners.length;
   // Troops waiting on each link today: columns that share a road or a port share what it carries.
   const waiting = new Map<number, number>();
@@ -31,7 +31,7 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
     const left = present(FORCE.troops) + present(FORCE.ships) + present(FORCE.planes);
     if (left <= 0) {
       it.status = 'impossible';
-      it.reason = 'its forces were beaten back or lost';
+      it.reason = lostReason(g, it, supplied[here * O + it.owner]);
       continue;
     }
     // A take at its goal is done once the place is held by its side, and over if nobody there is its enemy any more.
@@ -97,6 +97,7 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
       const room = (present(FORCE.ships) * P.liftPerShip) / present(FORCE.troops);
       liftShare = Math.min(1, room);
       if (g.regions[here].kind === 'land') {
+        it.liftCut = 1 - liftShare;
         const seas = Math.min(1, room * seaStateIn(g, next, s.day).share);
         it.seaCut = liftShare > 0 ? 1 - seas / liftShare : 0;
         liftShare = seas;
@@ -137,6 +138,21 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
     }
     if (it.at >= it.path.length - 1 && (it.verb !== 'take' || s.holder[next] === it.owner)) it.status = 'arrived';
   }
+}
+
+/** Why a group's forces are gone, from where it stood and what cut it down on the way. */
+function lostReason(g: Geography, it: Intent, supplied: number): string {
+  const here = it.path[it.at];
+  const what = it.at === 0 ? 'its forces were lost before they set off'
+    : g.regions[here].kind === 'sea' ? 'its forces were sunk or lost at sea' : 'its forces were beaten back or lost';
+  const pct = (x: number) => `${Math.round(x * 100)}%`;
+  const why: string[] = [];
+  if (it.liftCut >= 0.1) why.push(`its ships lifted only ${pct(1 - it.liftCut)} of the troops`);
+  if (it.seaCut >= 0.1) why.push(`the seas kept ${pct(it.seaCut)} of those in port`);
+  if (supplied < 0.5) why.push('it was short of food and fuel');
+  if (!why.length) return what;
+  const last = why.pop()!;
+  return `${what}; ${why.length ? `${why.join(', ')} and ${last}` : last}`;
 }
 
 /**

@@ -185,7 +185,7 @@ class Run {
   dayOnce(): DayReport {
     const w = this.w, intents = this.sim.intents;
     this.before.set(this.s.amount);
-    if (this.habits) for (const order of decide(w, intents, this.sc.report, this.P, this.me)) issue(w, intents, order, () => this.nextId++);
+    if (this.habits) for (const order of decide(w, intents, this.sc.report, this.P, this.me)) issue(w, this.P, intents, order, () => this.nextId++);
     const rep = step(w, intents, this.P, this.sim.causes, this.sc, this.me);
     for (let i = intents.length - 1; i >= 0; i--) {
       const it = intents[i];
