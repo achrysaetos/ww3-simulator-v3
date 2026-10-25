@@ -410,6 +410,46 @@ function buildAdjacency(R: number, links: readonly Link[]) {
  * Shortest sea paths (Dijkstra over sea zones) from one zone to every zone, remembered per start
  * zone because many coastal regions share their first zone.
  */
+/** A binary heap of ids keyed by distance, the lower id first on equal distance. */
+class MinHeap {
+  private keys: number[] = [];
+  private ids: number[] = [];
+  get size() { return this.ids.length; }
+  private less(a: number, b: number) {
+    return this.keys[a] < this.keys[b] || (this.keys[a] === this.keys[b] && this.ids[a] < this.ids[b]);
+  }
+  private swap(a: number, b: number) {
+    [this.keys[a], this.keys[b]] = [this.keys[b], this.keys[a]];
+    [this.ids[a], this.ids[b]] = [this.ids[b], this.ids[a]];
+  }
+  push(key: number, id: number) {
+    this.keys.push(key);
+    this.ids.push(id);
+    for (let i = this.ids.length - 1; i > 0;) {
+      const up = (i - 1) >> 1;
+      if (!this.less(i, up)) break;
+      this.swap(i, up);
+      i = up;
+    }
+  }
+  pop(): number {
+    const top = this.ids[0], last = this.ids.length - 1;
+    this.swap(0, last);
+    this.keys.pop();
+    this.ids.pop();
+    for (let i = 0; ;) {
+      const l = 2 * i + 1, r = l + 1;
+      let m = i;
+      if (l < last && this.less(l, m)) m = l;
+      if (r < last && this.less(r, m)) m = r;
+      if (m === i) break;
+      this.swap(i, m);
+      i = m;
+    }
+    return top;
+  }
+}
+
 function seaRouter(regions: readonly Region[], links: readonly Link[]) {
   const n = regions.length;
   const nbr: number[][] = Array.from({ length: n }, () => []);
@@ -419,7 +459,6 @@ function seaRouter(regions: readonly Region[], links: readonly Link[]) {
     nbr[l.a].push(l.b); len[l.a].push(l.km);
     nbr[l.b].push(l.a); len[l.b].push(l.km);
   }
-  const zones = regions.filter((r) => r.kind === 'sea').map((r) => r.id);
   const memo = new Map<number, { dist: Float64Array; pathTo: (to: number) => number[] | null }>();
   return (from: number) => {
     const known = memo.get(from);
@@ -428,15 +467,16 @@ function seaRouter(regions: readonly Region[], links: readonly Link[]) {
     const prev = new Int32Array(n).fill(-1);
     const done = new Uint8Array(n);
     dist[from] = 0;
-    // A few hundred zones: a linear scan is simpler than a heap and fast enough at load.
-    for (;;) {
-      let u = -1;
-      for (const i of zones) if (!done[i] && dist[i] < Infinity && (u < 0 || dist[i] < dist[u])) u = i;
-      if (u < 0) break;
+    // Zones settle nearest first, ties to the lowest id, so the paths do not depend on the heap.
+    const heap = new MinHeap();
+    heap.push(0, from);
+    while (heap.size > 0) {
+      const u = heap.pop();
+      if (done[u] || regions[u].kind !== 'sea') continue;
       done[u] = 1;
       for (let k = 0; k < nbr[u].length; k++) {
         const v = nbr[u][k], d = dist[u] + len[u][k];
-        if (d < dist[v]) { dist[v] = d; prev[v] = u; }
+        if (d < dist[v]) { dist[v] = d; prev[v] = u; heap.push(d, v); }
       }
     }
     const pathTo = (to: number): number[] | null => {

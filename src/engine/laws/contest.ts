@@ -6,7 +6,7 @@ import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { condition, effectivePorts, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
 import { seaStateIn } from '../season';
-import { ammoOf, atWar, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, forceTotal, friendly, linkBetween, strengthOf, type GoodsDay } from './shared';
+import { ammoOf, atWar, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, forceTotal, friendly, inNationAtWar, linkBetween, strengthOf, type GoodsDay } from './shared';
 import { carryBeliefs } from '../beliefs';
 import { believedEnemies } from '../knowledge';
 
@@ -147,7 +147,21 @@ export function moveLaws(g: Geography, s: State, P: Params, intents: Intent[], r
 export function battleLaws(g: Geography, s: State, P: Params, report: DayReport, rx: Reactions, day: GoodsDay) {
   const O = g.owners.length;
   const str = new Float64Array(O);
+  // A battle needs two owners at war standing in one region. Strength is never above zero without
+  // forces, so regions where no warring pair stands are passed over before strengths are weighed.
+  const warring: number[] = [];
+  for (let o = 0; o < O; o++) if (inNationAtWar(s, O, o)) warring.push(o);
+  if (warring.length < 2) return;
+  const standing: number[] = [];
   for (let r = 0; r < g.regions.length; r++) {
+    standing.length = 0;
+    for (const o of warring) {
+      const c = forceCell(g, r, o, 0);
+      if (fightingWeight(g, P, r, s.amount[c], s.amount[c + 1], s.amount[c + 2]) > 0) standing.push(o);
+    }
+    let pair = false;
+    for (let i = 0; i < standing.length && !pair; i++) for (let j = i + 1; j < standing.length; j++) if (atWar(s, O, standing[i], standing[j])) { pair = true; break; }
+    if (!pair) continue;
     let present = 0;
     for (let o = 0; o < O; o++) {
       str[o] = strengthOf(g, s, P, r, o);
@@ -392,6 +406,10 @@ function enemyHeld(g: Geography, s: State, r: number, o: number): number {
  */
 export function captures(g: Geography, s: State, P: Params, intents: Intent[], report: DayReport) {
   const O = g.owners.length;
+  // Only an enemy takes ground: with no war anywhere, nothing changes hands.
+  let war = false;
+  for (let o = 0; o < O && !war; o++) war = inNationAtWar(s, O, o);
+  if (!war) return;
   for (const b of report.battles) {
     const r = b.region;
     if (g.regions[r].kind !== 'land') continue;
@@ -438,14 +456,18 @@ export function readinessDrift(g: Geography, s: State, P: Params, supplied: Floa
   const O = g.owners.length;
   const bases = new Float64Array(O), unused = new Int32Array(O);
   nationShares(g, s, 'navalbase', bases, unused);
-  for (let i = 0; i < s.readiness.length; i++) {
-    let target = 0.9 * supplied[i];
-    const o = i % O;
-    if (bases[o] < 1) {
-      const c = forceCell(g, Math.floor(i / O), o, 0), ships = s.amount[c + FORCE.ships];
-      if (ships > 0) target *= 1 - P.navalBaseNeed * (1 - bases[o]) * ships / (s.amount[c] + ships + s.amount[c + FORCE.planes]);
+  const amount = s.amount, readiness = s.readiness, forces = forceCell(g, 0, 0, FORCE.troops);
+  const need = P.navalBaseNeed, tau = P.readinessTauDays;
+  for (let i = 0; i < readiness.length; i += O) {
+    for (let o = 0; o < O; o++) {
+      const j = i + o;
+      let target = 0.9 * supplied[j];
+      if (bases[o] < 1) {
+        const c = forces + j * FORCE_KINDS, ships = amount[c + FORCE.ships];
+        if (ships > 0) target *= 1 - need * (1 - bases[o]) * ships / (amount[c] + ships + amount[c + FORCE.planes]);
+      }
+      readiness[j] += (target - readiness[j]) / tau;
     }
-    s.readiness[i] += (target - s.readiness[i]) / P.readinessTauDays;
   }
 }
 
