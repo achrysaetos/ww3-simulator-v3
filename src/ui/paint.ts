@@ -5,7 +5,7 @@ import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';
 import type { Group } from './badges';
 import { SIGHT } from '../engine/knowledge';
-import { KIND, cell, moodOf, type Geography, type World, peopleIn } from '../engine/world';
+import { KIND, cell, seedOf, shareOf, type Geography, type World, peopleIn } from '../engine/world';
 import { project } from './shapes';
 import { drawGlyph, PLACE_STYLE } from './icons';
 import { INFRA_R, type Place } from './places';
@@ -32,7 +32,9 @@ function condition(w: World, rep: DayReport, r: number): number {
   const foodDays = people > 0 ? w.state.amount[cell(r, KIND.food)] / people / g.foodTargetDays[o] : 1;
   const cap = w.state.amount[cell(r, KIND.capacity)];
   const out = cap > 0 ? rep.output[r] / cap : 1;
-  return Math.min(1, foodDays, rep.energyMet[r], moodOf(w, r) / 0.6, out || 1);
+  const home = g.homeOwner[r];
+  const backing = home >= 0 ? shareOf(w.state, r, KIND.backing) / Math.max(seedOf(g, home, KIND.backing), 0.01) : 1;
+  return Math.min(1, foodDays, rep.energyMet[r], backing, out || 1);
 }
 
 /** Land in its holder's tint; the player's own land warmed where it is in trouble. */

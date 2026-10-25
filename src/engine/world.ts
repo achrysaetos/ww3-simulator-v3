@@ -14,16 +14,27 @@
 // Infrastructure sites (ports, power plants, refineries, air bases, naval bases) come last, one cell
 // each: site cell = siteBase + site id. A site's cell is its condition, 1 whole and 0 wrecked.
 
-export const KIND = { young: 0, working: 1, old: 2, mood: 3, food: 4, energy: 5, capacity: 6, money: 7, reservists: 8, arms: 9 } as const;
-export const KINDS = 10;
+export const KIND = { young: 0, working: 1, old: 2, backing: 3, food: 4, energy: 5, capacity: 6, money: 7, reservists: 8, arms: 9, war: 10, loyalty: 11 } as const;
+export const KINDS = 12;
 export type Kind = (typeof KIND)[keyof typeof KIND];
-export const KIND_NAMES = ['children', 'working-age people', 'elderly', 'mood', 'food', 'energy', 'capacity', 'money', 'reservists', 'arms industry'] as const;
+export const KIND_NAMES = ['children', 'working-age people', 'elderly', 'people backing the government', 'food', 'energy', 'capacity', 'money', 'reservists', 'arms industry', 'people backing the war', 'people loyal to their nation'] as const;
 /**
- * Units of each kind. Mood is stored as a total over people (mood mass), so moving people moves their mood.
+ * Units of each kind. A belief (backing, war, loyalty) is stored as the number of people who hold it, so
+ * moving people moves their beliefs with them; its share is that number over the region's civilians.
  * Reservists sit at a nation's seat; an overseas power's seat also holds the forces it can send from
  * outside the map (its 'reinforcements' fact), which arrive by lift (laws/convert).
  */
-export const KIND_UNITS = ['persons aged 0-14', 'persons aged 15-64', 'persons aged 65+', 'person-mood', 'person-days of food', 'TWh', 'US$ per day of output', 'US$', 'persons', 'US$ per day of military equipment'] as const;
+export const KIND_UNITS = ['persons aged 0-14', 'persons aged 15-64', 'persons aged 65+', 'person-mood', 'person-days of food', 'TWh', 'US$ per day of output', 'US$', 'persons', 'US$ per day of military equipment', 'persons', 'persons'] as const;
+/**
+ * What people believe, each a share of the people who hold it: that their government should stay,
+ * that their nation's war (or a war to defend it) is worth fighting, and that they belong to the
+ * nation whose land they live on. Each is about their home nation, whoever holds the region.
+ */
+export const BELIEFS = [KIND.backing, KIND.war, KIND.loyalty] as const;
+export type Belief = (typeof BELIEFS)[number];
+/** A belief's column in per-owner belief tables. */
+export const beliefIndex = (b: Belief) => (b === KIND.backing ? 0 : b === KIND.war ? 1 : 2);
+export const seedOf = (g: Geography, o: number, b: Belief) => g.beliefSeed[o * BELIEFS.length + beliefIndex(b)];
 /** The age groups, youngest first; people grow from one into the next. */
 export const COHORTS = [KIND.young, KIND.working, KIND.old] as const;
 /**
@@ -190,6 +201,10 @@ export interface Geography {
   /** Per owner: food and energy produced at home, per day, nationally. */
   readonly homeFood: Float64Array;
   readonly homeEnergy: Float64Array;
+  /** Per owner x BELIEFS: the share of its people holding each belief at the snapshot, from polls where there are any (beliefs.ts). */
+  readonly beliefSeed: Float64Array;
+  /** Per owner: how freely news reaches its people, 0 to 1 (RSF index score / 100); beliefs shift more slowly where it is low. */
+  readonly pressFreedom: Float64Array;
 }
 
 /** Everything that changes. Plain typed arrays so a save, a fork or a fingerprint is a copy. */
@@ -214,8 +229,14 @@ export interface State {
   readonly setting: Float64Array;
   /** Per owner: the day of its next election, or -1 where none are held. */
   readonly nextElection: Int32Array;
-  /** Per owner: days in a row its people have been turned against the government. */
+  /** Per owner: days in a row its people (or, where no elections are held, its generals) have been turned against the government. */
   readonly unrest: Int32Array;
+  /** Per owner: the day its current spell of war began, or -1 at peace. */
+  readonly warStart: Int32Array;
+  /** Per owner: its people and forces killed or wounded by the enemy since its current war began (battles and strikes). */
+  readonly casualties: Float64Array;
+  /** Per owner: 1 while protests and strikes are spreading because few back the government. */
+  readonly protesting: Uint8Array;
 }
 
 export interface World {
@@ -262,9 +283,10 @@ export function forcesOf(w: World, region: number, owner: number): number {
   return a[base] + a[base + 1] + a[base + 2];
 }
 
-export function moodOf(w: World, region: number): number {
-  const p = peopleIn(w.state, region);
-  return p > 0 ? w.state.amount[cell(region, KIND.mood)] / p : 0;
+/** The share of a region's civilians holding a belief (KIND.backing, KIND.war or KIND.loyalty). */
+export function shareOf(s: State, region: number, belief: Belief): number {
+  const p = peopleIn(s, region);
+  return p > 0 ? s.amount[cell(region, belief)] / p : 0;
 }
 
 export function stanceOf(s: State, owners: number, a: number, b: number): Stance {
@@ -292,6 +314,9 @@ export function cloneState(s: State): State {
     setting: s.setting.slice(),
     nextElection: s.nextElection.slice(),
     unrest: s.unrest.slice(),
+    warStart: s.warStart.slice(),
+    casualties: s.casualties.slice(),
+    protesting: s.protesting.slice(),
   };
 }
 
@@ -317,5 +342,8 @@ export function fingerprint(s: State): string {
   mix(s.setting);
   mix(s.nextElection);
   mix(s.unrest);
+  mix(s.warStart);
+  mix(s.casualties);
+  mix(s.protesting);
   return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
 }

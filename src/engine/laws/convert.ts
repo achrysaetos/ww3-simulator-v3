@@ -3,7 +3,8 @@ import { COMMIT, FORCE, FORCE_KINDS, KIND, SETTING, cell, commitment, debtYears,
 import { EQUIP_LIST, KIT } from '../kit';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
-import { moodPer, people, setting } from './shared';
+import { people, setting, willingToServe, workFactor } from './shared';
+import { carryBeliefs, nationalShares } from '../beliefs';
 import { gridShares, nationShares } from '../sites';
 
 export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, report: DayReport, rx: Reactions) {
@@ -20,8 +21,7 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
     if (reg.kind !== 'land' || o < 0 || g.owners[o].depth !== 'deep' && reg.people0 === 0) continue;
     const pp = people(s, r);
     const labour = reg.working0 > 0 ? Math.min(1.2, s.amount[cell(r, KIND.working)] / reg.working0) : 0;
-    const mood = moodPer(s, r);
-    const moodFactor = Math.max(0.2, Math.min(1.1, 1 - P.moodWork * (P.moodBase - mood) / P.moodBase));
+    const strikes = workFactor(g, s, P, r);
     const exportFactor = 1 - g.exportShare[o] * (1 - report.exportAccess[o]);
     const occupied = reg.people0 > 0 && g.owners[o].depth === 'deep' ? 1 : 0.5; // a foreign holder runs it at half
     const cap = s.amount[cell(r, KIND.capacity)];
@@ -31,14 +31,14 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
     let limit = packLimit(LIMIT.capacity, r), worst = 1;
     if (labour < worst) { worst = labour; limit = packLimit(LIMIT.labour, r); }
     if (exportFactor < worst) { worst = exportFactor; limit = packLimit(LIMIT.exports, o); }
-    if (moodFactor < worst) { worst = moodFactor; limit = packLimit(LIMIT.mood, r); }
+    if (strikes < worst) { worst = strikes; limit = packLimit(LIMIT.protest, r); }
     if (power < worst && gridWorst[net] >= 0) { worst = power; limit = packLimit(LIMIT.site, gridWorst[net]); }
-    const rate = cap * labour * moodFactor * exportFactor * occupied * power;
+    const rate = cap * labour * strikes * exportFactor * occupied * power;
     rx.begin(LAW.produce, r, rate, limit);
     rx.term(cell(r, KIND.energy), -g.energyPerDollar[o]);
     rx.term(cell(seatHolder(g, o), KIND.money), setting(s, o, SETTING.taxRate));
 
-    const farmRate = g.farm[r] * Math.min(1, labour) * Math.min(1, moodFactor);
+    const farmRate = g.farm[r] * Math.min(1, labour) * strikes;
     if (farmRate > 0) {
       rx.begin(LAW.farm, r, farmRate, labour < 1 ? packLimit(LIMIT.labour, r) : packLimit(LIMIT.capacity, r));
       rx.term(cell(r, KIND.food), 1);
@@ -66,6 +66,7 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
     working0[o] += g.regions[r].working0;
     if (s.holder[r] === o) working[o] += s.amount[cell(r, KIND.working)];
   }
+  const war = nationalShares(g, s);
   for (let o = 0; o < g.owners.length; o++) {
     const extra = setting(s, o, SETTING.militaryBudget) - (g.owners[o].facts.militaryUsd?.value ?? 0) / 365;
     // Government spending keeps its share of the nation's trend output, output per worker times the
@@ -77,7 +78,7 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
       rx.begin(LAW.spend, seatHolder(g, o), spend, packLimit(LIMIT.trend, o));
       rx.term(cell(seatHolder(g, o), KIND.money), -1);
     }
-    if (extra > 0) raiseForces(g, s, P, o, extra, rx);
+    if (extra > 0) raiseForces(g, s, P, o, extra, willingToServe(P, war[o * 3 + 1]), rx);
     lift(g, s, o, rx);
     const debt = debtYears(g, s, o);
     if (debt > 0) {
@@ -126,7 +127,7 @@ export function reservistsLeft(g: Geography, s: State, P: Params, o: number): nu
  * months to train and ships and aircraft years to build, whatever the budget. What is left buys
  * heavy equipment.
  */
-function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number, rx: Reactions) {
+function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number, willing: number, rx: Reactions) {
   const cost = [P.troopCostUsd, P.shipCostUsd, P.planeCostUsd];
   const total = [0, 0, 0];
   for (let r = 0; r < g.regions.length; r++) {
@@ -139,9 +140,11 @@ function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number
   const pool = cell(seatHolder(g, o), KIND.reservists);
   // The reservists a nation can arm report over callUpDays, at an even pace, as far as the budget allows.
   const paper = g.owners[o].facts.reservists?.value ?? 0;
-  const callUp = Math.min(reservistsLeft(g, s, P, o), (P.reserveKit * paper) / P.callUpDays, extra / P.reservistCostUsd);
+  const pace = (willing * P.reserveKit * paper) / P.callUpDays;
+  const callUp = Math.min(reservistsLeft(g, s, P, o), pace, extra / P.reservistCostUsd);
   if (callUp > 0 && total[0] > 0) {
-    rx.begin(LAW.callUp, seatHolder(g, o), callUp, callUp * P.reservistCostUsd < extra ? packLimit(LIMIT.reserves, o) : packLimit(LIMIT.budget, o));
+    const why = callUp * P.reservistCostUsd >= extra ? LIMIT.budget : willing < 1 && callUp === pace ? LIMIT.draft : LIMIT.reserves;
+    rx.begin(LAW.callUp, seatHolder(g, o), callUp, packLimit(why, o));
     rx.term(cell(seatHolder(g, o), KIND.money), -P.reservistCostUsd);
     rx.term(pool, -1);
     join(g, s, o, [1, 0, 0], total, callUp, P.reserveReadiness, rx);
@@ -151,8 +154,8 @@ function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number
 
   // Dollars per new person, at the current mix of services.
   const perPerson = (total[0] * cost[0] + total[1] * cost[1] + total[2] * cost[2]) / personnel;
-  const rate = Math.min(extra, P.mobilisePerDay * g.personnel0[o] * perPerson);
-  rx.begin(LAW.build, seatHolder(g, o), rate, rate < extra ? packLimit(LIMIT.training, o) : packLimit(LIMIT.budget, o));
+  const rate = Math.min(extra, willing * P.mobilisePerDay * g.personnel0[o] * perPerson);
+  rx.begin(LAW.build, seatHolder(g, o), rate, rate < extra ? packLimit(willing < 1 ? LIMIT.draft : LIMIT.training, o) : packLimit(LIMIT.budget, o));
   rx.term(cell(seatHolder(g, o), KIND.money), -1);
   join(g, s, o, total.map((x) => x / personnel / perPerson), total, rate, P.recruitReadiness, rx);
   makeKit(g, s, o, extra - rate, rx);
@@ -227,6 +230,6 @@ function join(g: Geography, s: State, o: number, perUnit: number[], total: numbe
     const from = (joining * s.amount[cell(r, KIND.working)]) / working;
     if (from <= 0) continue;
     rx.term(cell(r, KIND.working), -from);
-    rx.term(cell(r, KIND.mood), -from * moodPer(s, r));
+    carryBeliefs(rx, s, r, from);
   }
 }

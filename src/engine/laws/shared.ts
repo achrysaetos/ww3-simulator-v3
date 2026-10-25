@@ -1,12 +1,20 @@
 import { type Params } from '../rules';
-import { KIND, SETTINGS, STANCE, cell, equipCell, forceCell, peopleIn, type Geography, type State } from '../world';
+import { KIND, SETTINGS, STANCE, equipCell, forceCell, peopleIn, shareOf, type Geography, type State } from '../world';
 import { EQUIP_LIST, KIT } from '../kit';
 
 export const people = peopleIn;
-export const moodPer = (s: State, r: number) => {
-  const pp = people(s, r);
-  return pp > 0 ? s.amount[cell(r, KIND.mood)] / pp : 0;
-};
+/**
+ * Share of its work a region still does while protests and strikes spread against its government:
+ * all of it while at least protestLine back the government, down to 1 - protestWork when no one
+ * does. People under a foreign holder do not strike against their own government.
+ */
+export function workFactor(g: Geography, s: State, P: Params, r: number): number {
+  if (s.holder[r] !== g.homeOwner[r]) return 1;
+  return 1 - (P.protestWork * Math.max(0, P.protestLine - shareOf(s, r, KIND.backing))) / P.protestLine;
+}
+
+/** Share of the call-up that reports, given the share of the nation backing the war (-1 where it has no people). */
+export const willingToServe = (P: Params, war: number) => (war < 0 ? 1 : Math.min(1, war / P.draftLine));
 export const setting = (s: State, o: number, k: number) => s.setting[o * SETTINGS + k];
 export const atWar = (s: State, O: number, a: number, b: number) => s.stance[a * O + b] === STANCE.war;
 /** Trade stops between nations at war, and where either has stopped trading with the other. */

@@ -2,7 +2,7 @@
 
 import type { Sim } from './sim';
 import type { DayReport } from './report';
-import { KIND, cell, gdp0, moodOf, seatHolder, peopleIn } from './world';
+import { KIND, cell, gdp0, seatHolder, seedOf, shareOf, peopleIn } from './world';
 import { START_TREASURY_DAYS } from './snapshot';
 
 export interface YearRun {
@@ -21,7 +21,7 @@ export interface Check {
 
 /**
  * An untouched year is believable when every deep nation grows at its real rate, its population
- * changes at its real rate, nobody goes hungry or short of energy, moods hold, imports match real
+ * changes at its real rate, nobody goes hungry or short of energy, backing for each government holds where polls put it, imports match real
  * import needs, treasuries hold, and nothing fights.
  */
 export function checkYear(run: YearRun): { checks: Check[] } {
@@ -55,8 +55,9 @@ export function checkYear(run: YearRun): { checks: Check[] } {
     checks.push({ owner: o.iso, name: 'worst energy need met, any day', got: worstEnergy, want: '>= 0.98', pass: worstEnergy >= 0.98 });
 
     const pw = (f: (r: number) => number) => regions.reduce((s, r) => s + f(r.id) * peopleIn(w.state, r.id), 0) / pEnd;
-    const mood = pw((r) => moodOf(w, r));
-    checks.push({ owner: o.iso, name: 'mean mood at year end', got: mood, want: '0.6 +-0.05', pass: Math.abs(mood - 0.6) <= 0.05 });
+    // With nothing happening, people's backing for their government stays where the polls put it.
+    const backing = pw((r) => shareOf(w.state, r, KIND.backing)), seed = seedOf(g, o.id, KIND.backing);
+    checks.push({ owner: o.iso, name: 'backing for the government at year end', got: backing, want: `${seed.toFixed(2)} +-0.02`, pass: Math.abs(backing - seed) <= 0.02 });
 
     const energyImports = reports.reduce((s, rep) => s + rep.imports[o.id * 2 + 1], 0) / years;
     const wantImports = fact('energyUseTWh') - fact('energyDomesticTWh');

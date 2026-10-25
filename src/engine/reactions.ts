@@ -8,7 +8,7 @@ export const LIMIT = {
   input: 2, // index: cell that ran short (rationed)
   labour: 3, // index: region that lost people
   exports: 4, // index: owner whose export lanes are cut
-  mood: 5, // index: region whose mood fell
+  protest: 5, // index: region whose people protest and strike against their government
   lane: 6, // index: lane id
   denied: 7, // index: sea zone where a hostile navy denies the lane
   order: 8, // index: order id
@@ -28,6 +28,15 @@ export const LIMIT = {
   arms: 22, // index: owner whose arms works are making all they can
   site: 23, // index: site whose damage binds
   crews: 24, // index: owner repairing a site as fast as its crews can
+  polls: 25, // index: a belief cell drifting back toward where polls put it at the start
+  rally: 26, // index: owner whose people rallied when it went to war
+  casualties: 27, // index: owner counting its casualties since its war began
+  lost: 28, // index: owner with some of its people under enemy rule
+  won: 29, // index: owner holding enemy land
+  struck: 30, // index: region whose capacity is wrecked
+  opinion: 31, // index: the cell of another belief that moved this one
+  draft: 32, // index: owner whose people do not answer the call-up because few back the war
+  idle: 33, // index: region producing less than its people could
 } as const;
 export type LimitKind = (typeof LIMIT)[keyof typeof LIMIT];
 export const packLimit = (kind: LimitKind, index: number) => {
@@ -39,15 +48,15 @@ export const unpackLimit = (l: number) => ({ kind: Math.floor(l / 0x1000000) as 
 export const LAW = {
   produce: 0, farm: 1, mine: 2, eat: 3, spend: 4,
   market: 5, homes: 6, import: 7,
-  people: 8, trend: 9, mood: 10,
+  people: 8, trend: 9, opinion: 10,
   move: 11, battle: 12, strike: 13,
-  uprising: 14, flight: 15, rebuild: 16, build: 17, interest: 18, callUp: 19, supply: 20, equip: 21, repair: 22, lift: 23,
+  uprising: 14, flight: 15, rebuild: 16, build: 17, interest: 18, callUp: 19, supply: 20, equip: 21, repair: 22, lift: 23, desertion: 24,
 } as const;
 export type Law = (typeof LAW)[keyof typeof LAW];
 export const LAW_NAMES = ['production', 'farming', 'energy production', 'eating', 'government spending',
-  'supply network', 'household use', 'imports', 'births, deaths and growing older', 'growth trend', 'public mood',
+  'supply network', 'household use', 'imports', 'births, deaths and growing older', 'growth trend', 'public opinion',
   'movement', 'battle', 'air strikes', 'uprising', 'people fleeing', 'rebuilding',
-  'raising forces', 'interest on debt', 'calling up reservists', 'army supply', 'making equipment', 'repairs', 'sea and air lift'] as const;
+  'raising forces', 'interest on debt', 'calling up reservists', 'army supply', 'making equipment', 'repairs', 'sea and air lift', 'desertion'] as const;
 
 /** Cells that may go negative: a treasury below zero is debt. */
 const mayGoNegative = (g: Geography, c: number) => c < g.regions.length * KINDS + g.owners.length * KINDS && c % KINDS === KIND.money;

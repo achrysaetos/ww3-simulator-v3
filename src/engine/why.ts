@@ -5,7 +5,8 @@ import { LAW_NAMES, LIMIT, unpackLimit, type Causes } from './reactions';
 import type { DayReport } from './report';
 import { navalDenial, worstZone } from './laws/sea';
 import type { Params } from './rules';
-import { EQUIP_KINDS, EQUIP_NAMES, FORCE_KINDS, FORCE_NAMES, KIND, KINDS, KIND_NAMES, cell, equipBase, forceBase, siteBase, siteCell, type World } from './world';
+import { EQUIP_KINDS, EQUIP_NAMES, FORCE_KINDS, FORCE_NAMES, KIND, KINDS, KIND_NAMES, beliefIndex, cell, equipBase, forceBase, seedOf, shareOf, siteBase, siteCell, type Belief, type World } from './world';
+import { POLLS } from './beliefs';
 import { SITE_KINDS, condition, gridShares, regionShare, worstIn } from './sites';
 import type { Intent } from './orders';
 
@@ -43,6 +44,24 @@ export function whyOutput(w: World, P: Params, causes: Causes, report: DayReport
   }
   return chain;
 }
+
+/**
+ * Why a region's people believe what they do: the share, then the biggest pull on it today and the
+ * chain from there. A belief is a share of people, so births and deaths, which move the number
+ * holding it without changing the share, are not its cause.
+ */
+export function whyBelief(w: World, P: Params, causes: Causes, report: DayReport, intents: readonly Intent[], r: number, b: Belief): WhyStep[] {
+  const g = w.geo, h = g.homeOwner[r], poll = POLLS[g.owners[h]?.iso ?? ''];
+  const steps: WhyStep[] = [{ text: `${pct(shareOf(w.state, r, b))} of the people in ${g.regions[r].name} ${BELIEF_PHRASES[beliefIndex(b)]}.`, region: r }];
+  if (b === KIND.loyalty) {
+    steps.push({ text: `Who people feel they belong to changes over generations, not in a war's span; it moves only as people move (${poll ? `${poll.loyalty.label}: ${poll.loyalty.source}` : 'guess'}).` });
+    return steps;
+  }
+  const next = explain(w, P, report, intents, unpackLimit(report.opinionLimit[r * 2 + (b === KIND.war ? 1 : 0)]), steps);
+  return next < 0 ? steps : follow(w, P, causes, report, intents, steps, next);
+}
+
+const BELIEF_PHRASES = ['back their government', 'back their nation\'s war, or would back one to defend it', 'see themselves as belonging to their nation'];
 
 function follow(w: World, P: Params, causes: Causes, report: DayReport, intents: readonly Intent[], steps: WhyStep[], startCell: number): WhyStep[] {
   const g = w.geo, s = w.state;
@@ -96,10 +115,52 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
     case LIMIT.lane:
       next = laneStep(w, P, lim.index, steps);
       break;
-    case LIMIT.mood:
-      steps.push({ text: `People in ${g.regions[lim.index].name} are unhappy and work less.`, region: lim.index });
-      next = cell(lim.index, KIND.mood);
+    case LIMIT.protest:
+      steps.push({ text: `Only ${pct(shareOf(s, lim.index, KIND.backing))} in ${g.regions[lim.index].name} back the government, so protests and strikes cost work.`, region: lim.index });
+      next = explain(w, P, report, intents, unpackLimit(report.opinionLimit[lim.index * 2]), steps);
       break;
+    case LIMIT.polls: {
+      const r = Math.floor(lim.index / KINDS), b = (lim.index % KINDS) as Belief, h = g.homeOwner[r];
+      const poll = POLLS[g.owners[h]?.iso ?? ''];
+      const fact = poll ? (b === KIND.backing ? poll.backing : b === KIND.war ? poll.war : poll.loyalty) : null;
+      steps.push({ text: `It drifts back toward ${pct(seedOf(g, h, b))}, where it stood at the start (${fact ? `${fact.label}: ${fact.source}` : 'guess'}).` });
+      break;
+    }
+    case LIMIT.rally: {
+      const o = lim.index, since = s.warStart[o];
+      steps.push({ text: `${g.owners[o].name} went to war${since >= 0 ? ` ${s.day - since} days ago` : ''}, and people rallied behind it; rallies fade over months (Mueller 1970).` });
+      break;
+    }
+    case LIMIT.casualties: {
+      const o = lim.index;
+      steps.push({ text: `${g.owners[o].name} has lost ${fmtCount(s.casualties[o])} people killed or wounded since its war began; support for a war falls with the log of its casualties (Mueller 1973).` });
+      break;
+    }
+    case LIMIT.lost:
+      steps.push({ text: `Enemies hold land where some of ${g.owners[lim.index].name}'s people live.` });
+      break;
+    case LIMIT.won:
+      steps.push({ text: `${g.owners[lim.index].name} holds enemy land, and people take heart from winning.` });
+      break;
+    case LIMIT.struck:
+      steps.push({ text: `${g.regions[lim.index].name} has been bombed or fought over, and bombing hardens people more often than it breaks them.`, region: lim.index });
+      next = cell(lim.index, KIND.capacity);
+      break;
+    case LIMIT.opinion: {
+      const r = Math.floor(lim.index / KINDS), inner = unpackLimit(report.opinionLimit[r * 2 + 1]);
+      steps.push({ text: `Only ${pct(shareOf(s, r, KIND.war))} in ${g.regions[r].name} still back the war.`, region: r });
+      if (inner.kind !== LIMIT.opinion) next = explain(w, P, report, intents, inner, steps);
+      break;
+    }
+    case LIMIT.draft:
+      steps.push({ text: `Fewer answer the call-up in ${g.owners[lim.index].name}: fewer than ${pct(P.draftLine)} back the war.` });
+      break;
+    case LIMIT.idle: {
+      const r = lim.index, out = unpackLimit(report.outputLimit[r]);
+      steps.push({ text: `Work in ${g.regions[r].name} has fallen off.`, region: r });
+      if (out.kind !== LIMIT.idle && out.kind !== LIMIT.capacity) next = explain(w, P, report, intents, out, steps);
+      break;
+    }
     case LIMIT.hunger:
       steps.push({ text: `${g.regions[lim.index].name} is short of food.`, region: lim.index });
       next = cell(lim.index, KIND.food);
@@ -225,8 +286,9 @@ export function describeCell(w: World, c: number): string {
   }
   const holder = Math.floor(c / KINDS), kind = c % KINDS;
   const where = holder < g.regions.length ? g.regions[holder].name : `${g.owners[holder - g.regions.length].name}'s treasury`;
-  const label = kind === KIND.mood ? 'public mood' : KIND_NAMES[kind];
-  return `${label} in ${where}`;
+  return `${KIND_NAMES[kind]} in ${where}`;
 }
 
 const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+const pct = (x: number) => `${Math.round(x * 100)}%`;
+const fmtCount = (x: number) => (x >= 1e6 ? `${(x / 1e6).toFixed(1)} million` : x >= 1e3 ? `${Math.round(x / 1e3)} thousand` : `${Math.round(x)}`);

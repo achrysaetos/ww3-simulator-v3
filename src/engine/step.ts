@@ -7,21 +7,21 @@
 //   laws/flow      land links, coastal lanes, imports     (pressure: gap in days of supply)
 //   laws/supply    forces eat and burn fuel where they are supplied from
 //   laws/contest   battles on land and at sea, captures   (Lanchester, linear)
-//   laws/change    people, capacity trend, mood           (growth and relaxation)
+//   laws/change    people, capacity trend, beliefs        (growth and relaxation)
 //   laws/sea       sea control and which lanes are open
-//   laws/politics  elections and governments falling
+//   laws/politics  protests, elections, coups and governments falling
 //
 // Determinism: loops run in index order, no randomness, and the same inputs give the same bits.
 
 import { type Params } from './rules';
-import type { Geography, World } from './world';
+import { COHORTS, FORCE_KINDS, KIND, KINDS, equipBase, forceBase, peopleIn, type Geography, type State, type World } from './world';
 import type { Intent } from './orders';
 import { LAW, Reactions, apply, ration, type Causes } from './reactions';
 import { emptyReport, snapshotReport, type DayReport } from './report';
 import { lanesOpen, navalDenial } from './laws/sea';
 import { convertLaws } from './laws/convert';
 import { changeLaws } from './laws/change';
-import { peopleLaws, repairLaws } from './laws/people';
+import { desertionLaws, peopleLaws, repairLaws } from './laws/people';
 import { flowLaws } from './laws/flow';
 import { battleLaws, captures, moveLaws, readinessDrift, strikeLaws } from './laws/contest';
 import { politics } from './laws/politics';
@@ -64,6 +64,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   convertLaws(g, s, P, prev, report, rx);
   changeLaws(g, s, P, prev, rx);
   peopleLaws(g, s, P, prev, rx);
+  desertionLaws(g, s, P, rx);
   repairLaws(g, s, P, prev, rx);
   planSupply(g, s, P, sc.supply);
   flowLaws(g, s, P, sc.supply, report, rx);
@@ -75,7 +76,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   ration(g, s, sc);
   readSupply(g, P, sc.supply, rx, report.supplied);
   apply(g, s, sc, causes);
-  readCompletion(sc, report);
+  readCompletion(g, s, sc, report);
   captures(g, s, P, intents, report);
   readinessDrift(g, s, P, report.supplied);
   politics(g, s, P, report);
@@ -87,13 +88,23 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   return report;
 }
 
+const isCohort = (k: number) => (COHORTS as readonly number[]).includes(k);
 const isLive = (it: Intent) => it.status === 'moving' || it.status === 'striking';
 
-/** Read back what each region achieved today, for tomorrow's mood, deaths and the report. */
-function readCompletion(sc: StepScratch, report: DayReport) {
-  const rx = sc.rx;
+/** Read back what each region achieved today and whom the enemy killed or wounded, for tomorrow's beliefs, deaths and the report. */
+function readCompletion(g: Geography, s: State, sc: StepScratch, report: DayReport) {
+  const rx = sc.rx, O = g.owners.length, R = g.regions.length, fb = forceBase(g), eb = equipBase(g);
   for (let i = 0; i < rx.n; i++) {
     const law = rx.law[i], r = rx.site[i];
+    if (law === LAW.battle || law === LAW.strike) {
+      for (let t = rx.termStart[i]; t < rx.termStart[i + 1]; t++) {
+        const c = rx.termCell[t], d = rx.rate[i] * rx.termCoef[t];
+        if (d >= 0) continue;
+        const holder = Math.floor(c / KINDS);
+        const o = c >= fb && c < eb ? Math.floor((c - fb) / FORCE_KINDS) % O : c < fb && holder < R && isCohort(c % KINDS) ? g.homeOwner[holder] : -1;
+        if (o >= 0) report.casualties[o] -= d;
+      }
+    }
     const met = rx.want[i] > 0 ? rx.rate[i] / rx.want[i] : 1;
     if (law === LAW.produce) {
       report.output[r] = rx.rate[i];
@@ -101,6 +112,10 @@ function readCompletion(sc: StepScratch, report: DayReport) {
       report.energyMet[r] = Math.min(report.energyMet[r], met);
     } else if (law === LAW.homes) {
       report.energyMet[r] = Math.min(report.energyMet[r], met);
+    } else if (law === LAW.opinion) {
+      const c = rx.termCell[rx.termStart[i]], k = r * 2 + (c % KINDS === KIND.war ? 1 : 0), pp = peopleIn(s, r);
+      report.opinionLimit[k] = rx.limit[i];
+      report.opinionDrift[k] = pp > 0 ? rx.rate[i] / pp : 0;
     } else if (law === LAW.eat) {
       report.foodMet[r] = met;
     }

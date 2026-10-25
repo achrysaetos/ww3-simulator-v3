@@ -1,11 +1,12 @@
 import { type Params } from '../rules';
-import { COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, cell, equipCell, forceCell, siteCell, type Geography, type State } from '../world';
+import { COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, cell, equipCell, forceCell, peopleIn, siteCell, type Geography, type State } from '../world';
 import { EQUIP_LIST, KIT } from '../kit';
 import type { Intent } from '../orders';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { condition, effectivePorts, kmToPoint, nationShares, regionShare } from '../sites';
 import { atWar, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, forceTotal, friendly, linkBetween, strengthOf } from './shared';
+import { carryBeliefs } from '../beliefs';
 
 /**
  * A move intent carries committed forces along its path one region at a time. It advances at
@@ -281,7 +282,7 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
         // The dead are counted against the share of the whole place wrecked, so rebuilt ground bombed again kills again.
         const wrecked = exposed / Math.max(g.regions[target].output0, 1);
         for (const k of COHORTS) rx.term(cell(target, k), -P.strikeKill * wrecked * s.amount[cell(target, k)]);
-        rx.term(cell(target, KIND.mood), -P.strikeKill * wrecked * s.amount[cell(target, KIND.mood)]);
+        carryBeliefs(rx, s, target, P.strikeKill * wrecked * peopleIn(s, target));
       }
     }
     lossesToDefence(g, P, base, o, sortie, defence, defender, rx);

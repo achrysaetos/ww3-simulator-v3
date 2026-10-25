@@ -1,13 +1,14 @@
 import { type Params } from '../rules';
-import { COHORTS, FORCE, KIND, cell, forceCell, seatHolder, siteCell, type Geography, type State } from '../world';
+import { COHORTS, FORCE, KIND, cell, forceCell, seatHolder, shareOf, siteCell, type Geography, type State } from '../world';
 import { SITE_KINDS, condition } from '../sites';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
-import { atWar, forceTotal, isOccupied, moodPer, people } from './shared';
+import { atWar, forceTotal, isOccupied, people } from './shared';
+import { carryBeliefs, nationalShares } from '../beliefs';
 
 /**
  * People's simple responses, and the nation's own repair. Under an enemy they are at war with,
- * unhappy people take up arms for their home nation. Where a region is fought over or starving,
+ * people loyal to their home nation who back its war take up arms for it. Where a region is fought over or starving,
  * people flee to the calmest neighbouring region held by the same holder or by their own nation,
  * until only those who would never leave remain. Where the nation still rules, lost output
  * capacity is rebuilt toward its trend; the treasury pays the public share, as much as it
@@ -23,15 +24,15 @@ export function peopleLaws(g: Geography, s: State, P: Params, prev: DayReport, r
     if (reg.kind !== 'land' || o < 0) continue;
     const pp = people(s, r);
     if (pp <= 0) continue;
-    const m = moodPer(s, r);
 
-    if (isOccupied(g, s, r) && home >= 0 && atWar(s, O, home, o) && m < P.moodBase) {
+    if (isOccupied(g, s, r) && home >= 0 && atWar(s, O, home, o)) {
       const fighters = forceCell(g, r, home, FORCE.troops);
-      if (s.amount[fighters] < P.uprisingCap * pp) {
-        rx.begin(LAW.uprising, r, P.uprising * pp * (P.moodBase - m) / P.moodBase, packLimit(LIMIT.occupied, r));
+      const willing = shareOf(s, r, KIND.loyalty) * shareOf(s, r, KIND.war);
+      if (s.amount[fighters] < P.uprisingCap * pp && willing > 0) {
+        rx.begin(LAW.uprising, r, P.uprising * pp * willing, packLimit(LIMIT.occupied, r));
         rx.term(fighters, 1);
         rx.term(cell(r, KIND.working), -1);
-        rx.term(cell(r, KIND.mood), -m);
+        carryBeliefs(rx, s, r, 1);
       }
     }
 
@@ -42,7 +43,7 @@ export function peopleLaws(g: Geography, s: State, P: Params, prev: DayReport, r
         const v = l.a === r ? l.b : l.a;
         if ((s.holder[v] !== o && s.holder[v] !== home) || fought[v] || g.regions[v].kind !== 'land') continue;
         // People under an enemy go to their own side when they can.
-        const calm = prev.foodMet[v] + moodPer(s, v) + (o !== home && s.holder[v] === home ? 10 : 0);
+        const calm = prev.foodMet[v] + shareOf(s, v, KIND.backing) + (o !== home && s.holder[v] === home ? 10 : 0);
         if (calm > best) { best = calm; to = v; }
       }
       if (to >= 0) {
@@ -53,8 +54,7 @@ export function peopleLaws(g: Geography, s: State, P: Params, prev: DayReport, r
           rx.term(cell(r, k), -share);
           rx.term(cell(to, k), share);
         }
-        rx.term(cell(r, KIND.mood), -m);
-        rx.term(cell(to, KIND.mood), m);
+        carryBeliefs(rx, s, r, 1, to);
       }
     }
 
@@ -92,4 +92,42 @@ function enemyOf(g: Geography, s: State, r: number, holder: number): number {
   const O = g.owners.length;
   for (let b = 0; b < O; b++) if (atWar(s, O, holder, b) && forceTotal(g, s, r, b) > 0) return b;
   return holder;
+}
+
+/**
+ * Soldiers desert a war their nation has turned against: below desertLine backing for it, a share of
+ * every troop group goes home each day, more the fewer back the war. They return to civilian life
+ * in the capital, or the nation's most populous home region it still holds, sharing its beliefs
+ * but not its backing for the war.
+ */
+export function desertionLaws(g: Geography, s: State, P: Params, rx: Reactions) {
+  const shares = nationalShares(g, s), O = g.owners.length;
+  for (let o = 0; o < O; o++) {
+    const war = shares[o * 3 + 1];
+    if (war < 0 || war >= P.desertLine) continue;
+    const home = homeFor(g, s, o);
+    if (home < 0 || people(s, home) <= 0) continue;
+    const backing = shareOf(s, home, KIND.backing), loyal = shareOf(s, home, KIND.loyalty);
+    for (let r = 0; r < g.regions.length; r++) {
+      const troops = s.amount[forceCell(g, r, o, FORCE.troops)];
+      if (troops < 1) continue;
+      rx.begin(LAW.desertion, r, (P.desertPerDay * troops * (P.desertLine - war)) / P.desertLine, packLimit(LIMIT.opinion, cell(home, KIND.war)));
+      rx.term(forceCell(g, r, o, FORCE.troops), -1);
+      rx.term(cell(home, KIND.working), 1);
+      rx.term(cell(home, KIND.backing), backing);
+      rx.term(cell(home, KIND.loyalty), loyal);
+    }
+  }
+}
+
+/** Where a nation's deserters go: its capital while it holds it, else its most populous home region it holds, or -1. */
+function homeFor(g: Geography, s: State, o: number): number {
+  const cap = g.capital[o];
+  if (cap >= 0 && s.holder[cap] === o) return cap;
+  let best = -1;
+  for (let r = 0; r < g.regions.length; r++) {
+    if (g.homeOwner[r] !== o || s.holder[r] !== o || g.regions[r].kind !== 'land') continue;
+    if (best < 0 || people(s, r) > people(s, best)) best = r;
+  }
+  return best;
 }

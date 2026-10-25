@@ -21,7 +21,7 @@ import { SITE_KINDS, kmToPoint } from '../src/engine/sites';
 import { distanceKm } from '../src/engine/laws/shared';
 import {
   COHORTS, COMMIT, EQUIP, FORCE, FORCE_KINDS, KIND, KINDS, KIND_NAMES, SETTING, SETTINGS, STANCE, cell, cellCount, cloneState, equipBase, equipCell, fingerprint, forceBase, forceCell, gdp0, peopleIn,
-  seatHolder, siteCell, type EquipKind, type Geography, type World,
+  seatHolder, seedOf, siteCell, type EquipKind, type Geography, type World,
 } from '../src/engine/world';
 import { EQUIP_LIST, KIT } from '../src/engine/kit';
 import { raw, sites } from './data';
@@ -84,13 +84,13 @@ const read = {
     for (const r of w.geo.regions) if (w.geo.homeOwner[r.id] === o) x += rep.output[r.id];
     return x;
   },
-  /** People-weighted mood of the nation's home regions it still holds. */
-  mood(w: World, o: number): number {
+  /** Share of the people in the nation's home regions it still holds who back its government. */
+  backing(w: World, o: number): number {
     let p = 0, m = 0;
     for (const r of w.geo.regions) {
       if (r.kind !== 'land' || w.geo.homeOwner[r.id] !== o || w.state.holder[r.id] !== o) continue;
       p += peopleIn(w.state, r.id);
-      m += w.state.amount[cell(r.id, KIND.mood)];
+      m += w.state.amount[cell(r.id, KIND.backing)];
     }
     return p ? m / p : 0;
   },
@@ -905,7 +905,7 @@ export const SCENARIOS: Record<string, Scenario> = {
       for (const o of g.owners) {
         if (o.id === twn || o.id === chn || joined(o.id)) continue;
         const measures: [string, (w: World, rep: DayReport) => number][] = [
-          ['people', (w) => read.civilians(w, o.id)], ['output', (w, rep) => read.output(w, rep, o.id)], ['mood', (w) => read.mood(w, o.id)],
+          ['people', (w) => read.civilians(w, o.id)], ['output', (w, rep) => read.output(w, rep, o.id)], ['backing', (w) => read.backing(w, o.id)],
           ['treasury', (w) => read.money(w, o.id)], ['forces', (w) => read.forces(w, o.id)],
         ];
         for (const [what, f] of measures) {
@@ -1012,18 +1012,18 @@ export const SCENARIOS: Record<string, Scenario> = {
         const pop = (Math.pow(read.civilians(run.w, o) / p0[i], 1 / years) - 1) * 100;
         const popWant = (f('birthsPer1000') - f('deathsPer1000')) / 10;
         const treasury = ((read.money(run.w, o) - m0[i]) / gdp0(g, o) / years) * 100;
-        return { iso: g.owners[o].iso, growth, growthWant: f('gdpGrowthPct'), drift: last - first, pop, popWant, mood: read.mood(run.w, o), treasury };
+        return { iso: g.owners[o].iso, growth, growthWant: f('gdpGrowthPct'), drift: last - first, pop, popWant, backing: read.backing(run.w, o), seed: seedOf(g, o, KIND.backing), treasury };
       });
       const worst = <T>(xs: T[], by: (x: T) => number) => xs.reduce((a, b) => (by(b) > by(a) ? b : a));
       const g1 = worst(rows, (x) => Math.abs(x.growth - x.growthWant)), g2 = worst(rows, (x) => Math.abs(x.drift)), g3 = worst(rows, (x) => Math.abs(x.pop - x.popWant));
-      const g4 = worst(rows, (x) => Math.abs(x.mood - 0.6)), g5 = worst(rows, (x) => Math.abs(x.treasury));
+      const g4 = worst(rows, (x) => Math.abs(x.backing - x.seed)), g5 = worst(rows, (x) => Math.abs(x.treasury));
       return {
-        facts: [...rows.map((x) => `${x.iso}: output ${x.growth.toFixed(2)}%/yr (sourced ${x.growthWant.toFixed(2)}), last minus first year's growth ${x.drift.toFixed(2)} pts, people ${x.pop.toFixed(2)}%/yr (sourced ${x.popWant.toFixed(2)}), mood ${x.mood.toFixed(3)}, treasury ${x.treasury.toFixed(2)}% of output/yr`), `first day energy need met below 95%: ${firstShort.size ? [...firstShort].map(([o, d]) => `${g.owners[o].iso} day ${d}`).join(', ') : 'never'}`],
+        facts: [...rows.map((x) => `${x.iso}: output ${x.growth.toFixed(2)}%/yr (sourced ${x.growthWant.toFixed(2)}), last minus first year's growth ${x.drift.toFixed(2)} pts, people ${x.pop.toFixed(2)}%/yr (sourced ${x.popWant.toFixed(2)}), backing ${x.backing.toFixed(3)} (polls ${x.seed.toFixed(3)}), treasury ${x.treasury.toFixed(2)}% of output/yr`), `first day energy need met below 95%: ${firstShort.size ? [...firstShort].map(([o, d]) => `${g.owners[o].iso} day ${d}`).join(', ') : 'never'}`],
         bands: [
           band('Output grows within 1.5 points a year of each nation\'s sourced rate over ten years', Math.abs(g1.growth - g1.growthWant) <= 1.5, `worst ${g1.iso}: ${g1.growth.toFixed(2)} vs ${g1.growthWant.toFixed(2)}`),
           band('Growth does not drift: the last year grows within 0.5 points of the first', Math.abs(g2.drift) <= 0.5, `worst ${g2.iso}: ${g2.drift.toFixed(2)} pts`),
           band('Population changes within 0.25 points a year of each nation\'s sourced births minus deaths', Math.abs(g3.pop - g3.popWant) <= 0.25, `worst ${g3.iso}: ${g3.pop.toFixed(2)} vs ${g3.popWant.toFixed(2)}`),
-          band('Mood stays within 0.1 of a settled public (0.6)', Math.abs(g4.mood - 0.6) <= 0.1, `worst ${g4.iso}: ${g4.mood.toFixed(3)}`),
+          band('Backing for each government stays within 0.05 of where the polls put it', Math.abs(g4.backing - g4.seed) <= 0.05, `worst ${g4.iso}: ${g4.backing.toFixed(3)} against ${g4.seed.toFixed(3)}`),
           band('Treasuries hold: change within 0.5% of output a year', Math.abs(g5.treasury) <= 0.5, `worst ${g5.iso}: ${g5.treasury.toFixed(2)}%`),
           band('Nobody goes hungry: food need met at least 95% everywhere, every day', worstFood >= 0.95, `${pct(worstFood)} (${worstFoodWho || 'none'})`),
           band('Energy need met at least 95% everywhere, every day', worstEnergy >= 0.95, `${pct(worstEnergy)} (${worstEnergyWho || 'none'})`),

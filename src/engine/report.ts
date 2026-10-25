@@ -5,6 +5,8 @@ import type { Intent, IntentStatus } from './orders';
 export interface DayReport {
   readonly output: Float64Array; // per region, US$ today
   readonly outputLimit: Float64Array; // per region, the packed limit that bound its production today
+  readonly opinionLimit: Float64Array; // per region x 2 (backing, war), the packed limit behind today's biggest pull on that belief
+  readonly opinionDrift: Float64Array; // per region x 2 (backing, war), today's change in the belief's share from what people live through
   readonly foodMet: Float64Array; // per region, share of food need met today
   readonly energyMet: Float64Array; // per region, share of production's energy met today
   readonly laneOpen: Float64Array; // per lane, share of capacity not denied
@@ -13,6 +15,7 @@ export interface DayReport {
   readonly exportAccess: Float64Array; // per owner
   readonly marketsLost: Float64Array; // per owner, share of its exports bought by nations it no longer trades with
   readonly imports: Float64Array; // per owner x 2 (food, energy) today
+  readonly casualties: Float64Array; // per owner, its people and forces killed or wounded by the enemy today (battles and strikes)
   readonly captures: { region: number; from: number; to: number; order: number }[];
   readonly battles: { region: number; sides: number[]; losses: number }[];
   /** Each strike today; `site` is the site aimed at or -1, and `hit` is false when nothing it could damage was left. */
@@ -23,13 +26,14 @@ export interface DayReport {
 }
 
 /**
- * A turn in a nation's politics: an election held, lost or put off while enemies hold its land,
- * its capital taken by an enemy,
- * or a government brought down by a public that has turned against it.
+ * A turn in a nation's politics: an election held, lost or put off while enemies hold its land, its
+ * capital taken by an enemy, protests and strikes spreading (or dying down) as backing for the
+ * government falls (or recovers), a government brought down by a public that has turned against it,
+ * or, where no elections are held, by generals who have turned against a losing war.
  */
 export interface PoliticalEvent {
   readonly owner: number;
-  readonly kind: 'held' | 'lost' | 'postponed' | 'toppled' | 'capital';
+  readonly kind: 'held' | 'lost' | 'postponed' | 'toppled' | 'coup' | 'capital' | 'protests' | 'calm';
 }
 
 /** How an order ended, as it stood that day. */
@@ -56,6 +60,8 @@ export function emptyReport(g: Geography): DayReport {
   return {
     output: new Float64Array(R),
     outputLimit: new Float64Array(R),
+    opinionLimit: new Float64Array(R * 2),
+    opinionDrift: new Float64Array(R * 2),
     foodMet: new Float64Array(R).fill(1),
     energyMet: new Float64Array(R).fill(1),
     laneOpen: new Float64Array(g.lanes.length).fill(1),
@@ -64,6 +70,7 @@ export function emptyReport(g: Geography): DayReport {
     exportAccess: new Float64Array(O).fill(1),
     marketsLost: new Float64Array(O),
     imports: new Float64Array(O * 2),
+    casualties: new Float64Array(O),
     captures: [],
     battles: [],
     strikes: [],
