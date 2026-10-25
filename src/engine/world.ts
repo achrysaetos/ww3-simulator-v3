@@ -17,6 +17,8 @@
 // Infrastructure sites (ports, power plants, refineries, LNG terminals, air bases, naval bases) come last, one cell
 // each: site cell = siteBase + site id. A site's cell is its condition, 1 whole and 0 wrecked.
 
+import type { Picture } from './knowledge';
+
 export const KIND = {
   young: 0, working: 1, old: 2, backing: 3,
   food: 4, crude: 5, fuel: 6, gas: 7, coal: 8, chips: 9,
@@ -254,8 +256,10 @@ export interface Geography {
   /** Per owner: share of output that depends on export lanes. */
   readonly exportShare: Float64Array;
   readonly quality: Float64Array;
-  /** Per owner: 1 where its own imaging satellites watch the whole map. */
-  readonly satellites: Uint8Array;
+  /** Per owner: days between its imaging satellites' looks at any one place, 0 for none (knowledge.ts). */
+  readonly revisit: Float64Array;
+  /** owners x owners: 1 where the row nation passes every look it takes to the column nation (knowledge.ts). */
+  readonly shares: Uint8Array;
   /** Per owner: the region that is its seat of government, or -1. */
   readonly capital: Int32Array;
   /** Per owner: days between the elections that decide who governs; 0 where none are held. */
@@ -300,6 +304,8 @@ export interface State {
   readonly ammo: Float64Array;
   /** Per good: the box's net purchase from the rest of the world per day, as the rest of the world has come to expect it. */
   readonly worldTrade: Float64Array;
+  /** What each nation has seen of the others, and when (knowledge.ts). */
+  readonly picture: Picture;
 }
 
 export interface World {
@@ -382,6 +388,7 @@ export function cloneState(s: State): State {
     protesting: s.protesting.slice(),
     ammo: s.ammo.slice(),
     worldTrade: s.worldTrade.slice(),
+    picture: { day: s.picture.day.slice(), how: s.picture.how.slice(), who: s.picture.who.slice(), amount: s.picture.amount.slice(), site: s.picture.site.slice(), stock: s.picture.stock.slice(), stockDay: s.picture.stockDay.slice(), watching: s.picture.watching.slice() },
   };
 }
 
@@ -412,5 +419,8 @@ export function fingerprint(s: State): string {
   mix(s.protesting);
   mix(s.ammo);
   mix(s.worldTrade);
+  mix(s.picture.day);
+  mix(s.picture.who);
+  mix(s.picture.amount);
   return (h1 >>> 0).toString(16).padStart(8, '0') + (h2 >>> 0).toString(16).padStart(8, '0');
 }

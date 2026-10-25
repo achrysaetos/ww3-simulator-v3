@@ -8,6 +8,7 @@ import { condition, effectivePorts, kmToPoint, nationShares, regionShare } from 
 import { seaStateIn } from '../season';
 import { ammoOf, atWar, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, forceTotal, friendly, linkBetween, strengthOf, type GoodsDay } from './shared';
 import { carryBeliefs } from '../beliefs';
+import { believedEnemies } from '../knowledge';
 
 /**
  * A move intent carries committed forces along its path one region at a time. It advances at
@@ -229,7 +230,8 @@ export function battleLaws(g: Geography, s: State, P: Params, report: DayReport,
  * falls on the place; on friendly ground, all of it on the enemy forces and their kit. Enemy planes
  * and air defence in and next to the target defend: they cut the damage and the attacker loses a
  * share of the smaller air force. The day's report says whether a strike
- * hit anything.
+ * hit anything. Off enemy land a wing aims at the forces its nation last saw (knowledge.ts), so it can
+ * hit empty sea.
  */
 export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[], report: DayReport, rx: Reactions, day: GoodsDay) {
   const O = g.owners.length;
@@ -246,7 +248,9 @@ export function strikeLaws(g: Geography, s: State, P: Params, intents: Intent[],
     const enemyLand = holder >= 0 && atWar(s, O, o, holder);
     const enemies = aim >= 0 ? 0 : enemyForcesAt(g, s, target, o);
     if (aim >= 0 && !enemyLand) { it.status = 'impossible'; it.reason = 'its holder is no longer an enemy'; continue; }
-    if (!enemyLand && enemies <= 0) { it.status = 'impossible'; it.reason = 'nothing hostile left there'; continue; }
+    // A wing flies at what its nation last saw there, so a force that has slipped away is missed once:
+    // the strike itself is a look, and the next day the wing stands down.
+    if (aim < 0 && !enemyLand && believedEnemies({ geo: g, state: s }, o, target) <= 0) { it.status = 'impossible'; it.reason = 'no enemy seen there any more'; continue; }
     // A wing flies as many sorties as its region's air bases can launch.
     const sortie = planes * g.quality[o] * s.readiness[base * O + o] * (1 - P.sortieBase * (1 - regionShare(g, s, base, 'airbase')));
     if (sortie <= 0) continue;

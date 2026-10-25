@@ -1,8 +1,8 @@
 // Formations: what the player can see of every nation's forces, merged by screen distance, cut to
 // the ones that matter at this zoom and pushed apart. Each is a chip with a tank, ship or jet.
 
-import { SIGHT, estimate } from '../engine/knowledge';
-import { FORCE, forceCell, type Geography, type World } from '../engine/world';
+import { FADE_DAYS, LOOK, believed, lastLook, type Look } from '../engine/knowledge';
+import { FORCE, STANCE, forceCell, type Geography, type World } from '../engine/world';
 import { OWNER_INK } from './paint';
 import { drawGlyph, type Glyph } from './icons';
 import type { Convoy } from './motion';
@@ -19,8 +19,9 @@ export interface Group {
   arm: BadgeArm;
   regions: number[];
   total: number;
-  /** How well the player sees it: the worst sight over its regions. */
-  sight: number;
+  /** How the player knows it: the worst look over its regions, and the oldest look's age in days (0 for its own). */
+  how: Look;
+  age: number;
   /** World position (force-weighted centre), then its screen position and radius in pixels. */
   x: number;
   y: number;
@@ -60,8 +61,13 @@ export function anchorsFor(g: Geography, centre: readonly [number, number][], ba
   });
 }
 
+/**
+ * The formations the player knows of: its own and its allies' as they are, and everyone else's where
+ * and as its nation last saw them, which may be days old and somewhere they have since left.
+ */
 export function groupForces(w: World, player: number, seen: Uint8Array, centre: readonly [number, number][], v: View, anchors: Anchors = {}, moving: readonly Convoy[] = []): Group[] {
   const g = w.geo, s = w.state, O = g.owners.length;
+  const exact = (o: number) => player < 0 || o === player || s.stance[player * O + o] === STANCE.ally;
   // Forces on the move are drawn where they travel, so they leave the badge of the region they are counted in.
   const away = new Map<string, number>();
   for (const c of moving) {
@@ -72,19 +78,23 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
   }
   // Biggest forces seed badges first; a smaller one joins the nearest seed of its owner and arm in
   // reach, so badges never split along an arbitrary grid line.
-  const parts: { r: number; o: number; arm: BadgeArm; total: number; sx: number; sy: number; seen: number }[] = [];
+  const parts: { r: number; o: number; arm: BadgeArm; total: number; sx: number; sy: number; how: Look; age: number }[] = [];
   for (const r of g.regions) {
-    if (!seen[r.id]) continue;
     const [x, y] = centre[r.id];
     const sx = x * v.k + v.tx, sy = y * v.k + v.ty;
     if (sx < -MERGE_PX || sy < -MERGE_PX || sx > innerWidth + MERGE_PX || sy > innerHeight + MERGE_PX) continue;
+    const look = lastLook(w, player, r.id), live = seen[r.id] >= LOOK.watched;
     for (let o = 0; o < O; o++) {
+      const known = exact(o);
+      if (!known && look.how === LOOK.none) continue;
       const base = forceCell(g, r.id, o, 0);
       for (const arm of ARMS) {
-        const total = s.amount[base + ARM_FORCE[arm]] - (away.get(`${r.id},${o},${arm}`) ?? 0);
+        // A convoy is drawn apart where the player watches it; elsewhere the sighting already left it out or never saw it go.
+        const gone = known || live ? (away.get(`${r.id},${o},${arm}`) ?? 0) : 0;
+        const total = (known ? s.amount[base + ARM_FORCE[arm]] : believed(w, player, r.id, o, ARM_FORCE[arm])) - gone;
         if (total < 1) continue;
         const [ax, ay] = anchors[arm]?.[r.id] ?? [x, y];
-        parts.push({ r: r.id, o, arm, total, sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, seen: seen[r.id] });
+        parts.push({ r: r.id, o, arm, total, sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, how: known ? LOOK.own : look.how, age: known ? 0 : s.day - look.day });
       }
     }
   }
@@ -99,13 +109,14 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
       if (d < best) { best = d; near = sd; }
     }
     if (!near) {
-      near = { group: { owner: p.o, arm: p.arm, regions: [], total: 0, sight: SIGHT.own, x: 0, y: 0, sx: 0, sy: 0, radius: 0 }, sx: p.sx, sy: p.sy };
+      near = { group: { owner: p.o, arm: p.arm, regions: [], total: 0, how: LOOK.own, age: 0, x: 0, y: 0, sx: 0, sy: 0, radius: 0 }, sx: p.sx, sy: p.sy };
       list.push(near);
       seeds.set(key, list);
     }
     const gr = near.group;
     gr.regions.push(p.r);
-    gr.sight = Math.min(gr.sight, p.seen);
+    gr.how = Math.min(gr.how, p.how) as Look;
+    gr.age = Math.max(gr.age, p.age);
     gr.sx += p.sx * p.total;
     gr.sy += p.sy * p.total;
     gr.total += p.total;
@@ -114,16 +125,16 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
   for (const c of moving) {
     const total = c.carry[ARM_FORCE[c.arm]];
     if (!seen[c.here] || total < 1) continue;
-    groups.push({ owner: c.owner, arm: c.arm, regions: [c.here], total, sight: seen[c.here], x: 0, y: 0, sx: (c.x * v.k + v.tx) * total, sy: (c.y * v.k + v.ty) * total, radius: 0, moving: c });
+    groups.push({ owner: c.owner, arm: c.arm, regions: [c.here], total, how: seen[c.here] as Look, age: 0, x: 0, y: 0, sx: (c.x * v.k + v.tx) * total, sy: (c.y * v.k + v.ty) * total, radius: 0, moving: c });
   }
   // Only formations that matter at this zoom are drawn; small garrisons stay in their district's panel.
   // A column the player ordered always shows while it travels.
   const zoomFactor = v.k < 60 ? 3 : 1;
-  const formations = groups.filter((gr) => shown(gr, player) >= MIN_SHOWN[gr.arm] * zoomFactor * (gr.moving ? 0.25 : 1) || (gr.moving?.will && gr.owner === player));
+  const formations = groups.filter((gr) => gr.total >= MIN_SHOWN[gr.arm] * zoomFactor * (gr.moving ? 0.25 : 1) || (gr.moving?.will && gr.owner === player));
   for (const gr of formations) {
     gr.sx /= gr.total;
     gr.sy /= gr.total;
-    gr.radius = Math.min(19, Math.max(8, 8 + 3.4 * Math.log10(shown(gr, player) / 2000))) * (gr.moving ? 0.85 : 1);
+    gr.radius = Math.min(19, Math.max(8, 8 + 3.4 * Math.log10(gr.total / 2000))) * (gr.moving ? 0.85 : 1);
   }
   spread(formations);
   for (const gr of formations) {
@@ -155,17 +166,21 @@ function spread(groups: Group[]) {
   }
 }
 
-/** Own forces exactly; foreign ones as a watcher would estimate them. */
-export const shown = (gr: Group, player: number) => (gr.owner === player || player < 0 ? gr.total : estimate(gr.total, gr.sight));
+/** How strongly a formation is drawn: whole for what the player counts exactly, faint for what it saw from afar, fading with the sighting's age. */
+export function inkOf(gr: Group): number {
+  if (gr.how === LOOK.own) return 1;
+  const far = gr.how <= LOOK.orbit ? 0.8 : 1;
+  return far * (1 - 0.6 * Math.min(1, gr.age / FADE_DAYS));
+}
 
 const ARM_GLYPH: Record<BadgeArm, Glyph> = { army: 'tank', fleet: 'ship', air: 'jet' };
 
 /** Formations as round chips in the nation's ink with a white silhouette of what they are. */
-export function drawBadges(ctx: CanvasRenderingContext2D, w: World, player: number, groups: readonly Group[], px: number, selected?: Group | null) {
+export function drawBadges(ctx: CanvasRenderingContext2D, w: World, groups: readonly Group[], px: number, selected?: Group | null) {
   const g = w.geo;
   for (const gr of groups) {
-    const own = gr.owner === player, r = gr.radius * px;
-    ctx.globalAlpha = own || gr.sight !== SIGHT.orbit ? 1 : 0.72;
+    const r = gr.radius * px;
+    ctx.globalAlpha = inkOf(gr);
     if (gr.moving) drawWake(ctx, gr, OWNER_INK[g.owners[gr.owner].iso] ?? '#6b7280', px);
     ctx.save();
     ctx.shadowColor = 'rgba(20,30,45,0.28)';

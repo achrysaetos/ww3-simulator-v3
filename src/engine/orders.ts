@@ -4,6 +4,7 @@
 // and says why, it is not refused.
 
 import { COMMIT, EQUIP_KINDS, FORCE, STANCE, SETTINGS, equipCell, forceCell, type Commit, type EquipKind, type Geography, type State, type World } from './world';
+import { strikeUnseen, watch } from './knowledge';
 
 export type Verb = 'take' | 'hold' | 'strike' | 'give' | 'move' | 'change' | 'watch';
 
@@ -250,6 +251,9 @@ export function issue(w: World, intents: Intent[], order: Order, nextId: () => n
       // ally's ground they strike only the enemies standing there.
       const planes = s.amount[forceCell(g, act.from, order.owner, FORCE.planes)];
       if (planes <= 0) return { ok: false, reason: 'no air wing there' };
+      watch(w, order.owner);
+      const blind = act.site === undefined ? strikeUnseen(w, order.owner, act.to) : null;
+      if (blind) return { ok: false, reason: blind };
       const target = s.holder[act.to];
       if (act.site !== undefined && (target === order.owner || (target >= 0 && s.stance[order.owner * O + target] === STANCE.ally))) {
         return { ok: false, reason: target === order.owner ? 'it is your own' : `it belongs to ${g.owners[target].name}, an ally` };

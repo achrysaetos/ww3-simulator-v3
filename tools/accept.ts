@@ -183,7 +183,7 @@ class Run {
     const w = this.w, intents = this.sim.intents;
     this.before.set(this.s.amount);
     if (this.habits) for (const order of decide(w, intents, this.sc.report, this.P, this.me)) issue(w, intents, order, () => this.nextId++);
-    const rep = step(w, intents, this.P, this.sim.causes, this.sc);
+    const rep = step(w, intents, this.P, this.sim.causes, this.sc, this.me);
     for (let i = intents.length - 1; i >= 0; i--) {
       const it = intents[i];
       if (it.status !== 'moving' && it.status !== 'striking' && this.s.day - it.issuedDay > 30) intents.splice(i, 1);

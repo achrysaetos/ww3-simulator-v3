@@ -7,6 +7,7 @@ import type { DayReport } from './report';
 import { createScratch, step, type StepScratch } from './step';
 import { issue, type Intent, type Issued, type Order } from './orders';
 import { decide } from './habits';
+import { watch } from './knowledge';
 import { distanceKm } from './laws/shared';
 import { kmToPoint } from './sites';
 import { openSave, writeSave, type SaveFile, type SimParts } from './save';
@@ -50,11 +51,14 @@ export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {})
   let id = 0;
   const nextId = () => id++;
   const habits = opts.habits ?? true;
+  let player = -1;
   const parts = (): SimParts => ({ state: world.state, causes, report: scratch.report, intents });
 
   const sim: Sim = {
     world, params, causes, intents,
-    player: opts.player ?? -1,
+    get player() { return player; },
+    /** The nation the player takes starts keeping its picture of the others at once. */
+    set player(p: number) { player = p; watch(world, p); },
     report: () => scratch.report,
     advance(days) {
       const out: DayReport[] = [];
@@ -62,7 +66,7 @@ export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {})
         if (habits) {
           for (const order of decide(world, intents, scratch.report, params, sim.player)) issue(world, intents, order, nextId);
         }
-        out.push(step(world, intents, params, causes, scratch));
+        out.push(step(world, intents, params, causes, scratch, sim.player));
         // Keep the intent list short: finished intents older than a month are dropped.
         for (let i = intents.length - 1; i >= 0; i--) {
           const it = intents[i];
@@ -90,6 +94,7 @@ export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {})
       };
     },
   };
+  sim.player = opts.player ?? -1;
   return sim;
 }
 

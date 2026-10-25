@@ -3,7 +3,7 @@
 // bases show only for what the player has selected: the target, or a wing flying at it.
 
 import type { Sim } from '../engine/sim';
-import { SIGHT } from '../engine/knowledge';
+import { LOOK } from '../engine/knowledge';
 import { project } from './shapes';
 import { drawGlyph } from './icons';
 import { OWNER_INK } from './paint';
@@ -39,7 +39,7 @@ export interface RaidMark {
 export function gatherRaids(sim: Sim, seen: Uint8Array, centre: readonly Pt[]): Raid[] {
   const p = sim.player, g = sim.world.geo, raids = new Map<string, Raid>();
   for (const it of sim.intents) {
-    if (it.status !== 'striking' || !(it.owner === p || p < 0 || Math.max(seen[it.path[0]], seen[it.path[1]]) >= SIGHT.watched)) continue;
+    if (it.status !== 'striking' || !(it.owner === p || p < 0 || Math.max(seen[it.path[0]], seen[it.path[1]]) >= LOOK.watched)) continue;
     const key = `${it.path[1]},${it.site}`;
     let raid = raids.get(key);
     if (!raid) {

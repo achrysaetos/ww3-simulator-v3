@@ -27,6 +27,7 @@ import { battleLaws, captures, moveLaws, readinessDrift, strikeLaws } from './la
 import { politics } from './laws/politics';
 import { nationalShares } from './beliefs';
 import { createGoodsDay, resetGoodsDay, type GoodsDay } from './laws/shared';
+import { look } from './knowledge';
 import { createArmySupply, planSupply, readSupply, supplyLaws, type ArmySupply } from './laws/supply';
 
 export interface StepScratch {
@@ -53,8 +54,8 @@ export function createScratch(g: Geography, cells: number): StepScratch {
   };
 }
 
-/** Advance the world one day. Mutates state, causes, the intents' progress and scratch.report. */
-export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc: StepScratch): DayReport {
+/** Advance the world one day. Mutates state, causes, the intents' progress and scratch.report. The player's nation keeps its picture even at peace (knowledge.ts). */
+export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc: StepScratch, player: number): DayReport {
   const { geo: g, state: s } = w;
   const prev = sc.report;
   const report = emptyReport(g);
@@ -93,6 +94,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
     report.ended.push({ id: it.id, owner: it.owner, verb: it.verb, origin: it.origin, to: it.path[it.path.length - 1], status: it.status, reason: it.reason });
   }
   s.day++;
+  look(g, s, intents, player);
   return report;
 }
 

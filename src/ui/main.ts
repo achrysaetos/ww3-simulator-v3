@@ -11,8 +11,7 @@ import { allSites, type RawWorld } from '../engine/snapshot';
 import type { RawGoods } from '../engine/goods';
 import { COMMIT, FORCE, KIND, SETTING, STANCE, forceCell, type World } from '../engine/world';
 import { national } from '../engine/beliefs';
-import { condition } from '../engine/sites';
-import { SIGHT, sight } from '../engine/knowledge';
+import { LOOK, sight, siteSeen } from '../engine/knowledge';
 import type { DayReport } from '../engine/report';
 import type { Act, Arm, Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
@@ -384,7 +383,7 @@ class Game {
     const arm = [...prefer, ...ARMS].find((k) => a[forceCell(g, r, p, ARM_FORCE[k])] > 0);
     if (!arm) return null;
     const [x, y] = place ? [place.x, place.y] : this.shapes.centre[r];
-    return { owner: p, arm, regions: [r], total: a[forceCell(g, r, p, ARM_FORCE[arm])], sight: SIGHT.own, x, y, sx: px, sy: py, radius: 0 };
+    return { owner: p, arm, regions: [r], total: a[forceCell(g, r, p, ARM_FORCE[arm])], how: LOOK.own, age: 0, x, y, sx: px, sy: py, radius: 0 };
   }
 
   /** A click picks, in order, a formation, a real place, or the district under the pointer. */
@@ -774,7 +773,7 @@ class Game {
     ({ sailing: this.shipsDrawn, waiting: this.shipsWaiting } = drawShipping(ctx, this.shipping, rep.laneOpen, this.flows.block, this.t, px, { x0, y0, x1, y1 }, lit));
     const lanes = drawWar(ctx, this.sim, rep, this.seen, this.shipping, this.flows.block, px);
     const orders = drawOrders(ctx, this.sim, this.shapes.centre, px, this.t, new Map(this.convoys.map((c) => [c.id, [c.x, c.y] as const])));
-    drawPlaces(ctx, this.shown, px, (id) => condition(g, w.state, id), pl);
+    drawPlaces(ctx, this.shown, px, (id) => siteSeen(w, this.sim.player, id), pl);
     // A raid's arcs show for its selected target, or for a selected formation it flies from or strikes.
     const sel = this.selected, raids = gatherRaids(this.sim, this.seen, this.shapes.centre);
     const picked = (r: Raid) => r.target === sel || (!!u && (u.regions.includes(r.target) || (u.arm === 'air' && r.byOwner.has(u.owner) && u.regions.some((x) => r.from.has(x)))));
@@ -782,7 +781,7 @@ class Game {
     this.flashesDrawn = this.flashes.draw(ctx, this.t, px);
     this.raidMarks = markRaids(raids, this.k, picked);
     drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, this.shown, this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty)));
-    drawBadges(ctx, w, this.sim.player, this.groups, px, selGroup);
+    drawBadges(ctx, w, this.groups, px, selGroup);
     drawRaidMarks(ctx, this.raidMarks);
     if (this.drag?.from && this.drag.moved) {
       const { x: fx, y: fy } = this.drag.from;
@@ -855,9 +854,9 @@ class Game {
     const panel = document.getElementById('panel')!;
     const r = this.selected, u = this.pickUnit;
     if (r < 0 && !u) { panel.style.display = 'none'; return; }
-    panel.innerHTML = u ? unitHtml(this.sim, this.seen, u, OWNER_INK[this.sim.world.geo.owners[u.owner].iso] ?? '#6b7280')
-      : this.pickPlace ? placeHtml(this.sim, this.seen, this.pickPlace, this.sites.sources[this.pickPlace.site.src], lanesAt(this.sim.world.geo, this.pickPlace.site), this.whyFor)
-        : panelHtml(this.sim, this.seen, r, this.whyFor);
+    panel.innerHTML = u ? unitHtml(this.sim, u, OWNER_INK[this.sim.world.geo.owners[u.owner].iso] ?? '#6b7280')
+      : this.pickPlace ? placeHtml(this.sim, this.pickPlace, this.sites.sources[this.pickPlace.site.src], lanesAt(this.sim.world.geo, this.pickPlace.site), this.whyFor)
+        : panelHtml(this.sim, r, this.whyFor);
     panel.style.display = 'block';
     panel.querySelector('.close')!.addEventListener('click', () => this.select(-1));
     for (const el of panel.querySelectorAll<HTMLElement>('.row[data-cell]')) {
@@ -906,7 +905,7 @@ class Game {
       /** Places as last drawn, with their screen points. */
       places: () => this.shown.map((p) => ({
         name: p.site.name, kind: p.kind, region: g.regions[p.site.region].name, x: p.x * this.k + this.tx, y: p.y * this.k + this.ty,
-        siteId: p.siteId, condition: p.siteId >= 0 ? condition(g, this.sim.world.state, p.siteId) : null,
+        siteId: p.siteId, condition: p.siteId >= 0 ? siteSeen(this.sim.world, this.sim.player, p.siteId) : null,
       })),
       /** Merchant ships sailing on screen in the last frame, all and by the nation holding each lane's end, and how many wait at blockades. */
       ships: () => {

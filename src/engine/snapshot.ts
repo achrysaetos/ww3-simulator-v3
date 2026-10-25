@@ -35,6 +35,7 @@ import {
   type World,
 } from './world';
 import { siteOf } from './sites';
+import { createPicture, intelligence } from './knowledge';
 import { beliefTables } from './beliefs';
 import { GOOD_DEFS, buildGoods, type RawGoods } from './goods';
 
@@ -207,7 +208,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
   const revenueShare = perOwner(), spend0 = perOwner(), outputTrend = perOwner();
   const birthRate = perOwner(), deathRate = new Float64Array(O * COHORTS.length);
   const exportShare = perOwner(), quality = perOwner(), foodHome = perOwner();
-  const satellites = new Uint8Array(raw.owners.length), electionTerm = perOwner(), capital = new Int32Array(O).fill(-1);
+  const electionTerm = perOwner(), capital = new Int32Array(O).fill(-1);
   for (const o of owners) {
     const i = o.id;
     const gdp = fact(i, 'gdpUsd', 0);
@@ -225,7 +226,6 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     outputTrend[i] = (fact(i, 'gdpGrowthPct', 0) / 100 - workingGrowth(shares, deathRate[i * COHORTS.length + 1])) / 365;
     exportShare[i] = gdp > 0 && owners[i].facts.exportsUsd ? Math.min(0.8, fact(i, 'exportsUsd', 0) / gdp) : DEFAULT_EXPORT_SHARE;
     quality[i] = fact(i, 'quality', 0.8);
-    satellites[i] = fact(i, 'imagingSatellites', 0) > 0 ? 1 : 0;
     electionTerm[i] = fact(i, 'electionTermYears', 0) * 365.25;
     if (o.facts.capitalRegion) capital[i] = o.facts.capitalRegion.value;
     // Calories grown at home: the food that is not imported. Stocks and prices come from goods.json.
@@ -259,7 +259,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
 
   const geo: Geography = {
     date: raw.date, regions, links, lanes, sites, siteStart, owners, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
-    goods: goods.geo, revenueShare, spend0, outputTrend, birthRate, deathRate, exportShare, quality, satellites, electionTerm, capital,
+    goods: goods.geo, revenueShare, spend0, outputTrend, birthRate, deathRate, exportShare, quality, ...intelligence(owners), electionTerm, capital,
     beliefSeed: beliefs.seed, pressFreedom: beliefs.press,
   };
 
@@ -281,6 +281,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     protesting: new Uint8Array(O),
     ammo: new Float64Array(O * MUNITIONS).fill(1),
     worldTrade: Float64Array.from({ length: GOODS }, (_, k) => owners.reduce((a, o) => a + (o.depth === 'deep' ? goods.geo.net0[o.id * GOODS + k] : 0), 0)),
+    picture: createPicture(geo),
   };
   const a = state.amount;
   for (const r of raw.regions) {

@@ -16,7 +16,7 @@
 // people back the war; and it commits in full once its own land is struck or invaded. A blockade alone
 // never brings a partner in. A nation in a limited war only strikes, from where it may fly.
 
-import { estimate, sight } from './knowledge';
+import { believed, believedForces, strikeUnseen } from './knowledge';
 import { national } from './beliefs';
 import { distanceKm, fightingWeight } from './laws/shared';
 import type { Params } from './rules';
@@ -107,11 +107,11 @@ export function decide(w: World, intents: readonly Intent[], report: DayReport, 
 class View {
   readonly g: Geography;
   readonly s: State;
-  readonly seen: Uint8Array;
-  /** Per region: own and allied strength (exact), and enemy strength (estimated, 0 where unseen). */
+  readonly w: World;
+  /** Per region: own and allied strength (exact), and enemy strength as the nation last saw it. */
   readonly friends: Float64Array;
   readonly enemies: Float64Array;
-  /** Troops alone, own and allied (exact) and enemy (estimated): what takes and holds ground. */
+  /** Troops alone, own and allied (exact) and enemy (as last seen): what takes and holds ground. */
   readonly friendTroops: Float64Array;
   readonly enemyTroops: Float64Array;
   /** Regions whose forces a player's order is using; habits leave them alone. */
@@ -124,10 +124,10 @@ class View {
   readonly cause: Uint8Array;
 
   constructor(w: World, readonly owner: number, intents: readonly Intent[], readonly P: Params) {
+    this.w = w;
     this.g = w.geo;
     this.s = w.state;
     const R = this.g.regions.length, O = this.g.owners.length;
-    this.seen = sight(w, owner);
     this.friends = new Float64Array(R);
     this.enemies = new Float64Array(R);
     this.friendTroops = new Float64Array(R);
@@ -140,14 +140,16 @@ class View {
     }
     for (let r = 0; r < R; r++) {
       for (let b = 0; b < O; b++) {
-        const raw = this.raw(r, b);
-        if (raw <= 0) continue;
-        if (b === owner || this.s.stance[owner * O + b] === STANCE.ally) {
+        const st = this.s.stance[owner * O + b];
+        if (b === owner || st === STANCE.ally) {
+          const raw = this.raw(r, b);
+          if (raw <= 0) continue;
           this.friends[r] += raw;
           this.friendTroops[r] += this.s.amount[forceCell(this.g, r, b, FORCE.troops)];
-        } else if (this.s.stance[owner * O + b] === STANCE.war && this.seen[r]) {
-          this.enemies[r] += estimate(raw, this.seen[r]);
-          this.enemyTroops[r] += estimate(this.s.amount[forceCell(this.g, r, b, FORCE.troops)], this.seen[r]);
+        } else if (st === STANCE.war) {
+          const troops = believed(w, owner, r, b, FORCE.troops);
+          this.enemies[r] += fightingWeight(this.g, this.P, r, troops, believed(w, owner, r, b, FORCE.ships), believed(w, owner, r, b, FORCE.planes));
+          this.enemyTroops[r] += troops;
         }
       }
     }
@@ -199,12 +201,12 @@ class View {
     return false;
   }
 
-  /** Enemy planes (estimated) that would meet a strike on this region: there, and half of those next to it. */
+  /** Enemy planes, as last seen, that would meet a strike on this region: there, and half of those next to it. */
   airDefence(r: number): number {
     const O = this.g.owners.length;
     const planes = (x: number) => {
       let p = 0;
-      for (let b = 0; b < O; b++) if (this.s.stance[this.owner * O + b] === STANCE.war && this.seen[x]) p += estimate(this.s.amount[forceCell(this.g, x, b, FORCE.planes)], this.seen[x]);
+      for (let b = 0; b < O; b++) if (this.s.stance[this.owner * O + b] === STANCE.war) p += believed(this.w, this.owner, x, b, FORCE.planes);
       return p;
     };
     let d = planes(r);
@@ -354,7 +356,7 @@ function airSupport(v: View, intents: readonly Intent[], out: Order[], full: boo
     if (g.regions[r].kind === 'land' && h >= 0 && h !== v.owner && s.stance[v.owner * O + h] === STANCE.peace) continue;
     let near = v.coverGround(r) || attacking.has(r) || bombing.has(r);
     if (!near && g.regions[r].kind === 'sea') v.eachNeighbour(r, (n) => { if (v.coverGround(n)) near = true; });
-    if (near) targets.push(r);
+    if (near && !strikeUnseen(v.w, v.owner, r)) targets.push(r);
   }
   if (!targets.length) return;
   for (let r = 0; r < g.regions.length; r++) {
@@ -432,8 +434,8 @@ function peace(w: World, o: number, intents: readonly Intent[], out: Order[]) {
     for (let r = 0; r < g.regions.length && quiet; r++) {
       const h = s.holder[r], home = g.homeOwner[r];
       if (home === b && h === o) quiet = false;
-      else if (beside(home) && (h !== home || forceTotal(g, s, r, b) > 0)) quiet = false;
-      else if (g.regions[r].kind === 'sea' && forceTotal(g, s, r, b) > 0 && offCoast(g, s, r, beside)) quiet = false;
+      else if (beside(home) && (h !== home || believedForces(w, o, r, b) > 0)) quiet = false;
+      else if (g.regions[r].kind === 'sea' && believedForces(w, o, r, b) > 0 && offCoast(g, s, r, beside)) quiet = false;
     }
     if (suing || quiet) out.push({ owner: o, origin: 'habit', act: { verb: 'peace', with: b } });
   }
@@ -458,7 +460,7 @@ function aid(w: World, o: number, intents: readonly Intent[]): Order[] {
     for (let r = 0; r < R; r++) {
       if (s.holder[r] !== b || g.homeOwner[r] !== b) continue;
       let hostile = false;
-      for (let e = 0; e < O && !hostile; e++) hostile = s.stance[b * O + e] === STANCE.war && forceTotal(g, s, r, e) > 0;
+      for (let e = 0; e < O && !hostile; e++) hostile = s.stance[b * O + e] === STANCE.war && believedForces(w, o, r, e) > 0;
       if (!hostile && (field < 0 || planes(r, b) > planes(field, b))) field = r;
     }
     if (field < 0) continue;
@@ -563,13 +565,13 @@ function wingsBombing(w: World, intents: readonly Intent[], a: number, v: number
   return strikesOn(w, intents, a, v).filter((it) => !firing.has(it.path[1]) && !airfield(it.path[1])).length;
 }
 
-/** Whether a has troops on v's home land, or holds some of it, as the watcher sees. A blockade alone does not count. */
-function invades(w: World, seen: Uint8Array, a: number, v: number): boolean {
+/** Whether a has troops on v's home land, as watcher o last saw, or holds some of it. A blockade alone does not count. */
+function invades(w: World, o: number, a: number, v: number): boolean {
   const g = w.geo, s = w.state;
   for (let r = 0; r < g.regions.length; r++) {
     if (g.homeOwner[r] !== v || g.regions[r].kind !== 'land') continue;
     if (s.holder[r] === a) return true;
-    if (s.holder[r] === v && seen[r] && s.amount[forceCell(g, r, a, FORCE.troops)] > 0) return true;
+    if (s.holder[r] === v && believed(w, o, r, a, FORCE.troops) > 0) return true;
   }
   return false;
 }
@@ -585,15 +587,15 @@ function canReach(w: World, P: Params, o: number, place: number): boolean {
 }
 
 /**
- * Whether the enemy fights within THREAT_KM of the nation's land: forces of `a` it can see at sea or
+ * Whether the enemy fights within THREAT_KM of the nation's land: forces of `a` it last saw at sea or
  * on land `a` does not hold. Garrisons on `a`'s own land do not count; only forces sent out do.
  */
-function fightsNear(w: World, seen: Uint8Array, a: number, o: number): boolean {
+function fightsNear(w: World, a: number, o: number): boolean {
   const g = w.geo, s = w.state, R = g.regions.length;
   const home: number[] = [];
   for (let r = 0; r < R; r++) if (g.homeOwner[r] === o && g.regions[r].kind === 'land') home.push(r);
   for (let r = 0; r < R; r++) {
-    if (!seen[r] || s.holder[r] === a || forceTotal(g, s, r, a) <= 0) continue;
+    if (s.holder[r] === a || believedForces(w, o, r, a) <= 0) continue;
     if (home.some((h) => distanceKm(g, h, r) <= THREAT_KM)) return true;
   }
   return false;
@@ -624,20 +626,18 @@ function enterWars(w: World, o: number, intents: readonly Intent[], P: Params): 
   const consider = (e: number, level: Commit, b: number) => {
     if (level > want[e]) { want[e] = level; beside[e] = b; }
   };
-  let seen: Uint8Array | null = null;
-  const sees = () => (seen ??= sight(w, o));
   const weary = warSupport(w, o) < 0 && forcesLost(w, o) > SUE_FORCES;
   for (let a = 0; a < O; a++) {
     if (a === o || s.stance[o * O + a] === STANCE.ally) continue;
-    if (s.stance[o * O + a] === STANCE.war && (strikesOn(w, intents, a, o).length > 0 || invades(w, sees(), a, o))) consider(a, COMMIT.full, -1);
+    if (s.stance[o * O + a] === STANCE.war && (strikesOn(w, intents, a, o).length > 0 || invades(w, o, a, o))) consider(a, COMMIT.full, -1);
     if (weary) continue;
     for (let v = 0; v < O; v++) {
       if (v === o || v === a || s.stance[a * O + v] !== STANCE.war || s.stance[o * O + v] === STANCE.war) continue;
       if (s.started[a * O + v] && g.partners[o * O + v] && g.capital[v] >= 0 && canReach(w, P, o, g.capital[v])) {
-        if (invades(w, sees(), a, v)) consider(a, COMMIT.full, v);
+        if (invades(w, o, a, v)) consider(a, COMMIT.full, v);
         else if (wingsBombing(w, intents, a, v) >= CAMPAIGN_WINGS) consider(a, COMMIT.limited, v);
       }
-      if (s.stance[o * O + v] === STANCE.ally && !s.started[v * O + a] && s.commit[v * O + a] === COMMIT.full && stationedIn(w, v, o) && warSupport(w, o) >= CONSENT_WAR && fightsNear(w, sees(), a, o)) {
+      if (s.stance[o * O + v] === STANCE.ally && !s.started[v * O + a] && s.commit[v * O + a] === COMMIT.full && stationedIn(w, v, o) && warSupport(w, o) >= CONSENT_WAR && fightsNear(w, a, o)) {
         consider(a, COMMIT.limited, v);
       }
     }
