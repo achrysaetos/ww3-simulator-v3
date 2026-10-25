@@ -286,7 +286,7 @@ export interface Geography {
   /** Per owner: births per civilian per day; per owner x age group: deaths per person per day. */
   readonly birthRate: Float64Array;
   readonly deathRate: Float64Array;
-  /** Per owner: share of output that depends on export lanes. */
+  /** Per owner: share of output that depends on export lanes: the value its own economy adds to its exports, against its output. */
   readonly exportShare: Float64Array;
   readonly quality: Float64Array;
   /** Per owner: days between its imaging satellites' looks at any one place, 0 for none (knowledge.ts). */

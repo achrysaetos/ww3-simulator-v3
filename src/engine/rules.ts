@@ -126,6 +126,7 @@ export const PARAM_DEFS = {
   reserveKit: p(0.25, 'guess', 'share of the reserve on paper a nation can arm and field; reportedly Taiwan plans a first wave of about 260k of its 1.66M'),
   rebuildPerDay: p(0.004, 'guess', 'share of lost output capacity rebuilt each day where the nation still rules'),
   rebuildMinGap: p(0.01, 'guess', 'share of trend capacity lost before rebuilding starts'),
+  fleeFoodGap: p(0.1, 'guess', 'share of food need by which a neighbouring region must be better fed for the hungry to move there; people fled famine toward food, and a state ration that is the same everywhere gives them no reason to go'),
   fleeFoodMet: p(0.8, 'guess', 'share of food need met below which people start to flee'),
   rebuildCostYears: p(3, 'guess', 'years of output a rebuilt capacity costs, near the capital-output ratios of about 3 in national accounts; the treasury pays its revenue share of it'),
   strikeOnForces: p(0.5, 'guess', 'share of a strike on enemy land that falls on the forces there rather than on the place itself'),
