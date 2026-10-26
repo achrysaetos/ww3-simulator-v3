@@ -86,16 +86,15 @@ Cal's direction: build the core foundation without overindexing on details, then
 
 **Deferred as detail:** calibration against more events beyond a few sanity checks, wounded soldiers as a separate account, roads and railways the player builds, deception, organisations below the nation, street-level zoom, the rest of the world beyond a thin layer.
 
-## Where it stands (25 Oct evening)
+## Where it stands (25 Oct, late)
 
-Playable as China, Taiwan, Japan, South Korea or North Korea. The US is a deciding AI nation but not playable. Built: real districts, population, output and trade; 385 named strikeable sites; goods (food, crude, fuel, gas, coal, chips) with prices; munitions; forces drawn from people with real kit; battles fought in depth with supply; seasons at sea; fog; beliefs from real polls with protests, desertion, coups and falling governments; building; peacetime statecraft (gifts, export bans, boycotts, favour from polls); AI war aims, weighed war entry and stalemate peace; saves.
+Playable as China, Taiwan, Japan, South Korea or North Korea. The US is a deciding AI nation but not playable. Built: real districts, population, output and trade; real sites, goods with prices, munitions; named formations with real kit, drawn as Atlas tokens; the aim flag and its obstacles strip; what the arms works make; battle cards with kit, odds, moments, reserves and pull back, and experience; supply you can see; opinion with voices, relief and crackdown; fog and an intelligence line on foreign nations; AI nations that start wars rarely, with a claim, when not deterred, after a visible buildup; weather drawn on the sea; politics, building, statecraft and saves.
 
-Rough judgement: about 60% of the East Asia vision and 25% of the whole-world vision. The engine is sound; the game layer (faces, levers, moments, the aim spine) is mostly missing. About 340 behaviour parameters are labelled guess against about 60 sourced; the input data is sourced.
+Rough judgement (guess): about two thirds of the East Asia vision and a third of the whole-world vision. Inputs are mostly sourced; behaviour constants are almost all guesses, checked only against absurd results. The biggest gaps: fun is unproven until Cal plays; the air war drives outcomes but cannot be seen or steered; the US has no people, so its will cannot waver; there is no escalation ladder below war or nuclear layer.
 
 ## Open questions for Cal
 
-- Should AI nations start wars on their own, or only respond? (Recommendation: yes, rarely, and only with a real motive. Until then an untouched world stays at peace, which starves level 9.)
-- Is the aim spine above the right shape for the game?
+- Build the rest of the Atlas Alive look (pencil route and stamp, blackouts and wrecks, headlines and a chronicle)?
 
 ## Rules for building
 

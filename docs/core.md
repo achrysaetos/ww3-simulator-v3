@@ -37,7 +37,7 @@ Topics are rows in `src/engine/rules.ts`. A new kind of thing is a new row, neve
 
 ## Synthesis decision
 
-Three candidate designs were sketched in parallel (`docs/arena/`). The cross-judge and I both found the same core in all three: struct-of-arrays cells, topics as rule rows, one dominant cause per cell, per-owner pictures behind a read-only view, and one order type with the player's will over habits.
+Three candidate designs were sketched in parallel (the sketches are in git history). The cross-judge and I both found the same core in all three: struct-of-arrays cells, topics as rule rows, one dominant cause per cell, per-owner pictures behind a read-only view, and one order type with the player's will over habits.
 
 - **Base: candidate 1, the reaction network**, because it unifies all four processes in one loop and its seats remove every special case for national stocks and thin powers.
 - **From candidate 3:** causes recorded on every write rather than from weekly checkpoints, so "why did this fall yesterday" works; a money counter-flow on trade so volumes are priced; the seven-verb order union.

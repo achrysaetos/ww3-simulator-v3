@@ -1,6 +1,6 @@
 # AGENTS.md
 
-Read this first, then `docs/design.md` (what the game is and where it is going), `docs/core.md` (how the engine works) and `docs/plan.md` (what to build next, phase by phase). Those files carry the project's judgement. Everything else can be read from the code.
+Read this first, then `docs/design.md` (what the game is and where it is going), `docs/core.md` (how the engine works) and `docs/plan.md` (how to work and what to build next). Those files carry the project's judgement. Everything else can be read from the code.
 
 ## What this is
 
