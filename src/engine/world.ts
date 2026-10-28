@@ -414,12 +414,6 @@ export function peopleIn(s: State, region: number): number {
   return s.amount[c + KIND.young] + s.amount[c + KIND.working] + s.amount[c + KIND.old];
 }
 
-export function forcesOf(w: World, region: number, owner: number): number {
-  const base = forceCell(w.geo, region, owner, 0);
-  const a = w.state.amount;
-  return a[base] + a[base + 1] + a[base + 2];
-}
-
 /** The share of a region's civilians holding a belief (KIND.backing, KIND.war or KIND.loyalty). */
 export function shareOf(s: State, region: number, belief: Belief): number {
   const p = peopleIn(s, region);

@@ -7,8 +7,10 @@
 import { createSim, type Sim } from '../src/engine/sim';
 import type { Act, Order } from '../src/engine/orders';
 import { AIM } from '../src/engine/aims';
-import { FORCE, KIND, SETTINGS, STANCE, cell, forceCell, seatHolder, peopleIn } from '../src/engine/world';
+import { KIND, SETTINGS, STANCE, cell, seatHolder, peopleIn } from '../src/engine/world';
 import { raw, sites } from './data';
+import { forces } from './setup';
+import { TALLY, type TallyKind } from '../src/engine/formations';
 
 
 /** mulberry32: small, seedable, and the same on every machine. */
@@ -32,7 +34,7 @@ const MONTHLY_PEOPLE_DROP = 0.05;
 function randomOrder(sim: Sim, r: Rng, owner: number): Order {
   const g = sim.world.geo, s = sim.world.state, R = g.regions.length, O = g.owners.length;
   const junk = r.next() < 0.05;
-  const mine = g.regions.filter((x) => [0, 1, 2].some((f) => s.amount[forceCell(g, x.id, owner, f as 0 | 1 | 2)] > 0)).map((x) => x.id);
+  const mine = g.regions.filter((x) => [0, 1, 2].some((f) => forces(sim, x.id, owner, f as TallyKind) > 0)).map((x) => x.id);
   const from = mine.length && !junk ? r.pick(mine) : r.int(R + 4) - 2;
   const near = (a: number) => {
     const c = g.regions[a];
@@ -77,7 +79,7 @@ function broken(sim: Sim, prev: { stance: Int8Array }, ordered: boolean, capture
   }
   for (const c of captures) {
     if (g.regions[c.region].kind !== 'land') out.push(`${g.regions[c.region].name} (${g.regions[c.region].kind}) captured`);
-    if (s.amount[forceCell(g, c.region, c.to, FORCE.troops)] <= 0) out.push(`${g.regions[c.region].name} taken by ${g.owners[c.to].iso} with no troops there`);
+    if (forces(sim, c.region, c.to, TALLY.troops) <= 0) out.push(`${g.regions[c.region].name} taken by ${g.owners[c.to].iso} with no troops there`);
   }
   for (const it of sim.intents) if ([...it.carry, ...it.kit].some((x) => !Number.isFinite(x) || x < 0)) out.push(`intent ${it.id} carries ${it.carry} and kit ${it.kit}`);
   return out;
@@ -88,7 +90,7 @@ function peopleOf(sim: Sim): Float64Array {
   for (const r of g.regions) {
     if (r.kind === 'land' && g.homeOwner[r.id] >= 0) p[g.homeOwner[r.id]] += peopleIn(s, r.id);
     // A whole nation's forces are its people too: a call-up moves them out of the civilians, not out of the nation.
-    for (let o = 0; o < g.owners.length; o++) if (g.owners[o].depth === 'deep') for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) p[o] += s.amount[forceCell(g, r.id, o, f)];
+    for (let o = 0; o < g.owners.length; o++) if (g.owners[o].depth === 'deep') for (const k of [TALLY.troops, TALLY.sailors, TALLY.airmen]) p[o] += forces(sim, r.id, o, k);
   }
   return p;
 }

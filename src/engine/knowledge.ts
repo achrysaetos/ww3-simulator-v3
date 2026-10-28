@@ -10,7 +10,8 @@
 
 import { AIM, inClaim } from './aims';
 import { isSlot, progress } from './sites';
-import { EQUIP_KINDS, FORCE_KINDS, KIND, SITE_BUILDS, STANCE, buildCell, equipBase, forceBase, cell, seatHolder, siteBase, type Geography, type State, type World } from './world';
+import { KIND, SITE_BUILDS, STANCE, buildCell, cell, seatHolder, siteBase, type Geography, type State, type World } from './world';
+import { TALLY, TALLY_KINDS, forceTotal, forcesAt, type Tally, type TallyKind } from './formations';
 import type { Intent } from './orders';
 import { STREAM, noise } from './noise';
 
@@ -18,9 +19,9 @@ import { STREAM, noise } from './noise';
 export const LOOK = { none: 0, open: 1, strike: 2, watched: 3, own: 4 } as const;
 export type Look = (typeof LOOK)[keyof typeof LOOK];
 /** What a sighting counts: troops, ships and planes, then armour, artillery and air defence. */
-export const SEEN_KINDS = FORCE_KINDS + EQUIP_KINDS;
+export const SEEN_KINDS = TALLY_KINDS;
 // Local copies: hot loops below read these thousands of times a day, and imported bindings cost a getter each.
-const FK = FORCE_KINDS, EK = EQUIP_KINDS, SK = SEEN_KINDS;
+const SK = SEEN_KINDS;
 /** Foreign owners one region's sighting can hold; with more there, the smallest go uncounted. */
 export const SLOTS = 4;
 
@@ -97,9 +98,7 @@ interface Scratch {
   readonly marked: Int32Array;
   /** Totals of the owners in the sighting being recorded, by slot. */
   readonly totals: Float64Array;
-  /** Where forces, kit and sites start in State.amount. */
-  readonly fb: number;
-  readonly eb: number;
+  /** Where sites start in State.amount. */
   readonly sb: number;
   /** Per owner: 1 where it starts keeping its picture today. */
   readonly fresh: Uint8Array;
@@ -114,7 +113,7 @@ function scratchOf(g: Geography): Scratch {
     sc = {
       present: new Uint32Array(R), friends: new Uint32Array(O), sharers: new Uint32Array(O), stamp: new Int32Array(R),
       eyeStart: new Int32Array(O + 1), eyes: new Int32Array(R * (O + 1)), fill: new Int32Array(O), marked: new Int32Array(R),
-      totals: new Float64Array(SLOTS), fb: forceBase(g), eb: equipBase(g), sb: siteBase(g), fresh: new Uint8Array(O),
+      totals: new Float64Array(SLOTS), sb: siteBase(g), fresh: new Uint8Array(O),
     };
     scratches.set(g, sc);
   }
@@ -122,8 +121,8 @@ function scratchOf(g: Geography): Scratch {
 }
 
 /** Owner bits present per region, each owner's allies, and each owner's eyes: its land and the regions its forces stand in. */
-function survey(g: Geography, s: State, sc: Scratch) {
-  const R = g.regions.length, O = g.owners.length, a = s.amount, fb = sc.fb;
+function survey(g: Geography, s: State, t: Tally, sc: Scratch) {
+  const R = g.regions.length, O = g.owners.length, a = t.amount;
   for (let o = 0; o < O; o++) {
     let m = 1 << o;
     let shared = 1 << o;
@@ -137,7 +136,7 @@ function survey(g: Geography, s: State, sc: Scratch) {
   sc.eyeStart.fill(0);
   for (let r = 0; r < R; r++) {
     let m = 0;
-    for (let o = 0, c = fb + r * O * FK; o < O; o++, c += FK) if (a[c] + a[c + 1] + a[c + 2] > 0) m |= 1 << o;
+    for (let o = 0, c = r * O * SK; o < O; o++, c += SK) if (a[c] + a[c + 1] + a[c + 2] > 0) m |= 1 << o;
     sc.present[r] = m;
     const h = s.holder[r];
     if (h >= 0) sc.eyeStart[h + 1]++;
@@ -157,11 +156,11 @@ function survey(g: Geography, s: State, sc: Scratch) {
  * and every region within REACH links of it, the farthest reach of what stands there. Returns how
  * many regions it marked.
  */
-function markLive(g: Geography, s: State, sc: Scratch, o: number): number {
-  const stamp = stampNext++, O = g.owners.length, a = s.amount;
+function markLive(g: Geography, s: State, t: Tally, sc: Scratch, o: number): number {
+  const stamp = stampNext++, O = g.owners.length, a = t.amount;
   let n = 0;
   for (let i = sc.eyeStart[o]; i < sc.eyeStart[o + 1]; i++) {
-    const r = sc.eyes[i], c = sc.fb + (r * O + o) * FK;
+    const r = sc.eyes[i], c = (r * O + o) * SK;
     const reach = Math.max(s.holder[r] === o ? REACH.land : 0, a[c] > 0 ? REACH.troops : 0, a[c + 1] > 0 ? REACH.ships : 0, a[c + 2] > 0 ? REACH.planes : 0);
     n = spread(g, sc, stamp, r, reach, n);
   }
@@ -180,14 +179,14 @@ function spread(g: Geography, sc: Scratch, stamp: number, r: number, reach: numb
 }
 
 /** Per region: own, watched (seen by it, an ally or a partner today), or none. What a nation sees right now, not what it remembers. */
-export function sight(w: World, owner: number): Uint8Array {
+export function sight(w: World, t: Tally, owner: number): Uint8Array {
   const g = w.geo, R = g.regions.length, O = g.owners.length, out = new Uint8Array(R);
   if (owner < 0) return out.fill(LOOK.own);
   const sc = scratchOf(g);
-  survey(g, w.state, sc);
+  survey(g, w.state, t, sc);
   for (let j = 0; j < O; j++) {
     if (!(sc.sharers[owner] & (1 << j))) continue;
-    const n = markLive(g, w.state, sc, j);
+    const n = markLive(g, w.state, t, sc, j);
     for (let i = 0; i < n; i++) {
       const r = sc.marked[i];
       out[r] = Math.max(out[r], w.state.holder[r] === owner ? LOOK.own : LOOK.watched);
@@ -210,7 +209,7 @@ function roundTo(x: number, figures: number): number {
  * One look by watcher o at region r: what each foreign owner there has, with the look's error, and the
  * condition of the sites there. A look no better than one already taken today changes nothing.
  */
-function record(g: Geography, s: State, sc: Scratch, o: number, r: number, how: Look, day: number) {
+function record(g: Geography, s: State, t: Tally, sc: Scratch, o: number, r: number, how: Look, day: number) {
   const pic = s.picture, R = g.regions.length, O = g.owners.length, k = o * R + r;
   if (pic.day[k] === day && pic.how[k] >= how) return;
   pic.day[k] = day;
@@ -230,11 +229,11 @@ function record(g: Geography, s: State, sc: Scratch, o: number, r: number, how: 
   for (let i = 0; i < SLOTS; i++) pic.who[base + i] = -1;
   pic.amount.fill(0, base * SK, (base + SLOTS) * SK);
   if (!mask) return;
-  const a = s.amount, fb = sc.fb, eb = sc.eb, err = ERROR[how], fig = FIGURES[how];
+  const a = t.amount, err = ERROR[how], fig = FIGURES[how];
   const totals = sc.totals;
   for (let b = 0; b < O; b++) {
     if (!(mask & (1 << b))) continue;
-    const f = fb + (r * O + b) * FK, total = a[f] + a[f + 1] + a[f + 2];
+    const f = (r * O + b) * SK, total = forceTotal(t, O, r, b);
     let at = 0;
     while (at < SLOTS && pic.who[base + at] >= 0 && totals[at] >= total) at++;
     if (at >= SLOTS) continue;
@@ -245,16 +244,15 @@ function record(g: Geography, s: State, sc: Scratch, o: number, r: number, how: 
     }
     pic.who[base + at] = b;
     totals[at] = total;
-    const scale = 1 + err * (2 * noise(s.seed, o, r, b, day) - 1), e = eb + (r * O + b) * EK, out = (base + at) * SK;
-    for (let f2 = 0; f2 < FK; f2++) pic.amount[out + f2] = roundTo(a[f + f2] * scale, fig);
-    for (let e2 = 0; e2 < EK; e2++) pic.amount[out + FK + e2] = roundTo(a[e + e2] * scale, fig);
+    const scale = 1 + err * (2 * noise(s.seed, o, r, b, day) - 1), out = (base + at) * SK;
+    for (let k = 0; k < SK; k++) pic.amount[out + k] = roundTo(a[f + k] * scale, fig);
   }
 }
 
 /** A look by o, recorded the same day by o, its allies and its partners. Nobody records looks at its own ground. */
-function see(g: Geography, s: State, sc: Scratch, o: number, r: number, how: Look, day: number) {
+function see(g: Geography, s: State, t: Tally, sc: Scratch, o: number, r: number, how: Look, day: number) {
   const watching = s.picture.watching, O = g.owners.length, sharers = sc.sharers[o];
-  for (let j = 0; j < O; j++) if (sharers & (1 << j) && watching[j] && s.holder[r] !== j) record(g, s, sc, j, r, how, day);
+  for (let j = 0; j < O; j++) if (sharers & (1 << j) && watching[j] && s.holder[r] !== j) record(g, s, t, sc, j, r, how, day);
 }
 
 /** Whether o, an ally or a partner keeps its picture, so that what o sees today is recorded. */
@@ -283,9 +281,9 @@ function involved(g: Geography, s: State, o: number, player: number): boolean {
  * What peacetime intelligence gives a nation of everyone else's standing forces when it starts to keep
  * its picture: a look from open sources at every region.
  */
-function refresh(g: Geography, s: State, sc: Scratch, o: number) {
+function refresh(g: Geography, s: State, t: Tally, sc: Scratch, o: number) {
   const R = g.regions.length, O = g.owners.length;
-  for (let r = 0; r < R; r++) if (s.holder[r] !== o) record(g, s, sc, o, r, LOOK.open, s.day);
+  for (let r = 0; r < R; r++) if (s.holder[r] !== o) record(g, s, t, sc, o, r, LOOK.open, s.day);
   for (let b = 0; b < O; b++) if (b !== o && g.goods.armed[b]) estimateStock(g, s, s.picture, o, b, s.day);
 }
 
@@ -294,7 +292,7 @@ function refresh(g: Geography, s: State, sc: Scratch, o: number) {
  * sees, the strikes it flew, and every SPY_DAYS an estimate of each armed nation's munitions. Only
  * nations that keep their picture record looks, their own and their allies' and partners'.
  */
-export function look(g: Geography, s: State, intents: readonly Intent[], player: number) {
+export function look(g: Geography, s: State, t: Tally, intents: readonly Intent[], player: number) {
   const sc = scratchOf(g), O = g.owners.length, day = s.day, pic = s.picture;
   let any = false;
   for (let o = 0; o < O; o++) {
@@ -304,18 +302,18 @@ export function look(g: Geography, s: State, intents: readonly Intent[], player:
     any ||= now === 1;
   }
   if (!any) return;
-  survey(g, s, sc);
+  survey(g, s, t, sc);
   for (let o = 0; o < O; o++) {
     if (!sc.fresh[o]) continue;
     sc.fresh[o] = 0;
-    refresh(g, s, sc, o);
+    refresh(g, s, t, sc, o);
   }
   for (let o = 0; o < O; o++) {
     if (!anyWatching(s, sc, o, O)) continue;
-    const n = markLive(g, s, sc, o);
-    for (let i = 0; i < n; i++) see(g, s, sc, o, sc.marked[i], LOOK.watched, day);
+    const n = markLive(g, s, t, sc, o);
+    for (let i = 0; i < n; i++) see(g, s, t, sc, o, sc.marked[i], LOOK.watched, day);
   }
-  for (const it of intents) if (it.verb === 'strike' && it.status === 'striking') see(g, s, sc, it.owner, it.path[1], LOOK.strike, day);
+  for (const it of intents) if (it.verb === 'strike' && it.status === 'striking') see(g, s, t, sc, it.owner, it.path[1], LOOK.strike, day);
   for (let o = 0; o < O; o++) {
     if (!pic.watching[o]) continue;
     for (let b = 0; b < O; b++) if (b !== o && g.goods.armed[b] && (day + 7 * o + 3 * b) % SPY_DAYS === 0) estimateStock(g, s, pic, o, b, day);
@@ -333,12 +331,12 @@ function estimateStock(g: Geography, s: State, pic: Picture, o: number, b: numbe
  * Starts o keeping its picture now, from the peacetime refresh, if it is not already: the player's
  * nation as play begins, and a nation planning a strike. Tomorrow's looks keep it while it is involved.
  */
-export function watch(w: World, o: number) {
+export function watch(w: World, t: Tally, o: number) {
   const g = w.geo, s = w.state;
   if (o < 0 || s.picture.watching[o]) return;
   const sc = scratchOf(g);
-  survey(g, s, sc);
-  refresh(g, s, sc, o);
+  survey(g, s, t, sc);
+  refresh(g, s, t, sc, o);
   s.picture.watching[o] = 1;
 }
 
@@ -360,29 +358,27 @@ export function lastLook(w: World, o: number, r: number): { readonly day: number
 export const lookAge = (w: World, o: number, r: number) => w.state.day - lastLook(w, o, r).day;
 
 /**
- * What o believes owner b has in region r: kind 0-2 the forces (troops, ships, planes), 3-5 the kit
- * (armour, artillery, air defence). Exact for its own and its allies' forces and on its own ground;
+ * What o believes owner b has in region r of one tally kind. Exact for its own and its allies' forces and on its own ground;
  * otherwise as last seen, however long ago.
  */
-export function believed(w: World, o: number, r: number, b: number, kind: number): number {
+export function believed(w: World, t: Tally, o: number, r: number, b: number, kind: TallyKind): number {
   const g = w.geo, s = w.state, O = g.owners.length;
-  if (knowsExactly(w, o, b) || s.holder[r] === o) {
-    return kind < FORCE_KINDS ? s.amount[forceBase(g) + (r * O + b) * FORCE_KINDS + kind] : s.amount[equipBase(g) + (r * O + b) * EQUIP_KINDS + kind - FORCE_KINDS];
-  }
+  if (knowsExactly(w, o, b) || s.holder[r] === o) return forcesAt(t, O, r, b, kind);
   const base = (o * g.regions.length + r) * SLOTS, pic = s.picture;
   for (let i = 0; i < SLOTS && pic.who[base + i] >= 0; i++) if (pic.who[base + i] === b) return pic.amount[(base + i) * SEEN_KINDS + kind];
   return 0;
 }
 
 /** What o believes owner b has in region r, troops, ships and planes together. */
-export const believedForces = (w: World, o: number, r: number, b: number) => believed(w, o, r, b, 0) + believed(w, o, r, b, 1) + believed(w, o, r, b, 2);
+export const believedForces = (w: World, t: Tally, o: number, r: number, b: number) =>
+  believed(w, t, o, r, b, TALLY.troops) + believed(w, t, o, r, b, TALLY.sailors) + believed(w, t, o, r, b, TALLY.airmen);
 
 /** What o believes stands in region r of the nations it is at war with, troops, ships and planes together. */
-export function believedEnemies(w: World, o: number, r: number): number {
+export function believedEnemies(w: World, t: Tally, o: number, r: number): number {
   const s = w.state, O = w.geo.owners.length;
-  let t = 0;
-  for (let b = 0; b < O; b++) if (s.stance[o * O + b] === STANCE.war) t += believedForces(w, o, r, b);
-  return t;
+  let n = 0;
+  for (let b = 0; b < O; b++) if (s.stance[o * O + b] === STANCE.war) n += believedForces(w, t, o, r, b);
+  return n;
 }
 
 /** A site's condition as o last saw it. */

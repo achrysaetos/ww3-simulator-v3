@@ -5,10 +5,12 @@
 // Names: blockade-taiwan, invade-taiwan, strike-taiwan, invade-korea-north.
 
 import { createSim, type Sim } from '../src/engine/sim';
-import { FORCE, GOOD, GOODS, KIND, cell, forceCell, goodKind, shareOf, peopleIn, type Belief } from '../src/engine/world';
+import { GOOD, GOODS, KIND, cell, goodKind, shareOf, peopleIn, type Belief } from '../src/engine/world';
 import { declareWar } from '../src/engine/orders';
 import type { DayReport } from '../src/engine/report';
 import { raw, sites } from './data';
+import { forces } from './setup';
+import { TALLY } from '../src/engine/formations';
 
 
 export interface Scenario {
@@ -36,7 +38,7 @@ function zonesAround(sim: Sim, iso: string): number[] {
 
 function portsWithShips(sim: Sim, iso: string): number[] {
   const g = sim.world.geo, o = owner(sim, iso);
-  return g.regions.filter((r) => sim.world.state.amount[forceCell(g, r.id, o, FORCE.ships)] > 0).map((r) => r.id);
+  return g.regions.filter((r) => forces(sim, r.id, o, TALLY.sailors) > 0).map((r) => r.id);
 }
 
 export const SCENARIOS: Record<string, Scenario> = {
@@ -68,7 +70,7 @@ export const SCENARIOS: Record<string, Scenario> = {
     player: 'CHN',
     setup(sim) {
       const g = sim.world.geo, s = sim.world.state, chn = owner(sim, 'CHN');
-      const bases = g.regions.filter((r) => s.holder[r.id] === chn && s.amount[forceCell(g, r.id, chn, FORCE.planes)] > 0 && r.lon > 110 && r.lat < 32);
+      const bases = g.regions.filter((r) => s.holder[r.id] === chn && forces(sim, r.id, chn, TALLY.airmen) > 0 && r.lon > 110 && r.lat < 32);
       const targets = ['Taipei', 'New Taipei', 'Taichung', 'Kaohsiung'].map((n) => g.regions.find((r) => r.name === n)!.id);
       bases.forEach((b, i) => {
         const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', from: b.id, to: targets[i % targets.length] } });

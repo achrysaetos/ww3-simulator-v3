@@ -8,7 +8,8 @@
     "test": "vitest run",
     "typecheck": "tsc --noEmit",
     "year": "tsx tools/year.ts",
-    "check": "tsx tools/check.ts"
+    "check": "tsx tools/check.ts",
+    "orbat": "tsx data-build/scripts/orbat.ts"
   },
   "devDependencies": {
     "@types/node": "^26.6.5",

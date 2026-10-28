@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createSim } from '../src/engine/sim';
-import { FORCE, STANCE, forceCell } from '../src/engine/world';
+import { STANCE } from '../src/engine/world';
 import { seaStateIn } from '../src/engine/season';
+import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
+import { forces } from '../tools/setup';
 
 function game() {
   const sim = createSim(raw, sites);
@@ -11,7 +13,7 @@ function game() {
   const r = (name: string) => g.regions.find((x) => x.name === name)!.id;
   const atWar = (a: string, b: string) => s.stance[o(a) * O + o(b)] === STANCE.war;
   const anyWar = () => s.stance.some((x) => x === STANCE.war);
-  const planes = (region: number, iso: string) => s.amount[forceCell(g, region, o(iso), FORCE.planes)];
+  const planes = (region: number, iso: string) => forces(sim, region, o(iso), TALLY.airmen);
   /** One strike by the given nation, then every nation is left to its habits. */
   const strikeThenWatch = (iso: string, target: string) => {
     sim.player = o(iso);

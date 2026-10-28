@@ -4,9 +4,11 @@ import { declareWar } from '../src/engine/orders';
 import { POLL_MOE, drift, nationalShares, seedOf } from '../src/engine/beliefs';
 import { whyBelief, whyOutput } from '../src/engine/why';
 import type { Params } from '../src/engine/rules';
-import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, forceCell, peopleIn, type Belief } from '../src/engine/world';
+import { KIND, SETTING, SETTINGS, STANCE, cell, peopleIn, type Belief } from '../src/engine/world';
 import { SCENARIOS } from '../tools/scenario';
+import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
+import { forces } from '../tools/setup';
 
 function world(params: Partial<Params> = {}, habits = true, seed = 0) {
   const sim = createSim(raw, sites, { params, habits, seed });
@@ -17,7 +19,7 @@ function world(params: Partial<Params> = {}, habits = true, seed = 0) {
   const set = (iso: string, b: Belief, x: number) => {
     for (const r of g.regions) if (g.homeOwner[r.id] === o(iso)) s.amount[cell(r.id, b)] = x * peopleIn(s, r.id);
   };
-  const troops = (iso: string) => g.regions.reduce((a, r) => a + s.amount[forceCell(g, r.id, o(iso), FORCE.troops)], 0);
+  const troops = (iso: string) => g.regions.reduce((a, r) => a + forces(sim, r.id, o(iso), TALLY.troops), 0);
   const civilians = (iso: string) => g.regions.reduce((a, r) => a + (g.homeOwner[r.id] === o(iso) ? peopleIn(s, r.id) : 0), 0);
   return { sim, g, s, O, o, share, set, troops, civilians };
 }
@@ -58,7 +60,7 @@ describe('beliefs at the start', () => {
     const { sim, g } = world();
     sim.advance(5);
     const taipei = g.regions.find((r) => r.name === 'Taipei')!.id;
-    const text = whyBelief(sim.world, sim.params, sim.causes, sim.report(), sim.intents, taipei, KIND.backing).map((x) => x.text).join(' ');
+    const text = whyBelief(sim.world, sim.tally, sim.params, sim.causes, sim.report(), sim.intents, taipei, KIND.backing).map((x) => x.text).join(' ');
     expect(text).toMatch(/Taiwanese Public Opinion Foundation/);
   }, 30_000);
 });
@@ -112,7 +114,7 @@ describe('a public turned against its government', () => {
     const ratio = angry.sim.report().output[taipei] / calm.sim.report().output[taipei];
     expect(ratio).toBeLessThan(0.8);
     expect(ratio).toBeGreaterThan(0.7);
-    const text = whyOutput(angry.sim.world, angry.sim.params, angry.sim.causes, angry.sim.report(), angry.sim.intents, taipei).map((x) => x.text).join(' ');
+    const text = whyOutput(angry.sim.world, angry.sim.tally, angry.sim.params, angry.sim.causes, angry.sim.report(), angry.sim.intents, taipei).map((x) => x.text).join(' ');
     expect(text).toMatch(/back the government, so protests and strikes cost work/);
   }, 30_000);
 });
