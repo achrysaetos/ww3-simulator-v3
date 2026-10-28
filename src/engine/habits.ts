@@ -13,18 +13,15 @@
 // is at war.
 //
 // Entering someone else's war starts none, so habits may do it, and every AI nation decides it by
-// the same rule (enterWars). Treaty allies are already in: an attack on a nation is war with its
-// allies at once (orders.declareWar). Beyond that, a nation weighs what it has at stake in the war:
-// troops ashore on an ally's or partner's land, wings bombing it, a blockade that has lasted and
-// starves it, its own forces under attack, its public's backing and whether its forces can reach.
-// A short blockade alone brings arms, not war. It commits in full once its own land is struck or
-// invaded. A nation in a limited war strikes from where it may fly and sends its
+// the same rule (enterWars), weighing what it has at stake (will/stakes.ts). An attack on a nation is
+// war with that nation alone: its treaty allies enter at their next review, naming the treaty, and
+// fight only in their theatre. A nation in a limited war strikes from where it may fly and sends its
 // fleets to break a blockade of its side's lanes, nothing more.
 
 import { TALLY, strikeMissiles, type Tally, type TallyKind } from './formations';
 import { seaStateIn } from './season';
 import { AIM, LANDING_KM, LANDING_SEASON, claims, type AimVerb } from './aims';
-import { kmToPoint, restOf } from './sites';
+import { kmToPoint } from './sites';
 import { seedOf } from './beliefs';
 import { counterMeasures } from './statecraft';
 import { distanceKm, fightingWeight, linkBetween } from './laws/shared';
@@ -34,9 +31,10 @@ import type { DayReport } from './report';
 import type { Intent, Order } from './orders';
 import { plan } from './plans';
 import { RESERVE } from './goods';
-import { RAID_DAYS, read, type Raid, type Reading } from './will/read';
+import { RAID_DAYS, read, type Reading } from './will/read';
+import { BLOCKADE_SHUT, CONSENT_WAR, SUE_FORCES, forcesLost, hasAirBase, invades, seen, siege, stake, theatre } from './will/stakes';
 import { STREAM, noise } from './noise';
-import { COMMIT, FORCE, GOOD, GOODS, KIND, ROUNDS, SETTING, SETTINGS, STANCE, cell, commitment, debtYears, seatHolder, type Commit, type Geography, type State, type World, peopleIn } from './world';
+import { COMMIT, FORCE, GOOD, GOODS, KIND, ROUNDS, SETTING, SETTINGS, STANCE, commitment, debtYears, type Commit, type Geography, type State, type World, peopleIn } from './world';
 
 // Every constant below is a guess: judgement about how governments behave, not data.
 
@@ -69,50 +67,6 @@ const SUE_LOST = 0.25;
 /** Share of its people backing the war below which a nation sues for peace. */
 const SUE_WAR = 0.35;
 /**
- * Share of the forces it has in the region that a nation fighting far from home (one with no people
- * on the map, whose public the engine does not model) can lose before it makes peace or refuses to
- * enter another war. Support for distant wars falls as casualties mount (Mueller, 1973); the level is a guess.
- */
-const SUE_FORCES = 0.4;
-/** Share of its people backing a war at or above which a nation lets an ally fight from its bases. */
-const CONSENT_WAR = 0.45;
-/**
- * How close the enemy must fight to a nation's land for it to let an ally fight from its bases: about
- * the distance from Taiwan to Okinawa. Japan's 2015 security laws allow it to fight beside the US when
- * an attack on it threatens Japan's survival; how near that is, is a guess.
- */
-const THREAT_KM = 500;
-/** The stake, in the entry rule's one measure, worth a limited war (air strikes, and fleets to break a blockade) and a full one. A scale, not data. */
-const LIMITED_STAKE = 1;
-const FULL_STAKE = 2;
-/** How much more an ally's harm weighs than a partner's: a treaty pledges defence, the Taiwan Relations Act arms and "grave concern". A guess. */
-const ALLY_WEIGHT = 1.5;
-/** Share of the weight left when the nation fought for started its war with the enemy: treaties are defensive. A guess. */
-const STARTED_WEIGHT = 0.5;
-/** Stake of the enemy's troops ashore on a partner's land, or land it holds: published wargames assume the US fights an invasion of Taiwan. */
-const INVADED_STAKE = FULL_STAKE;
-/**
- * Stake of each enemy air wing bombing a partner's land, its plants and ports among it but not its
- * airfields: five make a campaign worth strikes, as China's opening strikes in published wargames come
- * from dozens of bases. A guess.
- */
-const WING_STAKE = 0.2;
-/** Most that bombing from the air can add: an air campaign alone is answered from the air. A guess. */
-const BOMBING_STAKE = LIMITED_STAKE;
-/**
- * Stake of each month an enemy fleet shuts most of a partner's sea lanes, plus a share of what its
- * people go without in food and in energy: a short blockade brings arms, not war (the Taiwan Relations
- * Act), and a long starvation blockade brings escorts and then war. Berlin 1948 was answered by an
- * airlift; the weights are guesses.
- */
-const BLOCKADE_MONTH = 0.03;
-const HUNGER_MONTH = 0.2;
-const DARK_MONTH = 0.05;
-/** Stake of its own forces attacked where they stand. */
-const ENDANGERED_STAKE = FULL_STAKE;
-/** Stake of an ally fighting in full from bases on its land with the enemy near its shores: worth letting it fight from them. */
-const HOST_STAKE = LIMITED_STAKE;
-/**
  * Days without land changing hands after which a nation the war gains nothing offers or accepts peace
  * on current lines. In Korea the sides opened talks in July 1951, weeks after the front settled; a
  * season is a guess.
@@ -120,8 +74,6 @@ const HOST_STAKE = LIMITED_STAKE;
 const IDLE_PATIENCE = 120;
 /** The same for a nation holding enemy land, starving the enemy by blockade, or with land to win back: Korea's talks ran two more years. A guess. */
 const HOLD_PATIENCE = 360;
-/** Share of a nation's sea lanes an enemy fleet must close for its blockade to count. A guess. */
-const BLOCKADE_SHUT = 0.5;
 /** Share of food and energy (added) a blockaded people must go without for the blockade to bite. A guess. */
 const SIEGE_BITES = 0.1;
 /** Local odds a nation wants before it attacks enemy land: the 3:1 rule of thumb for an attack on a prepared defence. */
@@ -233,6 +185,8 @@ class View {
       if (b === owner || st === STANCE.ally) this.cause[b] = 1;
       else if (st === STANCE.peace) for (let e = 0; e < O && !this.cause[b]; e++) this.cause[b] = this.s.stance[owner * O + e] === STANCE.war && this.s.stance[b * O + e] === STANCE.war ? 1 : 0;
     }
+    // A nation fighting only for its treaty does not take on the enemy's forces outside its theatre.
+    const bound = Array.from({ length: O }, (_, b) => (this.s.stance[owner * O + b] === STANCE.war ? theatre(rd, b) : null));
     for (let r = 0; r < R; r++) {
       for (let b = 0; b < O; b++) {
         const st = this.s.stance[owner * O + b];
@@ -241,7 +195,7 @@ class View {
           if (raw <= 0) continue;
           this.friends[r] += raw;
           this.friendTroops[r] += rd.forces(b, r, TALLY.troops);
-        } else if (st === STANCE.war) {
+        } else if (st === STANCE.war && (!bound[b] || bound[b]![r])) {
           const troops = rd.forces(b, r, TALLY.troops);
           this.enemies[r] += fightingWeight(this.g, this.P, r, troops, rd.forces(b, r, TALLY.sailors), rd.forces(b, r, TALLY.airmen));
           this.enemyTroops[r] += troops;
@@ -506,12 +460,6 @@ function forward(v: View, targets: readonly number[], striking: ReadonlySet<numb
   }
   if (best >= 0) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', from: hub, to: best, share: 1, arm: 'air' } });
 }
-
-const hasAirBase = (g: Geography, r: number) => {
-  if (restOf(g, r, 'airbase') > 0) return true;
-  for (let i = g.siteStart[r]; i < g.siteStart[r + 1]; i++) if (g.sites[i].kind === 'airbase') return true;
-  return false;
-};
 
 /**
  * What a nation fights each enemy for, from why it fights. Land its constitution claims it fights to
@@ -862,7 +810,7 @@ function munitionsSpare(v: View): number {
   const { g, s, P, rd } = v, o = v.owner, O = g.owners.length;
   if (!g.goods.armed[o]) return Infinity;
   let decisive = rd.intents.some((it) => it.verb === 'take' && it.status === 'moving');
-  for (let e = 0; e < O && !decisive; e++) decisive = s.stance[o * O + e] === STANCE.war && invades(rd, e, o);
+  for (let e = 0; e < O && !decisive; e++) decisive = s.stance[o * O + e] === STANCE.war && invades(rd, e, o) >= 0;
   const missiles = strikeMissiles(g, s, o), floor = decisive ? 0 : RESERVE.value * missiles.full;
   let spare = g.goods.munitionsMade[o] * g.goods.roundsPerUsd[o * ROUNDS.length + 1] + Math.max(0, missiles.held - floor) / PACE_DAYS;
   for (const it of rd.intents) {
@@ -933,8 +881,10 @@ function peace(rd: Reading, out: Order[], fallen = false) {
     const principal = (x: number) => s.started[x * O + b] === 1 || s.started[b * O + x] === 1;
     let standsBy = false;
     for (let v = 0; v < O && !principal(o) && !standsBy; v++) standsBy = v !== o && s.stance[v * O + b] === STANCE.war && principal(v) && (side(s, O, o, v) || g.partners[o * O + v] === 1);
+    // Once nobody it entered for fights on, it fights on only for reasons of its own.
+    const done = !principal(o) && !standsBy && stake(rd, o, b).level === COMMIT.none;
     const stalled = !standsBy && s.day - s.front[o * O + b] >= patience(rd, b);
-    if (suing || quiet || stalled) out.push({ owner: o, origin: 'habit', act: { verb: 'peace', with: b } });
+    if (suing || quiet || done || stalled) out.push({ owner: o, origin: 'habit', act: { verb: 'peace', with: b } });
   }
 }
 
@@ -961,30 +911,6 @@ function patience(rd: Reading, b: number): number {
 function starving(rd: Reading, b: number): boolean {
   const { closed, hunger, dark } = siege(rd, rd.o, b);
   return closed >= BLOCKADE_SHUT && hunger + dark > SIEGE_BITES;
-}
-
-/**
- * What a's blockade does to b, as the reader can see it: the share of b's sea lanes shut where it has
- * seen a's fleets on them, and the share of b's food and energy its people go without. Shipping that
- * stops, famine and blackouts are not secrets.
- */
-function siege(rd: Reading, a: number, b: number): { closed: number; hunger: number; dark: number } {
-  const g = rd.w.geo, s = rd.w.state, report = rd.report;
-  let lanes = 0, closed = 0;
-  for (const lane of g.lanes) {
-    if (s.holder[lane.to] !== b) continue;
-    lanes++;
-    if (report.laneOpen[lane.id] < 0.5 && lane.via.some((z) => rd.forces(a, z, TALLY.sailors) > 0)) closed++;
-  }
-  let people = 0, fed = 0, lit = 0;
-  for (let r = 0; r < g.regions.length; r++) {
-    if (g.homeOwner[r] !== b || s.holder[r] !== b || g.regions[r].kind !== 'land') continue;
-    const p = peopleIn(s, r);
-    people += p;
-    fed += report.foodMet[r] * p;
-    lit += report.energyMet[r] * p;
-  }
-  return { closed: lanes ? closed / lanes : 0, hunger: people ? 1 - fed / people : 0, dark: people ? 1 - lit / people : 0 };
 }
 
 /**
@@ -1069,171 +995,32 @@ function atWarWithAnyone(s: State, O: number, o: number): boolean {
   return false;
 }
 
-/** What the reader believes b has in region r, troops, ships and planes together. */
-const seen = (rd: Reading, b: number, r: number) => rd.forces(b, r, TALLY.troops) + rd.forces(b, r, TALLY.sailors) + rd.forces(b, r, TALLY.airmen);
-
 /** The reader's own troops, ships and planes in region r. */
 const ownForces = (rd: Reading, r: number) => rd.own(r, TALLY.troops) + rd.own(r, TALLY.sailors) + rd.own(r, TALLY.airmen);
-
-/**
- * Share of the forces a nation has had in the region that it has lost: its forces on the map against
- * those at the snapshot plus the reinforcements that have arrived since.
- */
-function forcesLost(rd: Reading): number {
-  const { w, o } = rd, g = w.geo, s = w.state;
-  let now = 0;
-  for (let r = 0; r < g.regions.length; r++) now += ownForces(rd, r);
-  const sent = Math.max(0, (g.owners[o].facts.reinforcements?.value ?? 0) - s.amount[cell(seatHolder(g, o), KIND.reservists)]);
-  const had = g.personnel0[o] + sent;
-  return had > 0 ? Math.max(0, 1 - now / had) : 0;
-}
 
 /** Share backing the war over the home land the reader still holds, or -1 where it has no people on the map. */
 const warSupport = (rd: Reading) => rd.poll(rd.o, KIND.war);
 
-/** The raids the reader has seen a fly at v's land or at bases v runs. */
-function strikesOn(rd: Reading, a: number, v: number): readonly Raid[] {
-  const g = rd.w.geo, s = rd.w.state;
-  return rd.raids.filter((x) => x.by === a && (s.holder[x.onto] === v || (x.site >= 0 && g.sites[x.site].operator === v)));
-}
-
 /**
- * How many of a's air bases the reader has seen bomb v. Raids on v's airfields, and on anywhere v's
- * wings stand, do not count: knocking out the air that threatens a blockade line is an air war over
- * that line, not a campaign on v.
- */
-function wingsBombing(rd: Reading, a: number, v: number): number {
-  const g = rd.w.geo;
-  const airfield = (r: number) => hasAirBase(g, r) || rd.forces(v, r, TALLY.airmen) > 0;
-  return strikesOn(rd, a, v).filter((x) => !airfield(x.onto)).length;
-}
-
-/** Whether a has troops on v's home land, as the reader last saw, or holds some of it. A blockade alone does not count. */
-function invades(rd: Reading, a: number, v: number): boolean {
-  const g = rd.w.geo, s = rd.w.state;
-  for (let r = 0; r < g.regions.length; r++) {
-    if (g.homeOwner[r] !== v || g.regions[r].kind !== 'land') continue;
-    if (s.holder[r] === a) return true;
-    if (s.holder[r] === v && rd.forces(a, r, TALLY.troops) > 0) return true;
-  }
-  return false;
-}
-
-/** Whether the reader has ships or air wings within strike range of a place: its forces could reach the fight. */
-function canReach(rd: Reading, place: number): boolean {
-  const g = rd.w.geo;
-  for (let r = 0; r < g.regions.length; r++) {
-    if (rd.own(r, TALLY.sailors) + rd.own(r, TALLY.airmen) > 0 && distanceKm(g, r, place) <= rd.P.airRangeKm) return true;
-  }
-  return false;
-}
-
-/**
- * What a's war does to v, as the reader can see it: troops ashore, wings bombing, and a blockade
- * weighed by how long it has lasted and how hungry and dark it leaves v's people.
- */
-function harm(rd: Reading, a: number, v: number): number {
-  const s = rd.w.state;
-  let h = invades(rd, a, v) ? INVADED_STAKE : 0;
-  h += Math.min(BOMBING_STAKE, WING_STAKE * wingsBombing(rd, a, v));
-  const { closed, hunger, dark } = siege(rd, a, v);
-  if (closed >= BLOCKADE_SHUT && s.warStart[v] >= 0) h += ((s.day - s.warStart[v]) / 30) * (BLOCKADE_MONTH + HUNGER_MONTH * hunger + DARK_MONTH * dark);
-  return h;
-}
-
-/**
- * Where a attacks the reader's forces while at peace with it: the holder of a place the reader has
- * seen a raid, or fight a battle in, with its forces standing there, or -1. An attack on troops
- * serving under an ally's command, as US troops in Korea do under Combined Forces Command, is an
- * attack on them.
- */
-function endangers(rd: Reading, a: number): number {
-  const { w, o } = rd, s = w.state, O = w.geo.owners.length;
-  if (s.stance[o * O + a] === STANCE.war) return -1;
-  const struck = (to: number) => {
-    const h = s.holder[to];
-    return h >= 0 && h !== o && s.stance[h * O + a] === STANCE.war && ownForces(rd, to) > 0 ? h : -1;
-  };
-  for (const x of rd.raids) if (x.by === a && struck(x.onto) >= 0) return struck(x.onto);
-  for (const x of rd.report.battles) if (x.sides.includes(a) && struck(x.region) >= 0) return struck(x.region);
-  return -1;
-}
-
-/**
- * Whether the enemy fights within THREAT_KM of the reader's land: forces of `a` it last saw at sea or
- * on land `a` does not hold. Garrisons on `a`'s own land do not count; only forces sent out do.
- */
-function fightsNear(rd: Reading, a: number): boolean {
-  const { w, o } = rd, g = w.geo, s = w.state, R = g.regions.length;
-  const home: number[] = [];
-  for (let r = 0; r < R; r++) if (g.homeOwner[r] === o && g.regions[r].kind === 'land') home.push(r);
-  for (let r = 0; r < R; r++) {
-    if (s.holder[r] === a || seen(rd, a, r) <= 0) continue;
-    if (home.some((h) => distanceKm(g, h, r) <= THREAT_KM)) return true;
-  }
-  return false;
-}
-
-/** Whether a nation has forces standing on the reader's home land, which the reader counts exactly. */
-function stationedIn(rd: Reading, v: number): boolean {
-  const { w, o } = rd, g = w.geo, s = w.state;
-  for (let r = 0; r < g.regions.length; r++) if (g.homeOwner[r] === o && s.holder[r] === o && seen(rd, v, r) > 0) return true;
-  return false;
-}
-
-/**
- * The entry rule, the same for every AI nation: a weighed judgment of what it has at stake in a war
- * another nation fights, against each such enemy. Its own land or bases struck, or its land invaded,
- * is war in full. Beyond that every reason adds to one stake, LIMITED_STAKE bringing air strikes and
- * fleets to break a blockade, FULL_STAKE war in full beside the nation it fights for:
- *
- *   its own forces under attack where they stand                        ENDANGERED_STAKE
- *   for an ally (ALLY_WEIGHT) or partner (1) within reach of its forces, halved where that
- *   nation started its war with the enemy:
- *     troops ashore on its land, or land held                           INVADED_STAKE
- *     each enemy wing bombing its land, plants and ports, not airfields WING_STAKE, to BOMBING_STAKE
- *     each month most of its sea lanes are shut, more as its people
- *     go hungry and dark                                                 BLOCKADE_MONTH, HUNGER_MONTH, DARK_MONTH
- *   an ally fighting in full from bases on its land, the enemy fighting
- *   near its shores, and a public not turned against war                  HOST_STAKE
- *
- * The reasons for an ally or partner count as far as its own public backs a war, or for a distant
- * power as far as it has not lost much of what it sent. Short of a limited war, it arms a partner (aid).
+ * The entry rule, the same for every AI nation: against each nation it is not allied with, what it has
+ * at stake (will/stakes.ts) brings a limited war (air strikes, and fleets to break a blockade) or a full
+ * one, beside the nation its weightiest reasons are for, and the order names them. Short of a limited
+ * war, it arms a partner (aid).
  */
 function enterWars(rd: Reading): Order[] {
-  const { w, o } = rd, g = w.geo, s = w.state, O = g.owners.length;
-  const want = new Int8Array(O), beside = new Int32Array(O).fill(-1);
-  const war = warSupport(rd);
-  // A distant power at peace has lost nothing in battle: what it no longer has, it gave away as arms.
-  const will = war >= 0 ? Math.min(1, war / CONSENT_WAR) : atWarWithAnyone(s, O, o) ? Math.max(0, 1 - forcesLost(rd) / SUE_FORCES) : 1;
-  for (let a = 0; a < O; a++) {
-    if (a === o || s.stance[o * O + a] === STANCE.ally) continue;
-    if (s.stance[o * O + a] === STANCE.war && (strikesOn(rd, a, o).length > 0 || invades(rd, a, o))) { want[a] = COMMIT.full; continue; }
-    let stake = 0, most = 0;
-    const add = (x: number, v: number) => {
-      stake += x;
-      if (x > most && v >= 0 && s.stance[o * O + v] !== STANCE.war) { most = x; beside[a] = v; }
-    };
-    const endangered = endangers(rd, a);
-    if (endangered >= 0) add(ENDANGERED_STAKE, endangered);
-    for (let v = 0; v < O; v++) {
-      if (v === o || v === a || s.stance[a * O + v] !== STANCE.war || s.stance[o * O + v] === STANCE.war) continue;
-      const ally = s.stance[o * O + v] === STANCE.ally;
-      if ((ally || g.partners[o * O + v]) && g.capital[v] >= 0 && canReach(rd, g.capital[v])) {
-        const weight = (ally ? ALLY_WEIGHT : 1) * (s.started[v * O + a] ? STARTED_WEIGHT : 1) * will;
-        add(weight * harm(rd, a, v), v);
-      }
-      if (ally && !s.started[v * O + a] && s.commit[v * O + a] === COMMIT.full && stationedIn(rd, v) && war >= CONSENT_WAR && fightsNear(rd, a)) add(HOST_STAKE, v);
-    }
-    if (beside[a] < 0 && s.stance[o * O + a] !== STANCE.war) continue;
-    want[a] = stake >= FULL_STAKE ? COMMIT.full : stake >= LIMITED_STAKE ? COMMIT.limited : COMMIT.none;
-  }
+  const { w, o } = rd, s = w.state, O = w.geo.owners.length;
   const out: Order[] = [];
-  for (let e = 0; e < O; e++) {
-    const now = s.stance[o * O + e] === STANCE.war ? s.commit[o * O + e] : COMMIT.none;
-    if (want[e] <= now) continue;
-    const level = want[e] as Exclude<Commit, 0>;
-    out.push({ owner: o, origin: 'habit', act: beside[e] >= 0 ? { verb: 'enter', against: e, level, beside: beside[e] } : { verb: 'enter', against: e, level } });
+  for (let a = 0; a < O; a++) {
+    if (a === o || s.stance[o * O + a] === STANCE.ally || !atWarWithAnyone(s, O, a)) continue;
+    const st = stake(rd, o, a), fighting = s.stance[o * O + a] === STANCE.war;
+    if (st.level <= (fighting ? s.commit[o * O + a] : COMMIT.none)) continue;
+    const weight = new Float64Array(O);
+    for (const x of st.reasons) if (x.for !== o && s.stance[o * O + x.for] !== STANCE.war) weight[x.for] += x.value;
+    let beside = -1;
+    for (let v = 0; v < O; v++) if (weight[v] > 0 && (beside < 0 || weight[v] > weight[beside])) beside = v;
+    if (beside < 0 && !fighting) continue;
+    const level = st.level as Exclude<Commit, 0>;
+    out.push({ owner: o, origin: 'habit', act: beside >= 0 ? { verb: 'enter', against: a, level, beside, reasons: st.reasons } : { verb: 'enter', against: a, level, reasons: st.reasons } });
   }
   return out;
 }

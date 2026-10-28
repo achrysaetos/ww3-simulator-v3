@@ -5,6 +5,7 @@
 // refused with the reason, and nothing happens.
 
 import { AIM, aimRefusal, type AimVerb } from './aims';
+import { sayReasons, type Reason } from './will/stakes';
 import {
   BUILD, BUILDS, COMMIT, EQUIP_KINDS, EQUIP_NAMES, FORCE, GOOD, GOODS, SITE_BUILDS, STANCE, SETTINGS,
   type BuildKind, type Commit, type EquipKind, type Geography, type SiteBuildKind, type State, type World,
@@ -52,9 +53,9 @@ export type Act =
   /**
    * Enter a war already under way against `against`, fighting beside `beside`, which `against` must be
    * at war with; or, already at war, commit further. Full commitment makes `beside` an ally. Entering
-   * someone else's war starts none, so habits may do it.
+   * someone else's war starts none, so habits may do it. `reasons` are why (will/stakes.ts), named in the note.
    */
-  | { readonly verb: 'enter'; readonly against: number; readonly level: Exclude<Commit, 0>; readonly beside?: number }
+  | { readonly verb: 'enter'; readonly against: number; readonly level: Exclude<Commit, 0>; readonly beside?: number; readonly reasons: readonly Reason[] }
   /** Build something in a region the owner holds, paid from its treasury over the build time (build.ts). */
   | { readonly verb: 'build'; readonly at: number; readonly what: BuildKind };
 
@@ -328,9 +329,8 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
         declareWar(s, O, order.owner, target);
         wars.push(g.owners[target].name);
       }
-      // The base stands on the holder's land, so the operator's own allies are not attacked by it.
       if (operator >= 0 && s.stance[order.owner * O + operator] === STANCE.peace) {
-        setWar(s, O, order.owner, operator);
+        declareWar(s, O, order.owner, operator);
         wars.push(g.owners[operator].name);
       }
       // A strike by all of a base's planes replaces the strikes already flying from it, and says so.
@@ -394,7 +394,8 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       const allied = act.level === COMMIT.full && b >= 0 && s.stance[me * O + b] === STANCE.peace;
       if (allied) s.stance[me * O + b] = s.stance[b * O + me] = STANCE.ally;
       const how = act.level === COMMIT.full ? `in full${allied ? `, as ${name(b)}'s ally` : ''}` : 'with air strikes from its bases';
-      return { ok: true, note: `${entering ? 'war' : 'more war'} with ${name(e)}, ${how}` };
+      const why = act.reasons.length ? `: ${sayReasons(g, e, act.reasons)}` : '';
+      return { ok: true, note: `${entering ? 'war' : 'more war'} with ${name(e)}, ${how}${why}` };
     }
     case 'build': {
       const why = buildRefusal(g, s, order.owner, act.at, act.what);
@@ -550,14 +551,11 @@ function makePeace(s: State, O: number, intents: Intent[], a: number, b: number)
   }
 }
 
-/** War between two owners, and every formal ally of the defender joins against the attacker. */
-export function declareWar(s: State, O: number, attacker: number, defender: number) {
-  setWar(s, O, attacker, defender);
-  for (let o = 0; o < O; o++) if (s.stance[defender * O + o] === STANCE.ally && o !== attacker) setWar(s, O, attacker, o);
-}
-
-/** War between two owners, started by the first, fought in full by both; nobody else joins. */
-function setWar(s: State, O: number, a: number, b: number) {
+/**
+ * War between two owners, started by the first, fought in full by both. Nobody else joins on the day:
+ * the defender's treaty allies weigh it at their next review (will/stakes.ts).
+ */
+export function declareWar(s: State, O: number, a: number, b: number) {
   if (a === b) return;
   if (s.stance[a * O + b] !== STANCE.war) {
     s.started[a * O + b] = 1;
