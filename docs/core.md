@@ -80,14 +80,16 @@ Three candidate designs were sketched in parallel (the sketches are in git histo
 
 ## Battles in depth
 
-**Only the front fights; the depth sustains it.** A region's front is `frontDensity` men per km across it (`frontKm`, the square root of its area). Men beyond that are the depth, and the depth works in four ways:
+**Only the front fights; the depth sustains it.** A region's front is `frontDensity` men per km across it (`depthKm`, the square root of its area). Men beyond that are the depth, and the depth works in four ways:
 
-- It keeps the front full. Losses are spread over the whole stack, so the front stays at its width until the depth is spent, and capture needs the whole stack ground down.
+- It keeps the front full. Losses are spread over the whole stack, so the front stays at its width until the depth is spent, and an attacker's push stays slow while it does.
 - It absorbs shock. Readiness falls with the share of the whole stack lost, so a deep side breaks later than a shallow one taking the same losses.
 - It holds the kit. The front fields the kit first, as far as its men can crew it, so reservists added behind the front never thin out the tanks and guns that fight.
 - It pursues. A side that breaks loses `retreatLoss` times `1 + fresh enemy depth / its own men`, up to `pursuitMax` times, as fresh reserves counter-attack it on the way out.
 
 So a mobilised defender costs an attacker more: the same North Korean assault on Suwon loses 76k on day 0 and 113k after 90 days of South Korean call-up. As a check against the 3:1 rule, with equal quality and no kit, an attack takes open farmland from 2:1, high mountains from 2.5:1, and a dense city held at its full width not at all within 30 days, even at 4:1.
+
+**Ground is held by degrees.** Each land district is as deep as it is wide (`depthKm`), and each owner at war with its holder has pushed some km across it (`State.push`, `controlLaws` in `laws/contest`). Each day, where troops at war with the holder stand, the strongest such side pushes: at `marchKmPerDay / hostileGround` (12.5 km) where nobody holds the district, meaning defending strength under `holdFloor` (300, guess) or under `captureRatio` of the attackers; from `coveredKmPerDay` (3) at even odds up to `breakthroughKmPerDay` (25) at `assaultRatio` (3 to 1), both after the Pokrovsk 2024 and Kharkiv 2022 advances; and backwards, at up to `coveredKmPerDay`, where the defender is the stronger. Allies push as one, under the strongest of them. The district changes hands when the push reaches its depth, so an empty port falls the day after troops land and a held province takes a campaign. Sailors and airmen hold no ground. A side that leaves a district loses its push there at `coveredKmPerDay`, and peace clears it. The map draws the front inside the district at the pushed share of the way across (`ui/fronts.ts`).
 
 ## Seasons at sea
 

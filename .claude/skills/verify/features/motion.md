@@ -13,7 +13,7 @@ The map adds detail as you zoom in. At the East Asia view only the fronts, the l
 - `motion-sortie`. A raid flies one to three jets in the striker's ink out to the target and back along a curve from where its planes come from on average, whether or not its arcs are drawn. One jet flies for a raid of fewer than 10 planes, two for fewer than 100, and three above that.
 - `motion-flash`. Each strike the player can see flashes where it lands. A hit shows an orange burst with a red ring that widens. A strike with nothing left to hit shows a grey puff. The damage stays on the place's mark (see [Infrastructure](./strike-site.md)).
 - `front-line`. A land border between two holders at war is drawn as a front: a dark red line over a soft band that slowly changes strength. The band is wider and changes faster where either side is fought over today. A new front segment fades in over about a second, and a segment that is no longer a front fades out. This makes a front that moves over the days visible. The dashed national border is not drawn where a front is.
-- `contested`. Land fought over today, or held by a nation with troops at war with it standing on it, gets fine diagonal strokes in the attacker's ink. Sea zones are not hatched.
+- `front-push`. Where a side has pushed into a district, its front is drawn inside the district, with the ground behind it hatched (see [Fronts](./fronts.md)).
 - `capture-wash`. A captured district washes in the taker's ink and fades over about 2.5 seconds.
 
 ## How to get to it (user POV)
@@ -30,13 +30,12 @@ Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/
 4. It drags an air wing onto the Taizhong Taichung plant and polls `flashes()` until a flash is drawn.
 5. It switches to North Korea in the picker, drags its army nearest Suwon onto Suwon, and confirms the war.
 6. It checks that `fronts().fronts` grows.
-7. It adds two takes with `order` and steps the days with `advance` until a Korean region is listed in `fronts().contested`.
 
-On 2026-10-25 the landing moved from (700, 450) to (738, 496) between two frames, at sea as boats. Paused, it stayed at (832, 511). One strike flash was drawn. Three front segments appeared by day 13, and Wonju was contested on day 40.
+On 2026-10-25 the landing moved from (700, 450) to (738, 496) between two frames, at sea as boats. Paused, it stayed at (832, 511). One strike flash was drawn. Three front segments appeared by day 13.
 
 ## Gotchas
 
 - `convoys()` gives the drawn position, which runs up to a day behind the engine: `here` and `next` are the engine's regions, and `pos` is the drawn path index plus the share of the hop.
 - A column's chip comes from `badges()` with `moving` set to the order's id, and to -1 for a standing formation. Its `regions` is the region where the engine counts the forces, so dragging the chip issues a new order from that region.
-- `fronts().contested` lists every contested region the player sees, and that can include another war's regions. Filter by holder.
+- `fronts().contested` lists every district the player sees drawn with ground pushed into, and that can include another war's districts. Filter by holder.
 - A flash lasts 1.6 seconds of motion, about one real second at a day a second. Poll for it rather than sampling once.

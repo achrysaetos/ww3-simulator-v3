@@ -1,5 +1,5 @@
 // The war moves on the map: a landing sails across the strait as boats and stands still when paused,
-// a strike flashes on the plant it hits, and a land war draws a front that hatches the ground fought over.
+// a strike flashes on the plant it hits, and a land war draws its front (recipes/fronts.cjs follows a push across a district).
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   await game(() => window.game.zoomTo('Quanzhou', 90));
@@ -76,22 +76,4 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('day and fronts', JSON.stringify(early));
   assert(early[1].fronts > peace.fronts, 'the border between the two Koreas is drawn as a front');
   await shot('front');
-  // The user path is proven; widen the attack through the order shortcut and step the days until ground is fought over.
-  await page.locator('#bar button[data-speed="0"]').click();
-  await game(() => { window.game.order('take', 'Haeju', 'Suwon', 'army'); window.game.order('take', 'Changdo', 'Wonju', 'army'); });
-  let late = early;
-  const korean = () => game(() => window.game.fronts().contested.filter((n) => {
-    const s = window.game.sim.world, h = s.state.holder[window.game.regionId(n)];
-    return h >= 0 && ['KOR', 'PRK'].includes(s.geo.owners[h].iso);
-  }));
-  let fought = [];
-  for (let d = 0; d < 60 && !fought.length; d += 2) {
-    await game(() => window.game.advance(2));
-    await page.waitForTimeout(100);
-    fought = await korean();
-    late = await game(() => [window.game.day(), window.game.fronts()]);
-  }
-  log('day and fronts', JSON.stringify(late));
-  assert(fought.length > 0, 'ground fought over in Korea reads as contested');
-  await shot('contested');
 };

@@ -101,7 +101,7 @@ class Game {
   private flashes!: Flashes;
   private fronts!: Fronts;
   private flows!: Flows;
-  private frontsDrawn: { fronts: number; contested: number[] } = { fronts: 0, contested: [] };
+  private frontsDrawn: ReturnType<Fronts['draw']> = { fronts: 0, contested: [], pushes: [] };
   /** Groups on the move as last drawn. */
   private convoys: Convoy[] = [];
   private flashesDrawn = 0;
@@ -1450,7 +1450,11 @@ class Game {
         return { cargo, byNation, supply: this.flows.drawnSupply, stops };
       },
       /** Front segments drawn in the last frame, and the names of the regions drawn contested. */
-      fronts: () => ({ fronts: this.frontsDrawn.fronts, contested: this.frontsDrawn.contested.map((r) => g.regions[r].name) }),
+      fronts: () => ({
+        fronts: this.frontsDrawn.fronts,
+        contested: this.frontsDrawn.contested.map((r) => g.regions[r].name),
+        pushes: this.frontsDrawn.pushes.map((x) => ({ region: g.regions[x.region].name, by: g.owners[x.owner].iso, share: x.share, km: this.sim.world.state.push[x.region * g.owners.length + x.owner] })),
+      }),
       /** Strike flashes drawn in the last frame. */
       flashes: () => this.flashesDrawn,
       /** Lines the war layer drew in the last frame: raid arcs, denied-lane segments and order segments. */

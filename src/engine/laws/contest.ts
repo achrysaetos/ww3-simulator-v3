@@ -1,5 +1,5 @@
 import { type Params } from '../rules';
-import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, FORM, KIND, MAX_FORMATIONS, buildCell, cell, formCell, peopleIn, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
+import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, FORM, KIND, MAX_FORMATIONS, buildCell, cell, depthKm, formCell, peopleIn, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
 import { KIT } from '../kit';
 import { loadOf, type Intent } from '../orders';
 import { TALLY, TALLY_KINDS, detach, forceTotal, forcesAt, formsAt, kitAt, kitOf, lossTerms, peopleOf, type Relocations, type Tally } from '../formations';
@@ -427,50 +427,57 @@ function enemyHeld(g: Geography, s: State, t: Tally, r: number, o: number): numb
 }
 
 /**
- * A land region changes hands when the holder's side has almost nothing left there and an enemy
- * does. The new holder is the strongest enemy present; the cause is that enemy's move order.
+ * Ground is held by degrees. In each land district where troops at war with its holder stand, the
+ * strongest such side pushes across it, faster the better its odds: at a march slowed by hostile
+ * ground where nobody holds the district (fighting strength under holdFloor, or under captureRatio of
+ * the attackers), from coveredKmPerDay at even odds up to breakthroughKmPerDay at assaultRatio, while
+ * a stronger defender wins ground back. The district changes hands once the push has crossed it, so
+ * an empty port falls in a day and a defended province takes a campaign. A side that has left a
+ * district loses its push there at coveredKmPerDay; one no longer at war with the holder loses it at once.
  */
-export function captures(g: Geography, s: State, t: Tally, P: Params, intents: Intent[], report: DayReport) {
-  const O = g.owners.length;
-  // Only an enemy takes ground: with no war anywhere, nothing changes hands.
+export function controlLaws(g: Geography, s: State, t: Tally, P: Params, intents: Intent[], report: DayReport) {
+  const O = g.owners.length, push = s.push;
   let war = false;
   for (let o = 0; o < O && !war; o++) war = inNationAtWar(s, O, o);
-  if (!war) return;
-  for (const b of report.battles) {
-    const r = b.region;
-    if (g.regions[r].kind !== 'land') continue;
-    const holder = s.holder[r];
-    let defend = 0, bestEnemy = -1, bestStr = 0;
-    for (let o = 0; o < O; o++) {
-      const st = strengthOf(g, s, t, P, r, o);
-      if (st <= 0) continue;
-      if (holder >= 0 && friendly(s, O, o, holder)) defend += st;
-      else if (holder < 0 || atWar(s, O, o, holder)) if (st > bestStr) { bestStr = st; bestEnemy = o; }
-    }
-    // Only troops take ground; ships and planes can beat its defenders but not hold it.
-    if (bestEnemy >= 0 && defend < P.captureRatio * bestStr && forcesAt(t, O, r, bestEnemy, TALLY.troops) > 0) {
-      const order = intents.find((it) => it.owner === bestEnemy && it.path.includes(r))?.id ?? -1;
-      changeHands(s, O, r, holder, bestEnemy);
-      report.captures.push({ region: r, from: holder, to: bestEnemy, order });
-    }
+  if (!war) {
+    for (let k = 0; k < push.length; k++) if (push[k] !== 0) push[k] = 0;
+    return;
   }
-  // A region its holder's side has left empty falls to the enemy with most troops standing in it:
-  // an army walking in, or the occupied people's own fighters rising.
+  const str = new Float64Array(O);
   for (let r = 0; r < g.regions.length; r++) {
-    const holder = s.holder[r];
-    if (g.regions[r].kind !== 'land' || holder < 0) continue;
-    let defenders = 0, taker = -1, best = 0;
-    for (let o = 0; o < O; o++) {
-      const f = forceTotal(t, O, r, o);
-      if (f <= 0) continue;
-      const troops = forcesAt(t, O, r, o, TALLY.troops);
-      if (friendly(s, O, o, holder)) defenders += f;
-      else if (atWar(s, O, o, holder) && troops > best) { best = troops; taker = o; }
+    const h = s.holder[r], row = r * O;
+    if (g.regions[r].kind !== 'land' || h < 0) continue;
+    let lead = -1;
+    for (let b = 0; b < O; b++) {
+      str[b] = 0;
+      if (!atWar(s, O, h, b)) { push[row + b] = 0; continue; }
+      if (forcesAt(t, O, r, b, TALLY.troops) > 0) str[b] = strengthOf(g, s, t, P, r, b);
+      if (str[b] > 0 && (lead < 0 || str[b] > str[lead])) lead = b;
     }
-    if (taker < 0 || defenders > 0) continue;
-    const order = intents.find((it) => it.owner === taker && it.path[it.at] === r)?.id ?? -1;
-    changeHands(s, O, r, holder, taker);
-    report.captures.push({ region: r, from: holder, to: taker, order });
+    // The leading side pushes as one, from the furthest any of its members has got.
+    let att = 0, held = 0;
+    for (let b = 0; b < O; b++) {
+      if (lead >= 0 && str[b] > 0 && friendly(s, O, lead, b)) {
+        att += str[b];
+        held = Math.max(held, push[row + b]);
+        push[row + b] = 0;
+      } else if (push[row + b] > 0) push[row + b] = Math.max(0, push[row + b] - P.coveredKmPerDay);
+    }
+    if (lead < 0) continue;
+    let def = 0;
+    for (let o = 0; o < O; o++) if (friendly(s, O, o, h)) def += strengthOf(g, s, t, P, r, o, true);
+    const empty = def < P.captureRatio * att || def < P.holdFloor;
+    const odds = Math.min(1, Math.max(0, (att / def - 1) / (P.assaultRatio - 1)));
+    const rate = empty ? P.marchKmPerDay / P.hostileGround
+      : att > def ? P.coveredKmPerDay + (P.breakthroughKmPerDay - P.coveredKmPerDay) * odds
+      : -P.coveredKmPerDay * Math.min(1, def / att - 1);
+    const depth = depthKm(g, r);
+    push[row + lead] = Math.min(depth, Math.max(0, held + rate));
+    if (push[row + lead] < depth) continue;
+    push.fill(0, row, row + O);
+    const order = intents.find((it) => it.owner === lead && it.path.includes(r))?.id ?? -1;
+    changeHands(s, O, r, h, lead);
+    report.captures.push({ region: r, from: h, to: lead, order });
   }
 }
 

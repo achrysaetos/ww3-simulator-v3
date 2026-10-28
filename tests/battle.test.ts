@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createSim } from '../src/engine/sim';
 import { declareWar } from '../src/engine/orders';
-import { frontKm, strengthOf } from '../src/engine/laws/shared';
-import { EQUIP, FORCE, FORCE_KINDS, type ForceKind } from '../src/engine/world';
+import { strengthOf } from '../src/engine/laws/shared';
+import { EQUIP, FORCE, FORCE_KINDS, depthKm, type ForceKind } from '../src/engine/world';
 import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
 import { clearForces, forces, setForce, setKit, setReadiness } from '../tools/setup';
@@ -16,7 +16,7 @@ function field() {
   declareWar(s, O, chn, twn);
   clearForces(sim, r);
   s.holder[r] = twn;
-  const front = sim.params.frontDensity * frontKm(g, r);
+  const front = sim.params.frontDensity * depthKm(g, r);
   return { sim, g, s, O, chn, twn, r, front };
 }
 

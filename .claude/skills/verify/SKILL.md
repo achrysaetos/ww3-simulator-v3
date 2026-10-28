@@ -77,6 +77,7 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/flows.cjs`
 - `recipes/fog.cjs` (run with `play=PRK`)
 - `recipes/war-view.cjs` reaches fixed war states through the order shortcut and `advance` (a war over Taiwan at the strait and East Asia views, a raided target before and after clicking it, a blockade close in, the Korean front), screenshots each and logs `lines()` and `raids()`. It asserts that the raided target carries one mark counting its raids, that no arc shows until the target is clicked, and that clicking it draws fewer arcs than raids. Run it before and after a change to how war is drawn.
+- `recipes/fronts.cjs` (run with `play=KOR`) sends South Korea north on three axes, steps the war a day at a time and photographs the front inside Changdo as the push crosses it. It asserts that the push is drawn for several days, moves forward day by day, and does not take the district on its first day.
 - `recipes/frame-time.cjs` measures frame time with the clock at a month a second, at the strait view and the whole East Asia view, then in a war over Taiwan at a week a second, at the strait view and close in. It logs rAF intervals and the work per frame from `frames()`. It asserts nothing. Compare its numbers before and after a change.
 
 `window.game` reference:
@@ -88,7 +89,7 @@ Shipped recipes, one per feature in `features/`:
 - `ships()` returns the merchant ships sailing on screen in the last frame, `{ total, byNation, waiting }`, keyed by the nation holding each lane's port. Ships follow the engine's lanes, so a blockade thins the blockaded nation's count. `waiting` counts the ships drawn waiting before a blockading fleet.
 - `convoys()` returns the groups on the move as drawn in the last frame: `{ id, owner, arm, afloat, here, next, pos, x, y }`. `id` is the order's intent id, `here` and `next` are the engine's regions, `pos` is the drawn path index plus the share of the hop, and `afloat` is troops at sea, drawn as boats. The drawn position runs up to a day behind the engine.
 - `flows()` returns the flow particles drawn in the last frame: `{ cargo, byNation, supply, stops }`. `byNation` counts cargo particles per lane-holding nation, once for each lane on a shared stretch. `supply` counts supply particles. `stops` lists `{ lane, x, y }` where a hostile fleet stops a lane's traffic.
-- `fronts()` returns `{ fronts, contested }`: the number of front segments drawn and the names of the regions drawn contested.
+- `fronts()` returns `{ fronts, contested, pushes }`: the number of front segments drawn (borders and lines inside districts), the names of the districts drawn with ground pushed into, and each push drawn as `{ region, by, share, km }`, with `share` the part of the district crossed as drawn now (it eases toward the engine's `km` over depth for about a second) and `km` the engine's `State.push`.
 - `flashes()` returns how many strike flashes were drawn in the last frame.
 - `lines()` returns the lines the war layer drew in the last frame: `{ raids, lanes, orders }`, the raid arcs, the denied-lane stubs and the segments of the player's order arrows.
 - `raids()` returns the raid marks as last drawn: `{ x, y, wings, planes, targets }`, each mark's target screen point, the strike orders and planes it bundles, and the names of the regions it covers.

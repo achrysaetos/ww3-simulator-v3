@@ -353,6 +353,8 @@ export interface State {
   readonly commit: Int8Array;
   /** owners x owners: the day the pair's war began or land last changed hands between them; how long a war has gone nowhere. */
   readonly front: Int32Array;
+  /** Per region x owner: km the owner has pushed into a land district held by an enemy, 0 to depthKm (laws/contest controlLaws). */
+  readonly push: Float64Array;
   /** owners x SETTINGS. */
   readonly setting: Float64Array;
   /** Per owner: the day of its next election, or -1 where none are held. */
@@ -426,6 +428,9 @@ export const formBase = (g: Geography) => buildBase(g) + g.regions.length * BUIL
 export const formCell = (g: Geography, slot: number, k: FormKind) => formBase(g) + slot * FORM_KINDS + k;
 export const cellCount = (g: Geography) => formBase(g) + MAX_FORMATIONS * FORM_KINDS;
 
+/** How deep a district is, in km: the square root of its area. Its front is as wide; an attacker must push this far across it to take it. */
+export const depthKm = (g: Geography, r: number) => Math.sqrt(g.regions[r].areaKm2);
+
 /** Civilians in a region, all ages. */
 export function peopleIn(s: State, region: number): number {
   const c = region * KINDS;
@@ -465,6 +470,7 @@ export function cloneState(s: State): State {
     makes: s.makes.slice(),
     commit: s.commit.slice(),
     front: s.front.slice(),
+    push: s.push.slice(),
     setting: s.setting.slice(),
     nextElection: s.nextElection.slice(),
     unrest: s.unrest.slice(),
@@ -507,6 +513,7 @@ export function fingerprint(s: State): string {
   mix(s.makes);
   mix(s.commit);
   mix(s.front);
+  mix(s.push);
   mix(s.holder);
   mix(s.setting);
   mix(s.nextElection);
