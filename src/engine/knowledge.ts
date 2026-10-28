@@ -13,6 +13,7 @@ import { isSlot, progress } from './sites';
 import { KIND, SITE_BUILDS, STANCE, buildCell, cell, seatHolder, siteBase, type Geography, type State, type World } from './world';
 import { TALLY, TALLY_KINDS, forceTotal, forcesAt, type Tally, type TallyKind } from './formations';
 import type { Intent } from './orders';
+import { STREAM, noise } from './noise';
 
 /** How a region was last seen, worst to best. Higher looks overwrite lower ones taken the same day. */
 export const LOOK = { none: 0, open: 1, strike: 2, watched: 3, own: 4 } as const;
@@ -215,18 +216,6 @@ export function sight(w: World, t: Tally, owner: number): Uint8Array {
   return out;
 }
 
-/** A deterministic number in [0, 1) from four integers. */
-function hash01(a: number, b: number, c: number, d: number): number {
-  let h = Math.imul(a + 0x9e3779b9, 0x85ebca6b);
-  h = Math.imul(h ^ (b + 0x7f4a7c15), 0xc2b2ae35);
-  h = Math.imul(h ^ (c + 0x165667b1), 0x27d4eb2f);
-  h = Math.imul(h ^ (d + 0x61c88647), 0x85ebca6b);
-  h ^= h >>> 15;
-  h = Math.imul(h, 0x2c1b3c6d);
-  h ^= h >>> 13;
-  return (h >>> 0) / 4294967296;
-}
-
 /** A count rounded to `figures` significant figures, without logarithms so every host rounds alike. */
 function roundTo(x: number, figures: number): number {
   if (x <= 0) return 0;
@@ -276,7 +265,7 @@ function record(g: Geography, s: State, t: Tally, sc: Scratch, o: number, r: num
     }
     pic.who[base + at] = b;
     totals[at] = total;
-    const scale = 1 + err * (2 * hash01(o, r, b, day) - 1), out = (base + at) * SK;
+    const scale = 1 + err * (2 * noise(s.seed, o, r, b, day) - 1), out = (base + at) * SK;
     for (let k = 0; k < SK; k++) pic.amount[out + k] = roundTo(a[f + k] * scale, fig);
   }
 }
@@ -381,7 +370,7 @@ function raided(g: Geography, s: State, sc: Scratch, it: Intent, day: number) {
 function estimateStock(g: Geography, s: State, pic: Picture, o: number, b: number, day: number) {
   const O = g.owners.length;
   const x = s.amount[cell(seatHolder(g, b), KIND.munitions)];
-  pic.stock[o * O + b] = roundTo(x * (1 + ERROR[LOOK.open] * (2 * hash01(o, b, 0, day) - 1)), 1);
+  pic.stock[o * O + b] = roundTo(x * (1 + ERROR[LOOK.open] * (2 * noise(s.seed, o, b, STREAM.stock, day) - 1)), 1);
   pic.stockDay[o * O + b] = day;
 }
 

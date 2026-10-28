@@ -38,10 +38,10 @@ describe('statecraft levers', () => {
       expect(warm).toBeLessThan(0.08);
     });
     const KOR = t.o('KOR'), JPN = t.o('JPN');
-    // A year on, more than half the warmth remains (ease over 730 days).
+    // A year on, more than half the warmth remains (ease over 730 days), against a twin whose favour only wandered.
     const seed = t.base.world.geo.favourSeed[JPN * t.base.world.geo.owners.length + KOR];
-    expect(fav(t.base, JPN, KOR)).toBeCloseTo(seed, 6);
-    expect(fav(t.lever, JPN, KOR) - seed).toBeGreaterThan(0.015);
+    expect(Math.abs(fav(t.base, JPN, KOR) - seed)).toBeLessThan(t.base.params.wander);
+    expect(fav(t.lever, JPN, KOR) - fav(t.base, JPN, KOR)).toBeGreaterThan(0.015);
   }, 60_000);
 
   it('a chip ban on China costs Korea sales, raises China\'s chip price, cools China and draws a boycott', () => {
@@ -67,10 +67,13 @@ describe('statecraft levers', () => {
     expect(bans(g, t.lever.world.state, CHN, KOR)).toEqual([]);
   }, 60_000);
 
-  it('an untouched world keeps every favour where the polls put it', () => {
+  it('an untouched world keeps every favour near where the polls put it, wandering a little', () => {
     const sim = createSim(raw, sites);
     sim.advance(60);
-    expect(Array.from(sim.world.state.favour)).toEqual(Array.from(sim.world.geo.favourSeed));
+    const off = Array.from(sim.world.state.favour, (x, i) => Math.abs(x - sim.world.geo.favourSeed[i]));
+    // Favour eases over 730 days, so 60 days of a drift of at most `wander` move it a twelfth as far.
+    expect(Math.max(...off)).toBeLessThan(sim.params.wander / 6);
+    expect(Math.max(...off)).toBeGreaterThan(0);
   }, 60_000);
 
   it('a finished factory is counted where it stands and named in the output why-chain', () => {

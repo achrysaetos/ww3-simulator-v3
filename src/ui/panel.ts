@@ -4,9 +4,9 @@
 import type { Sim } from '../engine/sim';
 import {
   BUILDS, BUILD_KINDS, EQUIP, EQUIP_NAMES, GOOD, GOODS, KIND, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, equipCell, forceCell, gdp0, goodKind, seatHolder,
-  seedOf, shareOf, peopleIn, siteCell, type Belief, type BuildKind, type EquipKind, type Geography, type SiteBuildKind,
+  shareOf, peopleIn, siteCell, type Belief, type BuildKind, type EquipKind, type Geography, type SiteBuildKind,
 } from '../engine/world';
-import { POLLS, nationalShares } from '../engine/beliefs';
+import { POLLS, nationalShares, seedOf } from '../engine/beliefs';
 import { GOOD_DEFS } from '../engine/goods';
 import { EQUIP_LIST } from '../engine/kit';
 import { LOOK, believed, lastLook, siteSeen, workSeen, type Look } from '../engine/knowledge';
@@ -278,7 +278,7 @@ function beliefRows(sim: Sim, r: number): { label: string; value: string; cell: 
   const backing = share(KIND.backing), war = share(KIND.war), loyal = share(KIND.loyalty);
   const why = (b: Belief) => () => whyBelief(w, sim.tally, P, sim.causes, sim.report(), sim.intents, r, b);
   const rows = [
-    { label: `${pct(backing)} back the government`, value: trend(sim, r, KIND.backing), cell: cell(r, KIND.backing), cls: backing < P.protestLine ? 'bad' : backing < seedOf(g, home, KIND.backing) - 0.05 ? 'warn' : '', why: why(KIND.backing) },
+    { label: `${pct(backing)} back the government`, value: trend(sim, r, KIND.backing), cell: cell(r, KIND.backing), cls: backing < P.protestLine ? 'bad' : backing < seedOf(g, s, home, KIND.backing) - 0.05 ? 'warn' : '', why: why(KIND.backing) },
     { label: atWar ? `${pct(war)} back the war` : `${pct(war)} would back a war to defend ${nation}`, value: trend(sim, r, KIND.war), cell: cell(r, KIND.war), cls: war < P.desertLine ? 'bad' : war < P.draftLine ? 'warn' : '', why: why(KIND.war) },
   ];
   if (s.holder[r] !== home || POLLS[g.owners[home].iso]?.loyalty.label === 'sourced') rows.push({ label: `${pct(loyal)} see themselves as ${people}`, value: trend(sim, r, KIND.loyalty), cell: cell(r, KIND.loyalty), cls: '', why: why(KIND.loyalty) });

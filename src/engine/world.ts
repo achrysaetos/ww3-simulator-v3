@@ -60,7 +60,6 @@ export const BELIEFS = [KIND.backing, KIND.war, KIND.loyalty] as const;
 export type Belief = (typeof BELIEFS)[number];
 /** A belief's column in per-owner belief tables. */
 export const beliefIndex = (b: Belief) => (b === KIND.backing ? 0 : b === KIND.war ? 1 : 2);
-export const seedOf = (g: Geography, o: number, b: Belief) => g.beliefSeed[o * BELIEFS.length + beliefIndex(b)];
 /** The age groups, youngest first; people grow from one into the next. */
 export const COHORTS = [KIND.young, KIND.working, KIND.old] as const;
 /**
@@ -311,6 +310,8 @@ export interface Geography {
 /** Everything that changes. Plain typed arrays so a save, a fork or a fingerprint is a copy. */
 export interface State {
   day: number;
+  /** The run's seed: every noise in the engine is a hash of it (noise.ts), so runs differ only by it and the orders given. */
+  readonly seed: number;
   readonly amount: Float64Array;
   /** Readiness of each (region, owner) force group, 0 to 1. */
   readonly readiness: Float64Array;
@@ -433,6 +434,7 @@ export function commitment(s: State, owners: number, o: number): Commit {
 export function cloneState(s: State): State {
   return {
     day: s.day,
+    seed: s.seed,
     amount: s.amount.slice(),
     readiness: s.readiness.slice(),
     holder: s.holder.slice(),
@@ -470,7 +472,7 @@ export function cloneState(s: State): State {
 /** A cheap deterministic hash of the whole state, for determinism checks across runs and hosts. */
 export function fingerprint(s: State): string {
   let h1 = 0x811c9dc5 ^ s.day;
-  let h2 = 0x01000193;
+  let h2 = 0x01000193 ^ s.seed;
   const mix = (arr: ArrayLike<number> & { buffer: ArrayBufferLike; byteOffset: number; byteLength: number }) => {
     const u = new Uint32Array(arr.buffer, arr.byteOffset, arr.byteLength >>> 2);
     for (let i = 0; i < u.length; i++) {

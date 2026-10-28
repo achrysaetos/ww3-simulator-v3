@@ -25,6 +25,7 @@ import { TALLY, type Tally, type TallyKind } from './formations';
 import { seaStateIn } from './season';
 import { AIM, LANDING_KM, LANDING_SEASON, claims, type AimVerb } from './aims';
 import { kmToPoint, restOf } from './sites';
+import { seedOf } from './beliefs';
 import { counterMeasures } from './statecraft';
 import { distanceKm, fightingWeight, linkBetween } from './laws/shared';
 import { throughput } from './laws/contest';
@@ -34,7 +35,8 @@ import type { Intent, Order } from './orders';
 import { plan } from './plans';
 import { RESERVE } from './goods';
 import { RAID_DAYS, read, type Raid, type Reading } from './will/read';
-import { COMMIT, FORCE, GOOD, GOODS, KIND, SETTING, SETTINGS, STANCE, cell, commitment, debtYears, seatHolder, seedOf, type Commit, type Geography, type State, type World, peopleIn } from './world';
+import { STREAM, noise } from './noise';
+import { COMMIT, FORCE, GOOD, GOODS, KIND, SETTING, SETTINGS, STANCE, cell, commitment, debtYears, seatHolder, type Commit, type Geography, type State, type World, peopleIn } from './world';
 
 // Every constant below is a guess: judgement about how governments behave, not data.
 
@@ -610,7 +612,7 @@ function startWar(rd: Reading): Order[] {
     if (x.key === 'warships' && x.against < x.value) return [];
     if (x.key === 'weather' && !x.open) return [];
   }
-  if (((Math.imul(o * 7919 + s.day, 2654435761) >>> 0) % 1000) / 1000 >= START_CHANCE) return [];
+  if (noise(s.seed, o, 0, STREAM.start, s.day) >= START_CHANCE) return [];
   return [{ owner: o, origin: 'habit', act: { verb: 'take', from, to: at, share: 1, arm } }];
 }
 
@@ -928,7 +930,7 @@ function patience(rd: Reading, b: number): number {
     stake = (g.homeOwner[r] === b && s.holder[r] === o) || (g.homeOwner[r] === o && s.holder[r] === b);
   }
   const days = stake || starving(rd, b) ? HOLD_PATIENCE : IDLE_PATIENCE;
-  const war = warSupport(rd), seed = seedOf(g, o, KIND.war);
+  const war = warSupport(rd), seed = seedOf(g, s, o, KIND.war);
   const will = war >= 0 ? (seed > 0 ? Math.min(1, war / seed) : 1) : Math.max(0, 1 - forcesLost(rd) / SUE_FORCES);
   return days * will;
 }

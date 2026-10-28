@@ -106,7 +106,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   finishBuilds(s, report);
   readinessDrift(g, s, t, P, report.supplied);
   politics(g, s, P, report, intents);
-  favourDrift(g, s);
+  favourDrift(g, s, P);
   keepLedger(g, s, report);
   for (const it of live) {
     if (isLive(it)) continue;
