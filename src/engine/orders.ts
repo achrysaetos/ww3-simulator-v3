@@ -428,8 +428,9 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
     }
     case 'aim': {
       if (!act.aim) {
+        if (s.aim[order.owner] !== AIM.none) s.aimDay[order.owner] = s.day;
         s.aim[order.owner] = AIM.none;
-        s.aimAt[order.owner] = s.aimDay[order.owner] = -1;
+        s.aimAt[order.owner] = -1;
         return { ok: true, note: 'aim dropped' };
       }
       const refusal = aimRefusal(w, order.owner, act.aim, act.at);

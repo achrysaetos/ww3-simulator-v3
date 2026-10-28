@@ -1,6 +1,7 @@
 // What each nation knows of the others. A nation counts its own forces, its allies' and every foreign
-// soldier on its own ground exactly. Everything else it knows from looks: it sees its own land and
-// whatever lies within reach of its forces (REACH), its allies and partners see for it, the strikes it flies see
+// soldier on its own ground exactly. Everything else it knows from looks: it sees its own land, the
+// shore across the water from its coast (SHORE_KM) and whatever lies within reach of its forces
+// (REACH), its allies and partners see for it, the strikes it flies see
 // what they hit, the raids it suffers are tracked back to where they flew from, and open sources give every nation a rough order of battle of the others at the
 // start. Each look is stored in the nation's picture (State.picture) with its day and manner, so a
 // force that moved after the last look is still believed where it was.
@@ -8,7 +9,8 @@
 //
 // Every constant is a guess unless its note says otherwise.
 
-import { AIM, inClaim } from './aims';
+import { AIM, LANDING_KM, inClaim } from './aims';
+import { distanceKm } from './laws/shared';
 import { isSlot, progress } from './sites';
 import { FORM, SITE_BUILDS, STANCE, buildCell, siteBase, type Geography, type State, type World } from './world';
 import { TALLY, TALLY_KINDS, forceTotal, forcesAt, heldBy, type Tally, type TallyKind } from './formations';
@@ -55,6 +57,11 @@ export interface Picture {
   readonly raidBy: Int8Array;
   readonly raidOnto: Int32Array;
   readonly raidSite: Int32Array;
+  /**
+   * Per watcher x region: the foreign troops and sailors its first close look there counted (patrol,
+   * radar or strike), -1 before one. What it measures a gathering against (rivalSeen).
+   */
+  readonly base: Float32Array;
 }
 
 /** A raid as the struck side saw it: who flew it, from where, onto where, and the site aimed at or -1. */
@@ -78,6 +85,8 @@ export const FADE_DAYS = 30;
 const SPY_DAYS = 60;
 /** Links out a nation sees from its land and from each kind of force (troops, ships, planes): radar and patrols. */
 const REACH = { land: 1, troops: 1, ships: 2, planes: 2 } as const;
+/** How far a nation's coast sees across the water to the shore opposite, by eye and coastal radar: Kinmen watches Xiamen 2 km off, Penghu the Fujian coast. */
+const SHORE_KM = 150;
 
 export function createPicture(g: Geography): Picture {
   const R = g.regions.length, O = g.owners.length;
@@ -95,6 +104,7 @@ export function createPicture(g: Geography): Picture {
     raidBy: new Int8Array(O * R).fill(-1),
     raidOnto: new Int32Array(O * R).fill(-1),
     raidSite: new Int32Array(O * R).fill(-1),
+    base: new Float32Array(O * R).fill(-1),
   };
 }
 
@@ -123,6 +133,9 @@ interface Scratch {
   readonly sb: number;
   /** Per owner: 1 where it starts keeping its picture today. */
   readonly fresh: Uint8Array;
+  /** Per land region, as a list (CSR): the land across the sea zones on its coast within SHORE_KM. Fixed by the map. */
+  readonly shoreStart: Int32Array;
+  readonly shores: Int32Array;
 }
 const scratches = new WeakMap<Geography, Scratch>();
 let stampNext = 1;
@@ -134,11 +147,33 @@ function scratchOf(g: Geography): Scratch {
     sc = {
       present: new Uint32Array(R), friends: new Uint32Array(O), sharers: new Uint32Array(O), stamp: new Int32Array(R),
       eyeStart: new Int32Array(O + 1), eyes: new Int32Array(R * (O + 1)), fill: new Int32Array(O), marked: new Int32Array(R),
-      totals: new Float64Array(SLOTS), sb: siteBase(g), fresh: new Uint8Array(O),
+      totals: new Float64Array(SLOTS), sb: siteBase(g), fresh: new Uint8Array(O), ...shoresOf(g),
     };
     scratches.set(g, sc);
   }
   return sc;
+}
+
+/** For each land region, the land on the far side of the sea zones its coast touches, within SHORE_KM. */
+function shoresOf(g: Geography): { shoreStart: Int32Array; shores: Int32Array } {
+  const R = g.regions.length, start = new Int32Array(R + 1), list: number[] = [];
+  const coast = (r: number) => {
+    const out: number[] = [];
+    for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
+      const l = g.links[g.adjLink[k]];
+      if (l.kind === 'coast') out.push(l.a === r ? l.b : l.a);
+    }
+    return out;
+  };
+  for (let r = 0; r < R; r++) {
+    if (g.regions[r].kind === 'land') {
+      const far = new Set<number>();
+      for (const z of coast(r)) for (const u of coast(z)) if (u !== r && distanceKm(g, r, u) <= SHORE_KM) far.add(u);
+      list.push(...far);
+    }
+    start[r + 1] = list.length;
+  }
+  return { shoreStart: start, shores: Int32Array.from(list) };
 }
 
 /** Owner bits present per region, each owner's allies, and each owner's eyes: its land and the regions its forces stand in. */
@@ -184,6 +219,7 @@ function markLive(g: Geography, s: State, t: Tally, sc: Scratch, o: number): num
     const r = sc.eyes[i], c = (r * O + o) * SK;
     const reach = Math.max(s.holder[r] === o ? REACH.land : 0, a[c] > 0 ? REACH.troops : 0, a[c + 1] > 0 ? REACH.ships : 0, a[c + 2] > 0 ? REACH.planes : 0);
     n = spread(g, sc, stamp, r, reach, n);
+    if (s.holder[r] === o) for (let i = sc.shoreStart[r]; i < sc.shoreStart[r + 1]; i++) n = spread(g, sc, stamp, sc.shores[i], 0, n);
   }
   return n;
 }
@@ -273,7 +309,18 @@ function record(g: Geography, s: State, t: Tally, sc: Scratch, o: number, r: num
 /** A look by o, recorded the same day by o, its allies and its partners. Nobody records looks at its own ground. */
 function see(g: Geography, s: State, t: Tally, sc: Scratch, o: number, r: number, how: Look, day: number) {
   const watching = s.picture.watching, O = g.owners.length, sharers = sc.sharers[o];
-  for (let j = 0; j < O; j++) if (sharers & (1 << j) && watching[j] && s.holder[r] !== j) record(g, s, t, sc, j, r, how, day);
+  for (let j = 0; j < O; j++) {
+    if (!(sharers & (1 << j) && watching[j] && s.holder[r] !== j)) continue;
+    record(g, s, t, sc, j, r, how, day);
+    if (s.picture.base[j * g.regions.length + r] < 0) firstLook(s.picture, j * g.regions.length + r);
+  }
+}
+
+/** Keeps the troops and sailors a watcher's first close look at a region counted there. */
+function firstLook(pic: Picture, k: number) {
+  let x = 0;
+  for (let i = k * SLOTS; i < (k + 1) * SLOTS && pic.who[i] >= 0; i++) x += pic.amount[i * SK + TALLY.troops] + pic.amount[i * SK + TALLY.sailors];
+  pic.base[k] = x;
 }
 
 /** Whether o, an ally or a partner keeps its picture, so that what o sees today is recorded. */
@@ -469,4 +516,71 @@ export function strikeUnseen(w: World, o: number, r: number): string | null {
   if (w.geo.regions[r].kind === 'land' && h >= 0 && !knowsExactly(w, o, h)) return null;
   const age = lookAge(w, o, r);
   return age <= STRIKE_SEEN_DAYS ? null : `your nation has not seen ${w.geo.regions[r].name} for ${age > 365 ? 'over a year' : `${age} days`}, so there is nothing to aim at`;
+}
+
+/** How sure a nation can be of what it has seen, from how fresh and how close its looks are. */
+export type Confidence = 'high' | 'moderate' | 'low';
+
+/** A gathering of a rival's forces across from a nation's land, as that nation has seen it. */
+export interface RivalSeen {
+  /** The rival's region where its troops and sailors gather. */
+  readonly from: number;
+  /** The watcher's land nearest it. */
+  readonly at: number;
+  readonly troops: number;
+  readonly sailors: number;
+  /** The troops and sailors the watcher's first close look there counted. */
+  readonly before: number;
+  /** Days since the look. */
+  readonly age: number;
+  readonly confidence: Confidence;
+}
+
+/** guess: a count half again what the first close look found, and at least a brigade larger, is a gathering, not a garrison's ebb and flow or a count's error. */
+const GATHER_RISE = 1.5, GATHER_MIN = 5000;
+/** guess: looks this fresh, by patrol, radar or better, make a nation sure; up to a month, fairly sure. */
+const SURE_DAYS = 7, FAIR_DAYS = 30;
+
+/** Per watcher, its rivals' land within LANDING_KM of its home land, each with its nearest home region: static, so kept per map. */
+const across = new WeakMap<Geography, Map<number, readonly (readonly [number, number])[]>>();
+
+function acrossFrom(g: Geography, watcher: number): readonly (readonly [number, number])[] {
+  let byWatcher = across.get(g);
+  if (!byWatcher) across.set(g, (byWatcher = new Map()));
+  let out = byWatcher.get(watcher);
+  if (out) return out;
+  const home = g.regions.filter((x) => x.kind === 'land' && g.homeOwner[x.id] === watcher).map((x) => x.id);
+  const list: (readonly [number, number])[] = [];
+  for (const x of g.regions) {
+    if (x.kind !== 'land' || g.homeOwner[x.id] === watcher) continue;
+    let near = -1, km = LANDING_KM;
+    for (const h of home) {
+      const d = distanceKm(g, x.id, h);
+      if (d <= km) { km = d; near = h; }
+    }
+    if (near >= 0) list.push([x.id, near]);
+  }
+  byWatcher.set(watcher, (out = list));
+  return out;
+}
+
+/**
+ * What `watcher` reads of rival o gathering against it: of o's land within a landing's reach of the
+ * watcher's, the region where the troops and sailors it has seen most exceed what its first close look
+ * there counted. Null when it has seen no gathering. It reads what it has seen, never o's intent.
+ */
+export function rivalSeen(w: World, t: Tally, watcher: number, o: number): RivalSeen | null {
+  const s = w.state, R = w.geo.regions.length, pic = s.picture;
+  let best: RivalSeen | null = null, most = 0;
+  for (const [r, at] of acrossFrom(w.geo, watcher)) {
+    const before = pic.base[watcher * R + r];
+    if (s.holder[r] !== o || before < 0) continue;
+    const troops = believed(w, t, watcher, r, o, TALLY.troops), sailors = believed(w, t, watcher, r, o, TALLY.sailors);
+    const rise = troops + sailors - before;
+    if (rise < GATHER_MIN || troops + sailors < GATHER_RISE * before || rise <= most) continue;
+    const look = lastLook(w, watcher, r), age = s.day - look.day;
+    most = rise;
+    best = { from: r, at, troops, sailors, before, age, confidence: age <= SURE_DAYS && look.how >= LOOK.watched ? 'high' : age <= FAIR_DAYS ? 'moderate' : 'low' };
+  }
+  return best;
 }
