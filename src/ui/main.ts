@@ -7,10 +7,12 @@ import sitesUrl from '../../data-build/out/sites.json?url';
 import popgridUrl from '../../data-build/out/popgrid.json?url';
 import reliefUrl from '../../data-build/out/relief.jpg?url';
 import goodsUrl from '../../data-build/out/goods.json?url';
+import orbatUrl from '../../data-build/out/orbat.json?url';
 import { createSim, type Opened, type Sim } from '../engine/sim';
 import { allSites, type RawWorld } from '../engine/snapshot';
 import type { RawGoods } from '../engine/goods';
-import { BUILD, BUILDS, COMMIT, EQUIP_KINDS, KIND, SETTING, SETTINGS, STANCE, forceCell, gdp0, type BuildKind, type EquipKind, type ForceKind, type SiteBuildKind, type World } from '../engine/world';
+import type { RawOrbat } from '../engine/formations';
+import { BUILD, BUILDS, COMMIT, EQUIP_KINDS, FORM, KIND, SETTING, SETTINGS, STANCE, formCell, gdp0, type BuildKind, type EquipKind, type SiteBuildKind, type World } from '../engine/world';
 import { national } from '../engine/beliefs';
 import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, lastLook, sight, siteSeen, workSeen } from '../engine/knowledge';
 import { DONE, progress } from '../engine/sites';
@@ -19,7 +21,7 @@ import type { DayReport } from '../engine/report';
 import { buildRefusal, noLift, planRoute, seaLift, type Act, type Arm, type Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { commandsFor, type Commands } from './commands';
-import { TALLY, forceTotal, forcesAt, formationName, formationsAt, tallyOf, type TallyKind } from '../engine/formations';
+import { START_READINESS, TALLY, forceTotal, forcesAt, formationName, formationsAt, garrisonOf, peopleOf, tallyOf, type TallyKind } from '../engine/formations';
 import { aimOf, aimRefusal } from '../engine/aims';
 import { liveBattles, reservesFor } from '../engine/battles';
 import { fallBack } from '../engine/laws/contest';
@@ -51,14 +53,15 @@ interface RingItem { readonly label: string; readonly danger?: boolean; readonly
 interface Drop { readonly tag: string; readonly war: boolean; readonly drop: (px: number, py: number) => void }
 
 async function boot() {
-  const [world, goods, geo, listed, pop] = await Promise.all([
-    fetch(worldUrl).then((r) => r.json() as Promise<Omit<RawWorld, 'goods'>>),
+  const [world, goods, orbat, geo, listed, pop] = await Promise.all([
+    fetch(worldUrl).then((r) => r.json() as Promise<Omit<RawWorld, 'goods' | 'orbat'>>),
     fetch(goodsUrl).then((r) => r.json() as Promise<RawGoods>),
+    fetch(orbatUrl).then((r) => r.json() as Promise<RawOrbat>),
     fetch(geometryUrl).then((r) => r.json() as Promise<Geometry>),
     loadSites(sitesUrl),
     loadPopGrid(popgridUrl),
   ]);
-  const raw: RawWorld = { ...world, goods };
+  const raw: RawWorld = { ...world, goods, orbat };
   const params = new URLSearchParams(location.search);
   const playAs = params.get('play') ?? 'CHN';
   const sim = createSim(raw, listed);
@@ -648,7 +651,7 @@ class Game {
   private partOf(group: Group, r: number, share: number): number {
     if (!group.forms.length || share < 1) return share;
     const f = this.sim.world.state.forms, here = forcesAt(this.sim.tally, this.sim.world.geo.owners.length, r, group.owner, ARM_FORCE[group.arm]);
-    const held = group.forms.reduce((a, i) => a + (f.region[i] === r ? f.people[i] : 0), 0);
+    const held = group.forms.reduce((a, i) => a + (f.region[i] === r ? peopleOf(this.sim.world.geo, this.sim.world.state, i) : 0), 0);
     return here > 0 ? Math.min(1, held / here) : 0;
   }
 
@@ -1303,7 +1306,7 @@ class Game {
       el.addEventListener('click', () => {
         const i = Number(el.dataset.form), f = this.sim.world.state.forms, g = this.sim.world.geo;
         const one = this.groups.find((gr) => gr.forms.length === 1 && gr.forms[0] === i);
-        this.selectUnit({ owner: f.owner[i], arm: ARMS[f.arm[i]], regions: [f.region[i]], forms: [i], name: formationName(g, f, i), kit: one?.kit ?? u!.kit, echelon: echelonOf(ARMS[f.arm[i]], formationName(g, f, i), f.people[i]) });
+        this.selectUnit({ owner: f.owner[i], arm: ARMS[f.arm[i]], regions: [f.region[i]], forms: [i], name: formationName(g, f, i), kit: one?.kit ?? u!.kit, echelon: echelonOf(ARMS[f.arm[i]], formationName(g, f, i), peopleOf(g, this.sim.world.state, i)) });
       });
     }
     panel.querySelector<HTMLButtonElement>('button[data-peace]')?.addEventListener('click', (e) => {
@@ -1416,7 +1419,8 @@ class Game {
       /** Setup for a recipe, never a player's path: puts a nation's forces of one kind in a region, as if they had marched there unseen. */
       plant: (name: string, iso: string, kind: number, amount: number) => {
         const o = g.owners.findIndex((x) => x.iso === iso);
-        this.sim.world.state.amount[forceCell(g, byName(name), o, kind as ForceKind)] += amount;
+        const s = this.sim.world.state;
+        s.amount[formCell(g, garrisonOf(g, s, o, byName(name), kind, START_READINESS), FORM.people)] += amount;
         tallyOf(g, this.sim.world.state, this.sim.tally);
         this.dirty = true;
       },

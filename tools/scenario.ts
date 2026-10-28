@@ -98,12 +98,7 @@ function blockade(sim: Sim, usePort: (r: number) => boolean) {
     .sort((a, b) => sim.world.geo.regions[a].lat - sim.world.geo.regions[b].lat)
     .filter((r) => sim.world.geo.regions[r].lon > 115 && sim.world.geo.regions[r].lat < 32 && usePort(r));
   // Every zone touching Taiwan gets an equal part of the fleets of China's eastern and southern ports.
-  const served = new Map<number, number>();
-  zones.forEach((_, i) => served.set(ports[i % ports.length], (served.get(ports[i % ports.length]) ?? 0) + 1));
-  zones.forEach((to, i) => {
-    const from = ports[i % ports.length];
-    sim.order({ owner: chn, origin: 'will', act: { verb: 'move', from, to, share: 1 / served.get(from)! } });
-  });
+  for (const from of ports) for (const to of zones) sim.order({ owner: chn, origin: 'will', act: { verb: 'move', from, to, share: 1 / zones.length, arm: 'fleet' } });
 }
 
 function summary(sim: Sim, iso: string, rep: DayReport, day: number) {

@@ -2,12 +2,15 @@ import { describe, expect, it } from 'vitest';
 import { createSim } from '../src/engine/sim';
 import { why } from '../src/engine/why';
 import { monthOf, seaState } from '../src/engine/season';
-import { FORCE, forceCell } from '../src/engine/world';
+import { FORCE, FORM } from '../src/engine/world';
 import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
-import { forces } from '../tools/setup';
+import { forces, leadCell, setForce } from '../tools/setup';
 
-/** China lands everything at Quanzhou on Taichung, ordered on a given day; troops ashore on the first day any land, and why. */
+/**
+ * China lands everything at Quanzhou, with a squadron of 18,778 sailors there, on Taichung, ordered on a
+ * given day, with Taiwan's fleets kept out of the strait; troops ashore on the first day any land, and why.
+ */
 function landing(day: number) {
   const sim = createSim(raw, sites, { habits: false });
   const g = sim.world.geo;
@@ -15,11 +18,14 @@ function landing(day: number) {
   const r = (n: string) => g.regions.find((x) => x.name === n)!.id;
   const to = r('Taichung');
   sim.advance(day);
+  const twn = g.owners.findIndex((o) => o.iso === 'TWN');
+  setForce(sim, r('Quanzhou'), chn, FORCE.ships, 18_778);
+  for (const zone of ['Sea 24.2N 118.8E', 'Sea 24.2N 120.2E']) setForce(sim, r(zone), twn, FORCE.ships, 0);
   expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'take', from: r('Quanzhou'), to, share: 1 } }).ok).toBe(true);
   for (let d = 0; d < 10; d++) {
     sim.advance(1);
     const ashore = forces(sim, to, chn, TALLY.troops);
-    if (ashore > 0) return { ashore, why: why(sim.world, sim.tally, sim.params, sim.causes, sim.report(), sim.intents, forceCell(g, to, chn, FORCE.troops)).map((x) => x.text).join(' ') };
+    if (ashore > 0) return { ashore, why: why(sim.world, sim.tally, sim.params, sim.causes, sim.report(), sim.intents, leadCell(sim, to, chn, FORM.people)).map((x) => x.text).join(' ') };
   }
   return { ashore: 0, why: '' };
 }

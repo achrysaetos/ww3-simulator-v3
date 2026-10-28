@@ -602,7 +602,7 @@ function startWar(w: World, t: Tally, P: Params, o: number): Order[] {
   const from = staging(w, t, P, o, at);
   if (from < 0) return [];
   const arm = linkBetween(g, from, at) >= 0 ? 'army' : 'all';
-  if (s.day - s.aimDay[o] < REVIEW_DAYS) {
+  if (s.day - s.aimDay[o] <= REVIEW_DAYS) {
     return reservesFor(g, s, t, o, from).map((r) => ({ owner: o, origin: 'habit', act: { verb: 'move', from: r, to: from, share: BUILDUP_SHARE, arm: 'army' } }));
   }
   if (s.day - s.aimDay[o] < PREP_DAYS || warSupport(w, o) < CONSENT_WAR || odds(w, t, P, o, at) < ATTACK_ODDS || deterred(w, o, e)) return [];

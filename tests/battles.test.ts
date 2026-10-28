@@ -12,7 +12,7 @@ function kinmenFight(veterans = 0) {
   const iso = (c: string) => g.owners.findIndex((o) => o.iso === c);
   const chn = iso('CHN'), twn = iso('TWN');
   s.stance[chn * O + twn] = s.stance[twn * O + chn] = STANCE.war;
-  const kinmen = raw.formations.find((x) => x.name === 'Kinmen Defense Command')!.region;
+  const kinmen = raw.orbat.rows.find((x) => x.name === 'Kinmen Defense Command')!.region;
   setForce(sim, kinmen, chn, FORCE.troops, 20_000);
   sim.advance(1);
   for (const i of formationsAt(f, kinmen, chn)) f.seasoned[i] = veterans;

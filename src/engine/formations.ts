@@ -1,48 +1,76 @@
-// Formations: the named units every soldier, sailor and airman belongs to.
+// Formations: the named units that own every soldier, sailor and airman, and their kit.
 //
-// A region's force cells stay the truth: battles, strikes, supply, recruits and reinforcements change
-// the cells as they always did, and every reader counts them through the day's tally. Formations
-// divide each (region, owner, force kind) group among named units. Each day after the laws, reconcile() makes the
-// formations in every group add up to its cells again: losses fall on all of them in proportion, and
-// new people top up the formations below their full strength before the rest joins the group's
-// garrison. A move carries whole formations; a share of a place is made of whole formations and, for
-// the last of it, a detachment split off one.
+// A formation's people, kit, lift, magazines and stores are its own cells in the state's amount array
+// (world.ts FORM), so every change to them is a reaction term and has a cause. A move changes where a
+// formation stands and carries everything it holds; a battle, a strike, desertion, the call-up and
+// lift from outside the map write the cells of the formations they touch. Regional totals are counted
+// from the formations once a day into the tally, which every reader uses.
 //
 // Formations sit in preallocated typed arrays so that saves, forks and fingerprints copy them like the
-// rest of the state. A dead slot has alive 0 and is reused.
+// rest of the state. A dead slot has alive 0 and empty cells, and is reused.
 
-import { EQUIP_KINDS, FORCE_KINDS, equipBase, forceBase, type EquipKind, type Geography, type Label, type State } from './world';
+import {
+  EQUIP_KINDS, FORM, FORM_KINDS, MAX_FORMATIONS, formCell, kitForm,
+  type EquipKind, type FormKind, type Geography, type Label, type State,
+} from './world';
+import { LAW, type Reactions } from './reactions';
+import { KIT } from './kit';
 
-/** What a tally counts for each (region, owner): its people by service, then its heavy kit in systems, in EQUIP order. */
+export { MAX_FORMATIONS };
+
+/** What a tally counts for each (region, owner): its people by arm, then its heavy kit in systems, in EQUIP order. */
 export const TALLY = { troops: 0, sailors: 1, airmen: 2, armour: 3, artillery: 4, airDefence: 5 } as const;
 export const TALLY_KINDS = 6;
 export type TallyKind = (typeof TALLY)[keyof typeof TALLY];
 
 /**
- * The forces and kit standing in each (region, owner), counted after each day's writes. Every reader
- * counts forces here and never in the cells, so where forces are held can change behind it. It is
- * scratch: rebuilt after the step applies its reactions and when a game is opened, never saved.
+ * What the formations standing in each (region, owner) hold, counted after each day's writes. Every
+ * reader counts forces here. It is scratch: rebuilt after the step applies its reactions, after an
+ * order splits a formation, and when a game is opened; never saved.
  */
 export interface Tally {
   /** [(region * owners + owner) * TALLY_KINDS + kind]. */
   readonly amount: Float64Array;
-  /** Per (region, owner), 0 to 1: the state's own readiness, which the laws change during the day. */
+  /** Per (region, owner), 0 to 1: its formations' readiness, weighted by their people. */
   readonly readiness: Float64Array;
+  /** Per (region, owner): the first formation standing there, -1 for none; `next` chains the rest in slot order. */
+  readonly head: Int32Array;
+  readonly next: Int32Array;
 }
 
-export const createTally = (g: Geography, s: State): Tally => ({ amount: new Float64Array(g.regions.length * g.owners.length * TALLY_KINDS), readiness: s.readiness });
+export function createTally(g: Geography): Tally {
+  const n = g.regions.length * g.owners.length;
+  return { amount: new Float64Array(n * TALLY_KINDS), readiness: new Float64Array(n), head: new Int32Array(n), next: new Int32Array(MAX_FORMATIONS) };
+}
 
-/** Count today's force and kit cells into the tally. */
+/** Count the live formations into the tally. */
 export function tallyOf(g: Geography, s: State, out: Tally) {
-  const a = s.amount, t = out.amount;
-  for (let f = forceBase(g), e = equipBase(g), o = 0; o < t.length; f += FORCE_KINDS, e += EQUIP_KINDS, o += TALLY_KINDS) {
-    t[o] = a[f];
-    t[o + 1] = a[f + 1];
-    t[o + 2] = a[f + 2];
-    t[o + 3] = a[e];
-    t[o + 4] = a[e + 1];
-    t[o + 5] = a[e + 2];
+  const a = s.amount, f = s.forms, t = out.amount, ready = out.readiness, O = g.owners.length, base = formCell(g, 0, 0);
+  t.fill(0);
+  ready.fill(0);
+  out.head.fill(-1);
+  for (let i = MAX_FORMATIONS - 1; i >= 0; i--) {
+    if (!f.alive[i]) continue;
+    const ro = f.region[i] * O + f.owner[i], c = base + i * FORM_KINDS, at = ro * TALLY_KINDS, p = a[c + FORM.people];
+    out.next[i] = out.head[ro];
+    out.head[ro] = i;
+    t[at + f.arm[i]] += p;
+    t[at + TALLY.armour] += a[c + FORM.armour];
+    t[at + TALLY.artillery] += a[c + FORM.artillery];
+    t[at + TALLY.airDefence] += a[c + FORM.airDefence];
+    ready[ro] += p * f.readiness[i];
   }
+  for (let ro = 0; ro < ready.length; ro++) {
+    const at = ro * TALLY_KINDS, p = t[at] + t[at + 1] + t[at + 2];
+    if (p > 0) ready[ro] /= p;
+  }
+}
+
+/** The formations standing in a region for an owner as of the last count, in slot order. */
+export function formsAt(t: Tally, O: number, r: number, o: number): number[] {
+  const out: number[] = [];
+  for (let i = t.head[r * O + o]; i >= 0; i = t.next[i]) out.push(i);
+  return out;
 }
 
 export const forcesAt = (t: Tally, O: number, r: number, o: number, k: TallyKind) => t.amount[(r * O + o) * TALLY_KINDS + k];
@@ -55,57 +83,64 @@ export function forceTotal(t: Tally, O: number, r: number, o: number): number {
   return a[i] + a[i + 1] + a[i + 2];
 }
 
-/** A formation from the snapshot: a sourced army unit, or a fleet or air wing named for its base region. */
+/** What formation i holds of one kind. */
+export const holds = (g: Geography, s: State, i: number, k: FormKind) => s.amount[formCell(g, i, k)];
+export const peopleOf = (g: Geography, s: State, i: number) => s.amount[formCell(g, i, FORM.people)];
+export const kitOf = (g: Geography, s: State, i: number, e: EquipKind) => s.amount[formCell(g, i, kitForm(e))];
+
+/** A formation from the snapshot's order of battle. */
 export interface FormationDef {
   readonly name: string;
-  /** The larger command it belongs to ("71st Group Army"), or ''. */
+  /** The larger command it belongs to ("PLA Ground Force"), or ''. */
   readonly parent: string;
   readonly owner: number;
-  /** Its force kind: FORCE.troops for an army unit, ships for a fleet, planes for an air wing. */
+  /** Its arm: FORCE.troops for an army unit, ships for a fleet, planes for an air unit. */
   readonly arm: number;
   readonly label: Label;
   readonly source: string;
 }
 
-/** How a formation got its name: from the snapshot, split off one, or gathered in a region. */
-export const NAMING = { def: 0, detachment: 1, garrison: 2 } as const;
+/** guess: readiness of the snapshot's forces, trained and at peace. */
+export const START_READINESS = 0.8;
 
-/** Most formations alive at once. The snapshot fields about 700; splits and garrisons take the rest. */
-export const MAX_FORMATIONS = 4096;
+/** How a formation got its name: from the snapshot, split off one, or raised in a region. */
+export const NAMING = { def: 0, detachment: 1, garrison: 2 } as const;
 
 export interface Formations {
   readonly alive: Uint8Array;
-  readonly owner: Int16Array;
-  readonly region: Int32Array;
-  /** Force kind: troops, ships or planes. */
-  readonly arm: Uint8Array;
-  /** Its people: troops, sailors or aircrew and ground crew. */
-  readonly people: Float64Array;
-  /** [f * EQUIP_KINDS + e]: armour, artillery and air defence systems; army formations only. */
-  readonly kit: Float64Array;
-  /** People at full strength, which new recruits top it up to. */
-  readonly full: Float64Array;
-  readonly naming: Uint8Array;
-  /** For NAMING.def and detachment: the def index; for garrison: the region it was gathered in. */
-  readonly nameOf: Int32Array;
-  /** Days of battle its people have lived through, on average: new people dilute it. */
-  readonly seasoned: Float32Array;
   /** How many formations have held this slot: a record names a formation by slot and generation. */
   readonly gen: Uint32Array;
+  /** The day the slot was last claimed; causes recorded before it belong to an earlier formation. */
+  readonly born: Int32Array;
+  readonly owner: Int16Array;
+  readonly region: Int32Array;
+  /** Its arm: troops, ships or planes (FORCE). */
+  readonly arm: Uint8Array;
+  readonly naming: Uint8Array;
+  /** For NAMING.def and detachment: the def index; for garrison: the region it was raised in. */
+  readonly nameOf: Int32Array;
+  /** People at establishment, which recruits and reservists top it up toward. */
+  readonly full: Float64Array;
+  /** [slot * FORM_KINDS + kind]: what it holds of each kind at establishment, which new kit tops it up toward. */
+  readonly kitFull: Float64Array;
+  /** 0 to 1: how ready it is to fight. Losses shake it; supply sets what it recovers toward. */
+  readonly readiness: Float64Array;
+  /** Days of battle its people have lived through, on average: new people dilute it. */
+  readonly seasoned: Float32Array;
 }
 
 export function createFormations(): Formations {
   const M = MAX_FORMATIONS;
   return {
-    alive: new Uint8Array(M), owner: new Int16Array(M), region: new Int32Array(M), arm: new Uint8Array(M),
-    people: new Float64Array(M), kit: new Float64Array(M * EQUIP_KINDS), full: new Float64Array(M),
-    naming: new Uint8Array(M), nameOf: new Int32Array(M), seasoned: new Float32Array(M), gen: new Uint32Array(M),
+    alive: new Uint8Array(M), gen: new Uint32Array(M), born: new Int32Array(M), owner: new Int16Array(M), region: new Int32Array(M), arm: new Uint8Array(M),
+    naming: new Uint8Array(M), nameOf: new Int32Array(M), full: new Float64Array(M), kitFull: new Float64Array(M * FORM_KINDS),
+    readiness: new Float64Array(M), seasoned: new Float32Array(M),
   };
 }
 
 const ARM_WORD = ['garrison', 'fleet', 'air wing'] as const;
 
-/** What the player reads: "179th Combined Arms Brigade", "Detachment of 179th Combined Arms Brigade", "Fuzhou garrison", or for troops gathered on foreign ground "Taichung task force". */
+/** What the player reads: "2nd Heavy Combined Arms Brigade", "Detachment of 1st Marine Brigade", "Fuzhou garrison", or for troops raised on foreign ground "Okinawa task force". */
 export function formationName(g: Geography, f: Formations, i: number): string {
   if (f.naming[i] === NAMING.garrison) return `${g.regions[f.nameOf[i]].name} ${g.homeOwner[f.nameOf[i]] === f.owner[i] || f.arm[i] !== 0 ? ARM_WORD[f.arm[i]] : 'task force'}`;
   const name = g.formations[f.nameOf[i]].name;
@@ -115,44 +150,119 @@ export function formationName(g: Geography, f: Formations, i: number): string {
 /** The command a formation belongs to, or ''. */
 export const formationParent = (g: Geography, f: Formations, i: number) => (f.naming[i] === NAMING.garrison ? '' : g.formations[f.nameOf[i]].parent);
 
-function claim(f: Formations): number {
-  const i = f.alive.indexOf(0);
+/**
+ * A free slot for a new formation, with empty cells. A dead slot's cells were emptied by the
+ * reactions that ended it (retire), so clearing them here drops at most rounding dust.
+ */
+export function addFormation(g: Geography, s: State, owner: number, region: number, arm: number, naming: number, nameOf: number, readiness: number): number {
+  const f = s.forms, i = f.alive.indexOf(0);
   if (i < 0) throw new Error(`more than ${MAX_FORMATIONS} formations`);
   f.alive[i] = 1;
   f.gen[i]++;
-  f.people[i] = f.full[i] = f.seasoned[i] = 0;
-  f.kit.fill(0, i * EQUIP_KINDS, (i + 1) * EQUIP_KINDS);
-  return i;
-}
-
-export function addFormation(f: Formations, owner: number, region: number, arm: number, people: number, naming: number, nameOf: number): number {
-  const i = claim(f);
+  f.born[i] = s.day;
   f.owner[i] = owner;
   f.region[i] = region;
   f.arm[i] = arm;
-  f.people[i] = f.full[i] = people;
   f.naming[i] = naming;
   f.nameOf[i] = nameOf;
+  f.full[i] = f.seasoned[i] = 0;
+  f.readiness[i] = readiness;
+  f.kitFull.fill(0, i * FORM_KINDS, (i + 1) * FORM_KINDS);
+  s.amount.fill(0, formCell(g, i, 0), formCell(g, i + 1, 0));
   return i;
 }
 
-/** Split `people` off formation i as a detachment of it, with its share of the kit; returns the new one. */
-export function split(f: Formations, i: number, people: number): number {
-  const share = f.people[i] > 0 ? Math.min(1, people / f.people[i]) : 0;
-  const j = addFormation(f, f.owner[i], f.region[i], f.arm[i], f.people[i] * share, f.naming[i] === NAMING.garrison ? NAMING.garrison : NAMING.detachment, f.nameOf[i]);
-  f.full[j] = f.full[i] * share;
-  f.full[i] -= f.full[j];
+/** A new formation of i's kind beside it, named for it, holding nothing yet. */
+function sibling(g: Geography, s: State, i: number): number {
+  const f = s.forms;
+  const j = addFormation(g, s, f.owner[i], f.region[i], f.arm[i], f.naming[i] === NAMING.garrison ? NAMING.garrison : NAMING.detachment, f.nameOf[i], f.readiness[i]);
   f.seasoned[j] = f.seasoned[i];
-  f.people[i] -= f.people[j];
-  for (let e = 0; e < EQUIP_KINDS; e++) {
-    const k = f.kit[i * EQUIP_KINDS + e] * share;
-    f.kit[j * EQUIP_KINDS + e] = k;
-    f.kit[i * EQUIP_KINDS + e] -= k;
+  return j;
+}
+
+/** Its establishment shares of `share` move from formation i to formation j. */
+function shareEstablishment(f: Formations, i: number, j: number, share: number) {
+  const x = f.full[i] * share;
+  f.full[j] += x;
+  f.full[i] -= x;
+  for (let k = 0; k < FORM_KINDS; k++) {
+    const y = f.kitFull[i * FORM_KINDS + k] * share;
+    f.kitFull[j * FORM_KINDS + k] += y;
+    f.kitFull[i * FORM_KINDS + k] -= y;
+  }
+}
+
+/**
+ * Split `people` off formation i as a detachment, with its share of everything it holds, outside the
+ * day's step: an order picking part of a place (pickShare). Returns the detachment.
+ */
+export function split(g: Geography, s: State, i: number, people: number): number {
+  const p = peopleOf(g, s, i), share = p > 0 ? Math.min(1, people / p) : 0;
+  const j = sibling(g, s, i);
+  shareEstablishment(s.forms, i, j, share);
+  const a = s.amount, ci = formCell(g, i, 0), cj = formCell(g, j, 0);
+  for (let k = 0; k < FORM_KINDS; k++) {
+    const x = a[ci + k] * share;
+    a[cj + k] = x;
+    a[ci + k] -= x;
   }
   return j;
 }
 
-/** The live formations of an owner in a region, of the given force kinds, in index order. */
+/**
+ * Inside the step: `share` of everything formation i holds moves to a new detachment beside it, as one
+ * reaction, so the split has a cause. Returns the detachment.
+ */
+export function detach(g: Geography, s: State, i: number, share: number, limit: number, rx: Reactions): number {
+  const j = sibling(g, s, i);
+  shareEstablishment(s.forms, i, j, share);
+  rx.begin(LAW.move, s.forms.region[i], share, limit);
+  const a = s.amount, ci = formCell(g, i, 0), cj = formCell(g, j, 0);
+  for (let k = 0; k < FORM_KINDS; k++) {
+    if (a[ci + k] <= 0) continue;
+    rx.term(ci + k, -a[ci + k]);
+    rx.term(cj + k, a[ci + k]);
+  }
+  return j;
+}
+
+/**
+ * Losses on formations as one reaction's terms: per unit of its rate, each loses `perUnit` of
+ * everything it holds, its kit less where it is well protected unless `all` of it is lost.
+ */
+export function lossTerms(g: Geography, s: State, forms: readonly number[], perUnit: number, all: boolean, rx: Reactions) {
+  const a = s.amount;
+  for (const i of forms) {
+    const c = formCell(g, i, 0);
+    for (let k = 0; k < FORM_KINDS; k++) {
+      if (a[c + k] <= 0) continue;
+      const kit = k >= FORM.armour && k <= FORM.airDefence;
+      rx.term(c + k, -a[c + k] * perUnit * (kit && !all ? 1 - KIT[(k - FORM.armour) as EquipKind].protection.value : 1));
+    }
+  }
+}
+
+/**
+ * The formation that takes in people raised in a region for an owner and arm: its garrison there,
+ * raised empty if there is none yet.
+ */
+export function garrisonOf(g: Geography, s: State, o: number, r: number, arm: number, readiness: number): number {
+  const f = s.forms;
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    if (f.alive[i] && f.naming[i] === NAMING.garrison && f.region[i] === r && f.owner[i] === o && f.arm[i] === arm) return i;
+  }
+  return addFormation(g, s, o, r, arm, NAMING.garrison, r, readiness);
+}
+
+/** `added` people at `readiness` join formation i: its readiness and experience become the people-weighted mix. */
+export function mixIn(g: Geography, s: State, i: number, added: number, readiness: number) {
+  const f = s.forms, here = peopleOf(g, s, i);
+  if (!(added > 0)) return;
+  f.readiness[i] = (f.readiness[i] * here + readiness * added) / (here + added);
+  f.seasoned[i] *= here / (here + added);
+}
+
+/** The live formations of an owner in a region, of the given arms, in slot order. */
 export function formationsAt(f: Formations, region: number, owner: number, arms?: readonly number[]): number[] {
   const out: number[] = [];
   for (let i = 0; i < MAX_FORMATIONS; i++) {
@@ -162,228 +272,176 @@ export function formationsAt(f: Formations, region: number, owner: number, arms?
 }
 
 /**
- * Whole formations making up `share` of what the owner has of one force kind in a region, splitting a
+ * Whole formations making up `share` of what the owner has of one arm in a region, splitting a
  * detachment off the last so the total is exact. The share is of everything there, but formations in
  * `busy` (already on the way somewhere) are not taken, so two orders never send the same people.
  * Smallest first, so a part of a place goes as its small units, and big formations stay whole.
  */
-export function pickShare(f: Formations, region: number, owner: number, arm: number, share: number, busy: ReadonlySet<number>): number[] {
-  const all = formationsAt(f, region, owner, [arm]);
+export function pickShare(g: Geography, s: State, t: Tally, region: number, owner: number, arm: number, share: number, busy: ReadonlySet<number>): number[] {
+  const all = formationsAt(s.forms, region, owner, [arm]);
+  const p = (i: number) => peopleOf(g, s, i);
   const here = all.filter((i) => !busy.has(i));
-  const idle = here.reduce((a, i) => a + f.people[i], 0);
-  let want = Math.min(idle, Math.max(0, Math.min(1, share)) * all.reduce((a, i) => a + f.people[i], 0));
+  const idle = here.reduce((a, i) => a + p(i), 0);
+  let want = Math.min(idle, Math.max(0, Math.min(1, share)) * all.reduce((a, i) => a + p(i), 0));
   if (want <= 0) return [];
   if (want >= idle * (1 - 1e-9)) return here;
-  here.sort((a, b) => f.people[a] - f.people[b] || a - b);
+  here.sort((a, b) => p(a) - p(b) || a - b);
   const out: number[] = [];
   for (const i of here) {
     if (want <= 0) break;
-    if (f.people[i] <= want * (1 + 1e-9)) {
+    if (p(i) <= want * (1 + 1e-9)) {
       out.push(i);
-      want -= f.people[i];
+      want -= p(i);
     } else {
-      out.push(split(f, i, want));
+      out.push(split(g, s, i, want));
+      tallyOf(g, s, t);
       want = 0;
     }
   }
   return out;
 }
 
-/** Below this many people a formation is gone: its last few join whatever else stands there. */
+/** Below this many people a formation is gone: what it still holds joins another of its kind there, or is abandoned. */
 const DEAD = 1;
-/** guess: fewer newcomers than this join the formations already there instead of forming a garrison. */
-const NEW_GARRISON = 100;
 
 /**
- * Make the formations of every (region, owner, force kind) group add up to its cells, and their kit to
- * its kit cells. Losses shrink every formation in the group in proportion. Gains top up formations below
- * full strength, in proportion to what each lacks, and the rest joins the group's garrison, made if
- * there is none. A detachment standing idle beside the formation it came from rejoins it.
+ * The day's regrouping, as reactions. A formation down to its last few folds what it still holds into
+ * the largest of its owner's formations of its arm standing there, or abandons it where there is none.
+ * A detachment standing idle beside the formation it came from rejoins it, and a garrison beside an
+ * older garrison of the same place joins that one.
  */
-export function reconcile(g: Geography, s: State, t: Tally, busy: ReadonlySet<number> = new Set(), only = -1) {
-  const f = s.forms, O = g.owners.length, counted = t.amount;
-  const groups = new Map<number, number[]>();
+export function regroupLaws(g: Geography, s: State, busy: ReadonlySet<number>, rx: Reactions) {
+  const f = s.forms;
   for (let i = 0; i < MAX_FORMATIONS; i++) {
-    if (!f.alive[i] || (only >= 0 && f.region[i] !== only)) continue;
-    const key = (f.region[i] * O + f.owner[i]) * FORCE_KINDS + f.arm[i];
-    const list = groups.get(key);
-    if (list) list.push(i); else groups.set(key, [i]);
+    if (!f.alive[i]) continue;
+    const p = peopleOf(g, s, i);
+    let into = -1;
+    if (p < DEAD) {
+      let most = DEAD;
+      for (let j = 0; j < MAX_FORMATIONS; j++) {
+        if (j === i || !f.alive[j] || f.owner[j] !== f.owner[i] || f.region[j] !== f.region[i] || f.arm[j] !== f.arm[i]) continue;
+        const q = peopleOf(g, s, j);
+        if (q >= most) { most = q; into = j; }
+      }
+    } else if (f.naming[i] !== NAMING.def && !busy.has(i)) {
+      for (let j = 0; j < MAX_FORMATIONS && into < 0; j++) {
+        if (j === i || !f.alive[j] || busy.has(j) || f.nameOf[j] !== f.nameOf[i] || f.owner[j] !== f.owner[i] || f.region[j] !== f.region[i] || f.arm[j] !== f.arm[i]) continue;
+        const kin = f.naming[i] === NAMING.garrison ? f.naming[j] === NAMING.garrison && j < i : f.naming[j] === NAMING.def || (f.naming[j] === NAMING.detachment && j < i);
+        if (kin && peopleOf(g, s, j) >= DEAD) into = j;
+      }
+      if (into < 0) continue;
+    } else continue;
+    fold(g, s, i, into, rx);
   }
-  for (const list of groups.values()) rejoin(f, list, busy);
-  // A group's key is (region * owners + owner) * FORCE_KINDS + force kind. Groups with formations first, then forces with none yet.
-  for (const [key, list] of groups) fit(g, s, t, key, list);
-  const [p0, p1] = only >= 0 ? [only * O, (only + 1) * O] : [0, g.regions.length * O];
-  for (let ro = p0; ro < p1; ro++) {
-    const at = ro * TALLY_KINDS, key = ro * FORCE_KINDS;
-    if (counted[at] >= DEAD && !groups.has(key)) fit(g, s, t, key, []);
-    if (counted[at + 1] >= DEAD && !groups.has(key + 1)) fit(g, s, t, key + 1, []);
-    if (counted[at + 2] >= DEAD && !groups.has(key + 2)) fit(g, s, t, key + 2, []);
-  }
-  for (let i = 0; i < MAX_FORMATIONS; i++) if (f.alive[i] && f.people[i] < DEAD) f.alive[i] = 0;
 }
 
-function fit(g: Geography, s: State, t: Tally, key: number, list: number[]) {
-  const O = g.owners.length, k = key % FORCE_KINDS, ro = (key - k) / FORCE_KINDS, o = ro % O, r = (ro - o) / O;
-  fitPeople(s.forms, list, t.amount[ro * TALLY_KINDS + k], o, r, k);
-  if (k === 0) fitKit(s.forms, t.amount, ro * TALLY_KINDS + TALLY.armour, list);
-}
-
-function fitPeople(f: Formations, list: number[], total: number, o: number, r: number, k: number) {
-  let sum = 0;
-  for (const i of list) sum += f.people[i];
-  if (total <= sum) {
-    const x = sum > 0 ? total / sum : 0;
-    for (const i of list) f.people[i] *= x;
-    return;
-  }
-  let gain = total - sum, short = 0;
-  for (const i of list) short += Math.max(0, f.full[i] - f.people[i]);
-  if (short > 0) {
-    const x = Math.min(1, gain / short);
-    for (const i of list) grow(f, i, Math.max(0, f.full[i] - f.people[i]) * x);
-    gain -= Math.min(gain, short);
-  }
-  if (gain <= 0) return;
-  let home = -1;
-  for (const i of list) if (f.naming[i] === NAMING.garrison) { home = i; break; }
-  if (home < 0 && gain < NEW_GARRISON && sum > 0) {
-    const x = gain / sum;
-    for (const i of list) grow(f, i, f.people[i] * x);
-    return;
-  }
-  if (home < 0) list.push((home = addFormation(f, o, r, k, 0, NAMING.garrison, r)));
-  grow(f, home, gain);
-  f.full[home] = Math.max(f.full[home], f.people[home]);
-}
-
-/** A group's kit cells shared among its army formations: in proportion to what each holds, or to its people where none holds any. */
-function fitKit(f: Formations, tally: Float64Array, at: number, list: readonly number[]) {
-  for (let e = 0; e < EQUIP_KINDS; e++) {
-    const total = tally[at + e];
-    let held = 0, people = 0;
-    for (const i of list) { held += f.kit[i * EQUIP_KINDS + e]; people += f.people[i]; }
-    for (const i of list) {
-      const w = held > 0 ? f.kit[i * EQUIP_KINDS + e] / held : people > 0 ? f.people[i] / people : 0;
-      f.kit[i * EQUIP_KINDS + e] = total * w;
+/** Everything formation i holds goes to formation j, or, with j -1, is abandoned. */
+function fold(g: Geography, s: State, i: number, j: number, rx: Reactions) {
+  const f = s.forms, a = s.amount, ci = formCell(g, i, 0);
+  if (j >= 0) {
+    const pi = a[ci + FORM.people], pj = peopleOf(g, s, j), all = pi + pj;
+    if (all > 0) {
+      f.readiness[j] = (f.readiness[i] * pi + f.readiness[j] * pj) / all;
+      f.seasoned[j] = (f.seasoned[i] * pi + f.seasoned[j] * pj) / all;
     }
+    shareEstablishment(f, i, j, 1);
+  }
+  rx.begin(LAW.regroup, f.region[i], 1, 0);
+  const cj = j >= 0 ? formCell(g, j, 0) : -1;
+  for (let k = 0; k < FORM_KINDS; k++) {
+    if (a[ci + k] <= 0) continue;
+    rx.term(ci + k, -a[ci + k]);
+    if (cj >= 0) rx.term(cj + k, a[ci + k]);
   }
 }
 
-/** New people join formation i, green: its experience is shared over more of them. */
-function grow(f: Formations, i: number, people: number) {
-  if (people <= 0) return;
-  f.seasoned[i] *= f.people[i] / (f.people[i] + people);
-  f.people[i] += people;
-}
+/** guess: amounts below this are rounding dust, not something a formation holds. */
+const DUST = 1e-9;
 
-function rejoin(f: Formations, list: number[], busy: ReadonlySet<number>) {
-  for (const i of list) {
-    if (!f.alive[i] || busy.has(i) || f.naming[i] === NAMING.def) continue;
-    for (const j of list) {
-      if (j === i || !f.alive[j] || busy.has(j) || f.nameOf[j] !== f.nameOf[i]) continue;
-      const kin = f.naming[i] === NAMING.garrison ? f.naming[j] === NAMING.garrison && j < i : f.naming[j] === NAMING.def || (f.naming[j] === NAMING.detachment && j < i);
-      if (kin) { merge(f, i, j); break; }
-    }
+/** After the day's reactions: a formation with no people left and nothing else it holds is gone, and its slot is free. */
+export function retire(g: Geography, s: State) {
+  const f = s.forms, a = s.amount;
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    if (!f.alive[i]) continue;
+    const c = formCell(g, i, 0);
+    if (a[c + FORM.people] >= DEAD) continue;
+    let empty = true;
+    for (let k = 0; k < FORM_KINDS && empty; k++) empty = a[c + k] <= DUST;
+    if (empty) f.alive[i] = 0;
   }
-  let n = 0;
-  for (const i of list) if (f.alive[i]) list[n++] = i;
-  list.length = n;
 }
 
-/** Formation i joins formation j. */
-function merge(f: Formations, i: number, j: number) {
-  const all = f.people[i] + f.people[j];
-  if (all > 0) f.seasoned[j] = (f.seasoned[i] * f.people[i] + f.seasoned[j] * f.people[j]) / all;
-  f.people[j] += f.people[i];
-  f.full[j] += f.full[i];
-  for (let e = 0; e < EQUIP_KINDS; e++) f.kit[j * EQUIP_KINDS + e] += f.kit[i * EQUIP_KINDS + e];
-  f.alive[i] = 0;
-}
+/** Where moving or beaten formations stand once the day's reactions are applied: (slot, region, owner) triples. */
+export type Relocations = number[];
 
-/** A named army unit as data-build/out/world.json lists it. */
-export interface RawFormation { owner: string; name: string; region: number; troops: number; label: Label; source: string }
-
-const ZH_DIGITS: Record<string, number> = { 〇: 0, 一: 1, 二: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9 };
-const ZH_BRIGADES: Record<string, string> = { 合成: 'Combined Arms Brigade', 空中突击: 'Air Assault Brigade', 特种作战: 'Special Operations Brigade', 工程防化: 'Engineer and Chemical Defence Brigade' };
-
-/** 一七九 or 一百七十九 as 179. */
-function zhNumber(s: string): number {
-  if (!/[十百]/.test(s)) return [...s].reduce((n, c) => n * 10 + (ZH_DIGITS[c] ?? 0), 0);
-  let n = 0, digit = 0;
-  for (const c of s) {
-    if (c === '百') { n += (digit || 1) * 100; digit = 0; } else if (c === '十') { n += (digit || 1) * 10; digit = 0; } else digit = ZH_DIGITS[c] ?? 0;
+export function relocate(s: State, moves: Relocations) {
+  const f = s.forms;
+  for (let k = 0; k < moves.length; k += 3) {
+    f.region[moves[k]] = moves[k + 1];
+    f.owner[moves[k]] = moves[k + 2];
   }
-  return n + digit;
+  moves.length = 0;
 }
 
-const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
-
-/** "71st Group Army, 合成第一七九旅" as the unit "179th Combined Arms Brigade" in "71st Group Army". */
-export function englishName(raw: string): { name: string; parent: string } {
-  const comma = raw.indexOf(', ');
-  const parent = comma > 0 ? raw.slice(0, comma) : '';
-  const own = comma > 0 ? raw.slice(comma + 2) : raw;
-  const m = /^(.+?)第([〇一二三四五六七八九十百]+)旅$/.exec(own);
-  if (m && ZH_BRIGADES[m[1]]) return { name: `${ordinal(zhNumber(m[2]))} ${ZH_BRIGADES[m[1]]}`, parent };
-  return parent && /^\d/.test(own) ? { name: own, parent } : { name: raw, parent: '' };
+/** A formation as data-build/out/orbat.json lists it. */
+export interface OrbatRow {
+  readonly owner: string;
+  readonly name: string;
+  readonly parent: string;
+  readonly arm: 'army' | 'fleet' | 'air';
+  readonly region: number;
+  readonly people: number;
+  readonly kit: Partial<Record<'armour' | 'artillery' | 'airDefence' | 'aircraft' | 'warships' | 'lift', number>>;
+  readonly magazine: { readonly interceptors: number; readonly missiles: number };
+  readonly label: Label;
+  readonly source: string;
+  /** Civilian hulls requisitioned only at war: not seeded until the lift that would use them is modelled. */
+  readonly onlyAtWar?: boolean;
 }
+export interface RawOrbat { readonly rows: readonly OrbatRow[] }
+
+const ARM_OF = { army: 0, fleet: 1, air: 2 } as const;
+const ROW_KINDS = ['armour', 'artillery', 'airDefence', 'aircraft', 'warships', 'lift'] as const;
 
 /**
- * US units where open sources base them (data-build/scripts/us_forces.py), matched to the force rows by
- * the nearest base that fields that arm. Names sourced from the same reports; which region holds which a measurement.
+ * The snapshot's formations, one per order-of-battle row, each holding its people, kit, lift and
+ * magazines. Where a nation's sourced kit total (`kitTotal`, per owner x EQUIP_KINDS, -1 for none) is
+ * more than its rows list, the rest is spread over its army formations by their people: the rows come
+ * from unit lists that miss most towed guns and older vehicles, and the sourced totals stay the yardstick.
  */
-const US_UNITS: readonly { lon: number; lat: number; names: readonly [string, string, string] }[] = [
-  { lon: 127.7, lat: 26.3, names: ['III Marine Expeditionary Force', 'White Beach naval facility', '18th Wing, Kadena'] },
-  { lon: 139.6, lat: 35.4, names: ['US Army Japan, Camp Zama', '7th Fleet, Yokosuka', ''] },
-  { lon: 139.348, lat: 35.749, names: ['', '', '374th Airlift Wing, Yokota'] },
-  { lon: 141.368, lat: 40.703, names: ['', '', '35th Fighter Wing, Misawa'] },
-  { lon: 132.247, lat: 34.146, names: ['', '', 'Marine Aircraft Group 12, Iwakuni'] },
-  { lon: 129.72, lat: 33.16, names: ['Sasebo landing force', 'Amphibious Squadron 11, Sasebo', ''] },
-  { lon: 127.0, lat: 37.0, names: ['2nd Infantry Division', 'US Naval Forces Korea', '51st Fighter Wing, Osan'] },
-  { lon: 126.616, lat: 35.904, names: ['', '', '8th Fighter Wing, Kunsan'] },
-  { lon: 144.79, lat: 13.45, names: ['Guam garrison', 'Naval Base Guam', 'Andersen Air Force Base'] },
-  { lon: 127.75, lat: 21.25, names: ['', 'Carrier strike group', 'Carrier air wing'] },
-];
-
-/** The fleet a Chinese port's ships belong to, by where it lies. */
-const chinaFleet = (lat: number) => (lat >= 35 ? 'North Sea Fleet' : lat >= 24.5 ? 'East Sea Fleet' : 'South Sea Fleet');
-
-/**
- * The snapshot's formations: every named army unit, then one fleet or air wing for each region where a
- * nation has ships or planes. Each starts with its people; reconcile() then gives it its kit and puts
- * anyone not in a named unit into its region's garrison.
- */
-export function seedFormations(g: Geography, s: State, raw: readonly RawFormation[], ownerIndex: ReadonlyMap<string, number>) {
-  const defs = g.formations as FormationDef[];
-  const add = (def: FormationDef, region: number, people: number) => {
-    addFormation(s.forms, def.owner, region, def.arm, people, NAMING.def, defs.length);
-    defs.push(def);
-  };
-  for (const u of raw) {
-    const o = ownerIndex.get(u.owner);
-    if (o === undefined || !(u.troops > 0)) continue;
-    add({ ...englishName(u.name), owner: o, arm: 0, label: u.label, source: u.source }, u.region, u.troops);
+export function seedFormations(g: Geography, s: State, orbat: RawOrbat, ownerIndex: ReadonlyMap<string, number>, kitTotal: Float64Array, readiness: number) {
+  const defs = g.formations as FormationDef[], f = s.forms, a = s.amount;
+  for (const row of orbat.rows) {
+    const o = ownerIndex.get(row.owner);
+    if (o === undefined || row.onlyAtWar || !(row.people > 0)) continue;
+    const arm = ARM_OF[row.arm];
+    const i = addFormation(g, s, o, row.region, arm, NAMING.def, defs.length, readiness);
+    defs.push({ name: row.name, parent: row.parent, owner: o, arm, label: row.label, source: row.source });
+    a[formCell(g, i, FORM.people)] = row.people;
+    ROW_KINDS.forEach((k, n) => { a[formCell(g, i, (FORM.armour + n) as FormKind)] = row.kit[k] ?? 0; });
+    a[formCell(g, i, FORM.interceptors)] = row.magazine.interceptors;
+    a[formCell(g, i, FORM.missiles)] = row.magazine.missiles;
   }
-  const usa = ownerIndex.get('USA') ?? -1, chn = ownerIndex.get('CHN') ?? -1, O = g.owners.length;
-  const t = createTally(g, s);
-  tallyOf(g, s, t);
-  for (let r = 0; r < g.regions.length; r++) {
-    const reg = g.regions[r];
-    for (let o = 0; o < g.owners.length; o++) {
-      for (let k = 0; k < FORCE_KINDS; k++) {
-        const people = forcesAt(t, O, r, o, k as TallyKind);
-        if (!(people > 0) || (k === 0 && o !== usa && g.owners[o].iso !== 'RUS')) continue;
-        if (o === usa) {
-          const near = US_UNITS.filter((u) => u.names[k]).sort((a, b) => Math.hypot(a.lon - reg.lon, a.lat - reg.lat) - Math.hypot(b.lon - reg.lon, b.lat - reg.lat))[0];
-          add({ name: near.names[k], parent: 'US Indo-Pacific Command', owner: o, arm: k, label: 'sourced', source: 'US Department of Defense personnel reports, 2024 (data-build/scripts/us_forces.py); which region holds which unit measured from base coordinates' }, r, people);
-          continue;
-        }
-        const name = k === 0 ? `${g.owners[o].name} forces in the east` : `${reg.name} ${k === 1 ? 'squadron' : o === chn ? 'air brigade' : 'air wing'}`;
-        const parent = k === 1 && o === chn ? chinaFleet(reg.lat) : '';
-        add({ name, parent, owner: o, arm: k, label: 'guess', source: 'one fleet per naval base region and one air wing per air base region, named for the region; the snapshot splits each service among its bases (world.json forces)' }, r, people);
+  const O = g.owners.length;
+  for (let o = 0; o < O; o++) {
+    for (let e = 0; e < EQUIP_KINDS; e++) {
+      const target = kitTotal[o * EQUIP_KINDS + e];
+      if (target < 0) continue;
+      let held = 0, troops = 0;
+      for (let i = 0; i < MAX_FORMATIONS; i++) {
+        if (!f.alive[i] || f.owner[i] !== o) continue;
+        held += kitOf(g, s, i, e as EquipKind);
+        if (f.arm[i] === 0) troops += peopleOf(g, s, i);
+      }
+      if (held >= target || troops <= 0) continue;
+      for (let i = 0; i < MAX_FORMATIONS; i++) {
+        if (f.alive[i] && f.owner[i] === o && f.arm[i] === 0) a[formCell(g, i, kitForm(e as EquipKind))] += ((target - held) * peopleOf(g, s, i)) / troops;
       }
     }
   }
-  reconcile(g, s, t);
-  for (let i = 0; i < MAX_FORMATIONS; i++) if (s.forms.alive[i]) s.forms.full[i] = s.forms.people[i];
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    if (!f.alive[i]) continue;
+    f.full[i] = peopleOf(g, s, i);
+    for (let k = 0; k < FORM_KINDS; k++) f.kitFull[i * FORM_KINDS + k] = a[formCell(g, i, k as FormKind)];
+  }
 }

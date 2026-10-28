@@ -53,7 +53,7 @@ describe('aims', () => {
   it('protecting your own ground counts the foreign troops beside it and your people\'s backing', () => {
     const { sim, iso, of } = world();
     const twn = iso('TWN');
-    const kinmen = raw.formations.find((f) => f.name === 'Kinmen Defense Command')!.region;
+    const kinmen = raw.orbat.rows.find((f) => f.name === 'Kinmen Defense Command')!.region;
     sim.advance(1);
     sim.order({ owner: twn, origin: 'will', act: { verb: 'aim', aim: 'protect', at: kinmen } });
     const threat = of(twn, 'threat') as { value: number; against: number };

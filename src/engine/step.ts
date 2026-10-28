@@ -15,7 +15,7 @@
 // Determinism: loops run in index order, no randomness, and the same inputs give the same bits.
 
 import { type Params } from './rules';
-import { COHORTS, FORCE_KINDS, GOOD, GOODS, KIND, KINDS, cell, equipBase, forceBase, peopleIn, seatHolder, type Geography, type State, type World } from './world';
+import { COHORTS, FORM, FORM_KINDS, GOOD, GOODS, KIND, KINDS, cell, formBase, peopleIn, seatHolder, type Geography, type State, type World } from './world';
 import type { Intent } from './orders';
 import { LAW, Reactions, apply, ration, type Causes } from './reactions';
 import { emptyReport, snapshotReport, type DayReport } from './report';
@@ -31,7 +31,7 @@ import { favourDrift, keepLedger } from './statecraft';
 import { nationalShares } from './beliefs';
 import { createGoodsDay, resetGoodsDay, type GoodsDay } from './laws/shared';
 import { look } from './knowledge';
-import { createTally, reconcile, tallyOf, type Tally } from './formations';
+import { createTally, regroupLaws, relocate, retire, tallyOf, type Relocations, type Tally } from './formations';
 import { trackBattles } from './battles';
 import { createArmySupply, planSupply, readSupply, supplyLaws, type ArmySupply } from './laws/supply';
 
@@ -45,11 +45,13 @@ export interface StepScratch {
   readonly goods: GoodsDay;
   /** The forces standing in each place as of the last write: built here, rebuilt after each day's reactions apply. */
   readonly tally: Tally;
+  /** Where formations moving or falling back today stand once the reactions apply. */
+  readonly moves: Relocations;
   report: DayReport;
 }
 
 export function createScratch(g: Geography, s: State, cells: number): StepScratch {
-  const tally = createTally(g, s);
+  const tally = createTally(g);
   tallyOf(g, s, tally);
   return {
     rx: new Reactions(),
@@ -60,6 +62,7 @@ export function createScratch(g: Geography, s: State, cells: number): StepScratc
     supply: createArmySupply(g),
     goods: createGoodsDay(g),
     tally,
+    moves: [],
     report: snapshotReport(g),
   };
 }
@@ -75,6 +78,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   resetGoodsDay(sc.goods);
   const live = intents.filter(isLive);
 
+  regroupLaws(g, s, carried(intents), rx);
   const seaControl = navalDenial(g, s, t, P);
   lanesOpen(g, s, seaControl, report);
   nationalShares(g, s, report.shares);
@@ -88,23 +92,24 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   planSupply(g, s, t, P, sc.supply);
   flowLaws(g, s, P, sc.supply, sc.goods, report, rx);
   supplyLaws(g, sc.supply, rx);
-  moveLaws(g, s, t, P, intents, rx, prev.supplied);
-  battleLaws(g, s, t, P, report, rx, sc.goods);
+  moveLaws(g, s, t, P, intents, rx, prev.supplied, sc.moves);
+  battleLaws(g, s, t, P, report, rx, sc.goods, sc.moves);
   strikeLaws(g, s, t, P, intents, report, rx, sc.goods);
 
   ration(g, s, sc);
   readSupply(g, P, sc.supply, rx, report.supplied);
   apply(g, s, sc, causes);
-  tallyOf(g, s, t);
   readCompletion(g, s, sc, report);
+  readinessDrift(g, s, P, report.supplied);
+  relocate(s, sc.moves);
+  retire(g, s);
+  tallyOf(g, s, t);
   readAmmo(g, s, sc);
   expectTrade(g, s, P, report);
   sow(g, s, P, report);
   captures(g, s, t, P, intents, report);
-  reconcile(g, s, t, carried(intents));
   trackBattles(g, s, report);
   finishBuilds(s, report);
-  readinessDrift(g, s, t, P, report.supplied);
   politics(g, s, P, report, intents);
   favourDrift(g, s);
   keepLedger(g, s, report);
@@ -117,7 +122,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   return report;
 }
 
-/** The formations live orders carry, which stay whole until they arrive. */
+/** The formations live orders carry, which do not rejoin others until they arrive. */
 function carried(intents: readonly Intent[]): Set<number> {
   const out = new Set<number>();
   for (const it of intents) if (isLive(it)) for (const i of it.forms) out.add(i);
@@ -134,7 +139,7 @@ const isLive = (it: Intent) => it.status === 'moving' || it.status === 'striking
  * moved each belief.
  */
 function readCompletion(g: Geography, s: State, sc: StepScratch, report: DayReport) {
-  const rx = sc.rx, day = sc.goods, G = GOODS, O = g.owners.length, R = g.regions.length, fb = forceBase(g), eb = equipBase(g);
+  const rx = sc.rx, day = sc.goods, G = GOODS, R = g.regions.length, fb = formBase(g);
   const met = (i: number) => (i < 0 || rx.want[i] <= 0 ? 1 : rx.rate[i] / rx.want[i]);
   for (let i = 0; i < rx.n; i++) {
     const law = rx.law[i], r = rx.site[i];
@@ -143,7 +148,7 @@ function readCompletion(g: Geography, s: State, sc: StepScratch, report: DayRepo
         const c = rx.termCell[t], d = rx.rate[i] * rx.termCoef[t];
         if (d >= 0) continue;
         const holder = Math.floor(c / KINDS);
-        const o = c >= fb && c < eb ? Math.floor((c - fb) / FORCE_KINDS) % O : c < fb && holder < R && isCohort(c % KINDS) ? g.homeOwner[holder] : -1;
+        const o = c >= fb ? ((c - fb) % FORM_KINDS === FORM.people ? s.forms.owner[Math.floor((c - fb) / FORM_KINDS)] : -1) : holder < R && isCohort(c % KINDS) ? g.homeOwner[holder] : -1;
         if (o >= 0) report.casualties[o] -= d;
       }
     }

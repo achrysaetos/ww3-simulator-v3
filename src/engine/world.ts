@@ -3,22 +3,22 @@
 // Every amount lives in one Float64Array of cells. A holder is a region or an owner's seat
 // (a region with no area that holds what belongs to the nation as a whole: its treasury and
 // its trained reservists not yet called up).
-// Forces get their own cells after the holder cells because several owners can stand in
-// one region: force cell = (region * owners + owner) * FORCE_KINDS + forceKind. Equipment follows
-// the forces in the same layout: equipment cell = (region * owners + owner) * EQUIP_KINDS + kind.
 //
 // Goods (food, crude oil, fuel, gas, coal, chips) are kinds like any other, held by every region and by
 // the world market, which is the seat of the outside world ('WLD'). Munitions are kinds held by seats.
 //
 // A region's people are its civilians, in three age groups. Soldiers, sailors and airmen are people
-// too: they are counted in the force cells, taken out of the working-age group when they join, so a
-// nation's population is its civilians plus its forces.
+// too: they are counted in their formations' cells, taken out of the working-age group when they join,
+// so a nation's population is its civilians plus its forces.
 //
 // Infrastructure sites (ports, power plants, refineries, LNG terminals, air bases, naval bases) come next, one cell
 // each: site cell = siteBase + site id. A site's cell is its condition, 1 whole and 0 wrecked.
 //
-// Construction comes last: one cell per region and kind of thing a nation can build, holding how far
+// Construction follows: one cell per region and kind of thing a nation can build, holding how far
 // the work there has got, 0 to 1: build cell = buildBase + region * BUILDS + build kind.
+//
+// Formations come last, FORM_KINDS cells per slot: what each holds of people, kit, lift, rounds and
+// stores (formations.ts): formation cell = formBase + slot * FORM_KINDS + kind.
 
 import type { Picture } from './knowledge';
 import type { FormationDef, Formations } from './formations';
@@ -69,6 +69,7 @@ export const COHORTS = [KIND.young, KIND.working, KIND.old] as const;
  */
 export const COHORT_YEARS = [15, 50] as const;
 
+/** A formation's arm, and the people it is made of: soldiers, sailors, or aircrew and ground crew. */
 export const FORCE = { troops: 0, ships: 1, planes: 2 } as const;
 export const FORCE_KINDS = 3;
 export const FORCE_NAMES = ['troops', 'ships', 'planes'] as const;
@@ -79,6 +80,23 @@ export const EQUIP = { armour: 0, artillery: 1, airDefence: 2 } as const;
 export const EQUIP_KINDS = 3;
 export const EQUIP_NAMES = ['armour', 'artillery', 'air defence'] as const;
 export type EquipKind = (typeof EQUIP)[keyof typeof EQUIP];
+
+/**
+ * What a formation holds, one cell each: its people; its kit in systems (kit.ts), airframes and hulls;
+ * the troops its hulls lift in one trip; its interceptor and strike rounds; its food in person-days and
+ * fuel in barrels.
+ */
+export const FORM = {
+  people: 0, armour: 1, artillery: 2, airDefence: 3, aircraft: 4, warships: 5, lift: 6,
+  interceptors: 7, missiles: 8, food: 9, fuel: 10,
+} as const;
+export const FORM_KINDS = 11;
+export type FormKind = (typeof FORM)[keyof typeof FORM];
+export const FORM_NAMES = ['people', 'armour', 'artillery', 'air defence', 'aircraft', 'warships', 'troop berths', 'interceptors', 'missiles', 'food', 'fuel'] as const;
+/** The formation cell kind holding one kind of kit. */
+export const kitForm = (e: EquipKind) => (FORM.armour + e) as FormKind;
+/** Most formations alive at once. The snapshot fields about 800; splits and garrisons take the rest. */
+export const MAX_FORMATIONS = 4096;
 
 export type Label = 'measured' | 'sourced' | 'guess';
 export interface Fact {
@@ -312,8 +330,6 @@ export interface Geography {
 export interface State {
   day: number;
   readonly amount: Float64Array;
-  /** Readiness of each (region, owner) force group, 0 to 1. */
-  readonly readiness: Float64Array;
   /** Owner of each region; -1 for sea zones. */
   readonly holder: Int32Array;
   /** owners x owners. */
@@ -395,17 +411,13 @@ export function debtYears(g: Geography, s: State, o: number): number {
   const y = gdp0(g, o), money = s.amount[cell(seatHolder(g, o), KIND.money)];
   return g.owners[o].depth === 'deep' && y > 0 && money < 0 ? -money / y : 0;
 }
-export const forceBase = (g: Geography) => holderCount(g) * KINDS;
-export const forceCell = (g: Geography, region: number, owner: number, f: ForceKind) =>
-  forceBase(g) + (region * g.owners.length + owner) * FORCE_KINDS + f;
-export const equipBase = (g: Geography) => forceBase(g) + g.regions.length * g.owners.length * FORCE_KINDS;
-export const equipCell = (g: Geography, region: number, owner: number, e: EquipKind) =>
-  equipBase(g) + (region * g.owners.length + owner) * EQUIP_KINDS + e;
-export const siteBase = (g: Geography) => equipBase(g) + g.regions.length * g.owners.length * EQUIP_KINDS;
+export const siteBase = (g: Geography) => holderCount(g) * KINDS;
 export const siteCell = (g: Geography, site: number) => siteBase(g) + site;
 export const buildBase = (g: Geography) => siteBase(g) + g.sites.length;
 export const buildCell = (g: Geography, region: number, b: number) => buildBase(g) + region * BUILDS + b;
-export const cellCount = (g: Geography) => buildBase(g) + g.regions.length * BUILDS;
+export const formBase = (g: Geography) => buildBase(g) + g.regions.length * BUILDS;
+export const formCell = (g: Geography, slot: number, k: FormKind) => formBase(g) + slot * FORM_KINDS + k;
+export const cellCount = (g: Geography) => formBase(g) + MAX_FORMATIONS * FORM_KINDS;
 
 /** Civilians in a region, all ages. */
 export function peopleIn(s: State, region: number): number {
@@ -434,7 +446,6 @@ export function cloneState(s: State): State {
   return {
     day: s.day,
     amount: s.amount.slice(),
-    readiness: s.readiness.slice(),
     holder: s.holder.slice(),
     stance: s.stance.slice(),
     offers: s.offers.slice(),
@@ -489,7 +500,6 @@ export function fingerprint(s: State): string {
   mix(s.makes);
   mix(s.commit);
   mix(s.front);
-  mix(s.readiness);
   mix(s.holder);
   mix(s.setting);
   mix(s.nextElection);

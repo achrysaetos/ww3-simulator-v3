@@ -30,7 +30,7 @@ const stance = (sim: Sim, a: number, b: number) => sim.world.state.stance[a * si
 describe('a blockade', () => {
   it('closes most of Taiwan\'s trade within three weeks and starts a war', () => {
     const { sim, chn, twn, id } = china();
-    for (const port of ['Quanzhou', 'Shanghai', 'Guangzhou']) {
+    for (const port of ['Quanzhou', 'Shanghai', 'Zhanjiang']) {
       expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id(port), coast: id('Kaohsiung') } }).ok).toBe(true);
     }
     expect(stance(sim, chn, twn)).toBe(STANCE.war);
@@ -43,7 +43,7 @@ describe('a blockade', () => {
     const g = sim.world.geo, s = sim.world.state;
     const energy = () => g.regions.reduce((a, r) => a + (s.holder[r.id] === twn && r.kind === 'land' ? s.amount[cell(r.id, KIND.gas)] : 0), 0);
     const e0 = energy();
-    for (const port of ['Quanzhou', 'Shanghai', 'Guangzhou']) sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id(port), coast: id('Kaohsiung') } });
+    for (const port of ['Quanzhou', 'Shanghai', 'Zhanjiang']) sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id(port), coast: id('Kaohsiung') } });
     sim.advance(90);
     expect(energy() / e0).toBeLessThan(0.75);
   }, 60_000);
@@ -407,7 +407,7 @@ describe('politics', () => {
       const chn = iso(sim, 'CHN'), twn = iso(sim, 'TWN');
       sim.player = twn;
       const id = (name: string) => g.regions.find((r) => r.name === name)!.id;
-      for (const port of ['Quanzhou', 'Shanghai', 'Guangzhou']) sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id(port), coast: id('Kaohsiung') } });
+      for (const port of ['Quanzhou', 'Shanghai', 'Zhanjiang']) sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id(port), coast: id('Kaohsiung') } });
       // Read the table a few days after the fall: later, war with the US can bring China's government down too.
       let toppled = false;
       for (let d = 0; d < 40 && !toppled; d++) toppled = sim.advance(1)[0].politics.some((e) => e.owner === twn && e.kind === 'toppled');
@@ -450,14 +450,14 @@ describe('reservists and sanctions, by who started it', () => {
 describe('supply', () => {
   it('keeps a force on its own ground ready and lets one out of reach of friendly ground run down', () => {
     const { sim, twn, id } = china();
-    const g = sim.world.geo, s = sim.world.state, O = g.owners.length;
+    const g = sim.world.geo, O = g.owners.length;
     const home = id('Taipei'), away = id('Changsha');
     setForce(sim, away, twn, FORCE.troops, 5000);
     const reports = sim.advance(60);
     expect(reports[59].supplied[home * O + twn]).toBe(1);
     expect(reports[59].supplied[away * O + twn]).toBe(sim.params.forage);
-    expect(s.readiness[away * O + twn]).toBeLessThan(0.4);
-    expect(s.readiness[home * O + twn]).toBeGreaterThan(0.8);
+    expect(sim.tally.readiness[away * O + twn]).toBeLessThan(0.4);
+    expect(sim.tally.readiness[home * O + twn]).toBeGreaterThan(0.8);
   }, 30_000);
 });
 
