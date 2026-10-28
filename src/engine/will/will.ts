@@ -57,7 +57,7 @@ export function press(rd: Reading): Press | null {
   let best: Press | null = null, most = PREPARE_ODDS;
   for (let e = 0; e < O; e++) {
     if (!claims(g, o, e) || rd.poll(o, KIND.war) < CONSENT_WAR) continue;
-    const op = theOpening(rd, e);
+    const op = theOpening(rd, e, OPEN_ODDS);
     if (op.odds < OPEN_ODDS) continue;
     for (const at of claimedFronts(w, o, e)) {
       const x = odds(rd, at);
@@ -75,7 +75,7 @@ function pressing(rd: Reading): Press | null {
   const at = s.aimAt[o], e = s.holder[at], held = s.day - s.aimDay[o];
   const drop: Order = { owner: o, origin: 'habit', act: { verb: 'aim', aim: null, at: -1 } };
   if (e < 0 || e === o) return { why: 'held', against: e, at, opening: { odds: Infinity, backers: [] }, orders: [drop] };
-  const op = theOpening(rd, e);
+  const op = theOpening(rd, e, BACKDOWN_ODDS);
   const step = (why: PressWhy, orders: readonly Order[]): Press => ({ why, against: e, at, opening: op, orders });
   const down = (why: PressWhy) => step(why, [drop]);
   if (rd.poll(o, KIND.war) < CONSENT_WAR) return down('home');
@@ -98,7 +98,7 @@ function pressing(rd: Reading): Press | null {
  * The opening for taking e's land, read in the theatre of its capital: a first island taken is a step,
  * and the response that counts is the one to the landing the campaign ends in.
  */
-const theOpening = (rd: Reading, e: number) => opening(rd, e, rd.w.geo.capital[e], 'take');
+const theOpening = (rd: Reading, e: number, floor: number) => opening(rd, e, rd.w.geo.capital[e], 'take', floor);
 
 /** The land of e's that o could strike first: e's districts next to o's own or just across the water, and e's capital. */
 function claimedFronts(w: World, o: number, e: number): number[] {

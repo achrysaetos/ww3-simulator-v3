@@ -402,9 +402,10 @@ export interface Opening { readonly odds: number; readonly backers: readonly Bac
  * weight within air range of the place over e's and that of each nation it predicts would fight for e,
  * at the level stake() predicts through the reader's eyes. A nation fighting in full counts what is
  * there and what its lift brings from off the map within HORIZON; a limited one only what is there; one
- * that stays out, nothing. Backers are the nations it predicts would fight, with their reasons.
+ * that stays out, nothing. Backers are the nations it predicts would fight, with their reasons. Once the
+ * odds fall under `floor` it stops counting: they are then at most what it returns.
  */
-export function opening(rd: Reading, e: number, place: number, act: Supposition['act']): Opening {
+export function opening(rd: Reading, e: number, place: number, act: Supposition['act'], floor = 0): Opening {
   const { w, o, P } = rd, g = w.geo, s = w.state, O = g.owners.length;
   const near = inRange(g, place, P.airRangeKm);
   const weight = (b: number) => {
@@ -414,15 +415,15 @@ export function opening(rd: Reading, e: number, place: number, act: Supposition[
   };
   const suppose: Supposition = { act, by: o, on: e, place, days: HORIZON };
   const backers: Backer[] = [];
+  const ours = weight(o);
   let theirs = weight(e);
-  for (let b = 0; b < O; b++) {
+  for (let b = 0; b < O && ours >= floor * theirs; b++) {
     if (b === o || b === e || s.stance[o * O + b] === STANCE.ally || !(s.stance[e * O + b] === STANCE.ally || g.partners[b * O + e])) continue;
     const st = stake(rd, b, o, suppose);
     if (st.level === COMMIT.none) continue;
     backers.push({ b, stake: st });
     theirs += weight(b) + (st.level === COMMIT.full ? lifted(rd, b) : 0);
   }
-  const ours = weight(o);
   return { odds: theirs > 0 ? ours / theirs : Infinity, backers };
 }
 
