@@ -1,6 +1,7 @@
-// play=CHN. A formation's card says where its food and fuel come from and how many days of each that
-// place holds. A force landed where no friendly ground lies behind it is cut off: its card says so,
-// and its battle tells that it is out of supply.
+// play=CHN. A formation's card says how many days of food and of fuel in battle it carries, the rounds
+// in its magazines, and where its stores refill from. A force landed where no friendly ground lies
+// behind it is cut off: its card says so, it eats its stores down, and once they are gone its battle
+// tells that it is out of supply.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   await game(() => window.game.zoomToPoint(118.6, 24.75, 300));
@@ -10,7 +11,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await page.waitForTimeout(200);
   const home = await game(() => window.game.panelText());
   log('card:', home.replace(/\n+/g, ' | '));
-  assert(/Draws on the stores here: \d+ days of fuel, \d+ days of food\./.test(home), 'at home it draws on its own district, in days of fuel and food');
+  assert(/Carries \d+ days of food and \d+ days of fuel in battle.*Refills from the district it stands in\./.test(home), 'at home it carries days of food and fuel and refills from its own district');
   await shot('home-supplies');
 
   await game(() => {
@@ -29,6 +30,14 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const away = await game(() => window.game.panelText());
   log('card:', away.replace(/\n+/g, ' | '));
   assert(/Cut off: no friendly ground behind it/.test(away), 'the card says it is cut off');
+  const days = (t) => Number(/Carries (\d+) days of food/.exec(t)?.[1] ?? -1);
+  assert(days(away) > 0, 'landed, it still carries its stores');
+  await game(() => window.game.advance(9));
+  await page.mouse.click(landed.x, landed.y);
+  await page.waitForTimeout(200);
+  const later = await game(() => window.game.panelText());
+  log('card after 9 more days:', later.replace(/\n+/g, ' | '));
+  assert(/under a day of food|Carries [0-2] days of food/.test(later), 'nine days on, its food is gone');
   const strip = await page.locator('#battles').innerText();
   log('battle:', strip.replace(/\n+/g, ' | '));
   assert(/out of supply/.test(strip) || /out of supply/.test(await page.locator('#toasts').innerText()), 'its battle tells that it is out of supply');

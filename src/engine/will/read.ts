@@ -14,10 +14,10 @@ export type { Raid };
 import { TALLY, forcesAt, type TallyKind, type Tally } from '../formations';
 import { obstacles, type Aim, type Obstacle } from '../aims';
 import { findSafePath, type Arm, type Intent } from '../orders';
-import { national } from '../beliefs';
+import { nationalShares } from '../beliefs';
 import type { Params } from '../rules';
 import type { DayReport } from '../report';
-import { SETTING, SETTINGS, STANCE, type Belief, type World } from '../world';
+import { SETTING, SETTINGS, STANCE, beliefIndex, type Belief, type World } from '../world';
 
 /**
  * Days a raid counts as under way after the struck side last saw it flown: since the nation's last
@@ -75,6 +75,7 @@ export function read(w: World, t: Tally, o: number, report: DayReport, intents: 
     }
     return out;
   };
+  let polls: Float64Array | null = null;
   return {
     w, o, P, report,
     intents: intents.filter((it) => it.owner === o),
@@ -82,7 +83,7 @@ export function read(w: World, t: Tally, o: number, report: DayReport, intents: 
     forces,
     own: (r, k) => forcesAt(t, O, r, o, k),
     readiness: (r) => t.readiness[r * O + o],
-    poll: (b, belief) => national(g, s, b, belief),
+    poll: (b, belief) => (polls ??= nationalShares(g, s))[b * 3 + beliefIndex(belief)],
     budget: (b) => s.setting[b * SETTINGS + SETTING.militaryBudget],
     siteSeen: (site) => siteSeen(w, o, site),
     workSeen: (site) => workSeen(w, o, site),

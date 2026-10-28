@@ -1,5 +1,6 @@
 // Close in, every force is a named formation on a framed token. Pressing one opens its card with its
-// name, parent and kit; dragging it moves that formation, which arrives under its own name.
+// name, parent, kit, the days of food and fuel it carries and the rounds in its magazine; dragging it
+// moves that formation, which arrives under its own name.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   await game(() => window.game.zoomToPoint(118.6, 24.75, 300));
@@ -17,7 +18,16 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(card.includes(pick.name), 'the card names the formation');
   assert(/X/.test(card.split('\n').slice(0, 3).join(' ')), 'the card shows its size mark');
   assert(/armour|guns|air defence/.test(card), 'the card lists its kit');
+  assert(/Carries \d+ days of food and \d+ days of fuel in battle/.test(card), 'the card says how many days of food and fuel the formation carries');
   await shot('card');
+  const launcher = named.find((b) => /Brigade \(Base \d+/.test(b.name));
+  assert(launcher, 'a missile brigade draws as its own token');
+  await page.mouse.click(launcher.x, launcher.y);
+  await page.waitForTimeout(200);
+  const rounds = await game(() => window.game.panelText());
+  log('missile brigade card:', rounds.replace(/\n+/g, ' | '));
+  assert(/\d[\d.]*k? missiles/.test(rounds), 'a missile brigade\'s card counts the missiles in its magazine');
+  await shot('rounds');
   const from = pick.regions[0];
   const to = await game((r) => {
     const g = window.game.sim.world.geo, s = window.game.sim.world.state, id = g.regions.find((x) => x.name === r).id;

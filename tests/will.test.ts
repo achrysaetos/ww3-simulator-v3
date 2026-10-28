@@ -3,8 +3,11 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { createSim, cloneState, type Sim } from '../src/engine/sim';
 import { decide } from '../src/engine/habits';
 import { read } from '../src/engine/will/read';
+import { stake } from '../src/engine/will/stakes';
 import { TALLY, TALLY_KINDS, createTally, forcesAt, type Tally } from '../src/engine/formations';
-import { STANCE, type World } from '../src/engine/world';
+import { COMMIT, STANCE, type World } from '../src/engine/world';
+import { distanceKm } from '../src/engine/laws/shared';
+import { SCENARIOS } from '../tools/scenario';
 import type { Intent, Order } from '../src/engine/orders';
 import { raw, sites } from '../tools/data';
 
@@ -142,4 +145,72 @@ describe('the will', () => {
       expect(text, f).not.toMatch(/\b(forcesAt|kitAt|forceTotal|believed\w*)\b/);
     }
   });
+});
+
+describe('allies join a war', () => {
+  it('predicts, through a rival\'s eyes, what a nation would do about an act that has not happened', () => {
+    const { sim, o, r } = game();
+    sim.advance(1);
+    const eyes = read(sim.world, sim.tally, o('CHN'), sim.report(), sim.intents, sim.params);
+    expect(stake(eyes, o('USA'), o('CHN')).level).toBe(COMMIT.none);
+    const landing = stake(eyes, o('USA'), o('CHN'), { act: 'take', by: o('CHN'), on: o('TWN'), place: r('Taipei'), days: 30 });
+    expect(landing.level).toBe(COMMIT.full);
+    expect(landing.reasons).toContainEqual(expect.objectContaining({ row: 'invaded', for: o('TWN'), place: r('Taipei') }));
+    const blockade = stake(eyes, o('USA'), o('CHN'), { act: 'blockade', by: o('CHN'), on: o('TWN'), place: r('Kaohsiung'), days: 30 });
+    expect(blockade.reasons.map((x) => x.row)).toEqual(['blockaded']);
+    expect(blockade.level).toBe(COMMIT.none);
+    const forJapan = stake(eyes, o('USA'), o('CHN'), { act: 'take', by: o('CHN'), on: o('JPN'), place: r('Naha'), days: 30 });
+    expect(forJapan.reasons.map((x) => x.row).sort()).toEqual(['invaded', 'treaty']);
+  });
+
+  it('in their theatre: Taiwan strikes Quanzhou, and no North Korean ship comes within 600 km of Taiwan', () => {
+    const sim = WARS['Taiwan strikes Quanzhou']();
+    const g = sim.world.geo, O = g.owners.length, o = (iso: string) => g.owners.findIndex((x) => x.iso === iso);
+    const taiwan = g.regions.filter((x) => g.homeOwner[x.id] === o('TWN') && x.kind === 'land').map((x) => x.id);
+    const offTaiwan = g.regions.filter((x) => taiwan.some((t) => distanceKm(g, x.id, t) <= 600)).map((x) => x.id);
+    let joined = false;
+    for (let d = 1; d <= 120; d++) {
+      sim.advance(1);
+      joined ||= sim.world.state.stance[o('PRK') * O + o('TWN')] === STANCE.war;
+      const near = offTaiwan.filter((r) => forcesAt(sim.tally, O, r, o('PRK'), TALLY.sailors) > 0).map((r) => g.regions[r].name);
+      expect(near, `day ${d}`).toEqual([]);
+    }
+    expect(joined).toBe(true);
+  }, 240_000);
+
+  it('with reasons, at a time: Chinese troops land on Taiwan, the US enters in full within a week, and Japan only for its bases once the US fights in full near it', () => {
+    const sim = createSim(raw, sites);
+    const g = sim.world.geo, s = sim.world.state, O = g.owners.length, o = (iso: string) => g.owners.findIndex((x) => x.iso === iso);
+    sim.player = o('CHN');
+    SCENARIOS['invade-taiwan'].setup(sim);
+    const ashore = () => g.regions.some((x) => g.homeOwner[x.id] === o('TWN') && forcesAt(sim.tally, O, x.id, o('CHN'), TALLY.troops) > 0);
+    const entries: { day: number; order: Order; note: string }[] = [];
+    let landed = -1, usFull = -1;
+    for (let d = 0; d < 60; d++) {
+      for (const order of decide(sim.world, sim.tally, sim.intents, sim.report(), sim.params, sim.player)) {
+        if (order.act.verb !== 'enter') continue;
+        const res = sim.order(order);
+        expect(res.ok).toBe(true);
+        entries.push({ day: s.day, order, note: res.ok ? res.note : '' });
+      }
+      sim.advance(1);
+      if (landed < 0 && ashore()) landed = s.day;
+      if (usFull < 0 && s.commit[o('USA') * O + o('CHN')] === COMMIT.full) usFull = s.day;
+    }
+    expect(landed).toBeGreaterThan(0);
+    expect(usFull - landed).toBeLessThanOrEqual(7);
+    const us = entries.find((x) => x.order.owner === o('USA'))!;
+    expect(us.order.act).toMatchObject({ against: o('CHN'), level: COMMIT.full, beside: o('TWN') });
+    const japan = entries.filter((x) => x.order.owner === o('JPN'));
+    expect(japan.length).toBeGreaterThan(0);
+    expect(japan[0].day).toBeGreaterThanOrEqual(usFull);
+    expect(japan[0].order.act).toMatchObject({ against: o('CHN'), level: COMMIT.limited, beside: o('USA') });
+    expect(japan[0].order.act.verb === 'enter' && japan[0].order.act.reasons.map((x) => x.row)).toEqual(['host']);
+    for (const x of entries) {
+      expect(x.order.act.verb === 'enter' && x.order.act.reasons.length, x.note).toBeGreaterThan(0);
+      expect(x.note, g.owners[x.order.owner].iso).toMatch(/: .+/);
+    }
+    expect(us.note).toContain('Taiwan');
+    expect(japan[0].note).toContain('United States');
+  }, 240_000);
 });

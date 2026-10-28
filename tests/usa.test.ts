@@ -138,12 +138,13 @@ describe('Japan decides whether US bases on its soil may be used', () => {
 });
 
 describe('the United States decides whether to fight for South Korea', () => {
-  it('when South Korea started the war, enters in full only once China strikes where US troops stand (Combined Forces Command)', () => {
+  it('when South Korea started the war, and China entered it for its treaty, enters in full only once China strikes where US troops stand (Combined Forces Command)', () => {
     const { sim, stance, commit, until, g, o } = game('KOR');
     const py = g.regions.find((r) => r.name === 'Pyongyang')!, suwon = g.regions.find((r) => r.name === 'Suwon')!;
     const from = basesInRange(sim, py.lon, py.lat)[0];
     expect(sim.order({ owner: o('KOR'), origin: 'will', act: { verb: 'strike', forms: sim.pick(o('KOR'), from, 'air'), to: py.id } }).ok).toBe(true);
-    expect(stance('KOR', 'CHN')).toBe(STANCE.war);
+    expect(stance('KOR', 'CHN')).toBe(STANCE.peace);
+    expect(until(() => stance('KOR', 'CHN') === STANCE.war, 8)).toBeGreaterThan(0);
     expect(stance('USA', 'CHN')).toBe(STANCE.peace);
     sim.advance(14);
     expect(stance('USA', 'CHN')).toBe(STANCE.peace);

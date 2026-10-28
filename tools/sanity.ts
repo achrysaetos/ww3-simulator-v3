@@ -13,7 +13,7 @@ import type { Params } from '../src/engine/rules';
 import { kmToPoint } from '../src/engine/sites';
 import { distanceKm } from '../src/engine/laws/shared';
 import {
-  COMMIT, EQUIP, FORCE, FORCE_KINDS, GOOD, GOODS, KIND, SETTING, SETTINGS, STANCE, cell, goodKind, seatHolder, type EquipKind,
+  COMMIT, EQUIP, FORCE, FORCE_KINDS, FORM, GOOD, GOODS, KIND, SETTING, SETTINGS, STANCE, cell, formCell, goodKind, type EquipKind, type FormKind,
 } from '../src/engine/world';
 import {  } from '../src/engine/kit';
 import { national } from '../src/engine/beliefs';
@@ -138,15 +138,25 @@ function munitions(): Check[] {
   const bases = g.regions.filter((r) => s.holder[r.id] === chn && game.force(r.id, chn, FORCE.planes) > 0 && r.lon > 110 && r.lat < 32);
   const targets = ['Taipei', 'New Taipei', 'Taichung', 'Kaohsiung'].map((n) => game.r(n));
   bases.forEach((b, i) => game.order({ verb: 'strike', forms: game.sim.pick(game.me, b.id, 'air'), to: targets[i % targets.length] }));
-  const stock = (o: number) => s.amount[cell(seatHolder(g, o), KIND.munitions)];
+  // What fires: the missiles of China's wings and missile brigades within reach of Taiwan, and the interceptors of Taiwan's air defence batteries in and beside the targets.
+  const near = new Set(targets.flatMap((r) => [r, ...g.links.filter((l) => l.a === r || l.b === r).map((l) => (l.a === r ? l.b : l.a))]));
+  const reach = new Set(g.regions.filter((r) => distanceKm(g, r.id, targets[0]) <= game.sim.params.airRangeKm).map((r) => r.id));
+  const held = (o: number, k: FormKind, at: Set<number>, fires: (i: number) => boolean) => {
+    let x = 0;
+    for (let i = 0; i < s.forms.alive.length; i++) if (s.forms.alive[i] && s.forms.owner[i] === o && at.has(s.forms.region[i]) && fires(i)) x += s.amount[formCell(g, i, k)];
+    return x;
+  };
+  const stock = (o: number) => (o === chn
+    ? held(chn, FORM.missiles, reach, (i) => s.forms.arm[i] !== FORCE.ships)
+    : held(twn, FORM.interceptors, near, (i) => s.amount[formCell(g, i, FORM.airDefence)] > 0));
   const chn0 = stock(chn), twn0 = stock(twn);
   let third = -1, dry = -1;
   game.step(120, () => {
     if (third < 0 && stock(chn) < (2 / 3) * chn0) third = game.day;
     if (dry < 0 && stock(twn) < 0.05 * twn0) dry = game.day;
   });
-  return [check('Heavy strikes deplete munitions in weeks: a third of China\'s gone between day 7 and day 120, and Taiwan\'s air defence runs dry first',
-    third >= 7 && dry > 0 && dry < third, `China a third gone ${day(third)}, Taiwan dry ${day(dry)}`)];
+  return [check('Heavy strikes empty magazines in days to weeks: a third of China\'s strike missiles within reach gone between day 2 and day 60, and Taiwan\'s air defence batteries over the targets run dry first',
+    third >= 2 && third <= 60 && dry > 0 && dry < third, `China a third gone ${day(third)}, Taiwan dry ${day(dry)}`)];
 }
 
 /** China strikes Taichung from every air base in range for 60 days, both sides make peace, and the world runs to day 240. */

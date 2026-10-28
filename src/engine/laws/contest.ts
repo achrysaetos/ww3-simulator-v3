@@ -1,13 +1,13 @@
 import { type Params } from '../rules';
-import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, MAX_FORMATIONS, buildCell, cell, peopleIn, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
+import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, FORM, KIND, MAX_FORMATIONS, buildCell, cell, formCell, peopleIn, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
 import { KIT } from '../kit';
 import { hopCapacity, hopKm, loadOf, type Intent } from '../orders';
-import { TALLY, TALLY_KINDS, detach, forceTotal, forcesAt, formsAt, kitAt, lossTerms, peopleOf, splitOff, type Relocations, type Tally } from '../formations';
+import { TALLY, TALLY_KINDS, detach, forceTotal, forcesAt, formsAt, kitAt, kitOf, lossTerms, peopleOf, splitOff, type Relocations, type Tally } from '../formations';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { condition, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
 import { seaStateIn } from '../season';
-import { ammoOf, atWar, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, friendly, inNationAtWar, linkBetween, strengthOf, type GoodsDay } from './shared';
+import { atWar, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, fleetsAt, friendly, inNationAtWar, linkBetween, strengthOf } from './shared';
 import { carryBeliefs } from '../beliefs';
 import { believedEnemies } from '../knowledge';
 
@@ -205,7 +205,7 @@ function lostReason(g: Geography, it: Intent, supplied: number): string {
  * side's strength per day, spread over its forces in proportion. Defenders of their own land fight
  * at a bonus. Sides are grouped by alliance with the region's holder.
  */
-export function battleLaws(g: Geography, s: State, t: Tally, P: Params, report: DayReport, rx: Reactions, day: GoodsDay, moves: Relocations) {
+export function battleLaws(g: Geography, s: State, t: Tally, P: Params, report: DayReport, rx: Reactions, moves: Relocations) {
   const O = g.owners.length;
   const str = new Float64Array(O);
   let seasoned: Float64Array | undefined;
@@ -250,8 +250,8 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, report: 
       }
       if (hostile <= 0) continue;
       sides.push(o);
-      // Fleets fire missiles every day they fight, as far as the nation has them.
-      if (g.regions[r].kind === 'sea') fire(g, o, P.munitionsPerSailor * forcesAt(t, O, r, o, TALLY.sailors), packLimit(LIMIT.enemy, worstEnemy), day, rx);
+      // Fleets fire missiles from their own magazines every day they fight, as far as those hold.
+      if (g.regions[r].kind === 'sea') fire(g, s, o, fleetsAt(s, t, O, r, o), FORM.missiles, P.missilesPerSailor * forcesAt(t, O, r, o, TALLY.sailors), packLimit(LIMIT.enemy, worstEnemy), rx);
       const total = forceTotal(t, O, r, o);
       // A side worn down by its losses and still outmatched does not fight to the last man: it
       // falls back, losing some of its forces on the way, and with nowhere to go it surrenders.
@@ -296,16 +296,20 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, report: 
  * hit anything. Off enemy land a wing aims at the forces its nation last saw (knowledge.ts), so it can
  * hit empty sea.
  */
-export function strikeLaws(g: Geography, s: State, t: Tally, P: Params, intents: Intent[], report: DayReport, rx: Reactions, day: GoodsDay) {
+export function strikeLaws(g: Geography, s: State, t: Tally, P: Params, intents: Intent[], report: DayReport, rx: Reactions) {
   const O = g.owners.length;
-  const kitDefence = new Float64Array(O);
+  const air = new Float64Array(O), kitDefence = new Float64Array(O), batteries: number[][] = Array.from({ length: O }, () => []);
   const wrecking = new Map<number, number>();
+  // Missile brigades and coastal batteries: army formations holding missiles, which join every strike their side flies within reach.
+  const launchers: number[][] = Array.from({ length: O }, () => []);
+  for (let i = 0; i < MAX_FORMATIONS; i++) if (s.forms.alive[i] && s.forms.arm[i] === FORCE.troops && s.amount[formCell(g, i, FORM.missiles)] > 0) launchers[s.forms.owner[i]].push(i);
   for (const it of intents) {
     if (it.verb !== 'strike' || it.status !== 'striking') continue;
     const base = it.path[0], target = it.path[1], o = it.owner, aim = it.site;
     const planes = Math.min(it.carry[FORCE.planes], forcesAt(t, O, base, o, TALLY.airmen));
     if (planes <= 0) { it.status = 'impossible'; it.reason = 'no planes left at the base'; continue; }
-    const km = aim >= 0 ? kmToPoint(g, base, g.sites[aim].lon, g.sites[aim].lat) : distanceKm(g, base, target);
+    const kmFrom = (r: number) => (aim >= 0 ? kmToPoint(g, r, g.sites[aim].lon, g.sites[aim].lat) : distanceKm(g, r, target));
+    const km = kmFrom(base);
     if (km > P.airRangeKm) { it.status = 'impossible'; it.reason = 'the target is out of range'; continue; }
     const holder = s.holder[target];
     const enemyLand = holder >= 0 && atWar(s, O, o, holder);
@@ -317,20 +321,19 @@ export function strikeLaws(g: Geography, s: State, t: Tally, P: Params, intents:
     // A wing flies as many sorties as its region's air bases can launch.
     const sortie = planes * g.quality[o] * t.readiness[base * O + o] * (1 - P.sortieBase * (1 - regionShare(g, s, base, 'airbase')));
     if (sortie <= 0) continue;
-    // Fighters defend with what they carry; surface-to-air kit defends as far as its nation has munitions.
-    let defence = 0, defender = -1, most = 0, kitOnly = 0, fighters = 0;
+    // Fighters defend with what they carry; surface-to-air kit defends as far as its own formations'
+    // magazines hold interceptors for today's share of the strike.
+    let fighters = 0, kitOnly = 0;
+    air.fill(0);
     kitDefence.fill(0);
+    for (const list of batteries) list.length = 0;
     const defendFrom = (r: number, w: number) => {
       for (let b = 0; b < O; b++) {
         if (!atWar(s, O, o, b)) continue;
         const kit = w * kitAt(t, O, r, b, EQUIP.airDefence) * KIT[EQUIP.airDefence].airCover.value * g.quality[b];
-        const air = w * forcesAt(t, O, r, b, TALLY.airmen) * g.quality[b];
-        const d = air + kit * ammoOf(g, s, b);
-        fighters += air;
+        air[b] += w * forcesAt(t, O, r, b, TALLY.airmen) * g.quality[b];
         kitDefence[b] += kit;
-        kitOnly += kit;
-        defence += d;
-        if (d > most) { most = d; defender = b; }
+        if (kit > 0) for (const i of formsAt(t, O, r, b)) if (kitOf(g, s, i, EQUIP.airDefence) > 0) batteries[b].push(i);
       }
     };
     defendFrom(target, 1);
@@ -338,13 +341,21 @@ export function strikeLaws(g: Geography, s: State, t: Tally, P: Params, intents:
       const l = g.links[g.adjLink[k]];
       defendFrom(l.a === target ? l.b : l.a, 0.5);
     }
-    const why = packLimit(LIMIT.order, it.id);
-    // Stand-off missiles do most of the damage; without them the wing bombs what it can reach.
-    const damage = P.strikePower * sortie * (sortie / (sortie + defence)) * (1 - P.missileShare * (1 - ammoOf(g, s, o)));
-    fire(g, o, P.munitionsPerSortie * sortie, why, day, rx);
-    // Each defender fires munitions at the share of the strike its surface-to-air kit takes on.
-    const engaged = fighters + kitOnly;
-    for (let b = 0; b < O; b++) if (kitDefence[b] > 0) fire(g, b, (P.interceptPerSortie * sortie * kitDefence[b]) / engaged, packLimit(LIMIT.enemy, o), day, rx);
+    for (let b = 0; b < O; b++) { fighters += air[b]; kitOnly += kitDefence[b]; }
+    const why = packLimit(LIMIT.order, it.id), engaged = fighters + kitOnly;
+    let defence = 0, defender = -1, most = 0;
+    for (let b = 0; b < O; b++) {
+      const kit = kitDefence[b] > 0 ? kitDefence[b] * fire(g, s, b, batteries[b], FORM.interceptors, (P.interceptorsPerSortie * sortie * kitDefence[b]) / engaged, packLimit(LIMIT.enemy, o), rx) : 0;
+      const d = air[b] + kit;
+      defence += d;
+      if (d > most) { most = d; defender = b; }
+    }
+    // Stand-off missiles do most of the damage, fired from the magazines of the wings and of the
+    // missile brigades within reach; without them the wing bombs what it can reach.
+    const shooters = formsAt(t, O, base, o).filter((i) => s.forms.arm[i] === FORCE.planes);
+    for (const i of launchers[o]) if (kmFrom(s.forms.region[i]) <= P.airRangeKm) shooters.push(i);
+    const missiles = fire(g, s, o, shooters, FORM.missiles, P.missilesPerSortie * sortie, why, rx);
+    const damage = P.strikePower * sortie * (sortie / (sortie + defence)) * (1 - P.missileShare * (1 - missiles));
     if (aim >= 0) {
       const hit = siteStrike(g, s, t, P, aim, damage, why, wrecking, rx);
       lossesToDefence(g, s, t, P, base, o, sortie, defence, defender, rx);

@@ -4,6 +4,7 @@
 
 import type { Sim } from '../src/engine/sim';
 import { FORCE, FORM, FORM_KINDS, formCell, kitForm, type EquipKind, type ForceKind, type FormKind } from '../src/engine/world';
+import { fillStore } from '../src/engine/laws/supply';
 import { START_READINESS, forcesAt, formationsAt, garrisonOf, kitAt, peopleOf, tallyOf, type TallyKind } from '../src/engine/formations';
 
 /** After writing formation cells directly, many at once: count them into the tally again. */
@@ -15,11 +16,17 @@ function unitsOf(sim: Sim, r: number, o: number, arm: number): number[] {
   return here.length ? here : [garrisonOf(g, s, o, r, arm, START_READINESS)];
 }
 
-/** Scale what the formations hold of one kind to `n` in all, keeping their shares; the first takes it all if none holds any. */
+/**
+ * Scale what the formations hold of one kind to `n` in all, keeping their shares; the first takes it
+ * all if none holds any. Their stores are full for what they now hold.
+ */
 function setTotal(sim: Sim, forms: readonly number[], k: FormKind, n: number) {
   const { geo: g, state: s } = sim.world, a = s.amount;
   const sum = forms.reduce((x, i) => x + a[formCell(g, i, k)], 0);
-  for (const [j, i] of forms.entries()) a[formCell(g, i, k)] = sum > 0 ? (a[formCell(g, i, k)] * n) / sum : j === 0 ? n : 0;
+  for (const [j, i] of forms.entries()) {
+    a[formCell(g, i, k)] = sum > 0 ? (a[formCell(g, i, k)] * n) / sum : j === 0 ? n : 0;
+    fillStore(g, s, sim.params, i);
+  }
 }
 
 /** The owner's people of one arm in a region, in all. */

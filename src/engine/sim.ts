@@ -7,6 +7,7 @@ import { parseWorld, type RawSites, type RawWorld } from './snapshot';
 import { createCauses, type Causes } from './reactions';
 import type { DayReport } from './report';
 import { createScratch, step, type StepScratch } from './step';
+import { fillStores } from './laws/supply';
 import { MAX_FORMATIONS, pickForms, tallyOf, type Tally } from './formations';
 import { issue, type Arm, type FormRef, type Intent, type Issued, type Order } from './orders';
 import { decide } from './habits';
@@ -59,6 +60,7 @@ export interface SimOptions {
 export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {}): Sim {
   const world = parseWorld(raw, sites, opts.seed ?? 1);
   const params = { ...defaultParams(), ...opts.params };
+  fillStores(world.geo, world.state, params);
   const causes = createCauses(cellCount(world.geo));
   const scratch: StepScratch = createScratch(world.geo, world.state, cellCount(world.geo));
   const intents: Intent[] = [];

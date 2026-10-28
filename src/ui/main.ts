@@ -25,6 +25,7 @@ import { ARM_KINDS, START_READINESS, TALLY, forceTotal, forcesAt, formationName,
 import { aimOf, aimRefusal } from '../engine/aims';
 import { liveBattles, reservesFor } from '../engine/battles';
 import { fallBack } from '../engine/laws/contest';
+import { fillStore } from '../engine/laws/supply';
 import { ARMS, ARM_FORCE, THEATRE_K, TOKEN_H, TOKEN_W, anchorsFor, drawBadges, echelonOf, groupForces, type Anchors, type BadgeArm, type Group } from './badges';
 import { buildDots, drawDots, type Dots } from './dots';
 import { COAST, INK, OWNER_INK, SEA, pointAt, buildRail, buildShipping, drawLabels, drawOrders, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
@@ -833,7 +834,7 @@ class Game {
       for (let r = 0; r < g.regions.length; r++) if (forcesAt(this.sim.tally, O, r, p, TALLY.troops) >= 100 && rep.supplied[r * O + p] < 0.5 && !fighting.has(r)) now.add(r);
       const fresh = [...now].filter((r) => !this.short.has(r));
       if (fresh.length) {
-        this.toast(`Your troops at ${fresh.slice(0, 3).map((r) => g.regions[r].name).join(', ')}${fresh.length > 3 ? ` and ${fresh.length - 3} more` : ''} are out of supply: food and fuel are not getting through.`);
+        this.toast(`Your troops at ${fresh.slice(0, 3).map((r) => g.regions[r].name).join(', ')}${fresh.length > 3 ? ` and ${fresh.length - 3} more` : ''} are out of supply: their own stores are spent and food and fuel are not getting through.`);
         if (this.speed > 1) this.setSpeed(1);
       }
       this.short = now;
@@ -1428,7 +1429,9 @@ class Game {
       plant: (name: string, iso: string, kind: number, amount: number) => {
         const o = g.owners.findIndex((x) => x.iso === iso);
         const s = this.sim.world.state;
-        s.amount[formCell(g, garrisonOf(g, s, o, byName(name), kind, START_READINESS), FORM.people)] += amount;
+        const i = garrisonOf(g, s, o, byName(name), kind, START_READINESS);
+        s.amount[formCell(g, i, FORM.people)] += amount;
+        fillStore(g, s, this.sim.params, i);
         tallyOf(g, this.sim.world.state, this.sim.tally);
         this.dirty = true;
       },

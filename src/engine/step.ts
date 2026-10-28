@@ -3,9 +3,9 @@
 // inputs are rationed proportionally, and then every term is applied through one write path that
 // also records the largest cause of each cell's change.
 //
-//   laws/convert   produce, farm, extract, refine, use goods, burn fuel, spend, make munitions
+//   laws/convert   produce, farm, extract, refine, use goods, burn fuel, spend, make munitions into magazines
 //   laws/flow      supply networks, prices, trade with the world market, the rest of the world
-//   laws/supply    forces eat and burn fuel where they are supplied from
+//   laws/supply    formations eat and burn from their own stores and refill them from friendly ground
 //   laws/contest   battles on land and at sea, captures   (Lanchester, linear)
 //   laws/change    people, beliefs                        (growth and relaxation)
 //   laws/build     investment, wear, rebuilding, construction
@@ -15,7 +15,7 @@
 // Determinism: loops run in index order, no randomness, and the same inputs give the same bits.
 
 import { type Params } from './rules';
-import { COHORTS, FORM, FORM_KINDS, GOOD, GOODS, KIND, KINDS, cell, formBase, peopleIn, seatHolder, type Geography, type State, type World } from './world';
+import { COHORTS, FORM, FORM_KINDS, GOOD, GOODS, KIND, KINDS, formBase, peopleIn, type Geography, type State, type World } from './world';
 import type { Intent } from './orders';
 import { LAW, Reactions, apply, ration, type Causes } from './reactions';
 import { emptyReport, snapshotReport, type DayReport } from './report';
@@ -54,7 +54,7 @@ export function createScratch(g: Geography, s: State, cells: number): StepScratc
   const tally = createTally(g);
   tallyOf(g, s, tally);
   return {
-    rx: new Reactions(),
+    rx: new Reactions(cells, formBase(g)),
     demand: new Float64Array(cells),
     ratio: new Float64Array(cells).fill(1),
     causeMag: new Float64Array(cells),
@@ -89,22 +89,21 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   investLaws(g, s, P, prev, report, rx, sc.goods);
   constructionLaws(g, s, P, prev, report, rx, sc.goods);
   repairLaws(g, s, P, prev, rx);
-  planSupply(g, s, t, P, sc.supply);
+  planSupply(g, s, t, P, rx, sc.supply);
   flowLaws(g, s, P, sc.supply, sc.goods, report, rx);
-  supplyLaws(g, sc.supply, rx);
+  supplyLaws(g, s, sc.supply, rx);
   moveLaws(g, s, t, P, intents, rx, prev.supplied, sc.moves);
-  battleLaws(g, s, t, P, report, rx, sc.goods, sc.moves);
-  strikeLaws(g, s, t, P, intents, report, rx, sc.goods);
+  battleLaws(g, s, t, P, report, rx, sc.moves);
+  strikeLaws(g, s, t, P, intents, report, rx);
 
   ration(g, s, sc);
-  readSupply(g, P, sc.supply, rx, report.supplied);
+  readSupply(g, s, P, sc.supply, report.supplied);
   apply(g, s, sc, causes);
   readCompletion(g, s, sc, report);
   readinessDrift(g, s, P, report.supplied);
   relocate(s, sc.moves);
   retire(g, s);
   tallyOf(g, s, t);
-  readAmmo(g, s, sc);
   expectTrade(g, s, P, report);
   sow(g, s, P, report);
   captures(g, s, t, P, intents, report);
@@ -208,19 +207,5 @@ function sow(g: Geography, s: State, P: Params, report: DayReport) {
     if (g.regions[r].kind !== 'land' || s.holder[r] < 0) continue;
     const x = s.sown[r] + (report.price[r * GOODS + GOOD.food] >= dear ? step : -step);
     s.sown[r] = Math.max(0, Math.min(1, x));
-  }
-}
-
-/** Each nation's share of what it needed of munitions today, which tomorrow's fighting runs on. */
-function readAmmo(g: Geography, s: State, sc: StepScratch) {
-  const rx = sc.rx, fire = sc.goods.fire, O = g.owners.length;
-  const got = new Float64Array(O), want = new Float64Array(O);
-  for (let j = 0; j < fire.length; j += 2) {
-    got[fire[j + 1]] += rx.rate[fire[j]];
-    want[fire[j + 1]] += rx.want[fire[j]];
-  }
-  for (let o = 0; o < O; o++) {
-    if (want[o] > 0) s.ammo[o] = got[o] / want[o];
-    else if (s.amount[cell(seatHolder(g, o), KIND.munitions)] >= 1) s.ammo[o] = 1;
   }
 }
