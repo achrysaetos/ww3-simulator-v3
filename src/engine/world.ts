@@ -454,7 +454,7 @@ export function cloneState(s: State): State {
     protesting: s.protesting.slice(),
     ammo: s.ammo.slice(),
     worldTrade: s.worldTrade.slice(),
-    picture: { day: s.picture.day.slice(), how: s.picture.how.slice(), who: s.picture.who.slice(), amount: s.picture.amount.slice(), site: s.picture.site.slice(), work: s.picture.work.slice(), stock: s.picture.stock.slice(), stockDay: s.picture.stockDay.slice(), watching: s.picture.watching.slice() },
+    picture: { day: s.picture.day.slice(), how: s.picture.how.slice(), who: s.picture.who.slice(), amount: s.picture.amount.slice(), site: s.picture.site.slice(), work: s.picture.work.slice(), stock: s.picture.stock.slice(), stockDay: s.picture.stockDay.slice(), watching: s.picture.watching.slice(), raidDay: s.picture.raidDay.slice(), raidBy: s.picture.raidBy.slice(), raidOnto: s.picture.raidOnto.slice(), raidSite: s.picture.raidSite.slice() },
     building: s.building.slice(),
     sown: s.sown.slice(),
     fellDay: s.fellDay.slice(),

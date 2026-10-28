@@ -1,7 +1,7 @@
 // What each nation knows of the others. A nation counts its own forces, its allies' and every foreign
 // soldier on its own ground exactly. Everything else it knows from looks: it sees its own land and
 // whatever lies within reach of its forces (REACH), its allies and partners see for it, the strikes it flies see
-// what they hit, and open sources give every nation a rough order of battle of the others at the
+// what they hit, the raids it suffers are tracked back to where they flew from, and open sources give every nation a rough order of battle of the others at the
 // start. Each look is stored in the nation's picture (State.picture) with its day and manner, so a
 // force that moved after the last look is still believed where it was.
 // The map and every AI read foreign forces only through the readers at the bottom of this file.
@@ -45,6 +45,23 @@ export interface Picture {
   readonly stockDay: Int32Array;
   /** Per owner: 1 while it keeps its picture day by day (see involved). */
   readonly watching: Uint8Array;
+  /**
+   * Per watcher x region: the latest raid it saw flown from that region onto the ground, forces or
+   * bases of itself, an ally or a partner. The day (-1 for none), the striker, the region struck and
+   * the site aimed at (-1 for none).
+   */
+  readonly raidDay: Int32Array;
+  readonly raidBy: Int8Array;
+  readonly raidOnto: Int32Array;
+  readonly raidSite: Int32Array;
+}
+
+/** A raid as the struck side saw it: who flew it, from where, onto where, and the site aimed at or -1. */
+export interface Raid {
+  readonly by: number;
+  readonly from: number;
+  readonly onto: number;
+  readonly site: number;
 }
 
 /** Relative error of a count, by how it was seen. Strike damage assessment is coarser than a patrol's count. */
@@ -73,6 +90,10 @@ export function createPicture(g: Geography): Picture {
     stock: new Float32Array(O * O),
     stockDay: new Int32Array(O * O).fill(-1),
     watching: new Uint8Array(O),
+    raidDay: new Int32Array(O * R).fill(-1),
+    raidBy: new Int8Array(O * R).fill(-1),
+    raidOnto: new Int32Array(O * R).fill(-1),
+    raidSite: new Int32Array(O * R).fill(-1),
   };
 }
 
@@ -324,10 +345,36 @@ export function look(g: Geography, s: State, t: Tally, intents: readonly Intent[
     const n = markLive(g, s, t, sc, o);
     for (let i = 0; i < n; i++) see(g, s, t, sc, o, sc.marked[i], LOOK.watched, day);
   }
-  for (const it of intents) if (it.verb === 'strike' && it.status === 'striking') see(g, s, t, sc, it.owner, it.path[1], LOOK.strike, day);
+  for (const it of intents) {
+    if (it.verb !== 'strike' || it.status !== 'striking') continue;
+    see(g, s, t, sc, it.owner, it.path[1], LOOK.strike, day);
+    raided(g, s, sc, it, day);
+  }
   for (let o = 0; o < O; o++) {
     if (!pic.watching[o]) continue;
     for (let b = 0; b < O; b++) if (b !== o && g.goods.armed[b] && (day + 7 * o + 3 * b) % SPY_DAYS === 0) estimateStock(g, s, pic, o, b, day);
+  }
+}
+
+/**
+ * A raid is seen by those it falls on: the holder of the ground struck, the operator of the site aimed
+ * at, every nation with forces there, and whoever shares their looks. Radar tracks it back to where it
+ * was flown from.
+ */
+function raided(g: Geography, s: State, sc: Scratch, it: Intent, day: number) {
+  const pic = s.picture, R = g.regions.length, O = g.owners.length, from = it.path[0], onto = it.path[1];
+  let struck = sc.present[onto];
+  if (s.holder[onto] >= 0) struck |= 1 << s.holder[onto];
+  if (it.site >= 0 && g.sites[it.site].operator >= 0) struck |= 1 << g.sites[it.site].operator;
+  struck &= ~(1 << it.owner);
+  if (!struck) return;
+  for (let j = 0; j < O; j++) {
+    if (j === it.owner || !pic.watching[j] || !(sc.sharers[j] & struck)) continue;
+    const k = j * R + from;
+    pic.raidDay[k] = day;
+    pic.raidBy[k] = it.owner;
+    pic.raidOnto[k] = onto;
+    pic.raidSite[k] = it.site;
   }
 }
 
@@ -390,6 +437,16 @@ export function believedEnemies(w: World, t: Tally, o: number, r: number): numbe
   let n = 0;
   for (let b = 0; b < O; b++) if (s.stance[o * O + b] === STANCE.war) n += believedForces(w, t, o, r, b);
   return n;
+}
+
+/** The raids o has seen within the last `days` days, by the region they were flown from. */
+export function raidsSeen(w: World, o: number, days: number): Raid[] {
+  const pic = w.state.picture, R = w.geo.regions.length, out: Raid[] = [];
+  for (let r = 0, k = o * R; r < R; r++, k++) {
+    if (pic.raidDay[k] < 0 || w.state.day - pic.raidDay[k] >= days) continue;
+    out.push({ by: pic.raidBy[k], from: r, onto: pic.raidOnto[k], site: pic.raidSite[k] });
+  }
+  return out;
 }
 
 /** A site's condition as o last saw it. */
