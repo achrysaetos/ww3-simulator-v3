@@ -9,7 +9,7 @@ import {
 import { POLLS, nationalShares, seedOf } from '../engine/beliefs';
 import { GOOD_DEFS } from '../engine/goods';
 import { EQUIP_LIST } from '../engine/kit';
-import { LOOK, believed, lastLook, siteSeen, workSeen, type Look } from '../engine/knowledge';
+import { LOOK, believed, lastLook, rivalSeen, siteSeen, workSeen, type Look } from '../engine/knowledge';
 import { BUILD_STYLE, drawGlyph, PLACE_STYLE, type Glyph } from './icons';
 import { ARM_FORCE, type BadgeArm } from './badges';
 import { kitSvg, type Kit } from './kit';
@@ -20,7 +20,7 @@ import { fallBack } from '../engine/laws/contest';
 import { foodNeed, fuelNeed, sourceOf } from '../engine/laws/supply';
 import { voicesHtml } from './voices';
 import { friendly } from '../engine/laws/shared';
-import { aimSeen, obstacles, type Aim, type AimVerb } from '../engine/aims';
+import { obstacles, type Aim, type AimVerb } from '../engine/aims';
 import { TALLY, formsAt, forcesAt, formationName, formationParent, heldBy, kitAt, kitKind, kitOf, peopleOf, type TallyKind } from '../engine/formations';
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
@@ -232,15 +232,13 @@ function diplomacy(sim: Sim, b: number): string {
   return `<div class="sub bad" style="margin-top:10px">${line}</div>${intelLine(sim, b)}${button}`;
 }
 
-/** What the player's nation reads of another's aim from the forces it has seen gather, with how sure it can be. */
+/** What the player's nation reads of another gathering forces across from its land, with how sure it can be. */
 function intelLine(sim: Sim, b: number): string {
-  const g = sim.world.geo, seen = aimSeen(sim.world, sim.tally, sim.player, b);
-  if (!seen) return `<p class="intel"><span>Intelligence</span>No sign of an aim in what you have seen of its forces.</p>`;
-  const place = g.regions[seen.aim.at].name, mine = sim.world.state.holder[seen.aim.at] === sim.player;
-  const what = seen.aim.verb === 'take' ? `to take ${mine ? 'your ' : ''}${place}` : `to protect ${place}`;
+  const g = sim.world.geo, seen = rivalSeen(sim.world, sim.tally, sim.player, b);
+  if (!seen) return `<p class="intel"><span>Intelligence</span>No gathering seen across from your land.</p>`;
   const forces = [seen.troops >= 1 ? `${fmt(seen.troops)} troops` : '', seen.sailors >= 1 ? `${fmt(seen.sailors)} sailors on warships` : ''].filter(Boolean).join(' and ');
   const when = seen.age <= 1 ? 'seen today' : `last seen ${seen.age} days ago`;
-  return `<p class="intel"><span>Intelligence</span>Likely aims ${what}. It has ${forces} gathered within reach, ${when}. Confidence ${seen.confidence}.</p>`;
+  return `<p class="intel"><span>Intelligence</span>${forces} gathered at ${g.regions[seen.from].name}, across from your ${g.regions[seen.at].name}, up from ${fmt(seen.before)} at your first close look; ${when}. Confidence ${seen.confidence}.</p>`;
 }
 
 /** One nation's bans on another, as a sentence; '' when there are none. */

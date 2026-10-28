@@ -390,7 +390,7 @@ export interface State {
   /** Per owner: what its will aims at (aims.ts AIM, 0 for none), and the region it aims at, -1 for none. */
   readonly aim: Int8Array;
   readonly aimAt: Int32Array;
-  /** Per owner: the day it set its aim, -1 with none. */
+  /** Per owner: the day its aim last changed, set or dropped; -1 if it has never held one. A dropped aim starts the cooldown before a claim is pressed again. */
   readonly aimDay: Int32Array;
   /** Per owner: the kind of heavy equipment its arms works make (EquipKind), or -1 for whichever its army is furthest short of. */
   readonly makes: Int8Array;
@@ -472,7 +472,7 @@ export function cloneState(s: State): State {
     casualties: s.casualties.slice(),
     protesting: s.protesting.slice(),
     worldTrade: s.worldTrade.slice(),
-    picture: { day: s.picture.day.slice(), how: s.picture.how.slice(), who: s.picture.who.slice(), amount: s.picture.amount.slice(), site: s.picture.site.slice(), work: s.picture.work.slice(), stock: s.picture.stock.slice(), stockDay: s.picture.stockDay.slice(), watching: s.picture.watching.slice(), raidDay: s.picture.raidDay.slice(), raidBy: s.picture.raidBy.slice(), raidOnto: s.picture.raidOnto.slice(), raidSite: s.picture.raidSite.slice() },
+    picture: { day: s.picture.day.slice(), how: s.picture.how.slice(), who: s.picture.who.slice(), amount: s.picture.amount.slice(), site: s.picture.site.slice(), work: s.picture.work.slice(), stock: s.picture.stock.slice(), stockDay: s.picture.stockDay.slice(), watching: s.picture.watching.slice(), raidDay: s.picture.raidDay.slice(), raidBy: s.picture.raidBy.slice(), raidOnto: s.picture.raidOnto.slice(), raidSite: s.picture.raidSite.slice(), base: s.picture.base.slice() },
     building: s.building.slice(),
     sown: s.sown.slice(),
     fellDay: s.fellDay.slice(),

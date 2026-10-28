@@ -8,10 +8,12 @@
 // its treaty, and a nation that fights only for a treaty fights only in its theatre (theatre()).
 
 import { claims } from '../aims';
+import { POLL_MOE, drift } from '../beliefs';
+import { STREAM, noise } from '../noise';
 import { TALLY } from '../formations';
 import { distanceKm } from '../laws/shared';
 import { restOf } from '../sites';
-import { COMMIT, KIND, STANCE, cell, peopleIn, seatHolder, type Commit, type Geography, type State } from '../world';
+import { COMMIT, KIND, STANCE, beliefIndex, cell, peopleIn, seatHolder, type Commit, type Fact, type Geography, type State } from '../world';
 import type { Reading } from './read';
 
 // Every constant below is a guess unless its note says otherwise.
@@ -151,11 +153,35 @@ export function stake(eyes: Reading, judge: number, a: number, suppose?: Supposi
   // A distant power at peace has lost nothing in battle: what it no longer has, it gave away as arms.
   // Another nation's losses far from home are not seen, so a prediction takes it as whole.
   const fighting = s.stance.subarray(judge * O, judge * O + O).includes(STANCE.war);
-  const will = war >= 0 ? Math.min(1, war / CONSENT_WAR) : judge === eyes.o && fighting ? Math.max(0, 1 - forcesLost(eyes) / SUE_FORCES) : 1;
+  const away = published(eyes, judge);
+  const lost = judge === eyes.o && fighting ? Math.max(0, 1 - forcesLost(eyes) / SUE_FORCES) : 1;
+  const will = war >= 0 ? Math.min(1, war / CONSENT_WAR) : (away >= 0 ? Math.min(1, away / CONSENT_WAR) : 1) * lost;
   const q: Ask = { rd: eyes, j: judge, a, suppose, war, will };
   const reasons = ROWS.flatMap((row) => STAKES[row].find(q));
   const total = reasons.reduce((t, x) => t + x.value, 0);
   return { total, will, reasons, level: total >= FULL_STAKE ? COMMIT.full : total >= LIMITED_STAKE ? COMMIT.limited : COMMIT.none };
+}
+
+/**
+ * Published polls on backing a war for the nations whose people the map does not hold: how far each
+ * public would back fighting in the region. The latest before the start.
+ */
+const ABROAD: Readonly<Record<string, Fact>> = {
+  USA: {
+    value: 0.48, unit: 'share', label: 'sourced',
+    source: 'Ronald Reagan Institute, Reagan National Defense Survey, November 2024 (2,510 adults): 48% support committing US forces to defend Taiwan if China invaded. The Chicago Council Survey of July 2024 found 36% for sending US troops',
+  },
+};
+
+/**
+ * The share of b's public backing a war, for a nation whose people the map does not hold, or -1 where
+ * no poll is published: its poll within the margin, drifting as the moods of the mapped nations do.
+ */
+function published(rd: Reading, b: number): number {
+  const poll = ABROAD[rd.w.geo.owners[b].iso];
+  if (!poll) return -1;
+  const s = rd.w.state, i = beliefIndex(KIND.war);
+  return Math.max(0, Math.min(1, poll.value + POLL_MOE.value * (2 * noise(s.seed, b, i, STREAM.poll, 0) - 1) + drift(s, rd.P, b, KIND.war)));
 }
 
 /** The reasons in words, most weighty first, for an order's note. */
@@ -363,4 +389,63 @@ function hostRow(q: Ask): Reason[] {
     if (home.some((h) => distanceKm(g, h, r) <= THREAT_KM)) return hosted.map((v) => ({ row: 'host', value: HOST_STAKE, for: v, place: r }));
   }
   return [];
+}
+
+/** Days of arrivals from off the map a prediction counts for a backer fighting in full: about one crossing window's approach. A guess. */
+const HORIZON = 30;
+
+export interface Backer { readonly b: number; readonly stake: Stake }
+export interface Opening { readonly odds: number; readonly backers: readonly Backer[] }
+
+/**
+ * The reader's odds in the theatre of `place` against e, were it to do `act` to e there: its sea and air
+ * weight within air range of the place over e's and that of each nation it predicts would fight for e,
+ * at the level stake() predicts through the reader's eyes. A nation fighting in full counts what is
+ * there and what its lift brings from off the map within HORIZON; a limited one only what is there; one
+ * that stays out, nothing. Backers are the nations it predicts would fight, with their reasons. Once the
+ * odds fall under `floor` it stops counting: they are then at most what it returns.
+ */
+export function opening(rd: Reading, e: number, place: number, act: Supposition['act'], floor = 0): Opening {
+  const { w, o, P } = rd, g = w.geo, s = w.state, O = g.owners.length;
+  const near = inRange(g, place, P.airRangeKm);
+  const weight = (b: number) => {
+    let x = 0;
+    for (const r of near) x += P.shipWeight * rd.forces(b, r, TALLY.sailors) + P.planeWeight * rd.forces(b, r, TALLY.airmen);
+    return x * g.quality[b];
+  };
+  const suppose: Supposition = { act, by: o, on: e, place, days: HORIZON };
+  const backers: Backer[] = [];
+  const ours = weight(o);
+  let theirs = weight(e);
+  for (let b = 0; b < O && ours >= floor * theirs; b++) {
+    if (b === o || b === e || s.stance[o * O + b] === STANCE.ally || !(s.stance[e * O + b] === STANCE.ally || g.partners[b * O + e])) continue;
+    const st = stake(rd, b, o, suppose);
+    if (st.level === COMMIT.none) continue;
+    backers.push({ b, stake: st });
+    theirs += weight(b) + (st.level === COMMIT.full ? lifted(rd, b) : 0);
+  }
+  return { odds: theirs > 0 ? ours / theirs : Infinity, backers };
+}
+
+const ranges = new WeakMap<Geography, Map<string, readonly number[]>>();
+
+/** The regions within km of a place, kept per map. */
+function inRange(g: Geography, place: number, km: number): readonly number[] {
+  let byPlace = ranges.get(g);
+  if (!byPlace) ranges.set(g, (byPlace = new Map()));
+  const key = `${place}:${km}`;
+  let out = byPlace.get(key);
+  if (!out) {
+    out = g.regions.filter((r) => distanceKm(g, r.id, place) <= km).map((r) => r.id);
+    byPlace.set(key, out);
+  }
+  return out;
+}
+
+/** The sea and air weight b's lift would bring from off the map within HORIZON, by its published facts. */
+function lifted(rd: Reading, b: number): number {
+  const { P } = rd, f = rd.w.geo.owners[b].facts;
+  const crews = Math.min(f.reinforcements?.value ?? 0, (f.liftPerDay?.value ?? 0) * HORIZON);
+  const ships = f.liftShips?.value ?? 0, troops = f.liftTroops?.value ?? 0;
+  return crews * (P.shipWeight * ships + P.planeWeight * Math.max(0, 1 - troops - ships)) * rd.w.geo.quality[b];
 }
