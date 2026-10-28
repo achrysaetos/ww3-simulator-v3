@@ -638,25 +638,27 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
   const mine = u.owner === p || p < 0, iso = g.owners[u.owner].iso, arm = ARM_FORCE[u.arm];
   const at = (r: number) => believed(w, sim.tally, p, r, u.owner, arm);
   const named = u.forms.length > 0;
+  // A named formation's card follows it as it moves; a group seen from afar stays where it was seen.
+  const regions = named ? [...new Set(u.forms.map((i) => f.region[i]))] : u.regions;
   const strength = named ? u.forms.reduce((a, i) => a + peopleOf(g, s, i), 0) : u.regions.reduce((a, r) => a + at(r), 0);
-  const looks = u.regions.map((r) => lastLook(w, p, r));
+  const looks = regions.map((r) => lastLook(w, p, r));
   const exact = named || mine || s.stance[p * O + u.owner] === STANCE.ally || looks.every((l) => l.how === LOOK.own);
   const how = Math.min(...looks.map((l) => l.how)) as Look, age = s.day - Math.min(...looks.map((l) => l.day));
-  const biggest = [...u.regions].sort((a, b) => at(b) - at(a))[0];
+  const biggest = [...regions].sort((a, b) => at(b) - at(a))[0];
   const name = u.name || (SERVICE[iso]?.[u.arm] ?? `${g.owners[u.owner].name} ${u.arm}`);
   const parent = u.forms.length === 1 ? formationParent(g, f, u.forms[0]) : '';
-  const where = u.command ? (u.command.whole ? u.command.name : `${u.command.name}, behind the lines`) : u.regions.length > 1 ? `around ${g.regions[biggest].name}` : `at ${g.regions[biggest].name}`;
+  const where = u.command ? (u.command.whole ? u.command.name : `${u.command.name}, behind the lines`) : regions.length > 1 ? `around ${g.regions[biggest].name}` : `at ${g.regions[biggest].name}`;
   const sub = [parent, mine ? where : `${g.owners[u.owner].name}, ${seenWhen(how, age)}`].filter(Boolean).join(' · ');
   const card = `<button class="close" aria-label="Close">×</button><div class="card${exact ? '' : ' ghost'}">${u.echelon ? `<div class="ech">${u.echelon}</div>` : ''}<h2>${name}</h2>`
     + `<div class="sub"><span class="sideline" style="background:${colour};border-color:${colour}"></span>${sub}</div></div>`;
   const list: [string, string, string?][] = [[ARM_WORD[u.arm], `${exact ? '' : '~'}${fmt(strength)}`]];
   if (u.forms.length > 1) list.push(['formations', `${u.forms.length}`]);
-  else if (u.regions.length > 1) list.push(['districts', `${u.regions.length}`]);
+  else if (regions.length > 1) list.push(['districts', `${regions.length}`]);
   if (mine) {
-    const sup = Math.min(...u.regions.map((r) => rep.supplied[r * O + u.owner]));
+    const sup = Math.min(...regions.map((r) => rep.supplied[r * O + u.owner]));
     list.push(['supplied', `${Math.round(sup * 100)}%`, sup < 0.5 ? 'bad' : sup < 0.95 ? 'warn' : 'ok']);
   }
-  const stores = mine && u.arm !== 'air' ? suppliesHtml(sim, u.regions.length === 1 ? u.regions[0] : biggest, u.owner) : '';
+  const stores = mine && u.arm !== 'air' ? suppliesHtml(sim, regions.length === 1 ? regions[0] : biggest, u.owner) : '';
   let kit = '';
   if (named && u.arm === 'army') {
     for (const [e, k, word] of KIT_ROWS) {
