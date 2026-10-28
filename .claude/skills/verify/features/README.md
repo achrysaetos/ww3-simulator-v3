@@ -42,7 +42,7 @@ This directory is the maintained source for verifying what a player can do on th
 - [Clock](./clock.md) covers the speed buttons, the space key and pausing.
 - [Season](./season.md) covers the season at sea beside the date: heavy seas, typhoons, summer rains or a crossing window.
 - [Blockade](./blockade.md) covers dragging a fleet onto a foreign coast and the closing of its sea lanes.
-- [Goods](./goods.md) covers goods as days left and prices in the region panel, munitions in the nation section, LNG terminals, and a blockade running a nation's gas dry.
+- [Goods](./goods.md) covers goods as days left and prices in the region panel, missiles and interceptors in the nation section, LNG terminals, and a blockade running a nation's gas dry.
 - [Air strikes](./strike.md) covers air wings striking forces or industry every day, and AI air support.
 - [Infrastructure](./strike-site.md) covers striking a port, power plant, refinery, LNG terminal, air base or naval base by dragging onto its icon, what each supplies, damage on the map and repairs.
 - [Gifts of forces](./give.md) covers giving forces to a nation at peace through the ring, and AI aid to partners at war.

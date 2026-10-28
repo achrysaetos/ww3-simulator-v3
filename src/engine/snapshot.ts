@@ -303,7 +303,6 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
     warStart: new Int32Array(O).fill(-1),
     casualties: new Float64Array(O),
     protesting: new Uint8Array(O),
-    ammo: new Float64Array(O).fill(1),
     worldTrade: Float64Array.from({ length: GOODS }, (_, k) => owners.reduce((a, o) => a + (o.depth === 'deep' ? goods.geo.net0[o.id * GOODS + k] : 0), 0)),
     picture: createPicture(geo),
     building: new Int32Array(R * BUILDS).fill(-1),
@@ -337,7 +336,6 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
     a[cell(seatHolder(geo, o.id), KIND.money)] = spend0[o.id] * START_TREASURY_DAYS;
     // An overseas power's seat also holds the forces it can send from outside the map (see laws/convert lift).
     a[cell(seatHolder(geo, o.id), KIND.reservists)] = fact(o.id, 'reservists', 0) + fact(o.id, 'reinforcements', 0);
-    a[cell(seatHolder(geo, o.id), KIND.munitions)] = goods.munitionStock[o.id];
     state.setting[o.id * SETTINGS + SETTING.taxRate] = revenueShare[o.id];
     state.setting[o.id * SETTINGS + SETTING.militaryBudget] = fact(o.id, 'militaryUsd', 0) / 365;
   }

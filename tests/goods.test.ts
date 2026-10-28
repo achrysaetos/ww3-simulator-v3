@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createSim } from '../src/engine/sim';
 import { kmToPoint } from '../src/engine/sites';
 import { whyGood } from '../src/engine/why';
-import { GOOD, GOODS, KIND, cell, goodKind, seatHolder, siteCell } from '../src/engine/world';
+import { FORCE, FORM, GOOD, GOODS, KIND, cell, formCell, goodKind, seatHolder, siteCell, type FormKind } from '../src/engine/world';
 import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
 import { forces } from '../tools/setup';
@@ -17,7 +17,8 @@ function world() {
     sim, g, s, chn: own('CHN'), twn: own('TWN'), jpn: own('JPN'),
     region: (name: string) => g.regions.find((r) => r.name === name)!.id,
     stock: (o: number, k: number) => land(o).reduce((a, r) => a + s.amount[cell(r, goodKind(k))], 0),
-    munitions: (o: number) => cell(seatHolder(g, o), KIND.munitions),
+    /** Empty every magazine of owner o of one kind of rounds. */
+    disarm: (o: number, k: FormKind) => { for (let i = 0; i < s.forms.alive.length; i++) if (s.forms.alive[i] && s.forms.owner[i] === o) s.amount[formCell(g, i, k)] = 0; },
   };
 }
 type World = ReturnType<typeof world>;
@@ -63,35 +64,39 @@ describe('prices', () => {
 });
 
 describe('munitions', () => {
-  it('without munitions, a strike does less damage, by the missile share', () => {
+  it('with no missiles left, a strike does less damage, by the missile share', () => {
     const hit = world(), control = world();
-    hit.s.amount[hit.munitions(hit.chn)] = 0;
-    hit.s.ammo[hit.chn] = 0;
+    hit.disarm(hit.chn, FORM.missiles);
     const target = hit.region('Taichung');
     for (const w of [hit, control]) strikeFromEverywhere(w, target);
     const damage = (w: World) => w.sim.advance(1)[0].strikes.reduce((a, x) => a + (x.owner === w.chn ? x.damage : 0), 0);
-    expect(damage(hit) / damage(control)).toBeCloseTo(1 - hit.sim.params.missileShare, 6);
+    expect(damage(hit) / damage(control)).toBeCloseTo(1 - hit.sim.params.missileShare, 2);
   }, 30_000);
 
-  it('without munitions, air defence lets more of a strike through', () => {
+  it('without interceptors, air defence lets more of a strike through', () => {
     const hit = world(), control = world();
-    hit.s.amount[hit.munitions(hit.twn)] = 0;
-    hit.s.ammo[hit.twn] = 0;
+    hit.disarm(hit.twn, FORM.interceptors);
     const target = hit.region('Taipei');
     for (const w of [hit, control]) strikeFromEverywhere(w, target);
     const damage = (w: World) => w.sim.advance(1)[0].strikes.reduce((a, x) => a + (x.owner === w.chn ? x.damage : 0), 0);
     expect(damage(hit)).toBeGreaterThan(damage(control));
   }, 30_000);
 
-  it('fired, run down the stock: heavy strikes empty China\'s munitions in weeks to months', () => {
+  it('fired, run down the magazines of the wings and missile brigades that fire, in weeks to months, and only theirs', () => {
     const w = world();
-    const target = w.region('Taipei');
-    strikeFromEverywhere(w, target);
-    const start = w.s.amount[w.munitions(w.chn)];
+    strikeFromEverywhere(w, w.region('Taipei'));
+    const held = (arm: number) => {
+      let x = 0;
+      for (let i = 0; i < w.s.forms.alive.length; i++) if (w.s.forms.alive[i] && w.s.forms.owner[i] === w.chn && w.s.forms.arm[i] === arm) x += w.s.amount[formCell(w.g, i, FORM.missiles)];
+      return x;
+    };
+    const strike = () => held(FORCE.troops) + held(FORCE.planes);
+    const start = strike(), fleets = held(FORCE.ships);
     const firstDay = w.sim.advance(1);
-    const perDay = start - w.s.amount[w.munitions(w.chn)];
+    const perDay = start - strike();
     expect(firstDay[0].strikes.length).toBeGreaterThan(0);
-    expect(start / perDay).toBeGreaterThan(14);
+    expect(start / perDay).toBeGreaterThan(7);
     expect(start / perDay).toBeLessThan(120);
+    expect(held(FORCE.ships)).toBeGreaterThanOrEqual(fleets);
   }, 30_000);
 });

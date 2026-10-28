@@ -105,6 +105,7 @@ export const PARAM_DEFS = {
   forage: p(0.25, 'guess', 'share of its needs a force cut off from friendly ground finds by living off the land and captured stocks'),
   forageFuel: p(0.05, 'guess', 'share of the fuel its heavy kit burns that a force cut off from friendly ground finds; depots are few and burnt before they fall, and German armour stalled in the Ardennes in 1944 short of the dumps it failed to take'),
   seaEndurance: p(0.8, 'guess', 'share of its needs a fleet out of reach of a friendly port still meets from its replenishment ships'),
+  storeDays: p(10, 'guess', 'days of its food, and of its fuel at a fighting pace, a formation carries in its own stores; between the three days of supply a US brigade carries on its own trucks and the fifteen a Marine expeditionary unit lands with (both recalled)'),
 
   // Movement
   marchKmPerDay: p(25, 'guess', 'km a force advances per day through friendly or empty land'),
@@ -150,10 +151,10 @@ export const PARAM_DEFS = {
   repairPerDay: p(0.006, 'guess', 'share of a wrecked site restored per day while its nation holds it; about five months from wrecked to whole, as Ukraine\'s grid repairs took'),
 
   // Munitions
-  munitionsPerSortie: p(3600, 'guess', 'US$ of munitions fired a day (0.002 missiles at about $1.8M, the box\'s stock-weighted cost) per unit of striking air strength (air force members times quality and readiness); every Chinese wing in range of Taiwan striking fires a few hundred a day, near the opening salvos war games assume'),
+  missilesPerSortie: p(0.002, 'guess', 'missiles a wing fires a day from its own magazine per unit of striking air strength (air force members times quality and readiness); every Chinese wing in range of Taiwan striking fires a few hundred a day, near the opening salvos war games assume'),
   missileShare: p(0.6, 'guess', 'share of a strike\'s damage that stand-off missiles do; without them aircraft must fly into air defence with bombs, and Russia\'s strikes on Ukraine fell off whenever its missile stocks ran low'),
-  interceptPerSortie: p(4200, 'guess', 'US$ of munitions fired a day as interceptors (0.002 at about $2.1M) per unit of incoming strike strength met by surface-to-air defence: about two per incoming missile, the usual doctrine'),
-  munitionsPerSailor: p(370, 'guess', 'US$ of munitions a fleet fires as anti-ship missiles (0.0002 at about $1.9M) per crew member per day of battle at sea: a fleet of 20k sailors fires a few a day'),
+  interceptorsPerSortie: p(0.002, 'guess', 'interceptors air defence fires a day from its formations\' magazines per unit of incoming strike strength met by surface-to-air defence: about two per incoming missile, the usual doctrine'),
+  missilesPerSailor: p(0.0002, 'guess', 'anti-ship missiles a fleet fires a day from its own magazines per crew member per day of battle at sea: a fleet of 20k sailors fires a few a day'),
   seaMissileShare: p(0.5, 'guess', 'share of a fleet\'s fighting strength that rests on its missiles; guns and torpedoes carry the rest'),
   munitionSurge: p(3, 'guess', 'most a nation\'s arms works can make of munitions in war, as a multiple of peacetime output; US 155 mm output roughly tripled in two years after 2022'),
 } satisfies Record<string, ParamDef>;

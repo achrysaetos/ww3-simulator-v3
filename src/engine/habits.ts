@@ -21,7 +21,7 @@
 // invaded. A nation in a limited war strikes from where it may fly and sends its
 // fleets to break a blockade of its side's lanes, nothing more.
 
-import { TALLY, type Tally, type TallyKind } from './formations';
+import { TALLY, strikeMissiles, type Tally, type TallyKind } from './formations';
 import { seaStateIn } from './season';
 import { AIM, LANDING_KM, LANDING_SEASON, claims, type AimVerb } from './aims';
 import { kmToPoint, restOf } from './sites';
@@ -36,7 +36,7 @@ import { plan } from './plans';
 import { RESERVE } from './goods';
 import { RAID_DAYS, read, type Raid, type Reading } from './will/read';
 import { STREAM, noise } from './noise';
-import { COMMIT, FORCE, GOOD, GOODS, KIND, SETTING, SETTINGS, STANCE, cell, commitment, debtYears, seatHolder, type Commit, type Geography, type State, type World, peopleIn } from './world';
+import { COMMIT, FORCE, GOOD, GOODS, KIND, ROUNDS, SETTING, SETTINGS, STANCE, cell, commitment, debtYears, seatHolder, type Commit, type Geography, type State, type World, peopleIn } from './world';
 
 // Every constant below is a guess: judgement about how governments behave, not data.
 
@@ -842,7 +842,7 @@ function punish(v: View, e: number, out: Order[]) {
   for (let r = 0; r < g.regions.length && targets.length; r++) {
     const planes = v.own(r, TALLY.airmen);
     if (planes * P.planeWeight < MIN_SEND || v.striking.has(r) || v.busy.has(r) || !v.canFlyFrom(r)) continue;
-    const use = P.munitionsPerSortie * planes * g.quality[o] * v.rd.readiness(r);
+    const use = P.missilesPerSortie * planes * g.quality[o] * v.rd.readiness(r);
     if (use > spare) break;
     const k = targets.findIndex((t) => kmToPoint(g, r, t.lon, t.lat) <= P.airRangeKm && v.airDefence(t.region) < planes);
     if (k < 0) continue;
@@ -853,8 +853,8 @@ function punish(v: View, e: number, out: Order[]) {
 }
 
 /**
- * US$ of munitions a nation can fire a day on new strikes: what it makes and a season's share of its
- * stock above the reserve it keeps for the decisive battle, less what its strikes already fire. Once
+ * Missiles a nation can fire a day on new strikes: what it makes and a season's share of what its
+ * wings and missile brigades hold above the reserve it keeps for the decisive battle, less what its strikes already fire. Once
  * an enemy stands on its home land, or its own troops are on their way to take enemy land, it keeps
  * none back.
  */
@@ -863,12 +863,12 @@ function munitionsSpare(v: View): number {
   if (!g.goods.armed[o]) return Infinity;
   let decisive = rd.intents.some((it) => it.verb === 'take' && it.status === 'moving');
   for (let e = 0; e < O && !decisive; e++) decisive = s.stance[o * O + e] === STANCE.war && invades(rd, e, o);
-  const floor = decisive ? 0 : RESERVE.value * g.goods.munitionStock0[o];
-  let spare = g.goods.munitionsMade[o] + Math.max(0, s.amount[cell(seatHolder(g, o), KIND.munitions)] - floor) / PACE_DAYS;
+  const missiles = strikeMissiles(g, s, o), floor = decisive ? 0 : RESERVE.value * missiles.full;
+  let spare = g.goods.munitionsMade[o] * g.goods.roundsPerUsd[o * ROUNDS.length + 1] + Math.max(0, missiles.held - floor) / PACE_DAYS;
   for (const it of rd.intents) {
     if (it.verb !== 'strike' || it.status !== 'striking') continue;
     const r = it.path[0];
-    spare -= P.munitionsPerSortie * v.own(r, TALLY.airmen) * g.quality[o] * rd.readiness(r);
+    spare -= P.missilesPerSortie * v.own(r, TALLY.airmen) * g.quality[o] * rd.readiness(r);
   }
   return spare;
 }
@@ -928,10 +928,11 @@ function peace(rd: Reading, out: Order[], fallen = false) {
       // Its own fleet on station off the enemy's coast is a blockade still at work.
       else if (g.regions[r].kind === 'sea' && rd.own(r, TALLY.sailors) > 0 && offCoast(g, s, r, (x) => x === b)) quiet = false;
     }
-    // A nation that entered the war for an ally or partner stays while that nation fights on.
-    const entered = !s.started[o * O + b] && !s.started[b * O + o];
+    // A nation that entered the war for an ally or partner stays while that nation fights on in a war
+    // it started or was attacked in; two that both only entered do not hold each other in it.
+    const principal = (x: number) => s.started[x * O + b] === 1 || s.started[b * O + x] === 1;
     let standsBy = false;
-    for (let v = 0; v < O && entered && !standsBy; v++) standsBy = v !== o && s.stance[v * O + b] === STANCE.war && (side(s, O, o, v) || g.partners[o * O + v] === 1);
+    for (let v = 0; v < O && !principal(o) && !standsBy; v++) standsBy = v !== o && s.stance[v * O + b] === STANCE.war && principal(v) && (side(s, O, o, v) || g.partners[o * O + v] === 1);
     const stalled = !standsBy && s.day - s.front[o * O + b] >= patience(rd, b);
     if (suing || quiet || stalled) out.push({ owner: o, origin: 'habit', act: { verb: 'peace', with: b } });
   }
