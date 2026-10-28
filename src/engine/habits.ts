@@ -548,9 +548,10 @@ function declareAim(rd: Reading): Order[] {
   return [{ owner: o, origin: 'habit', act: { verb: 'aim', aim: verb, at } }];
 }
 
-/** The claimed land o could strike first: its rivals' districts next to its own, and their capitals. */
+/** The claimed land o could strike first: its rivals' districts next to its own or just across the water, and their capitals. */
 function claimedFronts(w: World, o: number): number[] {
   const g = w.geo, s = w.state, out = new Set<number>();
+  const rival = (v: number, e: number) => s.holder[v] === e && g.regions[v].kind === 'land';
   for (let e = 0; e < g.owners.length; e++) {
     if (!claims(g, o, e)) continue;
     if (g.capital[e] >= 0 && s.holder[g.capital[e]] === e) out.add(g.capital[e]);
@@ -558,12 +559,20 @@ function claimedFronts(w: World, o: number): number[] {
       if (g.regions[r].kind !== 'land' || s.holder[r] !== o) continue;
       for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
         const l = g.links[g.adjLink[k]], v = l.a === r ? l.b : l.a;
-        if (l.kind === 'land' && s.holder[v] === e && g.regions[v].kind === 'land') out.add(v);
+        if (l.kind === 'land' && rival(v, e)) out.add(v);
+        if (l.kind !== 'coast') continue;
+        for (let j = g.adjStart[v]; j < g.adjStart[v + 1]; j++) {
+          const m = g.links[g.adjLink[j]], u = m.a === v ? m.b : m.a;
+          if (m.kind === 'coast' && rival(u, e) && distanceKm(g, r, u) <= SHORT_CROSSING_KM) out.add(u);
+        }
       }
     }
   }
   return [...out];
 }
+
+/** Centre to centre, an island this close across one sea zone is in sight of the shore: Kinmen lies 57 km from Quanzhou, Matsu 126 km from Fuzhou, Taiwan itself 230 km and more. A guess. */
+const SHORT_CROSSING_KM = 100;
 
 /**
  * Whether the war o would start against e is one it could lose: its military spending, the open measure
@@ -593,9 +602,9 @@ function odds(rd: Reading, at: number): number {
  * A nation at peace holding an aim to take a rival's land prepares, then starts the war itself, rarely.
  * On the first review after it sets the aim it gathers the reserves around its staging ground there,
  * where the rival can see them. Once it has held the aim through PREP_DAYS, its people would back a war,
- * it is still not deterred, and what it has seen gives it the attacker's odds, the sea if it must cross
- * and an open crossing window, it moves on START_CHANCE of its weekly reviews with a take from the
- * staging ground; the war's campaigns follow from there.
+ * it is still not deterred and what it has seen gives it the attacker's odds, it resolves to go on
+ * START_CHANCE of its weekly reviews. Once resolved it moves with a take from the staging ground as soon
+ * as it holds the sea it must cross and the crossing window is open; the war's campaigns follow.
  */
 function startWar(rd: Reading): Order[] {
   const { w, o } = rd, g = w.geo, s = w.state, O = g.owners.length;
@@ -608,12 +617,22 @@ function startWar(rd: Reading): Order[] {
     return rd.reserves(from).map((r) => ({ owner: o, origin: 'habit', act: { verb: 'move', from: r, to: from, share: BUILDUP_SHARE, arm: 'army' } }));
   }
   if (s.day - s.aimDay[o] < PREP_DAYS || warSupport(rd) < CONSENT_WAR || odds(rd, at) < ATTACK_ODDS || deterred(rd, e)) return [];
+  if (!resolved(s.seed, o, s.aimDay[o] + PREP_DAYS, s.day)) return [];
   for (const x of rd.obstacles({ verb: 'take', at })) {
     if (x.key === 'warships' && x.against < x.value) return [];
     if (x.key === 'weather' && !x.open) return [];
   }
-  if (noise(s.seed, o, 0, STREAM.start, s.day) >= START_CHANCE) return [];
   return [{ owner: o, origin: 'habit', act: { verb: 'take', from, to: at, share: 1, arm } }];
+}
+
+/**
+ * Whether o has resolved to go: START_CHANCE came up at one of its reviews since its preparation ended.
+ * The resolve is kept, so a crossing waits for the sea instead of drawing again only in the few weeks
+ * its window is open.
+ */
+function resolved(seed: number, o: number, since: number, day: number): boolean {
+  for (let d = day; d >= since; d -= REVIEW_DAYS) if (noise(seed, o, 0, STREAM.start, d) < START_CHANCE) return true;
+  return false;
 }
 
 /** Where o would strike `at` from: its strongest ground next to it, else the port in reach with the most lift; -1 if none. */

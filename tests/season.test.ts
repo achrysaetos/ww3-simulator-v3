@@ -20,7 +20,7 @@ function landing(day: number) {
   sim.advance(day);
   const twn = g.owners.findIndex((o) => o.iso === 'TWN');
   setForce(sim, r('Quanzhou'), chn, FORCE.ships, 18_778);
-  for (const zone of ['Sea 24.2N 118.8E', 'Sea 24.2N 120.2E']) setForce(sim, r(zone), twn, FORCE.ships, 0);
+  for (const zone of ['Taiwan Strait off Xiamen', 'Taiwan Strait off Magong']) setForce(sim, r(zone), twn, FORCE.ships, 0);
   expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'take', from: r('Quanzhou'), to, share: 1 } }).ok).toBe(true);
   for (let d = 0; d < 10; d++) {
     sim.advance(1);

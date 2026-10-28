@@ -141,7 +141,8 @@ def main() -> None:
         CACHE / "kummu" / "gdpTot_5arcmin.tif",
     )
     for name in ["cultural/ne_10m_roads", "cultural/ne_10m_railroads", "cultural/ne_10m_ports",
-                 "cultural/ne_10m_admin_0_countries", "physical/ne_10m_land", "cultural/ne_10m_populated_places_simple"]:
+                 "cultural/ne_10m_admin_0_countries", "physical/ne_10m_land", "cultural/ne_10m_populated_places_simple",
+                 "physical/ne_10m_geography_marine_polys"]:
         download(f"https://naciscdn.org/naturalearth/10m/{name}.zip", CACHE / "naturalearth" / f"{name.split('/')[1]}.zip")
     economies = ";".join(WORLD_BANK_ECONOMIES)
     for ind in WORLD_BANK_INDICATORS:

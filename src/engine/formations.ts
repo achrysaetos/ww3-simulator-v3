@@ -140,9 +140,15 @@ export function createFormations(): Formations {
 
 const ARM_WORD = ['garrison', 'fleet', 'air wing'] as const;
 
-/** What the player reads: "2nd Heavy Combined Arms Brigade", "Detachment of 1st Marine Brigade", "Fuzhou garrison", or for troops raised on foreign ground "Okinawa task force". */
+/**
+ * What the player reads: "179th Combined Arms Brigade", "Detachment of 179th Combined Arms Brigade", "Fuzhou garrison",
+ * for troops gathered on foreign ground "Taichung task force", and at sea "East China Sea fleet off Zhoushan".
+ */
 export function formationName(g: Geography, f: Formations, i: number): string {
-  if (f.naming[i] === NAMING.garrison) return `${g.regions[f.nameOf[i]].name} ${g.homeOwner[f.nameOf[i]] === f.owner[i] || f.arm[i] !== 0 ? ARM_WORD[f.arm[i]] : 'task force'}`;
+  if (f.naming[i] === NAMING.garrison) {
+    const at = g.regions[f.nameOf[i]], word = g.homeOwner[at.id] === f.owner[i] || f.arm[i] !== 0 ? ARM_WORD[f.arm[i]] : 'task force';
+    return at.kind === 'sea' ? at.name.replace(at.province, `${at.province} ${word}`) : `${at.name} ${word}`;
+  }
   const name = g.formations[f.nameOf[i]].name;
   return f.naming[i] === NAMING.detachment ? `Detachment of ${name}` : name;
 }
