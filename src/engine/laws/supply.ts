@@ -1,5 +1,6 @@
 import { type Params } from '../rules';
-import { EQUIP, EQUIP_KINDS, FORCE, FORCE_KINDS, KIND, cell, equipCell, forceCell, type Geography, type State } from '../world';
+import { KIND, cell, type Geography, type State } from '../world';
+import { TALLY, TALLY_KINDS, type Tally } from '../formations';
 import { EQUIP_LIST, KIT } from '../kit';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import { enemyForcesAt, friendly } from './shared';
@@ -53,9 +54,8 @@ export function sourceOf(g: Geography, s: State, r: number, o: number): number {
 }
 
 /** Work out today's needs and where each force draws them from. Runs before the network moves stocks. */
-export function planSupply(g: Geography, s: State, P: Params, sup: ArmySupply) {
-  const O = g.owners.length, amount = s.amount;
-  const forces = forceCell(g, 0, 0, FORCE.troops), kit0 = equipCell(g, 0, 0, EQUIP.armour);
+export function planSupply(g: Geography, s: State, t: Tally, P: Params, sup: ArmySupply) {
+  const O = g.owners.length, amount = t.amount;
   sup.foodAt.fill(0);
   sup.fuelAt.fill(0);
   sup.reaction.fill(-1);
@@ -65,13 +65,13 @@ export function planSupply(g: Geography, s: State, P: Params, sup: ArmySupply) {
   sup.kitFuel.fill(0);
   for (let r = 0; r < g.regions.length; r++) {
     for (let o = 0; o < O; o++) {
-      const i = r * O + o, c = forces + i * FORCE_KINDS;
-      const troops = amount[c + FORCE.troops], ships = amount[c + FORCE.ships], planes = amount[c + FORCE.planes];
+      const i = r * O + o, c = i * TALLY_KINDS;
+      const troops = amount[c + TALLY.troops], ships = amount[c + TALLY.sailors], planes = amount[c + TALLY.airmen];
       const members = troops + ships + planes;
       if (members <= 0) continue;
-      const tempo = enemyForcesAt(g, s, r, o) > 0 ? 1 : P.idleFuel;
+      const tempo = enemyForcesAt(g, s, t, r, o) > 0 ? 1 : P.idleFuel;
       let kitFuel = 0;
-      for (const e of EQUIP_LIST) kitFuel += amount[kit0 + i * EQUIP_KINDS + e] * KIT[e].fuel.value;
+      for (const e of EQUIP_LIST) kitFuel += amount[c + TALLY.armour + e] * KIT[e].fuel.value;
       sup.food[i] = members * P.foodPerMember;
       sup.kitFuel[i] = tempo * kitFuel;
       sup.fuel[i] = tempo * (troops * P.fuelPerSoldier + ships * P.fuelPerSailor + planes * P.fuelPerAirman) + sup.kitFuel[i];

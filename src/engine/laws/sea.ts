@@ -1,6 +1,7 @@
 import { exportLoss } from '../statecraft';
 import { type Params } from '../rules';
-import { FORCE, FORCE_KINDS, forceCell, type Geography, type State } from '../world';
+import { type Geography, type State } from '../world';
+import { TALLY, TALLY_KINDS, type Tally } from '../formations';
 import type { DayReport } from '../report';
 import { atWar, friendly, tradeCut } from './shared';
 import { regionShare } from '../sites';
@@ -9,17 +10,17 @@ import { regionShare } from '../sites';
  * Per (sea zone, owner): the share of shipping to that owner a hostile navy denies there.
  * denial = hostile / (hostile + escorts + floor). Only sea zones are computed.
  */
-export function navalDenial(g: Geography, s: State, P: Params): Float64Array {
+export function navalDenial(g: Geography, s: State, t: Tally, P: Params): Float64Array {
   const R = g.regions.length, O = g.owners.length;
   const out = new Float64Array(R * O);
   const strength = new Float64Array(O);
-  const amount = s.amount, readiness = s.readiness, quality = g.quality, forces = forceCell(g, 0, 0, FORCE.troops);
+  const amount = t.amount, readiness = t.readiness, quality = g.quality;
   for (let z = 0; z < R; z++) {
     if (g.regions[z].kind !== 'sea') continue;
     let any = false;
     for (let o = 0; o < O; o++) {
-      const c = forces + (z * O + o) * FORCE_KINDS;
-      const ships = amount[c + FORCE.ships] + 0.5 * amount[c + FORCE.planes];
+      const c = (z * O + o) * TALLY_KINDS;
+      const ships = amount[c + TALLY.sailors] + 0.5 * amount[c + TALLY.airmen];
       strength[o] = ships * quality[o] * readiness[z * O + o];
       if (strength[o] > 0) any = true;
     }

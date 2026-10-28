@@ -3,7 +3,7 @@
 
 import type { Sim } from '../engine/sim';
 import {
-  BUILDS, BUILD_KINDS, EQUIP, EQUIP_NAMES, FORCE, GOOD, GOODS, KIND, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, equipCell, forceCell, gdp0, goodKind, seatHolder,
+  BUILDS, BUILD_KINDS, EQUIP, EQUIP_NAMES, GOOD, GOODS, KIND, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, equipCell, forceCell, gdp0, goodKind, seatHolder,
   seedOf, shareOf, peopleIn, siteCell, type Belief, type BuildKind, type EquipKind, type Geography, type SiteBuildKind,
 } from '../engine/world';
 import { POLLS, nationalShares } from '../engine/beliefs';
@@ -21,7 +21,7 @@ import { sourceOf } from '../engine/laws/supply';
 import { voicesHtml } from './voices';
 import { friendly } from '../engine/laws/shared';
 import { aimSeen, obstacles, type Aim, type AimVerb } from '../engine/aims';
-import { formationName, formationParent } from '../engine/formations';
+import { TALLY, forcesAt, formationName, formationParent, kitAt, kitKind, type TallyKind } from '../engine/formations';
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
 import { goodDays, why, whyBelief, whyGood, whyOutput, type WhyStep } from '../engine/why';
@@ -67,7 +67,7 @@ export function panelHtml(sim: Sim, r: number, whyFor: number, header?: string):
       rows.push(...goodsRows(sim, r));
       const cap = s.amount[cell(r, KIND.capacity)];
       const out = cap > 0 ? rep.output[r] / cap : 0;
-      rows.push({ label: 'Output', value: `${Math.round(out * 100)}% of capacity`, cell: cell(r, KIND.capacity), cls: grade(out), why: () => whyOutput(w, sim.params, sim.causes, rep, sim.intents, r) });
+      rows.push({ label: 'Output', value: `${Math.round(out * 100)}% of capacity`, cell: cell(r, KIND.capacity), cls: grade(out), why: () => whyOutput(w, sim.tally, sim.params, sim.causes, rep, sim.intents, r) });
       rows.push({ label: 'Output per year', value: `$${fmt(rep.output[r] * 365)}` });
       rows.push(...worksRows(sim, r));
       rows.push(...buildRows(sim, r));
@@ -93,12 +93,12 @@ export function panelHtml(sim: Sim, r: number, whyFor: number, header?: string):
   for (let o = 0; o < O; o++) {
     const mine = o === p || p < 0;
     const exact = mine || look.how === LOOK.own || s.stance[p * O + o] === STANCE.ally;
-    const k = (kind: number) => believed(w, p, r, o, kind);
-    const arms = ([[k(0), 'troops'], [k(1), 'navy'], [k(2), 'air']] as const).filter(([x]) => x >= 1).map(([x, name]) => `${fmt(x)} ${name}`);
+    const k = (kind: TallyKind) => believed(w, sim.tally, p, r, o, kind);
+    const arms = ([[k(TALLY.troops), 'troops'], [k(TALLY.sailors), 'navy'], [k(TALLY.airmen), 'air']] as const).filter(([x]) => x >= 1).map(([x, name]) => `${fmt(x)} ${name}`);
     if (!arms.length) continue;
     rows.push({ label: `${g.owners[o].name} forces`, value: `${exact ? '' : 'about '}${arms.join(', ')}`, cell: exact ? forceCell(g, r, o, 0) : undefined });
-    const kit = EQUIP_LIST.filter((e) => k(3 + e) >= 1);
-    if (kit.length) rows.push({ label: 'Equipment', value: `${exact ? '' : 'about '}${kit.map((e) => `${fmt(k(3 + e))} ${EQUIP_NAMES[e]}`).join(', ')}`, cell: exact ? equipCell(g, r, o, kit[0]) : undefined });
+    const kit = EQUIP_LIST.filter((e) => k(kitKind(e)) >= 1);
+    if (kit.length) rows.push({ label: 'Equipment', value: `${exact ? '' : 'about '}${kit.map((e) => `${fmt(k(kitKind(e)))} ${EQUIP_NAMES[e]}`).join(', ')}`, cell: exact ? equipCell(g, r, o, kit[0]) : undefined });
     const supplied = rep.supplied[r * O + o];
     if (mine && supplied < 0.95) rows.push({ label: 'Supplied', value: `${Math.round(supplied * 100)}% of food and fuel`, cls: supplied < 0.5 ? 'bad' : 'warn' });
   }
@@ -108,7 +108,7 @@ export function panelHtml(sim: Sim, r: number, whyFor: number, header?: string):
   let html = header ?? `<button class="close" aria-label="Close">×</button><h2>${reg.name}</h2><div class="sub">${sub}</div>`;
   for (const row of rows) {
     html += `<div class="row" data-cell="${row.cell ?? ''}"><span>${row.label}</span><span class="${row.cls ?? ''}">${row.value}</span></div>`;
-    if (row.cell !== undefined && row.cell === whyFor) html += whyHtml(row.why ? row.why() : why(w, sim.params, sim.causes, rep, sim.intents, row.cell));
+    if (row.cell !== undefined && row.cell === whyFor) html += whyHtml(row.why ? row.why() : why(w, sim.tally, sim.params, sim.causes, rep, sim.intents, row.cell));
   }
   if (!rows.length) html += `<div class="sub">${look.how === LOOK.none ? 'Your nation has no picture of here.' : 'Nothing here.'}</div>`;
   if (own || look.how !== LOOK.none) html += voicesHtml(sim, r);
@@ -184,7 +184,7 @@ function goodsRows(sim: Sim, r: number): Row[] {
     const price = ratio > 1.05 ? `, price +${Math.round((ratio - 1) * 100)}%` : '';
     const value = `${days < 1 ? 'under a day' : `${Math.round(days)} days`}${price}`;
     const cls = days < 0.25 * normal || days < 3 ? 'bad' : days < 0.6 * normal || ratio > 1.5 ? 'warn' : '';
-    rows.push({ label: GOOD_DEFS[k].name, value, cell: cell(r, goodKind(k)), cls, why: () => whyGood(w, sim.params, sim.causes, rep, sim.intents, r, k) });
+    rows.push({ label: GOOD_DEFS[k].name, value, cell: cell(r, goodKind(k)), cls, why: () => whyGood(w, sim.tally, sim.params, sim.causes, rep, sim.intents, r, k) });
   }
   return rows;
 }
@@ -230,7 +230,7 @@ function diplomacy(sim: Sim, b: number): string {
 
 /** What the player's nation reads of another's aim from the forces it has seen gather, with how sure it can be. */
 function intelLine(sim: Sim, b: number): string {
-  const g = sim.world.geo, seen = aimSeen(sim.world, sim.player, b);
+  const g = sim.world.geo, seen = aimSeen(sim.world, sim.tally, sim.player, b);
   if (!seen) return `<p class="intel"><span>Intelligence</span>No sign of an aim in what you have seen of its forces.</p>`;
   const place = g.regions[seen.aim.at].name, mine = sim.world.state.holder[seen.aim.at] === sim.player;
   const what = seen.aim.verb === 'take' ? `to take ${mine ? 'your ' : ''}${place}` : `to protect ${place}`;
@@ -276,7 +276,7 @@ function beliefRows(sim: Sim, r: number): { label: string; value: string; cell: 
   const nation = g.owners[home].name, people = POLLS[g.owners[home].iso]?.people ?? `of ${nation}`;
   const atWar = s.stance.subarray(home * g.owners.length, (home + 1) * g.owners.length).includes(STANCE.war);
   const backing = share(KIND.backing), war = share(KIND.war), loyal = share(KIND.loyalty);
-  const why = (b: Belief) => () => whyBelief(w, P, sim.causes, sim.report(), sim.intents, r, b);
+  const why = (b: Belief) => () => whyBelief(w, sim.tally, P, sim.causes, sim.report(), sim.intents, r, b);
   const rows = [
     { label: `${pct(backing)} back the government`, value: trend(sim, r, KIND.backing), cell: cell(r, KIND.backing), cls: backing < P.protestLine ? 'bad' : backing < seedOf(g, home, KIND.backing) - 0.05 ? 'warn' : '', why: why(KIND.backing) },
     { label: atWar ? `${pct(war)} back the war` : `${pct(war)} would back a war to defend ${nation}`, value: trend(sim, r, KIND.war), cell: cell(r, KIND.war), cls: war < P.desertLine ? 'bad' : war < P.draftLine ? 'warn' : '', why: why(KIND.war) },
@@ -419,9 +419,9 @@ function facts(list: readonly [string, string, string?][]): string {
 const hint = (text: string) => `<p class="hint">${text}</p>`;
 
 /** Forces of one owner and kind over some regions, as the player's nation knows them, or null where it has never looked. */
-function forceSeen(sim: Sim, regions: readonly number[], o: number, f: 0 | 1 | 2): number | null {
+function forceSeen(sim: Sim, regions: readonly number[], o: number, f: TallyKind): number | null {
   if (regions.every((r) => lastLook(sim.world, sim.player, r).how === LOOK.none)) return null;
-  return regions.reduce((a, r) => a + believed(sim.world, sim.player, r, o, f), 0);
+  return regions.reduce((a, r) => a + believed(sim.world, sim.tally, sim.player, r, o, f), 0);
 }
 
 /** Names come from open datasets; keep them text. */
@@ -470,13 +470,13 @@ export function placeHtml(sim: Sim, place: Place, source: SiteSource | undefined
     case 'city': {
       list.push(['district people now', fmt(peopleIn(s, r))]);
       if (own && g.homeOwner[r] >= 0) list.push(['back the government', pct(shareOf(s, r, KIND.backing))]);
-      list.push(['garrison', known(holder >= 0 ? forceSeen(sim, [r], holder, 0) : null)]);
+      list.push(['garrison', known(holder >= 0 ? forceSeen(sim, [r], holder, TALLY.troops) : null)]);
       text = holder === p ? 'Your city. Drag an army chip onto it to reinforce it.' : 'Drag an army onto it to take it, or a jet to strike it. Nothing happens until you let go.';
       break;
     }
     case 'port':
       list.push(['sea lanes in', `${lanes.length}`], ['shipping open', `${Math.round(laneOpen * 100)}%`, laneOpen < 0.6 ? 'bad' : laneOpen < 0.95 ? 'warn' : 'ok']);
-      if (holder >= 0) list.push(['sailors alongside', known(forceSeen(sim, based, holder, 1))]);
+      if (holder >= 0) list.push(['sailors alongside', known(forceSeen(sim, based, holder, TALLY.sailors))]);
       if (own) list.push(['district output', `$${fmt(rep.output[r] * 365)}/yr`]);
       text = holder === p ? 'The lit lanes are the shipping that feeds this port. Keep enemy fleets off them.' : 'The lit lanes are what feeds it. Drag a fleet onto this coast to cut them.';
       break;
@@ -493,11 +493,11 @@ export function placeHtml(sim: Sim, place: Place, source: SiteSource | undefined
       break;
     }
     case 'airbase':
-      list.push(['air crews based', known(holder >= 0 ? forceSeen(sim, based, holder, 2) : null)], ['reach', `${Math.round(sim.params.airRangeKm)} km`]);
+      list.push(['air crews based', known(holder >= 0 ? forceSeen(sim, based, holder, TALLY.airmen) : null)], ['reach', `${Math.round(sim.params.airRangeKm)} km`]);
       text = holder === p ? 'The ring is how far its jets reach. Drag the jet chip onto anything inside it.' : 'The ring is how far its jets reach. Everything inside is under its air cover.';
       break;
     case 'navalbase':
-      list.push(['sailors based', known(holder >= 0 ? forceSeen(sim, based, holder, 1) : null)], ['sea lanes in', `${lanes.length}`]);
+      list.push(['sailors based', known(holder >= 0 ? forceSeen(sim, based, holder, TALLY.sailors) : null)], ['sea lanes in', `${lanes.length}`]);
       text = holder === p ? 'Drag the ship chip onto a sea zone to sail, or onto an enemy coast to blockade it.' : 'Its fleet can close the lit lanes. Your jets can strike it.';
       break;
   }
@@ -523,12 +523,12 @@ function siteHtml(sim: Sim, id: number, whyFor: number): string {
   if (work < DONE) {
     const kind = site.kind as SiteBuildKind, mine = buildRow(sim, r, kind, s.building[r * BUILDS + BUILD_KINDS.indexOf(kind)] >= 0 ? 'Being built' : 'Work stopped');
     const row: Row = own ? mine : { label: 'Being built', value: `about ${Math.round(work * 100)}%, ${seenWhen(look.how, s.day - look.day)}`, cell: asks ? mine.cell : undefined };
-    return `<div class="row" data-cell="${row.cell ?? ''}"><span>${row.label}</span><span>${row.value}</span></div>${row.cell !== undefined && whyFor === row.cell ? whyHtml(why(w, P, sim.causes, sim.report(), sim.intents, row.cell)) : ''}`;
+    return `<div class="row" data-cell="${row.cell ?? ''}"><span>${row.label}</span><span>${row.value}</span></div>${row.cell !== undefined && whyFor === row.cell ? whyHtml(why(w, sim.tally, P, sim.causes, sim.report(), sim.intents, row.cell)) : ''}`;
   }
   const value = own ? `${Math.round(left * 100)}%` : look.how >= LOOK.strike ? `about ${Math.round(left * 100)}%, ${seenWhen(look.how, s.day - look.day)}` : 'unseen';
   const cls = !own && look.how < LOOK.strike ? '' : left >= 0.9 ? 'ok' : left >= 0.5 ? 'warn' : 'bad';
   let html = `<div class="row" data-cell="${asks ? c : ''}"><span>Condition</span><span class="${cls}">${value}</span></div>`;
-  if (whyFor === c) html += whyHtml(why(w, P, sim.causes, sim.report(), sim.intents, c));
+  if (whyFor === c) html += whyHtml(why(w, sim.tally, P, sim.causes, sim.report(), sim.intents, c));
   html += `<p class="note">${supplies(sim, id, own)}</p>`;
   if (own && left < 1 && s.holder[r] === g.homeOwner[r]) {
     const struck = sim.report().strikes.some((x) => x.site === id);
@@ -634,7 +634,7 @@ const LISTED = 8;
 export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
   const w = sim.world, g = w.geo, s = w.state, rep = sim.report(), p = sim.player, O = g.owners.length, f = s.forms;
   const mine = u.owner === p || p < 0, iso = g.owners[u.owner].iso, arm = ARM_FORCE[u.arm];
-  const at = (r: number) => believed(w, p, r, u.owner, arm);
+  const at = (r: number) => believed(w, sim.tally, p, r, u.owner, arm);
   const named = u.forms.length > 0;
   const strength = named ? u.forms.reduce((a, i) => a + f.people[i], 0) : u.regions.reduce((a, r) => a + at(r), 0);
   const looks = u.regions.map((r) => lastLook(w, p, r));
@@ -741,9 +741,9 @@ export function battlesHtml(sim: Sim, shown = 3): string {
   if (!live.length) return '';
   // Troops on land, sailors at sea.
   const troops = (b: Battle, side: 0 | 1) => {
-    const kind = g.regions[b.region].kind === 'sea' ? FORCE.ships : FORCE.troops;
+    const kind = g.regions[b.region].kind === 'sea' ? TALLY.sailors : TALLY.troops;
     let n = 0;
-    for (let o = 0; o < O; o++) if (friendly(s, O, o, b.sides[side])) n += s.amount[forceCell(g, b.region, o, kind)];
+    for (let o = 0; o < O; o++) if (friendly(s, O, o, b.sides[side])) n += forcesAt(sim.tally, O, b.region, o, kind);
     return n;
   };
   // The heavy kit each side has in the fight, as silhouettes with counts; none at sea.
@@ -751,7 +751,7 @@ export function battlesHtml(sim: Sim, shown = 3): string {
     if (g.regions[b.region].kind === 'sea') return '';
     return KIT_ROWS.map(([e, k, words]) => {
       let n = 0;
-      for (let o = 0; o < O; o++) if (friendly(s, O, o, b.sides[side])) n += s.amount[equipCell(g, b.region, o, e)];
+      for (let o = 0; o < O; o++) if (friendly(s, O, o, b.sides[side])) n += kitAt(sim.tally, O, b.region, o, e);
       return n >= 1 ? `<span title="${words}">${kitSvg(k, ink)}${fmt(n)}</span>` : '';
     }).join('');
   };
@@ -759,8 +759,8 @@ export function battlesHtml(sim: Sim, shown = 3): string {
     const me = sideOf(s, O, b, p), them = (1 - me) as 0 | 1, share = st[0] + st[1] > 0 ? st[me] / (st[0] + st[1]) : 0.5;
     const inkOf = (side: 0 | 1) => OWNER_INK[g.owners[b.sides[side]].iso] ?? '#485866';
     const last = b.beats[b.beats.length - 1];
-    const reserves = reservesFor(g, s, p, b.region).reduce((a, v) => a + s.amount[forceCell(g, v, p, FORCE.troops)], 0);
-    const back = fallBack(g, s, b.region, p);
+    const reserves = reservesFor(g, s, sim.tally, p, b.region).reduce((a, v) => a + forcesAt(sim.tally, O, v, p, TALLY.troops), 0);
+    const back = fallBack(g, s, sim.tally, b.region, p);
     return `<div class="battle" data-battle="${b.id}"><div class="head"><span class="k">Battle · day ${s.day - b.started + 1}</span><button class="v" data-zoom="${b.region}">${g.regions[b.region].name}</button></div>`
       + `<div class="bar"><i style="width:${(share * 100).toFixed(1)}%;background:${inkOf(me)}"></i><i style="background:${inkOf(them)}"></i></div>`
       + `<div class="sides"><span>${g.owners[b.sides[me]].name} ${fmt(troops(b, me))}</span><span>${fmt(troops(b, them))} ${g.owners[b.sides[them]].name}</span></div>`
@@ -782,7 +782,7 @@ export function aimHtml(sim: Sim, aim: Aim): string {
   const g = sim.world.geo, s = sim.world.state, place = g.regions[aim.at].name, holder = s.holder[aim.at];
   const seen = (age: number) => (age < 0 ? ', never seen' : age > 1 ? `, seen ${age} days ago` : '');
   const ob = (n: string, w: string) => `<div class="ob"><span class="n">${n}</span><span class="w">${w}</span></div>`;
-  const parts = obstacles(sim.world, sim.params, sim.player, aim).map((o) => {
+  const parts = obstacles(sim.world, sim.tally, sim.params, sim.player, aim).map((o) => {
     switch (o.key) {
       case 'defenders': return ob(o.age < 0 ? '?' : fmt(o.value), `${holder >= 0 ? g.owners[holder].name : 'Enemy'} troops in and around ${place}${seen(o.age)}. ${o.overland ? `Yours next to it: ${fmt(o.against)}` : `Your ships in reach land ${fmt(o.against)} at a time`}`);
       case 'warships': return ob(o.age < 0 ? '?' : fmt(o.value), `sailors on their warships off it${seen(o.age)}. Yours there: ${fmt(o.against)}`);

@@ -4,6 +4,7 @@
 import { LAW_NAMES, LIMIT, unpackLimit, type Causes } from './reactions';
 import type { DayReport } from './report';
 import { navalDenial, worstZone } from './laws/sea';
+import { TALLY, forcesAt, type Tally } from './formations';
 import type { Params } from './rules';
 import {
   BUILDS, BUILD_KINDS, EQUIP_KINDS, EQUIP_NAMES, FORCE_KINDS, FORCE_NAMES, GOOD, GOODS, KIND, KINDS, KIND_NAMES, SETTING, SETTINGS, beliefIndex, buildBase, cell, equipBase, forceBase, goodKind, seedOf, shareOf,
@@ -24,22 +25,22 @@ export interface WhyStep {
 
 const MAX_STEPS = 5;
 
-export function why(w: World, P: Params, causes: Causes, report: DayReport, intents: readonly Intent[], startCell: number): WhyStep[] {
-  return follow(w, P, causes, report, intents, [], startCell);
+export function why(w: World, t: Tally, P: Params, causes: Causes, report: DayReport, intents: readonly Intent[], startCell: number): WhyStep[] {
+  return follow(w, t, P, causes, report, intents, [], startCell);
 }
 
 /**
  * Why a region produced what it did today: the limit that bound its production, then the chain
  * from there. Output is a rate, not a stock, so it has no cell of its own to ask.
  */
-export function whyOutput(w: World, P: Params, causes: Causes, report: DayReport, intents: readonly Intent[], r: number): WhyStep[] {
+export function whyOutput(w: World, t: Tally, P: Params, causes: Causes, report: DayReport, intents: readonly Intent[], r: number): WhyStep[] {
   const g = w.geo, cap = w.state.amount[cell(r, KIND.capacity)];
   const share = cap > 0 ? report.output[r] / cap : 0;
   const steps: WhyStep[] = [{ text: `${g.regions[r].name} produced ${Math.round(share * 100)}% of its capacity today.`, region: r }];
   const lim = unpackLimit(report.outputLimit[r]);
-  const chain = lim.kind === LIMIT.capacity ? follow(w, P, causes, report, intents, steps, cell(r, KIND.capacity)) : (() => {
-    const next = explain(w, P, report, intents, lim, steps);
-    return next < 0 ? steps : follow(w, P, causes, report, intents, steps, next);
+  const chain = lim.kind === LIMIT.capacity ? follow(w, t, P, causes, report, intents, steps, cell(r, KIND.capacity)) : (() => {
+    const next = explain(w, t, P, report, intents, lim, steps);
+    return next < 0 ? steps : follow(w, t, P, causes, report, intents, steps, next);
   })();
   // Works finished here are part of its capacity; name them, so a new factory is seen in the chain.
   const s = w.state;
@@ -59,7 +60,7 @@ export function whyOutput(w: World, P: Params, causes: Causes, report: DayReport
     if (gw.kind === LIMIT.input) {
       const fr = Math.floor(gw.index / KINDS), k = (gw.index % KINDS) - KIND.food;
       chain.push({ text: `${loss}: its ${KIND_NAMES[goodKind(k)]}-fired plants got ${Math.round(report.burnMet[fr * GOODS + k] * 100)}% of the ${KIND_NAMES[goodKind(k)]} they burn.`, region: fr });
-      goodsCause(w, P, report, fr, k, chain);
+      goodsCause(w, t, P, report, fr, k, chain);
     } else {
       const site = g.sites[worst[net]];
       chain.push({ text: `${loss}: ${site.name} is at ${Math.round(condition(g, w.state, site.id) * 100)}%.`, region: site.region });
@@ -73,7 +74,7 @@ export function whyOutput(w: World, P: Params, causes: Causes, report: DayReport
  * chain from there. A belief is a share of people, so births and deaths, which move the number
  * holding it without changing the share, are not its cause.
  */
-export function whyBelief(w: World, P: Params, causes: Causes, report: DayReport, intents: readonly Intent[], r: number, b: Belief): WhyStep[] {
+export function whyBelief(w: World, t: Tally, P: Params, causes: Causes, report: DayReport, intents: readonly Intent[], r: number, b: Belief): WhyStep[] {
   const g = w.geo, h = g.homeOwner[r], poll = POLLS[g.owners[h]?.iso ?? ''];
   const steps: WhyStep[] = [{ text: `${pct(shareOf(w.state, r, b))} of the people in ${g.regions[r].name} ${BELIEF_PHRASES[beliefIndex(b)]}.`, region: r }];
   if (b === KIND.loyalty) {
@@ -82,13 +83,13 @@ export function whyBelief(w: World, P: Params, causes: Causes, report: DayReport
   }
   // Before the first day has run, nothing has pulled on it yet: it stands where the polls put it.
   const lim = unpackLimit(report.opinionLimit[r * 2 + (b === KIND.war ? 1 : 0)]);
-  const next = explain(w, P, report, intents, lim.kind === LIMIT.none ? { kind: LIMIT.polls, index: cell(r, b) } : lim, steps);
-  return next < 0 ? steps : follow(w, P, causes, report, intents, steps, next);
+  const next = explain(w, t, P, report, intents, lim.kind === LIMIT.none ? { kind: LIMIT.polls, index: cell(r, b) } : lim, steps);
+  return next < 0 ? steps : follow(w, t, P, causes, report, intents, steps, next);
 }
 
 const BELIEF_PHRASES = ['back their government', 'back their nation\'s war, or would back one to defend it', 'see themselves as belonging to their nation'];
 
-function follow(w: World, P: Params, causes: Causes, report: DayReport, intents: readonly Intent[], steps: WhyStep[], startCell: number): WhyStep[] {
+function follow(w: World, t: Tally, P: Params, causes: Causes, report: DayReport, intents: readonly Intent[], steps: WhyStep[], startCell: number): WhyStep[] {
   const g = w.geo, s = w.state;
   const R = g.regions.length;
   const name = (c: number) => describeCell(w, c);
@@ -108,7 +109,7 @@ function follow(w: World, P: Params, causes: Causes, report: DayReport, intents:
     const ago = s.day - 1 - causes.day[c];
     const when = ago <= 0 ? 'today' : ago === 1 ? 'yesterday' : `${ago} days ago`;
     steps.push({ text: `${capital(name(c))} ${dir} ${when}, mostly through ${LAW_NAMES[law]} in ${where}.`, region: site < R ? site : undefined });
-    const next = explain(w, P, report, intents, unpackLimit(causes.limit[c]), steps);
+    const next = explain(w, t, P, report, intents, unpackLimit(causes.limit[c]), steps);
     if (next < 0) break;
     c = next;
   }
@@ -116,7 +117,7 @@ function follow(w: World, P: Params, causes: Causes, report: DayReport, intents:
 }
 
 /** One or two steps saying what a limit means, and the cell to ask next, or -1 at a root. */
-function explain(w: World, P: Params, report: DayReport, intents: readonly Intent[], lim: { kind: number; index: number }, steps: WhyStep[]): number {
+function explain(w: World, t: Tally, P: Params, report: DayReport, intents: readonly Intent[], lim: { kind: number; index: number }, steps: WhyStep[]): number {
   const g = w.geo, s = w.state;
   const name = (c: number) => describeCell(w, c);
   let next = -1;
@@ -124,14 +125,14 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
     case LIMIT.input: {
       steps.push({ text: `It was held back because ${name(lim.index)} ran short.` });
       const r = Math.floor(lim.index / KINDS), k = (lim.index % KINDS) - KIND.food;
-      next = r < g.regions.length && k >= 0 && k < GOODS ? goodsCause(w, P, report, r, k, steps) : lim.index;
+      next = r < g.regions.length && k >= 0 && k < GOODS ? goodsCause(w, t, P, report, r, k, steps) : lim.index;
       break;
     }
     case LIMIT.price: {
       const r = Math.floor(lim.index / GOODS), k = lim.index % GOODS;
       const rise = report.price[lim.index] / g.goods.price0[k] - 1;
       steps.push({ text: `${GOOD_DEFS[k].name} costs ${Math.round(rise * 100)}% more in ${g.regions[r].name} than in 2024.`, region: r });
-      next = goodsCause(w, P, report, r, k, steps);
+      next = goodsCause(w, t, P, report, r, k, steps);
       break;
     }
     case LIMIT.world:
@@ -148,15 +149,15 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
       if (lost - banned > 0.005) steps.push({ text: `Nations at war with it or no longer trading with it used to buy ${Math.round((lost - banned) * 100)}% of them (sourced, UN Comtrade 2023).` });
       if (banned > 0.001) steps.push({ text: `Goods it withholds from other nations, and boycotts of its own, take ${(banned * 100).toFixed(1)}% of them (guess; a boycott stops ${Math.round(STATECRAFT.boycottShare.value * 100)}% of what the boycotting nation bought).` });
       const lane = g.lanes.find((l) => l.purpose === 'import' && s.holder[l.to] === lim.index && report.laneOpen[l.id] < 0.99);
-      if (lane) next = laneStep(w, P, lane.id, steps);
+      if (lane) next = laneStep(w, t, P, lane.id, steps);
       break;
     }
     case LIMIT.lane:
-      next = laneStep(w, P, lim.index, steps);
+      next = laneStep(w, t, P, lim.index, steps);
       break;
     case LIMIT.protest:
       steps.push({ text: `Only ${pct(shareOf(s, lim.index, KIND.backing))} in ${g.regions[lim.index].name} back the government, so protests and strikes cost work.`, region: lim.index });
-      next = explain(w, P, report, intents, unpackLimit(report.opinionLimit[lim.index * 2]), steps);
+      next = explain(w, t, P, report, intents, unpackLimit(report.opinionLimit[lim.index * 2]), steps);
       break;
     case LIMIT.polls: {
       const r = Math.floor(lim.index / KINDS), b = (lim.index % KINDS) as Belief, h = g.homeOwner[r];
@@ -188,7 +189,7 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
     case LIMIT.opinion: {
       const r = Math.floor(lim.index / KINDS), inner = unpackLimit(report.opinionLimit[r * 2 + 1]);
       steps.push({ text: `Only ${pct(shareOf(s, r, KIND.war))} in ${g.regions[r].name} still back the war.`, region: r });
-      if (inner.kind !== LIMIT.opinion) next = explain(w, P, report, intents, inner, steps);
+      if (inner.kind !== LIMIT.opinion) next = explain(w, t, P, report, intents, inner, steps);
       break;
     }
     case LIMIT.draft:
@@ -197,7 +198,7 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
     case LIMIT.idle: {
       const r = lim.index, out = unpackLimit(report.outputLimit[r]);
       steps.push({ text: `Work in ${g.regions[r].name} has fallen off.`, region: r });
-      if (out.kind !== LIMIT.idle && out.kind !== LIMIT.capacity) next = explain(w, P, report, intents, out, steps);
+      if (out.kind !== LIMIT.idle && out.kind !== LIMIT.capacity) next = explain(w, t, P, report, intents, out, steps);
       break;
     }
     case LIMIT.hunger:
@@ -228,7 +229,7 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
           ? `In ${st.sea}, ${WEATHER_TEXT[st.weather]} kept ${Math.round(it.seaCut * 100)}% of the troops from embarking (guess).`
           : `In ${st.sea}, ${WEATHER_TEXT[st.weather]} slowed landing over open beaches to ${Math.round(st.share * 100)}% of a calm day's pace (guess).`, region: zone });
       }
-      return explain(w, P, report, intents, { kind: LIMIT.order, index: lim.index }, steps);
+      return explain(w, t, P, report, intents, { kind: LIMIT.order, index: lim.index }, steps);
     }
     case LIMIT.site: {
       const site = g.sites[lim.index], left = condition(g, s, site.id);
@@ -314,7 +315,7 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
  * Why a region is short of a good, one step on: imports cut by a lane or by wrecked terminals, a
  * world market gone dear, or else the good's own recorded cause. Returns the cell to ask next.
  */
-function goodsCause(w: World, P: Params, report: DayReport, r: number, k: number, steps: WhyStep[]): number {
+function goodsCause(w: World, t: Tally, P: Params, report: DayReport, r: number, k: number, steps: WhyStep[]): number {
   const g = w.geo, s = w.state, gd = g.goods, o = s.holder[r], here = cell(r, goodKind(k));
   const normal = o >= 0 ? gd.net0[o * GOODS + k] : 0;
   // The snapshot's report has traded nothing yet; from the first day on, imports are real.
@@ -334,7 +335,7 @@ function goodsCause(w: World, P: Params, report: DayReport, r: number, k: number
         steps.push({ text: `The LNG terminals at ${g.regions[to].name} are damaged: ${g.sites[terminal].name} is at ${Math.round(condition(g, s, terminal) * 100)}%.`, region: to });
         return siteCell(g, terminal);
       }
-      return laneStep(w, P, worst, steps);
+      return laneStep(w, t, P, worst, steps);
     }
   }
   if (report.worldPrice[k] > gd.price0[k] * 1.05) {
@@ -352,16 +353,16 @@ export function goodDays(w: World, report: DayReport, r: number, k: number): { d
 }
 
 /** Why a region has the stock of a good it has: days left, its price, and what is cutting it. */
-export function whyGood(w: World, P: Params, causes: Causes, report: DayReport, intents: readonly Intent[], r: number, k: number): WhyStep[] {
+export function whyGood(w: World, t: Tally, P: Params, causes: Causes, report: DayReport, intents: readonly Intent[], r: number, k: number): WhyStep[] {
   const g = w.geo, { days, normal } = goodDays(w, report, r, k), ratio = report.price[r * GOODS + k] / g.goods.price0[k];
   const price = Math.abs(ratio - 1) < 0.05 ? 'its price is near 2024\'s' : `it costs ${Math.round(Math.abs(ratio - 1) * 100)}% ${ratio > 1 ? 'more' : 'less'} than in 2024`;
   const lasts = days < 1 ? 'under a day' : `${Math.round(days)} days`;
   const steps: WhyStep[] = [{ text: `${GOOD_DEFS[k].name} in ${g.regions[r].name} lasts ${lasts} at today's use, against the ${Math.round(normal)} its nation normally keeps (sourced); ${price}.`, region: r }];
-  const next = goodsCause(w, P, report, r, k, steps);
-  return next < 0 ? steps : follow(w, P, causes, report, intents, steps, next);
+  const next = goodsCause(w, t, P, report, r, k, steps);
+  return next < 0 ? steps : follow(w, t, P, causes, report, intents, steps, next);
 }
 
-function laneStep(w: World, P: Params, laneId: number, steps: WhyStep[]): number {
+function laneStep(w: World, t: Tally, P: Params, laneId: number, steps: WhyStep[]): number {
   const g = w.geo, s = w.state, O = g.owners.length;
   const lane = g.lanes[laneId];
   const port = worstIn(g, s, lane.to, 'port');
@@ -369,16 +370,13 @@ function laneStep(w: World, P: Params, laneId: number, steps: WhyStep[]): number
     steps.push({ text: `The port at ${g.regions[lane.to].name} is damaged: ${g.sites[port].name} is at ${Math.round(condition(g, s, port) * 100)}%.`, region: lane.to });
     return siteCell(g, port);
   }
-  const z = worstZone(g, s, laneId, navalDenial(g, s, P));
+  const z = worstZone(g, s, laneId, navalDenial(g, s, t, P));
   if (z < 0) {
     steps.push({ text: `The sea lane to ${g.regions[lane.to].name} is partly closed.`, region: lane.to });
     return -1;
   }
   const navies: string[] = [];
-  for (let o = 0; o < O; o++) {
-    const base = forceBase(g) + (z * O + o) * FORCE_KINDS;
-    if (s.amount[base + 1] > 0 && s.stance[o * O + s.holder[lane.to]] === 1) navies.push(g.owners[o].name);
-  }
+  for (let o = 0; o < O; o++) if (forcesAt(t, O, z, o, TALLY.sailors) > 0 && s.stance[o * O + s.holder[lane.to]] === 1) navies.push(g.owners[o].name);
   steps.push({ text: `Shipping to ${g.regions[lane.to].name} is denied in ${g.regions[z].name}${navies.length ? ` by the navy of ${navies.join(' and ')}` : ''}.`, region: z });
   return -1;
 }

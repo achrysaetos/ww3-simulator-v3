@@ -2,8 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { createSim } from '../src/engine/sim';
 import { battlesOf, liveBattles, strengths } from '../src/engine/battles';
 import { formationsAt } from '../src/engine/formations';
-import { FORCE, STANCE, forceCell } from '../src/engine/world';
+import { FORCE, STANCE } from '../src/engine/world';
 import { raw, sites } from '../tools/data';
+import { setForce } from '../tools/setup';
 
 function kinmenFight(veterans = 0) {
   const sim = createSim(raw, sites, { habits: false });
@@ -12,7 +13,7 @@ function kinmenFight(veterans = 0) {
   const chn = iso('CHN'), twn = iso('TWN');
   s.stance[chn * O + twn] = s.stance[twn * O + chn] = STANCE.war;
   const kinmen = raw.formations.find((x) => x.name === 'Kinmen Defense Command')!.region;
-  s.amount[forceCell(g, kinmen, chn, FORCE.troops)] = 20_000;
+  setForce(sim, kinmen, chn, FORCE.troops, 20_000);
   sim.advance(1);
   for (const i of formationsAt(f, kinmen, chn)) f.seasoned[i] = veterans;
   return { sim, g, s, f, O, chn, twn, kinmen };

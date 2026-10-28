@@ -83,7 +83,7 @@ describe('statecraft levers', () => {
     const done = sim.advance(2).flatMap((r) => r.builds);
     expect(done.some((b) => b.done && b.kind === 'factory' && b.region === at)).toBe(true);
     expect(s.works[at * BUILDS + BUILD.factory]).toBe(1);
-    const chain = whyOutput(sim.world, sim.params, sim.causes, sim.report(), sim.intents, at).map((x) => x.text).join(' ');
+    const chain = whyOutput(sim.world, sim.tally, sim.params, sim.causes, sim.report(), sim.intents, at).map((x) => x.text).join(' ');
     expect(chain).toMatch(/new factory opened here adds \$0\.\d\dbn of output a year/);
   }, 60_000);
 });

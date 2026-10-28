@@ -3,7 +3,8 @@ import { COHORTS, FORCE, KIND, cell, forceCell, seatHolder, shareOf, siteCell, t
 import { SITE_KINDS, condition, siteSize, standing } from '../sites';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
-import { atWar, forceTotal, isOccupied, people } from './shared';
+import { atWar, isOccupied, people } from './shared';
+import { forceTotal, type Tally } from '../formations';
 import { carryBeliefs } from '../beliefs';
 
 /**
@@ -12,7 +13,7 @@ import { carryBeliefs } from '../beliefs';
  * neighbouring region held by the same holder or by their own nation; where it is starving, to the
  * calmest that is better fed. They go until only those who would never leave remain.
  */
-export function peopleLaws(g: Geography, s: State, P: Params, prev: DayReport, rx: Reactions) {
+export function peopleLaws(g: Geography, s: State, t: Tally, P: Params, prev: DayReport, rx: Reactions) {
   const O = g.owners.length;
   const fought = new Uint8Array(g.regions.length);
   for (const b of prev.battles) fought[b.region] = 1;
@@ -46,7 +47,7 @@ export function peopleLaws(g: Geography, s: State, P: Params, prev: DayReport, r
         if (calm > best) { best = calm; to = v; }
       }
       if (to >= 0) {
-        rx.begin(LAW.flight, r, P.flight * pp, fought[r] ? packLimit(LIMIT.enemy, enemyOf(g, s, r, o)) : packLimit(LIMIT.hunger, r));
+        rx.begin(LAW.flight, r, P.flight * pp, fought[r] ? packLimit(LIMIT.enemy, enemyOf(g, s, t, r, o)) : packLimit(LIMIT.hunger, r));
         // Whole families leave: each age group in its share of those who go.
         for (const k of COHORTS) {
           const share = s.amount[cell(r, k)] / pp;
@@ -77,9 +78,9 @@ export function repairLaws(g: Geography, s: State, P: Params, prev: DayReport, r
 }
 
 /** An enemy of the holder with forces in the region, the cause of the fighting there. */
-function enemyOf(g: Geography, s: State, r: number, holder: number): number {
+function enemyOf(g: Geography, s: State, t: Tally, r: number, holder: number): number {
   const O = g.owners.length;
-  for (let b = 0; b < O; b++) if (atWar(s, O, holder, b) && forceTotal(g, s, r, b) > 0) return b;
+  for (let b = 0; b < O; b++) if (atWar(s, O, holder, b) && forceTotal(t, O, r, b) > 0) return b;
   return holder;
 }
 

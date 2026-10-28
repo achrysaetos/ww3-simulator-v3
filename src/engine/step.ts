@@ -31,7 +31,7 @@ import { favourDrift, keepLedger } from './statecraft';
 import { nationalShares } from './beliefs';
 import { createGoodsDay, resetGoodsDay, type GoodsDay } from './laws/shared';
 import { look } from './knowledge';
-import { reconcile } from './formations';
+import { createTally, reconcile, tallyOf, type Tally } from './formations';
 import { trackBattles } from './battles';
 import { createArmySupply, planSupply, readSupply, supplyLaws, type ArmySupply } from './laws/supply';
 
@@ -43,10 +43,14 @@ export interface StepScratch {
   readonly touched: Int32Array;
   readonly supply: ArmySupply;
   readonly goods: GoodsDay;
+  /** The forces standing in each place as of the last write: built here, rebuilt after each day's reactions apply. */
+  readonly tally: Tally;
   report: DayReport;
 }
 
-export function createScratch(g: Geography, cells: number): StepScratch {
+export function createScratch(g: Geography, s: State, cells: number): StepScratch {
+  const tally = createTally(g, s);
+  tallyOf(g, s, tally);
   return {
     rx: new Reactions(),
     demand: new Float64Array(cells),
@@ -55,6 +59,7 @@ export function createScratch(g: Geography, cells: number): StepScratch {
     touched: new Int32Array(cells),
     supply: createArmySupply(g),
     goods: createGoodsDay(g),
+    tally,
     report: snapshotReport(g),
   };
 }
@@ -65,40 +70,41 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   const prev = sc.report;
   const report = emptyReport(g);
   sc.report = report;
-  const rx = sc.rx;
+  const rx = sc.rx, t = sc.tally;
   rx.reset();
   resetGoodsDay(sc.goods);
   const live = intents.filter(isLive);
 
-  const seaControl = navalDenial(g, s, P);
+  const seaControl = navalDenial(g, s, t, P);
   lanesOpen(g, s, seaControl, report);
   nationalShares(g, s, report.shares);
   convertLaws(g, s, P, prev, report, rx, sc.goods);
   changeLaws(g, s, P, prev, rx);
-  peopleLaws(g, s, P, prev, rx);
+  peopleLaws(g, s, t, P, prev, rx);
   desertionLaws(g, s, P, report, rx);
   investLaws(g, s, P, prev, report, rx, sc.goods);
   constructionLaws(g, s, P, prev, report, rx, sc.goods);
   repairLaws(g, s, P, prev, rx);
-  planSupply(g, s, P, sc.supply);
+  planSupply(g, s, t, P, sc.supply);
   flowLaws(g, s, P, sc.supply, sc.goods, report, rx);
   supplyLaws(g, sc.supply, rx);
-  moveLaws(g, s, P, intents, rx, prev.supplied);
-  battleLaws(g, s, P, report, rx, sc.goods);
-  strikeLaws(g, s, P, intents, report, rx, sc.goods);
+  moveLaws(g, s, t, P, intents, rx, prev.supplied);
+  battleLaws(g, s, t, P, report, rx, sc.goods);
+  strikeLaws(g, s, t, P, intents, report, rx, sc.goods);
 
   ration(g, s, sc);
   readSupply(g, P, sc.supply, rx, report.supplied);
   apply(g, s, sc, causes);
+  tallyOf(g, s, t);
   readCompletion(g, s, sc, report);
   readAmmo(g, s, sc);
   expectTrade(g, s, P, report);
   sow(g, s, P, report);
-  captures(g, s, P, intents, report);
-  reconcile(g, s, carried(intents));
+  captures(g, s, t, P, intents, report);
+  reconcile(g, s, t, carried(intents));
   trackBattles(g, s, report);
   finishBuilds(s, report);
-  readinessDrift(g, s, P, report.supplied);
+  readinessDrift(g, s, t, P, report.supplied);
   politics(g, s, P, report, intents);
   favourDrift(g, s);
   keepLedger(g, s, report);
@@ -107,7 +113,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
     report.ended.push({ id: it.id, owner: it.owner, verb: it.verb, origin: it.origin, to: it.path[it.path.length - 1], status: it.status, reason: it.reason });
   }
   s.day++;
-  look(g, s, intents, player);
+  look(g, s, t, intents, player);
   return report;
 }
 

@@ -4,9 +4,11 @@ import { throughput } from '../src/engine/laws/contest';
 import { SITE_KINDS, kmToPoint, restOf, siteOf, sizeIn } from '../src/engine/sites';
 import { allSites } from '../src/engine/snapshot';
 import { why, whyOutput } from '../src/engine/why';
-import { FORCE, GOOD, GOODS, KIND, cell, forceCell, seatHolder, siteCell, type SiteKind } from '../src/engine/world';
+import { GOOD, GOODS, KIND, cell, seatHolder, siteCell, type SiteKind } from '../src/engine/world';
 import type { Params } from '../src/engine/rules';
 import { raw, sites } from '../tools/data';
+import { TALLY } from '../src/engine/formations';
+import { forces } from '../tools/setup';
 
 /** A world with no habits, so the only difference between twins is what a test does to one of them. */
 function world(params: Partial<Params> = {}) {
@@ -48,7 +50,7 @@ describe('the real sites', () => {
 function strikeFromEverywhere(w: ReturnType<typeof world>, siteId: number) {
   const { sim, g, s, chn } = w, site = g.sites[siteId];
   for (const r of g.regions) {
-    if (s.holder[r.id] !== chn || s.amount[forceCell(g, r.id, chn, FORCE.planes)] <= 0) continue;
+    if (s.holder[r.id] !== chn || forces(sim, r.id, chn, TALLY.airmen) <= 0) continue;
     if (kmToPoint(g, r.id, site.lon, site.lat) > sim.params.airRangeKm) continue;
     expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', from: r.id, to: site.region, site: siteId } }).ok).toBe(true);
   }
@@ -69,7 +71,7 @@ describe('a power plant', () => {
     const taipei = hit.region('Taipei');
     expect(hit.sim.report().output[taipei] / control.sim.report().output[taipei]).toBeLessThan(0.95);
     expect(outputOf(hit, hit.twn) / outputOf(control, control.twn)).toBeLessThan(0.95);
-    const steps = (sim: Sim, f: typeof why | typeof whyOutput, at: number) => f(sim.world, sim.params, sim.causes, sim.report(), sim.intents, at).map((x) => x.text).join(' ');
+    const steps = (sim: Sim, f: typeof why | typeof whyOutput, at: number) => f(sim.world, sim.tally, sim.params, sim.causes, sim.report(), sim.intents, at).map((x) => x.text).join(' ');
     expect(steps(hit.sim, whyOutput, taipei)).toContain('Taizhong Taichung');
     expect(steps(hit.sim, why, siteCell(hit.g, plant))).toMatch(/China ordered an air strike on Taizhong Taichung/);
   }, 60_000);
@@ -122,9 +124,9 @@ describe('air bases', () => {
   it('launch the sorties: a wing whose bases are wrecked does no damage', () => {
     const hit = world(), control = world();
     const target = hit.region('Taichung');
-    const base = hit.g.regions.filter((r) => hit.s.holder[r.id] === hit.chn && restOf(hit.g, r.id, 'airbase') === 0 && hit.s.amount[forceCell(hit.g, r.id, hit.chn, FORCE.planes)] > 0 && hit.g.sites.some((x) => x.region === r.id && x.kind === 'airbase'))
+    const base = hit.g.regions.filter((r) => hit.s.holder[r.id] === hit.chn && restOf(hit.g, r.id, 'airbase') === 0 && forces(hit.sim, r.id, hit.chn, TALLY.airmen) > 0 && hit.g.sites.some((x) => x.region === r.id && x.kind === 'airbase'))
       .filter((r) => kmToPoint(hit.g, r.id, hit.g.regions[target].lon, hit.g.regions[target].lat) <= hit.sim.params.airRangeKm)
-      .sort((a, b) => hit.s.amount[forceCell(hit.g, b.id, hit.chn, FORCE.planes)] - hit.s.amount[forceCell(hit.g, a.id, hit.chn, FORCE.planes)])[0].id;
+      .sort((a, b) => forces(hit.sim, b.id, hit.chn, TALLY.airmen) - forces(hit.sim, a.id, hit.chn, TALLY.airmen))[0].id;
     for (const id of hit.g.sites.filter((x) => x.region === base && x.kind === 'airbase').map((x) => x.id)) hit.wreck(id);
     for (const w of [hit, control]) {
       expect(w.sim.order({ owner: w.chn, origin: 'will', act: { verb: 'strike', from: base, to: target } }).ok).toBe(true);
@@ -143,7 +145,7 @@ describe('air bases', () => {
       strikeFromEverywhere(w, field.id);
       w.sim.advance(5);
     }
-    const planes = (w: ReturnType<typeof world>) => w.s.amount[forceCell(w.g, field.region, w.twn, FORCE.planes)];
+    const planes = (w: ReturnType<typeof world>) => forces(w.sim, field.region, w.twn, TALLY.airmen);
     expect(planes(hit)).toBeLessThan(0.95 * planes(control));
   }, 60_000);
 });

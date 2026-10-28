@@ -11,7 +11,8 @@
 import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';
 import { LOOK } from '../engine/knowledge';
-import { FORCE, STANCE, forceCell, type Geography } from '../engine/world';
+import { STANCE, type Geography } from '../engine/world';
+import { TALLY, forcesAt } from '../engine/formations';
 import { OWNER_INK, type Shipping } from './paint';
 import { detail } from './motion';
 
@@ -120,7 +121,7 @@ export class Flows {
       for (let i = 0; i < lane.via.length; i++) {
         const z = lane.via[i];
         let hostile = false;
-        for (let b = 0; b < O && !hostile; b++) hostile = s.stance[o * O + b] === STANCE.war && s.amount[forceCell(g, z, b, FORCE.ships)] >= 1;
+        for (let b = 0; b < O && !hostile; b++) hostile = s.stance[o * O + b] === STANCE.war && forcesAt(sim.tally, O, z, b, TALLY.sailors) >= 1;
         if (hostile) { this.block[lane.id] = L.zones[i]; break; }
       }
     }
@@ -203,7 +204,7 @@ function supplyLegs(sim: Sim, rep: DayReport, seen: Uint8Array, centre: readonly
     const war = (h: number) => h >= 0 && h !== o && s.stance[o * O + h] === STANCE.war;
     for (const r of g.regions) {
       if (r.kind !== 'land' || !seen[r.id]) continue;
-      const troops = s.amount[forceCell(g, r.id, o, FORCE.troops)];
+      const troops = forcesAt(sim.tally, O, r.id, o, TALLY.troops);
       if (troops < 1) continue;
       const near = neighbours(r.id);
       const atFront = war(s.holder[r.id]) || near.some((x) => war(s.holder[x]));

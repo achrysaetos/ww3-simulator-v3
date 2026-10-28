@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 import { createSim } from '../src/engine/sim';
 import { effectivePorts, kmToPoint, slotOf } from '../src/engine/sites';
 import { why } from '../src/engine/why';
-import { BUILD, BUILDS, FORCE, GOOD, GOODS, KIND, buildCell, cell, forceCell, seatHolder, siteCell, type BuildKind } from '../src/engine/world';
+import { BUILD, BUILDS, GOOD, GOODS, KIND, buildCell, cell, seatHolder, siteCell, type BuildKind } from '../src/engine/world';
 import type { Params } from '../src/engine/rules';
 import { BUILD_DEFS } from '../src/engine/build';
 import { raw, sites } from '../tools/data';
+import { TALLY } from '../src/engine/formations';
+import { forces } from '../tools/setup';
 
 /** A world with no habits, so the only difference between twins is what a test does to one of them. */
 function world(params: Partial<Params> = {}) {
@@ -63,14 +65,14 @@ describe('building', () => {
     calm.sim.advance(100);
     struck.sim.advance(100);
     const { g, s, chn } = struck;
-    const base = g.regions.filter((r) => s.holder[r.id] === chn && s.amount[forceCell(g, r.id, chn, FORCE.planes)] > 0)
+    const base = g.regions.filter((r) => s.holder[r.id] === chn && forces(struck.sim, r.id, chn, TALLY.airmen) > 0)
       .sort((a, b) => kmToPoint(g, a.id, site.lon, site.lat) - kmToPoint(g, b.id, site.lon, site.lat))[0].id;
     const res = struck.sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', from: base, to: at, site: slot } });
     expect(res.ok).toBe(true);
     struck.sim.advance(20);
     calm.sim.advance(20);
     expect(struck.work(at, 'terminal')).toBeLessThan(calm.work(at, 'terminal') - 0.1);
-    const chain = why(struck.sim.world, struck.sim.params, struck.sim.causes, struck.sim.report(), struck.sim.intents, buildCell(g, at, BUILD.terminal)).map((x) => x.text).join(' ');
+    const chain = why(struck.sim.world, struck.sim.tally, struck.sim.params, struck.sim.causes, struck.sim.report(), struck.sim.intents, buildCell(g, at, BUILD.terminal)).map((x) => x.text).join(' ');
     expect(chain).toMatch(/China ordered an air strike on New Taipei LNG terminal/);
   }, 120_000);
 
