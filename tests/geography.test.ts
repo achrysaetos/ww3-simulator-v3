@@ -33,7 +33,7 @@ describe('geography', () => {
     const chn = g.owners.findIndex((o) => o.iso === 'CHN');
     const id = (n: string) => g.regions.find((r) => r.name === n)!.id;
     const from = id('Quanzhou'), to = id('Jinhu');
-    expect(findPath(g, s, chn, from, to, 'army')).toBeNull();
+    expect(findPath(g, s, sim.tally, chn, from, to, 'army')).toBeNull();
     expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'take', from, to, share: 1, arm: 'army' } }).ok).toBe(true);
     const path = sim.intents.find((i) => i.owner === chn && i.origin === 'will')!.path;
     const shared = raw.links.filter((l) => l.kind === 'coast' && (l.a === from || l.b === from)).map((l) => l.a + l.b - from)

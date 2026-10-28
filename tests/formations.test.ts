@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createSim } from '../src/engine/sim';
-import { EQUIP, FORCE, FORCE_KINDS, STANCE, equipCell, forceCell } from '../src/engine/world';
-import { MAX_FORMATIONS, englishName, formationName, formationsAt, formationParent } from '../src/engine/formations';
+import { EQUIP, FORCE, STANCE, type EquipKind } from '../src/engine/world';
+import { MAX_FORMATIONS, TALLY, TALLY_KINDS, englishName, formationName, formationsAt, formationParent, kitKind } from '../src/engine/formations';
 import { openSave, writeSave } from '../src/engine/save';
 import { raw, sites } from '../tools/data';
+import { forces, setForce } from '../tools/setup';
 
 function world(habits = false) {
   const sim = createSim(raw, sites, { habits });
@@ -14,19 +15,20 @@ function world(habits = false) {
     for (let i = 0; i < MAX_FORMATIONS; i++) if (f.alive[i] && formationName(g, f, i) === name) return i;
     throw new Error(`no formation ${name}`);
   };
-  /** Largest gap between any group's cells and the sum of its formations, people and kit. */
+  /** Largest gap between what stands in any place and the sum of its formations, people and kit. */
   const gap = () => {
-    const sum = new Float64Array(s.amount.length);
+    const O = g.owners.length, t = sim.tally.amount, sum = new Float64Array(t.length);
     for (let i = 0; i < MAX_FORMATIONS; i++) {
       if (!f.alive[i]) continue;
-      sum[forceCell(g, f.region[i], f.owner[i], f.arm[i] as 0 | 1 | 2)] += f.people[i];
-      for (let e = 0; e < 3; e++) sum[equipCell(g, f.region[i], f.owner[i], e as 0 | 1 | 2)] += f.kit[i * 3 + e];
+      const at = (f.region[i] * O + f.owner[i]) * TALLY_KINDS;
+      sum[at + f.arm[i]] += f.people[i];
+      for (let e = 0; e < 3; e++) sum[at + kitKind(e as EquipKind)] += f.kit[i * 3 + e];
     }
     let worst = 0;
     for (let r = 0; r < g.regions.length; r++) {
-      for (let o = 0; o < g.owners.length; o++) {
-        for (let k = 0; k < FORCE_KINDS; k++) { const c = forceCell(g, r, o, k as 0 | 1 | 2); worst = Math.max(worst, Math.abs(sum[c] - s.amount[c])); }
-        for (let e = 0; e < 3; e++) { const c = equipCell(g, r, o, e as 0 | 1 | 2); if (formationsAt(f, r, o, [FORCE.troops]).length) worst = Math.max(worst, Math.abs(sum[c] - s.amount[c])); }
+      for (let o = 0; o < O; o++) {
+        const at = (r * O + o) * TALLY_KINDS, armed = formationsAt(f, r, o, [FORCE.troops]).length > 0;
+        for (let k = 0; k < TALLY_KINDS; k++) if (k < TALLY.armour || armed) worst = Math.max(worst, Math.abs(sum[at + k] - t[at + k]));
       }
     }
     return worst;
@@ -50,7 +52,7 @@ describe('formations', () => {
   it('moves whole: a dragged brigade arrives under its own name, and nothing else leaves', () => {
     const { sim, g, s, f, iso, id, named, gap } = world();
     const twn = iso('TWN'), brigade = named('542nd Armored Brigade'), from = f.region[brigade];
-    const people = f.people[brigade], before = s.amount[forceCell(g, from, twn, FORCE.troops)];
+    const people = f.people[brigade], before = forces(sim, from, twn, TALLY.troops);
     const to = g.links.filter((l) => l.kind === 'land' && (l.a === from || l.b === from)).map((l) => (l.a === from ? l.b : l.a)).find((r) => s.holder[r] === twn)!;
     const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'move', from, to, share: 0, arm: 'army', formations: [brigade] } });
     expect(res.ok).toBe(true);
@@ -58,7 +60,7 @@ describe('formations', () => {
     expect(res.ok && res.intent?.status).toBe('arrived');
     expect(f.region[brigade]).toBe(to);
     expect(f.people[brigade]).toBeCloseTo(people, 0);
-    expect(s.amount[forceCell(g, from, twn, FORCE.troops)]).toBeCloseTo(before - people, 0);
+    expect(forces(sim, from, twn, TALLY.troops)).toBeCloseTo(before - people, 0);
     expect(gap()).toBeLessThan(1e-6);
     expect(id('Taipei')).toBeGreaterThanOrEqual(0);
   }, 30_000);
@@ -68,7 +70,7 @@ describe('formations', () => {
     const chn = iso('CHN'), twn = iso('TWN'), O = g.owners.length;
     s.stance[chn * O + twn] = s.stance[twn * O + chn] = STANCE.war;
     const kinmen = named('Kinmen Defense Command'), at = f.region[kinmen], start = f.people[kinmen];
-    s.amount[forceCell(g, at, chn, FORCE.troops)] = 20_000;
+    setForce(sim, at, chn, FORCE.troops, 20_000);
     sim.advance(5);
     expect(f.people[kinmen]).toBeLessThan(start);
     expect(gap()).toBeLessThan(1e-6);
@@ -78,7 +80,7 @@ describe('formations', () => {
     const { sim, g, s, f, iso, named, gap } = world();
     const twn = iso('TWN'), from = f.region[named('542nd Armored Brigade')];
     const to = g.links.filter((l) => l.kind === 'land' && (l.a === from || l.b === from)).map((l) => (l.a === from ? l.b : l.a)).find((r) => s.holder[r] === twn)!;
-    const before = formationsAt(f, from, twn, [FORCE.troops]).length, total = s.amount[forceCell(g, from, twn, FORCE.troops)];
+    const before = formationsAt(f, from, twn, [FORCE.troops]).length, total = forces(sim, from, twn, TALLY.troops);
     const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'move', from, to, share: 0.3, arm: 'army' } });
     expect(res.ok).toBe(true);
     if (!res.ok || !res.intent) return;

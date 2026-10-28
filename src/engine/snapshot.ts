@@ -25,7 +25,6 @@ import {
   goodKind,
   forceCell,
   seatHolder,
-  seedOf,
   siteCell,
   type Fact,
   type Geography,
@@ -41,7 +40,7 @@ import {
 import { REST, fold, siteOf, siteWord } from './sites';
 import { DEFAULT_SAVINGS, SAVINGS } from './build';
 import { createPicture } from './knowledge';
-import { beliefTables } from './beliefs';
+import { beliefTables, seedOf } from './beliefs';
 import { BANS, LEDGER, favourSeed } from './statecraft';
 import { GOOD_DEFS, buildGoods, type RawGoods } from './goods';
 import { createFormations, seedFormations, type RawFormation } from './formations';
@@ -182,7 +181,7 @@ function workingGrowth(shares: readonly number[], workingDeathsPerDay: number): 
   return (shares[0] / COHORT_YEARS[0] - shares[1] / COHORT_YEARS[1]) / shares[1] - workingDeathsPerDay * 365;
 }
 
-export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
+export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): World {
   const problems: string[] = [];
   if (!Array.isArray(raw.regions) || !Array.isArray(raw.links) || !Array.isArray(raw.owners)) {
     throw new Error('world.json: regions, links and owners must be arrays');
@@ -284,6 +283,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
 
   const state: State = {
     day: 0,
+    seed,
     amount: new Float64Array(cellCount(geo)),
     readiness: new Float64Array(R * O).fill(START_READINESS),
     holder: new Int32Array(R).fill(-1),
@@ -322,7 +322,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites): World {
     const o = state.holder[r.id];
     if (r.kind !== 'land' || o < 0) continue;
     COHORTS.forEach((k, c) => { a[cell(r.id, k)] = cohorts0[r.id][c]; });
-    for (const b of BELIEFS) a[cell(r.id, b)] = regions[r.id].people0 * seedOf(geo, o, b);
+    for (const b of BELIEFS) a[cell(r.id, b)] = regions[r.id].people0 * seedOf(geo, state, o, b);
     a[cell(r.id, KIND.arms)] = r.arms ?? 0;
     a[cell(r.id, KIND.capacity)] = r.gdpUsd / 365;
     // Each region starts with its nation's days of stock for what it uses.

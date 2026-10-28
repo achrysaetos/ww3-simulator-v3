@@ -15,7 +15,7 @@ function year(usBacksTaiwan: boolean) {
   for (let d = 0; d < 365 && war < 0; d++) {
     sim.advance(1);
     if (aimed < 0 && aimOf(sim.world, chn)) aimed = s.day;
-    if (seen < 0 && aimSeen(sim.world, twn, chn)) seen = s.day;
+    if (seen < 0 && aimSeen(sim.world, sim.tally, twn, chn)) seen = s.day;
     if (s.stance[chn * O + twn] === STANCE.war) war = s.day;
   }
   return { aimed, seen, war, started: war >= 0 && s.started[chn * O + twn] === 1 };

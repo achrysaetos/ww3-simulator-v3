@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest';
 import { createSim } from '../src/engine/sim';
 import { declareWar } from '../src/engine/orders';
-import { nationalShares } from '../src/engine/beliefs';
+import { POLL_MOE, drift, nationalShares, seedOf } from '../src/engine/beliefs';
 import { whyBelief, whyOutput } from '../src/engine/why';
 import type { Params } from '../src/engine/rules';
-import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, forceCell, peopleIn, seedOf, type Belief } from '../src/engine/world';
+import { KIND, SETTING, SETTINGS, STANCE, cell, peopleIn, type Belief } from '../src/engine/world';
 import { SCENARIOS } from '../tools/scenario';
+import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
+import { forces } from '../tools/setup';
 
-function world(params: Partial<Params> = {}, habits = true) {
-  const sim = createSim(raw, sites, { params, habits });
+function world(params: Partial<Params> = {}, habits = true, seed = 0) {
+  const sim = createSim(raw, sites, { params, habits, seed });
   const g = sim.world.geo, s = sim.world.state, O = g.owners.length;
   const o = (iso: string) => g.owners.findIndex((x) => x.iso === iso);
   const share = (iso: string, b: Belief) => nationalShares(g, s)[o(iso) * 3 + (b === KIND.backing ? 0 : b === KIND.war ? 1 : 2)];
@@ -17,7 +19,7 @@ function world(params: Partial<Params> = {}, habits = true) {
   const set = (iso: string, b: Belief, x: number) => {
     for (const r of g.regions) if (g.homeOwner[r.id] === o(iso)) s.amount[cell(r.id, b)] = x * peopleIn(s, r.id);
   };
-  const troops = (iso: string) => g.regions.reduce((a, r) => a + s.amount[forceCell(g, r.id, o(iso), FORCE.troops)], 0);
+  const troops = (iso: string) => g.regions.reduce((a, r) => a + forces(sim, r.id, o(iso), TALLY.troops), 0);
   const civilians = (iso: string) => g.regions.reduce((a, r) => a + (g.homeOwner[r.id] === o(iso) ? peopleIn(s, r.id) : 0), 0);
   return { sim, g, s, O, o, share, set, troops, civilians };
 }
@@ -27,33 +29,38 @@ function play(name: string, days: number, iso: string, params: Partial<Params> =
   const w = world(params), sc = SCENARIOS[name];
   w.sim.player = w.o(sc.player);
   sc.setup(w.sim);
-  const war: number[] = [], backing: number[] = [], events: string[] = [];
+  const war: number[] = [], backing: number[] = [], calmWar: number[] = [], events: string[] = [];
   for (let d = 1; d <= days; d++) {
     sc.daily?.(w.sim, d);
     for (const e of w.sim.advance(1)[0].politics) if (e.owner === w.o(iso)) events.push(`${d}:${e.kind}`);
     war.push(w.share(iso, KIND.war));
     backing.push(w.share(iso, KIND.backing));
+    calmWar.push(seedOf(w.g, w.s, w.o(iso), KIND.war) + drift(w.s, w.sim.params, w.o(iso), KIND.war));
   }
-  return { ...w, war, backing, events };
+  return { ...w, war, backing, calmWar, events };
 }
 
 describe('beliefs at the start', () => {
-  it('are the polls\' shares, and an untouched year leaves them there', () => {
-    const { sim, share } = world();
-    expect(share('TWN', KIND.backing)).toBeCloseTo(0.484, 3);
-    expect(share('TWN', KIND.loyalty)).toBeCloseTo(0.617, 3);
-    expect(share('JPN', KIND.backing)).toBeCloseTo(0.39, 3);
-    sim.advance(120);
-    for (const iso of ['TWN', 'JPN', 'KOR', 'CHN', 'PRK']) {
-      expect(Math.abs(share(iso, KIND.backing) - seedOf(sim.world.geo, sim.world.geo.owners.findIndex((x) => x.iso === iso), KIND.backing))).toBeLessThan(0.01);
+  it('sit within the polls\' margin, differ by seed, and an untouched season keeps them within the wander band', () => {
+    const one = world({}, true, 1), two = world({}, true, 2);
+    const poll = (iso: string, b: Belief) => one.g.beliefSeed[one.o(iso) * 3 + (b === KIND.backing ? 0 : b === KIND.war ? 1 : 2)];
+    expect(poll('TWN', KIND.backing)).toBe(0.484);
+    for (const w of [one, two]) for (const iso of ['TWN', 'JPN', 'KOR', 'CHN', 'PRK']) for (const b of [KIND.backing, KIND.war, KIND.loyalty] as const) {
+      expect(Math.abs(w.share(iso, b) - poll(iso, b))).toBeLessThanOrEqual(POLL_MOE.value + 1e-9);
     }
-  }, 30_000);
+    expect(one.share('TWN', KIND.backing)).not.toBeCloseTo(two.share('TWN', KIND.backing), 3);
+    one.sim.advance(120);
+    for (const iso of ['TWN', 'JPN', 'KOR', 'CHN', 'PRK']) {
+      const start = seedOf(one.g, one.s, one.o(iso), KIND.backing);
+      expect(Math.abs(one.share(iso, KIND.backing) - start)).toBeLessThan(0.01 + one.sim.params.wander);
+    }
+  }, 60_000);
 
   it('say where they come from when asked why', () => {
     const { sim, g } = world();
     sim.advance(5);
     const taipei = g.regions.find((r) => r.name === 'Taipei')!.id;
-    const text = whyBelief(sim.world, sim.params, sim.causes, sim.report(), sim.intents, taipei, KIND.backing).map((x) => x.text).join(' ');
+    const text = whyBelief(sim.world, sim.tally, sim.params, sim.causes, sim.report(), sim.intents, taipei, KIND.backing).map((x) => x.text).join(' ');
     expect(text).toMatch(/Taiwanese Public Opinion Foundation/);
   }, 30_000);
 });
@@ -71,10 +78,10 @@ describe('a war\'s casualties', () => {
 describe('a besieged Taiwan', () => {
   it('rallies when attacked and holds while its food lasts, then turns as hunger bites; its government stands because people blame the attacker, and would fall if they blamed it instead', () => {
     const real = play('blockade-taiwan', 260, 'TWN'), noRally = play('blockade-taiwan', 30, 'TWN', { rally: 0 });
-    const seed = 0.678, peak = Math.max(...real.war.slice(0, 30));
+    const seed = seedOf(real.g, real.s, real.o('TWN'), KIND.war), peak = Math.max(...real.war.slice(0, 30));
     expect(peak).toBeGreaterThan(seed + 0.02);
     expect(Math.max(...noRally.war)).toBeLessThan(peak - 0.02);
-    expect(real.war[89]).toBeGreaterThan(seed - 0.1);
+    expect(real.war[89]).toBeGreaterThan(real.calmWar[89] - 0.1);
     expect(real.war[219]).toBeLessThan(real.war[89] - 0.1);
     expect(real.events.some((e) => e.endsWith(':toppled'))).toBe(false);
     const blaming = play('blockade-taiwan', 260, 'TWN', { blameAttacked: 1 });
@@ -107,7 +114,7 @@ describe('a public turned against its government', () => {
     const ratio = angry.sim.report().output[taipei] / calm.sim.report().output[taipei];
     expect(ratio).toBeLessThan(0.8);
     expect(ratio).toBeGreaterThan(0.7);
-    const text = whyOutput(angry.sim.world, angry.sim.params, angry.sim.causes, angry.sim.report(), angry.sim.intents, taipei).map((x) => x.text).join(' ');
+    const text = whyOutput(angry.sim.world, angry.sim.tally, angry.sim.params, angry.sim.causes, angry.sim.report(), angry.sim.intents, taipei).map((x) => x.text).join(' ');
     expect(text).toMatch(/back the government, so protests and strikes cost work/);
   }, 30_000);
 });

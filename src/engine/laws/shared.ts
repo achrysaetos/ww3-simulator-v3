@@ -1,5 +1,6 @@
 import { type Params } from '../rules';
-import { GOODS, KIND, SETTING, SETTINGS, STANCE, cell, equipCell, forceCell, peopleIn, seatHolder, shareOf, type Geography, type State } from '../world';
+import { GOODS, KIND, SETTING, SETTINGS, STANCE, cell, peopleIn, seatHolder, shareOf, type Geography, type State } from '../world';
+import { TALLY, TALLY_KINDS, forceTotal, type Tally } from '../formations';
 import { LAW, type Reactions } from '../reactions';
 import { EQUIP_LIST, KIT } from '../kit';
 
@@ -29,11 +30,6 @@ export function inNationAtWar(s: State, O: number, o: number): boolean {
   return false;
 }
 
-export function forceTotal(g: Geography, s: State, r: number, o: number) {
-  const c = forceCell(g, r, o, 0);
-  return s.amount[c] + s.amount[c + 1] + s.amount[c + 2];
-}
-
 /**
  * Fighting strength one owner can bring to bear in a region, attacking or defending its own side's
  * ground. Only so many can fight at once: the front across a region is about as wide as the region,
@@ -44,21 +40,21 @@ export function forceTotal(g: Geography, s: State, r: number, o: number) {
  * formations, and the depth behind it is reservists and rear echelons, so men added beyond the front
  * never thin out the kit that fights.
  */
-export function strengthOf(g: Geography, s: State, P: Params, r: number, o: number, defending = false): number {
-  const c = forceCell(g, r, o, 0);
-  const raw = fightingWeight(g, P, r, s.amount[c], s.amount[c + 1], s.amount[c + 2]);
+export function strengthOf(g: Geography, s: State, t: Tally, P: Params, r: number, o: number, defending = false): number {
+  const a = t.amount, c = (r * g.owners.length + o) * TALLY_KINDS;
+  const raw = fightingWeight(g, P, r, a[c], a[c + TALLY.sailors], a[c + TALLY.airmen]);
   if (raw <= 0) return 0;
   const front = Math.min(raw, P.frontDensity * frontKm(g, r));
-  const morale = g.quality[o] * s.readiness[r * g.owners.length + o];
+  const morale = g.quality[o] * t.readiness[r * g.owners.length + o];
   if (g.regions[r].kind === 'sea') return front * morale * (1 - P.seaMissileShare * (1 - ammoOf(g, s, o)));
   const rugged = g.regions[r].rugged;
-  const k0 = equipCell(g, r, o, 0);
-  const hasKit = s.amount[k0] > 0 || s.amount[k0 + 1] > 0 || s.amount[k0 + 2] > 0;
+  const k0 = c + TALLY.armour;
+  const hasKit = a[k0] > 0 || a[k0 + 1] > 0 || a[k0 + 2] > 0;
   if (!hasKit && !defending) return front * morale;
   const urban = urbanFactor(g, P, r);
   let crews = 0, kit = 0;
   for (const e of EQUIP_LIST) {
-    const n = s.amount[k0 + e];
+    const n = a[k0 + e];
     if (n <= 0) continue;
     const K = KIT[e];
     crews += n * K.crew.value;
@@ -88,23 +84,23 @@ export function fightingWeight(g: Geography, P: Params, r: number, troops: numbe
 export const frontKm = (g: Geography, r: number) => Math.sqrt(g.regions[r].areaKm2);
 
 /** Fighting weight an owner holds in a region beyond what its front can use, weighed by quality and readiness: its fresh reserves. */
-export function depthOf(g: Geography, s: State, P: Params, r: number, o: number): number {
-  const c = forceCell(g, r, o, 0);
-  const raw = fightingWeight(g, P, r, s.amount[c], s.amount[c + 1], s.amount[c + 2]);
-  return Math.max(0, raw - P.frontDensity * frontKm(g, r)) * g.quality[o] * s.readiness[r * g.owners.length + o];
+export function depthOf(g: Geography, t: Tally, P: Params, r: number, o: number): number {
+  const a = t.amount, c = (r * g.owners.length + o) * TALLY_KINDS;
+  const raw = fightingWeight(g, P, r, a[c], a[c + TALLY.sailors], a[c + TALLY.airmen]);
+  return Math.max(0, raw - P.frontDensity * frontKm(g, r)) * g.quality[o] * t.readiness[r * g.owners.length + o];
 }
 
-export function enemyStrength(g: Geography, s: State, P: Params, r: number, o: number): number {
+export function enemyStrength(g: Geography, s: State, t: Tally, P: Params, r: number, o: number): number {
   const O = g.owners.length;
   let e = 0;
-  for (let b = 0; b < O; b++) if (b !== o && atWar(s, O, o, b)) e += strengthOf(g, s, P, r, b);
+  for (let b = 0; b < O; b++) if (b !== o && atWar(s, O, o, b)) e += strengthOf(g, s, t, P, r, b);
   return e;
 }
 
-export function enemyForcesAt(g: Geography, s: State, r: number, o: number): number {
+export function enemyForcesAt(g: Geography, s: State, t: Tally, r: number, o: number): number {
   const O = g.owners.length;
   let e = 0;
-  for (let b = 0; b < O; b++) if (atWar(s, O, o, b)) e += forceTotal(g, s, r, b);
+  for (let b = 0; b < O; b++) if (atWar(s, O, o, b)) e += forceTotal(t, O, r, b);
   return e;
 }
 

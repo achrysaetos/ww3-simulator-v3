@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
 import { kmToPoint } from '../src/engine/sites';
-import { COMMIT, FORCE, KIND, STANCE, cell, forceCell, peopleIn, seatHolder } from '../src/engine/world';
+import { COMMIT, FORCE, KIND, STANCE, cell, peopleIn, seatHolder } from '../src/engine/world';
 import { SCENARIOS } from '../tools/scenario';
+import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
+import { forces } from '../tools/setup';
 
 function game(player = 'CHN') {
   const sim = createSim(raw, sites);
@@ -13,7 +15,7 @@ function game(player = 'CHN') {
   const stance = (a: string, b: string) => s.stance[o(a) * O + o(b)];
   const commit = (a: string, b: string) => s.commit[o(a) * O + o(b)];
   const site = (name: string) => g.sites.find((x) => x.name === name)!;
-  const planes = (region: number, iso: string) => s.amount[forceCell(g, region, o(iso), FORCE.planes)];
+  const planes = (region: number, iso: string) => forces(sim, region, o(iso), TALLY.airmen);
   const pool = (iso: string) => s.amount[cell(seatHolder(g, o(iso)), KIND.reservists)];
   /** Days until the test holds, stepping a day at a time, or -1 within the limit. */
   const until = (test: () => boolean, days: number) => {
@@ -26,8 +28,8 @@ function game(player = 'CHN') {
 /** The player's air bases within range of a point, biggest wing first. */
 function basesInRange(sim: Sim, lon: number, lat: number): number[] {
   const g = sim.world.geo, s = sim.world.state, me = sim.player;
-  return g.regions.filter((r) => s.holder[r.id] === me && s.amount[forceCell(g, r.id, me, FORCE.planes)] > 0 && kmToPoint(g, r.id, lon, lat) <= sim.params.airRangeKm)
-    .sort((a, b) => s.amount[forceCell(g, b.id, me, FORCE.planes)] - s.amount[forceCell(g, a.id, me, FORCE.planes)]).map((r) => r.id);
+  return g.regions.filter((r) => s.holder[r.id] === me && forces(sim, r.id, me, TALLY.airmen) > 0 && kmToPoint(g, r.id, lon, lat) <= sim.params.airRangeKm)
+    .sort((a, b) => forces(sim, b.id, me, TALLY.airmen) - forces(sim, a.id, me, TALLY.airmen)).map((r) => r.id);
 }
 
 /** US strike orders flown from Japanese soil so far. */
@@ -84,10 +86,10 @@ describe('the United States decides whether to fight for Taiwan', () => {
   }, 120_000);
 
   it('enters in full within a week of Chinese troops landing, as Taiwan\'s ally, and sends what it has at home', () => {
-    const { sim, stance, commit, pool, until, g, s, o } = game();
+    const { sim, stance, commit, pool, until, g, o } = game();
     SCENARIOS['invade-taiwan'].setup(sim);
     const pool0 = pool('USA');
-    const ashore = () => g.regions.some((r) => g.homeOwner[r.id] === o('TWN') && s.amount[forceCell(g, r.id, o('CHN'), FORCE.troops)] > 0);
+    const ashore = () => g.regions.some((r) => g.homeOwner[r.id] === o('TWN') && forces(sim, r.id, o('CHN'), TALLY.troops) > 0);
     const landed = until(ashore, 30);
     expect(landed).toBeGreaterThan(0);
     const entered = until(() => stance('USA', 'CHN') === STANCE.war, 7);
@@ -137,7 +139,7 @@ describe('Japan decides whether US bases on its soil may be used', () => {
 
 describe('the United States decides whether to fight for South Korea', () => {
   it('when South Korea started the war, enters in full only once China strikes where US troops stand (Combined Forces Command)', () => {
-    const { sim, stance, commit, until, g, s, o } = game('KOR');
+    const { sim, stance, commit, until, g, o } = game('KOR');
     const py = g.regions.find((r) => r.name === 'Pyongyang')!, suwon = g.regions.find((r) => r.name === 'Suwon')!;
     const from = basesInRange(sim, py.lon, py.lat)[0];
     expect(sim.order({ owner: o('KOR'), origin: 'will', act: { verb: 'strike', from, to: py.id } }).ok).toBe(true);
@@ -146,7 +148,7 @@ describe('the United States decides whether to fight for South Korea', () => {
     sim.advance(14);
     expect(stance('USA', 'CHN')).toBe(STANCE.peace);
     sim.player = o('CHN');
-    expect(s.amount[forceCell(g, suwon.id, o('USA'), FORCE.troops)]).toBeGreaterThan(0);
+    expect(forces(sim, suwon.id, o('USA'), TALLY.troops)).toBeGreaterThan(0);
     for (const b of basesInRange(sim, suwon.lon, suwon.lat)) sim.order({ owner: o('CHN'), origin: 'will', act: { verb: 'strike', from: b, to: suwon.id } });
     expect(until(() => stance('USA', 'CHN') === STANCE.war, 7)).toBeGreaterThan(0);
     expect(commit('USA', 'CHN')).toBe(COMMIT.full);

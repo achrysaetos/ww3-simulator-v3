@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { createSim } from '../src/engine/sim';
 import { kmToPoint } from '../src/engine/sites';
 import { whyGood } from '../src/engine/why';
-import { FORCE, GOOD, GOODS, KIND, cell, forceCell, goodKind, seatHolder, siteCell } from '../src/engine/world';
+import { GOOD, GOODS, KIND, cell, goodKind, seatHolder, siteCell } from '../src/engine/world';
+import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
+import { forces } from '../tools/setup';
 
 /** A world with no habits, so the only difference between twins is what a test does to one of them. */
 function world() {
@@ -24,7 +26,7 @@ type World = ReturnType<typeof world>;
 function strikeFromEverywhere(w: World, target: number) {
   const { sim, g, s, chn } = w, t = g.regions[target];
   for (const r of g.regions) {
-    if (s.holder[r.id] !== chn || s.amount[forceCell(g, r.id, chn, FORCE.planes)] <= 0) continue;
+    if (s.holder[r.id] !== chn || forces(sim, r.id, chn, TALLY.airmen) <= 0) continue;
     if (kmToPoint(g, r.id, t.lon, t.lat) > sim.params.airRangeKm) continue;
     sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', from: r.id, to: target } });
   }
@@ -40,7 +42,7 @@ describe('LNG terminals', () => {
     expect(hit.stock(hit.twn, GOOD.fuel)).toBeGreaterThan(0.9 * control.stock(control.twn, GOOD.fuel));
     // The why-chain under Taiwan's gas names a wrecked terminal.
     const taoyuan = hit.g.sites.find((x) => x.kind === 'terminal' && hit.s.holder[x.region] === hit.twn)!.region;
-    const chain = whyGood(hit.sim.world, hit.sim.params, hit.sim.causes, hit.sim.report(), hit.sim.intents, taoyuan, GOOD.gas).map((x) => x.text).join(' ');
+    const chain = whyGood(hit.sim.world, hit.sim.tally, hit.sim.params, hit.sim.causes, hit.sim.report(), hit.sim.intents, taoyuan, GOOD.gas).map((x) => x.text).join(' ');
     expect(chain).toMatch(/LNG terminals at .* are damaged/);
   }, 30_000);
 });

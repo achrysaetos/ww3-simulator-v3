@@ -1,8 +1,8 @@
 import { type Params } from '../rules';
-import { KIND, SETTING, SETTINGS, cell, seedOf, type Geography, type State, peopleIn } from '../world';
+import { KIND, SETTING, SETTINGS, cell, type Geography, type State, peopleIn } from '../world';
 import type { Intent } from '../orders';
 import type { DayReport, PoliticalEvent } from '../report';
-import { nationalShares } from '../beliefs';
+import { nationalShares, seedOf } from '../beliefs';
 import { atWar, inNationAtWar } from './shared';
 
 /**
@@ -42,7 +42,7 @@ export function politics(g: Geography, s: State, P: Params, report: DayReport, i
     }
     const event = (kind: PoliticalEvent['kind']) => report.politics.push({ owner: o, kind });
 
-    if (s.fellDay[o] >= 0 && (!war || backing >= seedOf(g, o, KIND.backing) - P.electionSwing)) s.fellDay[o] = -1;
+    if (s.fellDay[o] >= 0 && (!war || backing >= seedOf(g, s, o, KIND.backing) - P.electionSwing)) s.fellDay[o] = -1;
     const protesting = backing < P.protestLine ? 1 : 0;
     if (protesting !== s.protesting[o]) event(protesting ? 'protests' : 'calm');
     s.protesting[o] = protesting;
@@ -65,7 +65,7 @@ export function politics(g: Geography, s: State, P: Params, report: DayReport, i
         event('postponed');
       } else {
         s.nextElection[o] += Math.round(g.electionTerm[o]);
-        fell = backing < seedOf(g, o, KIND.backing) - P.electionSwing;
+        fell = backing < seedOf(g, s, o, KIND.backing) - P.electionSwing;
         event(fell ? 'lost' : 'held');
       }
     }

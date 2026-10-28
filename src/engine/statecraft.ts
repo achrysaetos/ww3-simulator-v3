@@ -8,6 +8,8 @@ import {
   GOOD, GOODS, KIND, STANCE, cell, gdp0, seatHolder, type Fact, type Geography, type State, type World,
 } from './world';
 import type { Order } from './orders';
+import type { Params } from './rules';
+import { STREAM, wander } from './noise';
 import type { DayReport } from './report';
 
 const RECALL = 'recalled, not fetched:';
@@ -114,21 +116,21 @@ export const bans = (g: Geography, s: State, a: number, b: number): number[] => 
 };
 
 /** Where the share of `v`'s people favourable to `a` settles while things stand as they are today, and whether a grievance holds it there. */
-export function favourTarget(g: Geography, s: State, v: number, a: number): { target: number; grievance: boolean } {
+export function favourTarget(g: Geography, s: State, P: Params, v: number, a: number): { target: number; grievance: boolean } {
   const O = g.owners.length, seed = g.favourSeed[v * O + a];
   let keep = 1;
   if (s.stance[v * O + a] === STANCE.war) keep *= 1 - STATECRAFT.warHit.value;
   if (s.embargo[a * O + v]) keep *= 1 - STATECRAFT.cutHit.value;
   if (bans(g, s, a, v).length) keep *= 1 - STATECRAFT.banHit.value;
-  return { target: seed * keep, grievance: keep < 1 };
+  return { target: seed * keep + P.wander * wander(s.seed, v, a, STREAM.favour, s.day, P.wanderDays), grievance: keep < 1 };
 }
 
 /** Each day favour moves toward its target: quickly under a grievance, slowly back otherwise. */
-export function favourDrift(g: Geography, s: State) {
+export function favourDrift(g: Geography, s: State, P: Params) {
   const O = g.owners.length;
   for (let v = 0; v < O; v++) for (let a = 0; a < O; a++) {
     if (v === a) continue;
-    const i = v * O + a, { target, grievance } = favourTarget(g, s, v, a);
+    const i = v * O + a, { target, grievance } = favourTarget(g, s, P, v, a);
     const days = grievance && target < s.favour[i] ? STATECRAFT.fallDays.value : STATECRAFT.easeDays.value;
     s.favour[i] += (target - s.favour[i]) / days;
   }

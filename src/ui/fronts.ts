@@ -5,7 +5,8 @@
 import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';
 import { LOOK } from '../engine/knowledge';
-import { FORCE, STANCE, forceCell } from '../engine/world';
+import { STANCE } from '../engine/world';
+import { TALLY, forcesAt } from '../engine/formations';
 import type { Shapes } from './shapes';
 import { OWNER_INK } from './paint';
 import { detail } from './motion';
@@ -65,7 +66,7 @@ export class Fronts {
         const h = s.holder[r.id];
         let attacker = -1, most = 0;
         for (let b = 0; b < O; b++) {
-          const troops = s.amount[forceCell(g, r.id, b, FORCE.troops)];
+          const troops = forcesAt(sim.tally, O, r.id, b, TALLY.troops);
           if (b !== h && h >= 0 && s.stance[h * O + b] === STANCE.war && troops > most) { most = troops; attacker = b; }
         }
         if (attacker < 0) attacker = fought.get(r.id) ?? -1;

@@ -3,7 +3,7 @@
 
 import { FADE_DAYS, LOOK, believed, lastLook, type Look } from '../engine/knowledge';
 import { EQUIP, FORCE, STANCE, type Geography, type World } from '../engine/world';
-import { MAX_FORMATIONS, formationName, formationParent } from '../engine/formations';
+import { MAX_FORMATIONS, formationName, formationParent, type Tally } from '../engine/formations';
 import { INK, OWNER_INK, SANS } from './paint';
 import { kitPath, type Kit } from './kit';
 import type { Convoy } from './motion';
@@ -90,7 +90,7 @@ export function anchorsFor(g: Geography, centre: readonly [number, number][], ba
  * The formations the player knows of: its own and its allies' as they are, and everyone else's where
  * and as its nation last saw them, which may be days old and somewhere they have since left.
  */
-export function groupForces(w: World, player: number, seen: Uint8Array, centre: readonly [number, number][], v: View, cmds: Commands, anchors: Anchors = {}, moving: readonly Convoy[] = []): Group[] {
+export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array, centre: readonly [number, number][], v: View, cmds: Commands, anchors: Anchors = {}, moving: readonly Convoy[] = []): Group[] {
   const g = w.geo, s = w.state, O = g.owners.length, R = g.regions.length;
   const theatre = v.k < THEATRE_K;
   const reserve = v.k < RESERVE_K;
@@ -148,7 +148,7 @@ export function groupForces(w: World, player: number, seen: Uint8Array, centre: 
       }
       for (const arm of ARMS) {
         // Most regions hold none of most owners' forces: those are passed over before a key is built.
-        const here = believed(w, player, r.id, o, ARM_FORCE[arm]);
+        const here = believed(w, t, player, r.id, o, ARM_FORCE[arm]);
         if (here < 1) continue;
         // A convoy is drawn apart where the player watches it; elsewhere the sighting already left it out or never saw it go.
         const gone = live ? (away.get(`${r.id},${o},${arm}`) ?? 0) : 0;

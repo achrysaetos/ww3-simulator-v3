@@ -1,8 +1,8 @@
 // Formations: the named units every soldier, sailor and airman belongs to.
 //
-// A region's force cells stay the truth that every law reads and writes: battles, strikes, supply,
-// recruits and reinforcements change the cells as they always did. Formations divide each
-// (region, owner, force kind) group among named units. Each day after the laws, reconcile() makes the
+// A region's force cells stay the truth: battles, strikes, supply, recruits and reinforcements change
+// the cells as they always did, and every reader counts them through the day's tally. Formations
+// divide each (region, owner, force kind) group among named units. Each day after the laws, reconcile() makes the
 // formations in every group add up to its cells again: losses fall on all of them in proportion, and
 // new people top up the formations below their full strength before the rest joins the group's
 // garrison. A move carries whole formations; a share of a place is made of whole formations and, for
@@ -11,7 +11,49 @@
 // Formations sit in preallocated typed arrays so that saves, forks and fingerprints copy them like the
 // rest of the state. A dead slot has alive 0 and is reused.
 
-import { EQUIP_KINDS, FORCE_KINDS, equipCell, forceBase, forceCell, type Geography, type Label, type State } from './world';
+import { EQUIP_KINDS, FORCE_KINDS, equipBase, forceBase, type EquipKind, type Geography, type Label, type State } from './world';
+
+/** What a tally counts for each (region, owner): its people by service, then its heavy kit in systems, in EQUIP order. */
+export const TALLY = { troops: 0, sailors: 1, airmen: 2, armour: 3, artillery: 4, airDefence: 5 } as const;
+export const TALLY_KINDS = 6;
+export type TallyKind = (typeof TALLY)[keyof typeof TALLY];
+
+/**
+ * The forces and kit standing in each (region, owner), counted after each day's writes. Every reader
+ * counts forces here and never in the cells, so where forces are held can change behind it. It is
+ * scratch: rebuilt after the step applies its reactions and when a game is opened, never saved.
+ */
+export interface Tally {
+  /** [(region * owners + owner) * TALLY_KINDS + kind]. */
+  readonly amount: Float64Array;
+  /** Per (region, owner), 0 to 1: the state's own readiness, which the laws change during the day. */
+  readonly readiness: Float64Array;
+}
+
+export const createTally = (g: Geography, s: State): Tally => ({ amount: new Float64Array(g.regions.length * g.owners.length * TALLY_KINDS), readiness: s.readiness });
+
+/** Count today's force and kit cells into the tally. */
+export function tallyOf(g: Geography, s: State, out: Tally) {
+  const a = s.amount, t = out.amount;
+  for (let f = forceBase(g), e = equipBase(g), o = 0; o < t.length; f += FORCE_KINDS, e += EQUIP_KINDS, o += TALLY_KINDS) {
+    t[o] = a[f];
+    t[o + 1] = a[f + 1];
+    t[o + 2] = a[f + 2];
+    t[o + 3] = a[e];
+    t[o + 4] = a[e + 1];
+    t[o + 5] = a[e + 2];
+  }
+}
+
+export const forcesAt = (t: Tally, O: number, r: number, o: number, k: TallyKind) => t.amount[(r * O + o) * TALLY_KINDS + k];
+/** The tally kind counting one kind of kit. */
+export const kitKind = (e: EquipKind) => (TALLY.armour + e) as TallyKind;
+export const kitAt = (t: Tally, O: number, r: number, o: number, e: EquipKind) => t.amount[(r * O + o) * TALLY_KINDS + kitKind(e)];
+/** Troops, sailors and airmen together. */
+export function forceTotal(t: Tally, O: number, r: number, o: number): number {
+  const i = (r * O + o) * TALLY_KINDS, a = t.amount;
+  return a[i] + a[i + 1] + a[i + 2];
+}
 
 /** A formation from the snapshot: a sourced army unit, or a fleet or air wing named for its base region. */
 export interface FormationDef {
@@ -164,8 +206,8 @@ const NEW_GARRISON = 100;
  * full strength, in proportion to what each lacks, and the rest joins the group's garrison, made if
  * there is none. A detachment standing idle beside the formation it came from rejoins it.
  */
-export function reconcile(g: Geography, s: State, busy: ReadonlySet<number> = new Set(), only = -1) {
-  const f = s.forms, O = g.owners.length, a = s.amount, fb = forceBase(g);
+export function reconcile(g: Geography, s: State, t: Tally, busy: ReadonlySet<number> = new Set(), only = -1) {
+  const f = s.forms, O = g.owners.length, counted = t.amount;
   const groups = new Map<number, number[]>();
   for (let i = 0; i < MAX_FORMATIONS; i++) {
     if (!f.alive[i] || (only >= 0 && f.region[i] !== only)) continue;
@@ -174,17 +216,22 @@ export function reconcile(g: Geography, s: State, busy: ReadonlySet<number> = ne
     if (list) list.push(i); else groups.set(key, [i]);
   }
   for (const list of groups.values()) rejoin(f, list, busy);
-  // A group's key is its force cell's offset from forceBase. Groups with formations first, then forces with none yet.
-  for (const [key, list] of groups) fit(g, s, key, list);
-  const [k0, k1] = only >= 0 ? [only * O * FORCE_KINDS, (only + 1) * O * FORCE_KINDS] : [0, g.regions.length * O * FORCE_KINDS];
-  for (let key = k0; key < k1; key++) if (a[fb + key] >= DEAD && !groups.has(key)) fit(g, s, key, []);
+  // A group's key is (region * owners + owner) * FORCE_KINDS + force kind. Groups with formations first, then forces with none yet.
+  for (const [key, list] of groups) fit(g, s, t, key, list);
+  const [p0, p1] = only >= 0 ? [only * O, (only + 1) * O] : [0, g.regions.length * O];
+  for (let ro = p0; ro < p1; ro++) {
+    const at = ro * TALLY_KINDS, key = ro * FORCE_KINDS;
+    if (counted[at] >= DEAD && !groups.has(key)) fit(g, s, t, key, []);
+    if (counted[at + 1] >= DEAD && !groups.has(key + 1)) fit(g, s, t, key + 1, []);
+    if (counted[at + 2] >= DEAD && !groups.has(key + 2)) fit(g, s, t, key + 2, []);
+  }
   for (let i = 0; i < MAX_FORMATIONS; i++) if (f.alive[i] && f.people[i] < DEAD) f.alive[i] = 0;
 }
 
-function fit(g: Geography, s: State, key: number, list: number[]) {
+function fit(g: Geography, s: State, t: Tally, key: number, list: number[]) {
   const O = g.owners.length, k = key % FORCE_KINDS, ro = (key - k) / FORCE_KINDS, o = ro % O, r = (ro - o) / O;
-  fitPeople(s.forms, list, s.amount[forceBase(g) + key], o, r, k);
-  if (k === 0) fitKit(g, s, list, r, o);
+  fitPeople(s.forms, list, t.amount[ro * TALLY_KINDS + k], o, r, k);
+  if (k === 0) fitKit(s.forms, t.amount, ro * TALLY_KINDS + TALLY.armour, list);
 }
 
 function fitPeople(f: Formations, list: number[], total: number, o: number, r: number, k: number) {
@@ -216,10 +263,9 @@ function fitPeople(f: Formations, list: number[], total: number, o: number, r: n
 }
 
 /** A group's kit cells shared among its army formations: in proportion to what each holds, or to its people where none holds any. */
-function fitKit(g: Geography, s: State, list: readonly number[], r: number, o: number) {
-  const f = s.forms;
+function fitKit(f: Formations, tally: Float64Array, at: number, list: readonly number[]) {
   for (let e = 0; e < EQUIP_KINDS; e++) {
-    const total = s.amount[equipCell(g, r, o, e as 0 | 1 | 2)];
+    const total = tally[at + e];
     let held = 0, people = 0;
     for (const i of list) { held += f.kit[i * EQUIP_KINDS + e]; people += f.people[i]; }
     for (const i of list) {
@@ -324,12 +370,14 @@ export function seedFormations(g: Geography, s: State, raw: readonly RawFormatio
     if (o === undefined || !(u.troops > 0)) continue;
     add({ ...englishName(u.name), owner: o, arm: 0, label: u.label, source: u.source }, u.region, u.troops);
   }
-  const usa = ownerIndex.get('USA') ?? -1, chn = ownerIndex.get('CHN') ?? -1;
+  const usa = ownerIndex.get('USA') ?? -1, chn = ownerIndex.get('CHN') ?? -1, O = g.owners.length;
+  const t = createTally(g, s);
+  tallyOf(g, s, t);
   for (let r = 0; r < g.regions.length; r++) {
     const reg = g.regions[r];
     for (let o = 0; o < g.owners.length; o++) {
       for (let k = 0; k < FORCE_KINDS; k++) {
-        const people = s.amount[forceCell(g, r, o, k as 0 | 1 | 2)];
+        const people = forcesAt(t, O, r, o, k as TallyKind);
         if (!(people > 0) || (k === 0 && o !== usa && g.owners[o].iso !== 'RUS')) continue;
         if (o === usa) {
           const near = US_UNITS.filter((u) => u.names[k]).sort((a, b) => Math.hypot(a.lon - reg.lon, a.lat - reg.lat) - Math.hypot(b.lon - reg.lon, b.lat - reg.lat))[0];
@@ -342,6 +390,6 @@ export function seedFormations(g: Geography, s: State, raw: readonly RawFormatio
       }
     }
   }
-  reconcile(g, s);
+  reconcile(g, s, t);
   for (let i = 0; i < MAX_FORMATIONS; i++) if (s.forms.alive[i]) s.forms.full[i] = s.forms.people[i];
 }

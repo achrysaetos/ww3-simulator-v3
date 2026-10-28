@@ -12,41 +12,43 @@ import { raw, sites } from './data';
 const days = Number(process.argv[2] ?? 365);
 const jsonOut = process.argv.includes('--json') ? process.argv[process.argv.indexOf('--json') + 1] : null;
 
-// The year runs twice, for the determinism check, and the faster run's CPU time is the timing:
-// unlike wall time it barely moves when other processes load the machine.
+// The year runs twice on one seed, for the determinism check, and the faster run's CPU time is the
+// timing: unlike wall time it barely moves when other processes load the machine. A third run on
+// another seed must pass every check too, and end somewhere else.
 const timed = <T>(f: () => T) => {
   const c = process.cpuUsage(), t = performance.now();
   const out = f(), cpu = process.cpuUsage(c);
   return { out, cpu: (cpu.user + cpu.system) / 1000, wall: performance.now() - t };
 };
-const one = timed((): YearRun => {
-  const sim = createSim(raw, sites);
+const year = (seed: number) => timed((): YearRun => {
+  const sim = createSim(raw, sites, { seed });
   return { sim, days, reports: sim.advance(days) };
 });
-const two = timed(() => {
-  const sim = createSim(raw, sites);
-  sim.advance(days);
-  return sim;
-});
-const run = one.out, sim = run.sim, again = two.out;
+const one = year(1), two = year(1), other = year(2).out;
+const run = one.out, sim = run.sim, again = two.out.sim;
 const ms = Math.min(one.wall, two.wall), cpu = Math.min(one.cpu, two.cpu);
 
 const result = checkYear(run);
+for (const c of checkYear(other).checks) result.checks.push({ ...c, name: `seed 2: ${c.name}` });
 result.checks.push({
   owner: 'all', name: 'same result twice', got: again.fingerprint(), want: sim.fingerprint(),
   pass: again.fingerprint() === sim.fingerprint(),
+});
+result.checks.push({
+  owner: 'all', name: 'another seed, another result', got: other.sim.fingerprint(), want: `not ${sim.fingerprint()}`,
+  pass: other.sim.fingerprint() !== sim.fingerprint(),
 });
 result.checks.push({ owner: 'all', name: 'CPU ms per year, best of 2', got: (cpu / days) * 365, want: '< 4500', pass: (cpu / days) * 365 < 4500 });
 
 const w = sim.world;
 const pad = (x: unknown, n: number) => String(x).padEnd(n).slice(0, n);
-console.log(`${pad('owner', 6)} ${pad('check', 34)} ${pad('got', 16)} ${pad('want', 22)} pass`);
+console.log(`${pad('owner', 6)} ${pad('check', 44)} ${pad('got', 16)} ${pad('want', 22)} pass`);
 for (const c of result.checks) {
   const got = typeof c.got === 'number' ? c.got.toFixed(3) : c.got;
-  console.log(`${pad(c.owner, 6)} ${pad(c.name, 34)} ${pad(got, 16)} ${pad(c.want, 22)} ${c.pass ? 'yes' : 'NO'}`);
+  console.log(`${pad(c.owner, 6)} ${pad(c.name, 44)} ${pad(got, 16)} ${pad(c.want, 22)} ${c.pass ? 'yes' : 'NO'}`);
 }
 const failed = result.checks.filter((c) => !c.pass).length;
-console.log(`\n${result.checks.length - failed}/${result.checks.length} checks pass, ${days} days in ${ms.toFixed(0)} ms wall, ${cpu.toFixed(0)} ms CPU (faster of 2 runs)`);
+console.log(`\n${result.checks.length - failed}/${result.checks.length} checks pass, ${days} days in ${ms.toFixed(0)} ms wall, ${cpu.toFixed(0)} ms CPU (faster of 2 runs on seed 1)`);
 if (jsonOut) {
   const sample = w.geo.regions.filter((r) => r.kind === 'land').slice(0, 5).map((r) => ({
     name: r.name, people: peopleIn(w.state, r.id), mood: shareOf(w.state, r.id, KIND.backing),

@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
-import { EQUIP, FORCE, KIND, SETTING, SETTINGS, STANCE, cell, equipCell, forceCell, seatHolder, type EquipKind } from '../src/engine/world';
+import { EQUIP, FORCE, KIND, SETTING, SETTINGS, STANCE, cell, equipCell, seatHolder, type EquipKind } from '../src/engine/world';
+import { TALLY } from '../src/engine/formations';
 import { EQUIP_LIST, KIT } from '../src/engine/kit';
 import { why } from '../src/engine/why';
 import { panelHtml } from '../src/ui/panel';
 import { distanceKm } from '../src/engine/laws/shared';
 import { raw, sites } from '../tools/data';
+import { forces, kit as kitOf, recount, setForce, setKit as placeKit } from '../tools/setup';
 
 
 function world() {
@@ -16,10 +18,11 @@ function world() {
     s.amount[cell(r.id, KIND.arms)] = 0;
     for (let o = 0; o < g.owners.length; o++) for (const e of EQUIP_LIST) s.amount[equipCell(g, r.id, o, e)] = 0;
   }
+  recount(sim);
   const iso = (code: string) => g.owners.findIndex((o) => o.iso === code);
   const id = (name: string) => g.regions.find((r) => r.name === name)!.id;
-  const kit = (r: number, o: number, e: EquipKind) => s.amount[equipCell(g, r, o, e)];
-  const setKit = (r: number, o: number, e: EquipKind, n: number) => { s.amount[equipCell(g, r, o, e)] = n; };
+  const kit = (r: number, o: number, e: EquipKind) => kitOf(sim, r, o, e);
+  const setKit = (r: number, o: number, e: EquipKind, n: number) => placeKit(sim, r, o, e, n);
   return { sim, g, s, iso, id, kit, setKit, chn: iso('CHN'), twn: iso('TWN') };
 }
 
@@ -27,7 +30,7 @@ function world() {
 function airBase(sim: Sim, target: number): number {
   const g = sim.world.geo, s = sim.world.state, chn = g.owners.findIndex((o) => o.iso === 'CHN');
   return g.regions.filter((r) => s.holder[r.id] === chn && distanceKm(g, r.id, target) <= sim.params.airRangeKm)
-    .sort((a, b) => s.amount[forceCell(g, b.id, chn, FORCE.planes)] - s.amount[forceCell(g, a.id, chn, FORCE.planes)])[0].id;
+    .sort((a, b) => forces(sim, b.id, chn, TALLY.airmen) - forces(sim, a.id, chn, TALLY.airmen))[0].id;
 }
 
 const war = (sim: Sim, a: number, b: number) => {
@@ -55,9 +58,9 @@ describe('equipment', () => {
     const { sim, g, s, id, kit, setKit, chn, twn } = world();
     const from = id('Changhua'), to = id('Taichung');
     war(sim, chn, twn);
-    s.amount[forceCell(g, from, twn, FORCE.troops)] = 8_000;
-    for (let o = 0; o < g.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(g, to, o, f)] = 0;
-    s.amount[forceCell(g, to, chn, FORCE.troops)] = 1_000;
+    setForce(sim, from, twn, FORCE.troops, 8_000);
+    for (let o = 0; o < g.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) setForce(sim, to, o, f, 0);
+    setForce(sim, to, chn, FORCE.troops, 1_000);
     s.holder[to] = chn;
     setKit(from, twn, EQUIP.armour, 300);
     const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'take', from, to, share: 1, arm: 'army' } });
@@ -75,14 +78,14 @@ describe('a battle', () => {
   function fight(region: string, attackKit: [EquipKind, number][], defendKit: [EquipKind, number][]) {
     const w = world(), { sim, g, s, chn, twn, setKit } = w, O = g.owners.length, r = w.id(region);
     war(sim, chn, twn);
-    for (let o = 0; o < O; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(g, r, o, f)] = 0;
-    s.amount[forceCell(g, r, chn, FORCE.troops)] = 5_000;
-    s.amount[forceCell(g, r, twn, FORCE.troops)] = 5_000;
+    for (let o = 0; o < O; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) setForce(sim, r, o, f, 0);
+    setForce(sim, r, chn, FORCE.troops, 5_000);
+    setForce(sim, r, twn, FORCE.troops, 5_000);
     s.readiness[r * O + chn] = s.readiness[r * O + twn] = 1;
     for (const [e, n] of attackKit) setKit(r, chn, e, n);
     for (const [e, n] of defendKit) setKit(r, twn, e, n);
     sim.advance(1);
-    const left = (o: number) => s.amount[forceCell(g, r, o, FORCE.troops)];
+    const left = (o: number) => forces(sim, r, o, TALLY.troops);
     return { attackerLost: 5_000 - left(chn), defenderLost: 5_000 - left(twn), attackerKit: (e: EquipKind) => w.kit(r, chn, e) };
   }
 
@@ -113,16 +116,16 @@ describe('an air strike', () => {
   /** Days of CHN striking an empty Taichung from its biggest air base in range, with this much TWN air defence there. */
   function strike(airDefence: number, days: number) {
     const w = world(), { sim, g, s, chn, twn, id, setKit } = w, target = id('Taichung'), base = airBase(sim, target);
-    for (let o = 0; o < g.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(g, target, o, f)] = 0;
+    for (let o = 0; o < g.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) setForce(sim, target, o, f, 0);
     setKit(target, twn, EQUIP.airDefence, airDefence);
     s.amount[cell(target, KIND.arms)] = 1e6;
-    const cap0 = s.amount[cell(target, KIND.capacity)], planes0 = s.amount[forceCell(g, base, chn, FORCE.planes)];
+    const cap0 = s.amount[cell(target, KIND.capacity)], planes0 = forces(sim, base, chn, TALLY.airmen);
     expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', from: base, to: target } }).ok).toBe(true);
     sim.advance(days);
     return {
       capacityLost: 1 - s.amount[cell(target, KIND.capacity)] / cap0,
       armsLost: 1 - s.amount[cell(target, KIND.arms)] / 1e6,
-      planesLost: planes0 - s.amount[forceCell(g, base, chn, FORCE.planes)],
+      planesLost: planes0 - forces(sim, base, chn, TALLY.airmen),
     };
   }
 
@@ -148,9 +151,9 @@ describe('arms works', () => {
     s.setting[chn * SETTINGS + SETTING.militaryBudget] *= budget;
     sim.advance(10);
     let value = 0;
-    for (const r of g.regions) for (const e of EQUIP_LIST) value += s.amount[equipCell(g, r.id, chn, e)] * KIT[e].cost.value;
-    const armour = g.regions.find((r) => s.amount[equipCell(g, r.id, chn, EQUIP.armour)] > 0)?.id ?? -1;
-    return { value, armour, why: armour >= 0 ? why(sim.world, sim.params, sim.causes, sim.report(), sim.intents, equipCell(g, armour, chn, EQUIP.armour)) : [] };
+    for (const r of g.regions) for (const e of EQUIP_LIST) value += kitOf(sim, r.id, chn, e) * KIT[e].cost.value;
+    const armour = g.regions.find((r) => kitOf(sim, r.id, chn, EQUIP.armour) > 0)?.id ?? -1;
+    return { value, armour, why: armour >= 0 ? why(sim.world, sim.tally, sim.params, sim.causes, sim.report(), sim.intents, equipCell(g, armour, chn, EQUIP.armour)) : [] };
   }
 
   it('turn a war budget into equipment, no faster than the works can make it', () => {
@@ -172,9 +175,9 @@ describe('arms works', () => {
 
 describe('the region panel', () => {
   it('lists equipment exactly on the player\'s own ground, and roughly where its nation only looked', () => {
-    const { sim, g, s, id, setKit, chn, twn } = world();
+    const { sim, g, id, setKit, chn, twn } = world();
     const r = id('Taichung');
-    s.amount[forceCell(g, r, chn, FORCE.troops)] = 1_000;
+    setForce(sim, r, chn, FORCE.troops, 1_000);
     setKit(r, twn, EQUIP.armour, 120);
     setKit(r, twn, EQUIP.airDefence, 6);
     setKit(r, chn, EQUIP.artillery, 40);
@@ -193,9 +196,9 @@ describe('the region panel', () => {
 describe('supply', () => {
   /** A TWN force fighting deep in China, out of reach of friendly ground, with this many tanks. */
   function cutOff(tanks: number) {
-    const w = world(), { sim, g, s, chn, twn, id, setKit } = w, O = g.owners.length, r = id('Changsha');
+    const w = world(), { sim, g, chn, twn, id, setKit } = w, O = g.owners.length, r = id('Changsha');
     war(sim, chn, twn);
-    s.amount[forceCell(g, r, twn, FORCE.troops)] = 5_000;
+    setForce(sim, r, twn, FORCE.troops, 5_000);
     setKit(r, twn, EQUIP.armour, tanks);
     return sim.advance(1)[0].supplied[r * O + twn];
   }

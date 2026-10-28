@@ -3,10 +3,10 @@
 // whom where, how each side's strength went day by day, the moments that turned it, and which
 // formations lived through it. Formations gain a day of experience for each day they fight.
 
-import { MAX_FORMATIONS } from './formations';
+import { MAX_FORMATIONS, TALLY, forcesAt, type Tally } from './formations';
 import { atWar, friendly } from './laws/shared';
 import type { DayReport } from './report';
-import { FORCE, forceCell, type Geography, type State } from './world';
+import { type Geography, type State } from './world';
 
 export type BeatKind = 'breakthrough' | 'rout' | 'last stand' | 'out of supply';
 
@@ -146,14 +146,14 @@ export function battlesOf(s: State, i: number): Battle[] {
  * The regions an owner can commit a reserve from to a battle: its own ground next to the battle, with
  * troops there, that borders no enemy-held land and no enemy forces but the battle's own.
  */
-export function reservesFor(g: Geography, s: State, o: number, r: number): number[] {
+export function reservesFor(g: Geography, s: State, t: Tally, o: number, r: number): number[] {
   const O = g.owners.length;
-  const hostile = (v: number) => (s.holder[v] >= 0 && atWar(s, O, o, s.holder[v])) || enemyThere(g, s, v, o);
+  const hostile = (v: number) => (s.holder[v] >= 0 && atWar(s, O, o, s.holder[v])) || enemyThere(g, s, t, v, o);
   const out: number[] = [];
   for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
     const l = g.links[g.adjLink[k]];
     const v = l.a === r ? l.b : l.a;
-    if (g.regions[v].kind !== 'land' || s.holder[v] !== o || s.amount[forceCell(g, v, o, FORCE.troops)] < 1 || enemyThere(g, s, v, o)) continue;
+    if (g.regions[v].kind !== 'land' || s.holder[v] !== o || forcesAt(t, O, v, o, TALLY.troops) < 1 || enemyThere(g, s, t, v, o)) continue;
     let front = false;
     for (let j = g.adjStart[v]; j < g.adjStart[v + 1] && !front; j++) {
       const m = g.links[g.adjLink[j]];
@@ -165,8 +165,8 @@ export function reservesFor(g: Geography, s: State, o: number, r: number): numbe
   return out;
 }
 
-function enemyThere(g: Geography, s: State, r: number, o: number): boolean {
+function enemyThere(g: Geography, s: State, t: Tally, r: number, o: number): boolean {
   const O = g.owners.length;
-  for (let b = 0; b < O; b++) if (b !== o && atWar(s, O, o, b) && s.amount[forceCell(g, r, b, FORCE.troops)] + s.amount[forceCell(g, r, b, FORCE.ships)] >= 1) return true;
+  for (let b = 0; b < O; b++) if (b !== o && atWar(s, O, o, b) && forcesAt(t, O, r, b, TALLY.troops) + forcesAt(t, O, r, b, TALLY.sailors) >= 1) return true;
   return false;
 }

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createSim } from '../src/engine/sim';
 import { AIM, aimOf, obstacles, type Obstacle } from '../src/engine/aims';
-import { COMMIT, FORCE, STANCE, forceCell } from '../src/engine/world';
+import { COMMIT, FORCE, STANCE } from '../src/engine/world';
+import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
+import { forces, setForce } from '../tools/setup';
 
 function world(habits = false) {
   const sim = createSim(raw, sites, { habits });
@@ -11,7 +13,7 @@ function world(habits = false) {
   const id = (name: string) => g.regions.find((r) => r.name === name)!.id;
   const of = (o: number, key: Obstacle['key']) => {
     const aim = aimOf(sim.world, o)!;
-    return obstacles(sim.world, sim.params, o, aim).find((x) => x.key === key)!;
+    return obstacles(sim.world, sim.tally, sim.params, o, aim).find((x) => x.key === key)!;
   };
   return { sim, g, s, O, iso, id, of };
 }
@@ -29,20 +31,20 @@ describe('aims', () => {
   });
 
   it('taking Taipei across the strait: its defenders against the lift in reach, warships, air defence and the weather; each moves with its cause', () => {
-    const { sim, g, s, iso, id, of } = world();
+    const { sim, iso, id, of } = world();
     const chn = iso('CHN'), twn = iso('TWN');
     sim.order({ owner: chn, origin: 'will', act: { verb: 'aim', aim: 'take', at: id('Taipei') } });
-    const keys = obstacles(sim.world, sim.params, chn, aimOf(sim.world, chn)!).map((o) => o.key);
+    const keys = obstacles(sim.world, sim.tally, sim.params, chn, aimOf(sim.world, chn)!).map((o) => o.key);
     expect(keys).toEqual(['defenders', 'warships', 'airDefence', 'weather']);
     const before = of(chn, 'defenders');
     expect(before.key === 'defenders' && !before.overland).toBe(true);
     // More ships in a port in reach lift more troops at a time.
-    const port = id('Fuzhou'), ships = forceCell(g, port, chn, FORCE.ships);
-    s.amount[ships] += 100_000;
+    const port = id('Fuzhou');
+    setForce(sim, port, chn, FORCE.ships, forces(sim, port, chn, TALLY.sailors) + 100_000);
     expect(of(chn, 'defenders').key === 'defenders' && (of(chn, 'defenders') as { against: number }).against).toBeGreaterThan((before as { against: number }).against);
     // What China believes, not the truth: Taiwan's troops doubling unseen change nothing.
     const held = (before as { value: number }).value;
-    s.amount[forceCell(g, id('Taipei'), twn, FORCE.troops)] *= 2;
+    setForce(sim, id('Taipei'), twn, FORCE.troops, 2 * forces(sim, id('Taipei'), twn, TALLY.troops));
     expect((of(chn, 'defenders') as { value: number }).value).toBe(held);
     const w = of(chn, 'weather') as { value: number; open: boolean };
     expect(w.value).toBeGreaterThan(0);

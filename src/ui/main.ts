@@ -10,7 +10,7 @@ import goodsUrl from '../../data-build/out/goods.json?url';
 import { createSim, type Opened, type Sim } from '../engine/sim';
 import { allSites, type RawWorld } from '../engine/snapshot';
 import type { RawGoods } from '../engine/goods';
-import { BUILD, BUILDS, COMMIT, EQUIP_KINDS, FORCE, KIND, SETTING, SETTINGS, STANCE, forceCell, gdp0, type BuildKind, type EquipKind, type SiteBuildKind, type World } from '../engine/world';
+import { BUILD, BUILDS, COMMIT, EQUIP_KINDS, KIND, SETTING, SETTINGS, STANCE, forceCell, gdp0, type BuildKind, type EquipKind, type ForceKind, type SiteBuildKind, type World } from '../engine/world';
 import { national } from '../engine/beliefs';
 import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, lastLook, sight, siteSeen, workSeen } from '../engine/knowledge';
 import { DONE, progress } from '../engine/sites';
@@ -19,7 +19,7 @@ import type { DayReport } from '../engine/report';
 import { buildRefusal, noLift, planRoute, seaLift, type Act, type Arm, type Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { commandsFor, type Commands } from './commands';
-import { formationName, formationsAt } from '../engine/formations';
+import { TALLY, forceTotal, forcesAt, formationName, formationsAt, tallyOf, type TallyKind } from '../engine/formations';
 import { aimOf, aimRefusal } from '../engine/aims';
 import { liveBattles, reservesFor } from '../engine/battles';
 import { fallBack } from '../engine/laws/contest';
@@ -202,7 +202,7 @@ class Game {
     this.resetMotion();
     this.month = monthOf(sim.world.state.day);
     this.dots = buildDots(sim.world, this.shapes, geometry, pop);
-    this.seen = sight(sim.world, sim.player);
+    this.seen = sight(sim.world, sim.tally, sim.player);
     this.fit();
     this.wire();
     (window as unknown as { game: unknown }).game = this.api();
@@ -358,7 +358,7 @@ class Game {
     who.value = String(this.sim.player);
     who.addEventListener('change', () => {
       this.sim.player = Number(who.value);
-      this.seen = sight(this.sim.world, this.sim.player);
+      this.seen = sight(this.sim.world, this.sim.tally, this.sim.player);
       this.syncRelations();
       this.dirty = true;
       this.renderPanel();
@@ -439,7 +439,7 @@ class Game {
     this.select(-1);
     this.hideRing();
     this.setSpeed(0);
-    this.seen = sight(this.sim.world, this.sim.player);
+    this.seen = sight(this.sim.world, this.sim.tally, this.sim.player);
     this.syncRelations();
     this.dirty = true;
   }
@@ -476,13 +476,13 @@ class Game {
     const place = this.placeAt(px, py);
     const r = place ? place.site.region : this.regionAt(px, py);
     if (r < 0) return null;
-    const g = this.sim.world.geo, a = this.sim.world.state.amount;
+    const g = this.sim.world.geo, t = this.sim.tally, O = g.owners.length;
     const prefer: BadgeArm[] = place?.kind === 'airbase' ? ['air'] : place && ['port', 'navalbase'].includes(place.kind) ? ['fleet'] : [];
-    const arm = [...prefer, ...ARMS].find((k) => a[forceCell(g, r, p, ARM_FORCE[k])] > 0);
+    const arm = [...prefer, ...ARMS].find((k) => forcesAt(t, O, r, p, ARM_FORCE[k]) > 0);
     if (!arm) return null;
     const [x, y] = place ? [place.x, place.y] : this.shapes.centre[r];
     const forms = formationsAt(this.sim.world.state.forms, r, p, [ARM_FORCE[arm]]);
-    return { owner: p, arm, regions: [r], total: a[forceCell(g, r, p, ARM_FORCE[arm])], how: LOOK.own, age: 0, x, y, sx: px, sy: py, radius: 0, command: -1, forms, name: '', kit: 'tank', echelon: '' };
+    return { owner: p, arm, regions: [r], total: forcesAt(t, O, r, p, ARM_FORCE[arm]), how: LOOK.own, age: 0, x, y, sx: px, sy: py, radius: 0, command: -1, forms, name: '', kit: 'tank', echelon: '' };
   }
 
   /** A click picks, in order, a formation, a real place, or the district under the pointer. */
@@ -578,15 +578,15 @@ class Game {
    * Null when they all march.
    */
   private liftFor(from: readonly number[], to: number, share: number): { troops: number; lift: number; refusal: string | null } | null {
-    const w = this.sim.world, g = w.geo, s = w.state, P = this.sim.params, p = this.sim.player;
+    const w = this.sim.world, g = w.geo, s = w.state, t = this.sim.tally, P = this.sim.params, p = this.sim.player;
     let troops = 0, lift = 0, sailing = false, marching = false, refusal: string | null = null;
     for (const r of from) {
-      const { arm, path } = planRoute(g, s, p, r, to, 'army');
+      const { arm, path } = planRoute(g, s, t, p, r, to, 'army');
       if (!path) continue;
-      const l = seaLift(g, s, P, p, r, path, arm, share);
+      const l = seaLift(g, t, P, p, r, path, arm, share);
       if (!l) { marching = true; continue; }
       sailing = true;
-      if (l.lift < P.minLanding) { refusal ??= noLift(g, s, p, r); continue; }
+      if (l.lift < P.minLanding) { refusal ??= noLift(g, t, p, r); continue; }
       troops += l.troops;
       lift += l.lift;
     }
@@ -622,8 +622,7 @@ class Game {
     const w = this.sim.world, g = w.geo, p = this.sim.player, O = g.owners.length;
     for (let b = 0; b < O; b++) {
       if (w.state.stance[p * O + b] !== STANCE.war) continue;
-      const c = forceCell(g, r, b, FORCE.troops);
-      if (w.state.amount[c] + w.state.amount[c + 1] + w.state.amount[c + 2] > 0) return true;
+      if (forceTotal(this.sim.tally, O, r, b) > 0) return true;
     }
     return false;
   }
@@ -648,7 +647,7 @@ class Game {
    */
   private partOf(group: Group, r: number, share: number): number {
     if (!group.forms.length || share < 1) return share;
-    const f = this.sim.world.state.forms, here = this.sim.world.state.amount[forceCell(this.sim.world.geo, r, group.owner, ARM_FORCE[group.arm])];
+    const f = this.sim.world.state.forms, here = forcesAt(this.sim.tally, this.sim.world.geo.owners.length, r, group.owner, ARM_FORCE[group.arm]);
     const held = group.forms.reduce((a, i) => a + (f.region[i] === r ? f.people[i] : 0), 0);
     return here > 0 ? Math.min(1, held / here) : 0;
   }
@@ -664,7 +663,7 @@ class Game {
     const left = sent < from.length ? ` ${from.length - sent} of ${from.length} places could not go: ${reason}.` : '';
     const doing = { move: 'Moving to', take: 'Taking', give: 'Sending a gift to' }[verb];
     this.toast(sent ? `${doing} ${g.regions[to].name}${note ? `: ${note}` : ''}.${left}` : `Cannot ${verb} ${g.regions[to].name}: ${reason}.`, 'order');
-    this.seen = sight(this.sim.world, this.sim.player);
+    this.seen = sight(this.sim.world, this.sim.tally, this.sim.player);
     this.dirty = true;
   }
 
@@ -766,7 +765,7 @@ class Game {
       if (this.speed !== speed) this.carry %= 1;
       if (ran > 0) {
         this.advanced();
-        this.seen = sight(this.sim.world, this.sim.player);
+        this.seen = sight(this.sim.world, this.sim.tally, this.sim.player);
         this.dirty = true;
         this.renderPanel();
       }
@@ -823,7 +822,7 @@ class Game {
     if (p >= 0) {
       // Troops cut off out of battle are told once, when the food and fuel stop getting through; a battle's own beat tells it there.
       const fighting = new Set(rep.battles.map((b) => b.region)), now = new Set<number>();
-      for (let r = 0; r < g.regions.length; r++) if (s.amount[forceCell(g, r, p, FORCE.troops)] >= 100 && rep.supplied[r * O + p] < 0.5 && !fighting.has(r)) now.add(r);
+      for (let r = 0; r < g.regions.length; r++) if (forcesAt(this.sim.tally, O, r, p, TALLY.troops) >= 100 && rep.supplied[r * O + p] < 0.5 && !fighting.has(r)) now.add(r);
       const fresh = [...now].filter((r) => !this.short.has(r));
       if (fresh.length) {
         this.toast(`Your troops at ${fresh.slice(0, 3).map((r) => g.regions[r].name).join(', ')}${fresh.length > 3 ? ` and ${fresh.length - 3} more` : ''} are out of supply: food and fuel are not getting through.`);
@@ -1058,7 +1057,7 @@ class Game {
     this.syncWorks();
     this.shown = placesShown(this.places, { k: this.k, tx: this.tx, ty: this.ty, w: innerWidth, h: innerHeight });
     this.convoys = this.trips.update(this.sim, this.seen, this.carry % 1, 1 / this.k);
-    this.groups = groupForces(w, this.sim.player, this.seen, this.shapes.centre, { k: this.k, tx: this.tx, ty: this.ty }, this.commands, this.anchors, this.convoys);
+    this.groups = groupForces(w, this.sim.tally, this.sim.player, this.seen, this.shapes.centre, { k: this.k, tx: this.tx, ty: this.ty }, this.commands, this.anchors, this.convoys);
     const u = this.pickUnit;
     const selGroup = u ? this.groups.find((gr) => gr.owner === u.owner && gr.arm === u.arm && gr.regions.some((r) => u.regions.includes(r))) : null;
     this.drawReach(ctx, px, selGroup);
@@ -1248,14 +1247,14 @@ class Game {
     const battle = (id: string | undefined) => s.battles.find((b) => b.id === Number(id))!;
     for (const b of el.querySelectorAll<HTMLButtonElement>('button[data-zoom]')) b.addEventListener('click', () => this.centreOn(Number(b.dataset.zoom)));
     for (const b of el.querySelectorAll<HTMLButtonElement>('button[data-commit]')) b.addEventListener('click', () => {
-      const r = battle(b.dataset.commit).region, from = reservesFor(g, s, p, r);
+      const r = battle(b.dataset.commit).region, from = reservesFor(g, s, this.sim.tally, p, r);
       const verb = s.holder[r] === p ? 'move' : 'take';
       const sent = from.filter((v) => this.will({ verb, from: v, to: r, share: 1, arm: 'army' }).ok);
       this.toast(sent.length ? `Reserves from ${sent.map((v) => g.regions[v].name).join(', ')} march on ${g.regions[r].name}.` : `No reserves could set off for ${g.regions[r].name}.`, 'order');
       this.dirty = true;
     });
     for (const b of el.querySelectorAll<HTMLButtonElement>('button[data-pullback]')) b.addEventListener('click', () => {
-      const r = battle(b.dataset.pullback).region, to = fallBack(g, s, r, p);
+      const r = battle(b.dataset.pullback).region, to = fallBack(g, s, this.sim.tally, r, p);
       const res = to >= 0 ? this.will({ verb: 'move', from: r, to, share: 1, arm: 'all' }) : null;
       this.toast(res?.ok ? `Falling back from ${g.regions[r].name} to ${g.regions[to].name}.` : `Cannot pull back from ${g.regions[r].name}${res && !res.ok ? `: ${res.reason}` : ''}.`, 'order');
       this.dirty = true;
@@ -1409,15 +1408,16 @@ class Game {
         return this.drag?.from && this.drag.moved ? this.tag.drop?.tag ?? '' : '';
       },
       setSpeed: (d: number) => this.setSpeed(d),
-      advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.advanced(); this.seen = sight(this.sim.world, this.sim.player); this.dirty = true; this.renderPanel(); },
+      advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.advanced(); this.seen = sight(this.sim.world, this.sim.tally, this.sim.player); this.dirty = true; this.renderPanel(); },
       order: (verb: 'move' | 'take' | 'give', from: string, to: string, arm?: Arm) => this.send(verb, { ...NO_GROUP, owner: this.sim.player }, [byName(from)], byName(to), arm),
       badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, age: gr.age, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1, command: gr.command >= 0 ? this.commands.name[gr.command] : '', name: gr.name, forms: gr.forms.length })),
       /** The real number of a nation's forces of one kind in a region (0 troops, 1 ships, 2 planes), to check what the player is shown against. */
-      truth: (name: string, iso: string, kind = 0) => this.sim.world.state.amount[forceCell(g, byName(name), g.owners.findIndex((o) => o.iso === iso), kind as 0 | 1 | 2)],
+      truth: (name: string, iso: string, kind = 0) => forcesAt(this.sim.tally, g.owners.length, byName(name), g.owners.findIndex((o) => o.iso === iso), kind as TallyKind),
       /** Setup for a recipe, never a player's path: puts a nation's forces of one kind in a region, as if they had marched there unseen. */
       plant: (name: string, iso: string, kind: number, amount: number) => {
         const o = g.owners.findIndex((x) => x.iso === iso);
-        this.sim.world.state.amount[forceCell(g, byName(name), o, kind as 0 | 1 | 2)] += amount;
+        this.sim.world.state.amount[forceCell(g, byName(name), o, kind as ForceKind)] += amount;
+        tallyOf(g, this.sim.world.state, this.sim.tally);
         this.dirty = true;
       },
       /** The player's nation's latest look at a region: days ago, and how (LOOK: 1 open sources, 2 strike, 3 patrols and radar, 4 own ground). */

@@ -6,6 +6,8 @@
 
 import { BELIEFS, beliefIndex, cell, peopleIn, type Belief, type Fact, type Geography, type State } from './world';
 import type { Reactions } from './reactions';
+import type { Params } from './rules';
+import { STREAM, noise, wander } from './noise';
 
 interface Seeds {
   readonly backing: Fact;
@@ -64,6 +66,21 @@ export const POLLS: Readonly<Record<string, Seeds>> = {
 
 /** guess: what a nation the engine does not poll starts with. */
 const DEFAULT_SEEDS = { backing: 0.5, war: 0.5, loyalty: 0.9, press: 70 };
+
+/**
+ * How far a run's true starting opinion may sit from the poll's figure. A poll measures it with an
+ * error, so each seed draws the truth evenly within this margin of the published number.
+ */
+export const POLL_MOE = f(0.03, 'sourced', 'Pew Research Center, "5 key things to know about the margin of error in election polls" (2016): a sample of about 1,000 adults has a margin of error near 3 points at 95% confidence (1.96 x sqrt(0.25 / 1,000) = 0.031)');
+
+/** Where a belief stood at the start of this run: the poll's share, moved within its margin by the seed. */
+export function seedOf(g: Geography, s: State, o: number, b: Belief): number {
+  const i = beliefIndex(b), poll = g.beliefSeed[o * BELIEFS.length + i];
+  return Math.max(0, Math.min(1, poll + POLL_MOE.value * (2 * noise(s.seed, o, i, STREAM.poll, 0) - 1)));
+}
+
+/** How far a nation's mood has drifted today from where its life puts it, for reasons the engine does not model; the same in all its regions. */
+export const drift = (s: State, P: Params, o: number, b: Belief) => P.wander * wander(s.seed, o, b, STREAM.belief, s.day, P.wanderDays);
 
 /** Per owner x BELIEFS seed shares, and per owner press freedom 0 to 1. */
 export function beliefTables(isos: readonly string[]): { seed: Float64Array; press: Float64Array } {

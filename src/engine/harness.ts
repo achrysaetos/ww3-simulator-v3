@@ -2,8 +2,9 @@
 
 import type { Sim } from './sim';
 import type { DayReport } from './report';
-import { GOOD, GOODS, KIND, cell, gdp0, seatHolder, seedOf, shareOf, peopleIn } from './world';
+import { GOOD, GOODS, KIND, cell, gdp0, seatHolder, shareOf, peopleIn } from './world';
 import { START_TREASURY_DAYS } from './snapshot';
+import { seedOf } from './beliefs';
 
 export interface YearRun {
   readonly sim: Sim;
@@ -55,9 +56,9 @@ export function checkYear(run: YearRun): { checks: Check[] } {
     checks.push({ owner: o.iso, name: 'worst energy need met, any day', got: worstEnergy, want: '>= 0.98', pass: worstEnergy >= 0.98 });
 
     const pw = (f: (r: number) => number) => regions.reduce((s, r) => s + f(r.id) * peopleIn(w.state, r.id), 0) / pEnd;
-    // With nothing happening, people's backing for their government stays where the polls put it.
-    const backing = pw((r) => shareOf(w.state, r, KIND.backing)), seed = seedOf(g, o.id, KIND.backing);
-    checks.push({ owner: o.iso, name: 'backing for the government at year end', got: backing, want: `${seed.toFixed(2)} +-0.02`, pass: Math.abs(backing - seed) <= 0.02 });
+    // With nothing happening, people's backing for their government stays where the polls put it, give or take its drift.
+    const backing = pw((r) => shareOf(w.state, r, KIND.backing)), seed = seedOf(g, w.state, o.id, KIND.backing), band = 0.02 + sim.params.wander;
+    checks.push({ owner: o.iso, name: 'backing for the government at year end', got: backing, want: `${seed.toFixed(2)} +-${band.toFixed(2)}`, pass: Math.abs(backing - seed) <= band });
 
     // Energy trade by value at 2024 prices: crude, fuel, gas and coal bought less sold, against goods.json's.
     const G = GOODS, gd = g.goods, energy = [GOOD.crude, GOOD.fuel, GOOD.gas, GOOD.coal];
