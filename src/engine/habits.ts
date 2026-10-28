@@ -543,9 +543,10 @@ function declareAim(w: World, P: Params, o: number): Order[] {
   return [{ owner: o, origin: 'habit', act: { verb: 'aim', aim: verb, at } }];
 }
 
-/** The claimed land o could strike first: its rivals' districts next to its own, and their capitals. */
+/** The claimed land o could strike first: its rivals' districts next to its own or just across the water, and their capitals. */
 function claimedFronts(w: World, o: number): number[] {
   const g = w.geo, s = w.state, out = new Set<number>();
+  const rival = (v: number, e: number) => s.holder[v] === e && g.regions[v].kind === 'land';
   for (let e = 0; e < g.owners.length; e++) {
     if (!claims(g, o, e)) continue;
     if (g.capital[e] >= 0 && s.holder[g.capital[e]] === e) out.add(g.capital[e]);
@@ -553,12 +554,20 @@ function claimedFronts(w: World, o: number): number[] {
       if (g.regions[r].kind !== 'land' || s.holder[r] !== o) continue;
       for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
         const l = g.links[g.adjLink[k]], v = l.a === r ? l.b : l.a;
-        if (l.kind === 'land' && s.holder[v] === e && g.regions[v].kind === 'land') out.add(v);
+        if (l.kind === 'land' && rival(v, e)) out.add(v);
+        if (l.kind !== 'coast') continue;
+        for (let j = g.adjStart[v]; j < g.adjStart[v + 1]; j++) {
+          const m = g.links[g.adjLink[j]], u = m.a === v ? m.b : m.a;
+          if (m.kind === 'coast' && rival(u, e) && distanceKm(g, r, u) <= SHORT_CROSSING_KM) out.add(u);
+        }
       }
     }
   }
   return [...out];
 }
+
+/** Centre to centre, an island this close across one sea zone is in sight of the shore: Kinmen lies 57 km from Quanzhou, Matsu 126 km from Fuzhou, Taiwan itself 230 km and more. A guess. */
+const SHORT_CROSSING_KM = 100;
 
 /**
  * Whether the war o would start against e is one it could lose: its military spending, the open measure
