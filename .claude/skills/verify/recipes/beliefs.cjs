@@ -27,10 +27,17 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await page.selectOption('#who', { label: 'Play Taiwan' });
   const before = await openTaipei();
   log('panel:', before.replace(/\n/g, ' | '));
-  assert(/48% back the government/.test(before), 'Taipei\'s panel gives backing for the government from the TPOF poll');
-  assert(/68% would back a war to defend Taiwan/.test(before), 'at peace it gives the share who would back a war to defend Taiwan');
-  assert(/62% see themselves as Taiwanese, not Chinese/.test(before), 'Taiwan\'s identity share shows, where polls find a rival identity');
-  assert(/48% of your people back the government; 68% would back a war to defend the nation\./.test(before), 'the nation section sums up the people in one sentence');
+  // Each seed starts within the poll's 3-point margin of error (engine beliefs.ts POLL_MOE), plus a point of rounding.
+  const near = (re, poll, what) => {
+    const m = re.exec(before);
+    assert(m && Math.abs(Number(m[1]) - poll) <= 4, `${what}: within the margin of ${poll}%, got ${m ? m[1] : 'nothing'}`);
+    return Number(m[1]);
+  };
+  const backing = near(/(\d+)% back the government/, 48, 'Taipei\'s panel gives backing for the government from the TPOF poll');
+  const war = near(/(\d+)% would back a war to defend Taiwan/, 68, 'at peace it gives the share who would back a war to defend Taiwan');
+  near(/(\d+)% see themselves as Taiwanese, not Chinese/, 62, 'Taiwan\'s identity share shows, where polls find a rival identity');
+  assert(/\d+% of your people back the government; \d+% would back a war to defend the nation\./.test(before), 'the nation section sums up the people in one sentence');
+  log('start:', backing, war);
   await page.locator('#panel .row', { hasText: 'back the government' }).click();
   const whyPoll = await page.locator('#panel .why').innerText();
   log('why:', whyPoll);

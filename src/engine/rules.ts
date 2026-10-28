@@ -24,6 +24,8 @@ export const PARAM_DEFS = {
   // Change over time
   // Beliefs (beliefs.ts, laws/change, laws/politics): each a share of people, relaxing toward a target
   beliefTauDays: p(30, 'guess', 'days for a belief to settle toward its target where news flows freely; it takes this divided by press freedom (0 to 1), so about 40 days in Taiwan, 50 in Japan and Korea, 130 in China and 145 in North Korea'),
+  wander: p(0.04, 'guess', 'most a nation\'s backing for its government, for a war, or its favour toward another nation drifts from where its life puts it, for reasons the engine does not model (scandals, news abroad, a leader\'s health); each seed draws its own drift'),
+  wanderDays: p(90, 'guess', 'days between fresh draws of that drift, eased from one to the next: about a news season'),
   protestLine: p(0.25, 'guess', 'share backing the government below which protests and strikes spread; Korea\'s 2016 candlelight protests swelled as Park Geun-hye\'s approval fell from about 25% to 4% (Gallup Korea)'),
   protestWork: p(0.3, 'guess', 'share of output lost to strikes and protest where no one backs the government, scaling from none at protestLine; France lost about a month\'s output to the general strike of May 1968'),
   electionSwing: p(0.1, 'guess', 'how far backing must fall below where polls put it at the start for a government to lose an election; ordinary swings between parties are not modelled'),

@@ -38,6 +38,22 @@ function run(sim: Sim, days: number) {
 }
 
 describe('a saved game', () => {
+  it('carries its seed: a seed-7 game saved at day 30 and opened in a sim of the default seed goes on as seed 7', () => {
+    const straight = createSim(raw, sites, { seed: 7 });
+    straight.advance(60);
+    const other = createSim(raw, sites);
+    other.advance(60);
+    expect(other.fingerprint()).not.toBe(straight.fingerprint());
+
+    const first = createSim(raw, sites, { seed: 7 });
+    first.advance(30);
+    const resumed = createSim(raw, sites);
+    resume(resumed, JSON.parse(JSON.stringify(first.save())));
+    expect(resumed.world.state.seed).toBe(7);
+    resumed.advance(30);
+    expect(resumed.fingerprint()).toBe(straight.fingerprint());
+  }, 120_000);
+
   it('continues bit for bit: 100 days, save, load, 100 more equals 200 straight', () => {
     const straight = war();
     run(straight, 200);

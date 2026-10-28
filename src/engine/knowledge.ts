@@ -12,6 +12,7 @@ import { AIM, inClaim } from './aims';
 import { isSlot, progress } from './sites';
 import { EQUIP_KINDS, FORCE_KINDS, KIND, SITE_BUILDS, STANCE, buildCell, equipBase, forceBase, cell, seatHolder, siteBase, type Geography, type State, type World } from './world';
 import type { Intent } from './orders';
+import { STREAM, noise } from './noise';
 
 /** How a region was last seen, worst to best. Higher looks overwrite lower ones taken the same day. */
 export const LOOK = { none: 0, open: 1, strike: 2, watched: 3, own: 4 } as const;
@@ -195,18 +196,6 @@ export function sight(w: World, owner: number): Uint8Array {
   return out;
 }
 
-/** A deterministic number in [0, 1) from four integers. */
-function hash01(a: number, b: number, c: number, d: number): number {
-  let h = Math.imul(a + 0x9e3779b9, 0x85ebca6b);
-  h = Math.imul(h ^ (b + 0x7f4a7c15), 0xc2b2ae35);
-  h = Math.imul(h ^ (c + 0x165667b1), 0x27d4eb2f);
-  h = Math.imul(h ^ (d + 0x61c88647), 0x85ebca6b);
-  h ^= h >>> 15;
-  h = Math.imul(h, 0x2c1b3c6d);
-  h ^= h >>> 13;
-  return (h >>> 0) / 4294967296;
-}
-
 /** A count rounded to `figures` significant figures, without logarithms so every host rounds alike. */
 function roundTo(x: number, figures: number): number {
   if (x <= 0) return 0;
@@ -256,7 +245,7 @@ function record(g: Geography, s: State, sc: Scratch, o: number, r: number, how: 
     }
     pic.who[base + at] = b;
     totals[at] = total;
-    const scale = 1 + err * (2 * hash01(o, r, b, day) - 1), e = eb + (r * O + b) * EK, out = (base + at) * SK;
+    const scale = 1 + err * (2 * noise(s.seed, o, r, b, day) - 1), e = eb + (r * O + b) * EK, out = (base + at) * SK;
     for (let f2 = 0; f2 < FK; f2++) pic.amount[out + f2] = roundTo(a[f + f2] * scale, fig);
     for (let e2 = 0; e2 < EK; e2++) pic.amount[out + FK + e2] = roundTo(a[e + e2] * scale, fig);
   }
@@ -336,7 +325,7 @@ export function look(g: Geography, s: State, intents: readonly Intent[], player:
 function estimateStock(g: Geography, s: State, pic: Picture, o: number, b: number, day: number) {
   const O = g.owners.length;
   const x = s.amount[cell(seatHolder(g, b), KIND.munitions)];
-  pic.stock[o * O + b] = roundTo(x * (1 + ERROR[LOOK.open] * (2 * hash01(o, b, 0, day) - 1)), 1);
+  pic.stock[o * O + b] = roundTo(x * (1 + ERROR[LOOK.open] * (2 * noise(s.seed, o, b, STREAM.stock, day) - 1)), 1);
   pic.stockDay[o * O + b] = day;
 }
 

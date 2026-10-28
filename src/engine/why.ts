@@ -6,11 +6,11 @@ import type { DayReport } from './report';
 import { navalDenial, worstZone } from './laws/sea';
 import type { Params } from './rules';
 import {
-  BUILDS, BUILD_KINDS, EQUIP_KINDS, EQUIP_NAMES, FORCE_KINDS, FORCE_NAMES, GOOD, GOODS, KIND, KINDS, KIND_NAMES, SETTING, SETTINGS, beliefIndex, buildBase, cell, equipBase, forceBase, goodKind, seedOf, shareOf,
+  BUILDS, BUILD_KINDS, EQUIP_KINDS, EQUIP_NAMES, FORCE_KINDS, FORCE_NAMES, GOOD, GOODS, KIND, KINDS, KIND_NAMES, SETTING, SETTINGS, beliefIndex, buildBase, cell, equipBase, forceBase, goodKind, shareOf,
   siteBase, siteCell, type Belief, type World,
 } from './world';
 import { BUILD_DEFS, aBuild, buildWord } from './build';
-import { POLLS } from './beliefs';
+import { POLLS, POLL_MOE, drift, seedOf } from './beliefs';
 import { GOOD_DEFS } from './goods';
 import { STATECRAFT, banAt, exportLoss, importCut } from './statecraft';
 import { DONE, condition, gridShares, powerLoss, regionShare, siteWord, worstIn } from './sites';
@@ -162,7 +162,8 @@ function explain(w: World, P: Params, report: DayReport, intents: readonly Inten
       const r = Math.floor(lim.index / KINDS), b = (lim.index % KINDS) as Belief, h = g.homeOwner[r];
       const poll = POLLS[g.owners[h]?.iso ?? ''];
       const fact = poll ? (b === KIND.backing ? poll.backing : b === KIND.war ? poll.war : poll.loyalty) : null;
-      steps.push({ text: `It drifts back toward ${pct(seedOf(g, h, b))}, where it stood at the start (${fact ? `${fact.label}: ${fact.source}` : 'guess'}).` });
+      const start = seedOf(g, s, h, b), off = drift(s, P, h, b);
+      steps.push({ text: `It drifts toward ${pct(start + off)}: it stood at ${pct(start)} at the start (${fact ? `${fact.label}: ${fact.source}` : 'guess'}, within its ${pct(POLL_MOE.value)} margin of error)${Math.abs(off) < 0.005 ? '' : `, and the national mood has since moved ${off < 0 ? "down" : "up"} ${Math.round(Math.abs(off) * 100) === 1 ? "1 point" : `${Math.round(Math.abs(off) * 100)} points`} for reasons this world does not model (guess)`}.` });
       break;
     }
     case LIMIT.rally: {
