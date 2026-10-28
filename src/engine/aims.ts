@@ -134,46 +134,6 @@ function weather(w: World, seas: readonly number[]): Obstacle {
   return { key: 'weather', value: d, open };
 }
 
-/** How sure a nation can be of another's aim, from how fresh and how close its looks are. */
-export type Confidence = 'high' | 'moderate' | 'low';
-
-/** What one nation can read of another's aim from the forces it has seen gathered around the target; null when it has seen no sign. */
-export interface AimSeen {
-  readonly aim: Aim;
-  readonly troops: number;
-  readonly sailors: number;
-  /** Days since the freshest look at those forces. */
-  readonly age: number;
-  readonly confidence: Confidence;
-}
-
-/** guess: looks this fresh, by patrol, radar or better, make a nation sure; up to a month, fairly sure. */
-const SURE_DAYS = 7, FAIR_DAYS = 30;
-
-/**
- * Another nation's aim as `watcher` can read it: only through the troops and warships of that nation
- * it has seen in and around the target, and for a take in the ports in reach of it. A nation whose aim leaves no forces in sight shows no sign.
- */
-export function aimSeen(w: World, tally: Tally, watcher: number, o: number): AimSeen | null {
-  const aim = aimOf(w, o);
-  if (!aim) return null;
-  const g = w.geo, s = w.state;
-  // For a take, the ports in reach of it where a landing would gather count too.
-  const staging = aim.verb === 'take' ? g.regions.filter((r) => r.kind === 'land' && s.holder[r.id] === o && r.ports && distanceKm(g, r.id, aim.at) <= LANDING_KM).map((r) => r.id) : [];
-  let troops = 0, sailors = 0, age = Infinity, how: number = LOOK.none;
-  for (const r of new Set([aim.at, ...around(w, aim.at), ...staging])) {
-    const t = believed(w, tally, watcher, r, o, TALLY.troops), sh = believed(w, tally, watcher, r, o, TALLY.sailors);
-    if (t + sh <= 0) continue;
-    troops += t;
-    sailors += sh;
-    const look = lastLook(w, watcher, r);
-    if (s.day - look.day < age) { age = s.day - look.day; how = look.how; }
-  }
-  if (troops + sailors <= 0) return null;
-  const confidence: Confidence = age <= SURE_DAYS && how >= LOOK.watched ? 'high' : age <= FAIR_DAYS ? 'moderate' : 'low';
-  return { aim, troops, sailors, age, confidence };
-}
-
 /**
  * Land a nation's constitution claims from another, which it fights to take once at war: the PRC
  * constitution's preamble claims Taiwan, and the ROK (Article 3) and DPRK constitutions each claim the

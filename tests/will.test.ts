@@ -3,7 +3,10 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { createSim, cloneState, type Sim } from '../src/engine/sim';
 import { decide } from '../src/engine/habits';
 import { read } from '../src/engine/will/read';
-import { stake } from '../src/engine/will/stakes';
+import { sayReasons, stake } from '../src/engine/will/stakes';
+import { REVIEW_DAYS, press, type Press } from '../src/engine/will/will';
+import { aimOf } from '../src/engine/aims';
+import { rivalSeen } from '../src/engine/knowledge';
 import { TALLY, TALLY_KINDS, createTally, forcesAt, type Tally } from '../src/engine/formations';
 import { COMMIT, STANCE, type World } from '../src/engine/world';
 import { distanceKm } from '../src/engine/laws/shared';
@@ -213,4 +216,51 @@ describe('allies join a war', () => {
     expect(us.note).toContain('Taiwan');
     expect(japan[0].note).toContain('United States');
   }, 240_000);
+});
+
+/** Two untouched years of one seed: China's presses as it decided them, when Taiwan first saw a gathering after each, and the war China started. */
+function crisis(seed: number, days = 730) {
+  const sim = createSim(raw, sites, { seed });
+  const g = sim.world.geo, s = sim.world.state, O = g.owners.length, o = (iso: string) => g.owners.findIndex((x) => x.iso === iso);
+  const chn = o('CHN'), twn = o('TWN');
+  const presses: { day: number; p: Press }[] = [];
+  let aimed = -1, seen = -1, war = -1;
+  for (let d = 0; d < days && war < 0; d++) {
+    if ((s.day + chn) % REVIEW_DAYS === 0) {
+      const p = press(read(sim.world, sim.tally, chn, sim.report(), sim.intents, sim.params));
+      if (p) presses.push({ day: s.day, p });
+    }
+    sim.advance(1);
+    if (aimOf(sim.world, chn)?.verb === 'take') {
+      if (aimed < 0) aimed = s.day;
+      if (seen < 0 && rivalSeen(sim.world, sim.tally, twn, chn)) seen = s.day;
+    } else aimed = seen = -1;
+    if (s.stance[chn * O + twn] === STANCE.war && s.started[chn * O + twn]) war = s.day;
+  }
+  return { sim, presses, aimed, seen, war };
+}
+
+describe('wars of choice', () => {
+  it('are rare, have a motive and an opening, and come after a buildup the rival sees', () => {
+    const runs = [1, 2, 3, 4, 5, 6, 7, 8].map((seed) => ({ seed, ...crisis(seed) }));
+    const g = runs[0].sim.world.geo, twn = g.owners.findIndex((x) => x.iso === 'TWN');
+    const pressed = runs.filter((r) => r.presses.some((x) => x.p.why === 'opening'));
+    expect(pressed.length, 'seeds where China presses its claim').toBeGreaterThan(0);
+    expect(pressed.length, 'seeds where China never presses').toBeLessThan(runs.length);
+    for (const r of runs) {
+      for (const { day, p } of r.presses.filter((x) => x.p.why === 'opening')) {
+        expect(p.against, `seed ${r.seed} day ${day}`).toBe(twn);
+        expect(p.opening.backers.length, `seed ${r.seed} day ${day}: who China expects to fight for Taiwan`).toBeGreaterThan(0);
+        for (const b of p.opening.backers) expect(sayReasons(g, twn, b.stake.reasons), `seed ${r.seed}`).toMatch(/\w/);
+      }
+      if (r.war < 0) continue;
+      expect(r.war - r.aimed, `seed ${r.seed}: days from aim to war`).toBeGreaterThanOrEqual(60);
+      expect(r.seen, `seed ${r.seed}: Taiwan saw the gathering`).toBeGreaterThanOrEqual(0);
+      expect(r.war - r.seen, `seed ${r.seed}: days Taiwan saw it coming`).toBeGreaterThanOrEqual(30);
+    }
+    expect(runs.filter((r) => r.war >= 0).length, 'seeds with a war').toBeLessThanOrEqual(runs.length / 2);
+    const first = pressed[0], again = crisis(first.seed, first.presses[0].day + 30);
+    const twice = crisis(first.seed, first.presses[0].day + 30);
+    expect(again.sim.fingerprint()).toBe(twice.sim.fingerprint());
+  }, 900_000);
 });
