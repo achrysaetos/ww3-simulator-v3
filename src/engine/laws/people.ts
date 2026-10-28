@@ -1,10 +1,10 @@
 import { type Params } from '../rules';
-import { COHORTS, FORCE, KIND, cell, forceCell, seatHolder, shareOf, siteCell, type Geography, type State } from '../world';
+import { COHORTS, FORCE, FORM, KIND, MAX_FORMATIONS, cell, formCell, seatHolder, shareOf, siteCell, type Geography, type State } from '../world';
 import { SITE_KINDS, condition, siteSize, standing } from '../sites';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { atWar, isOccupied, people } from './shared';
-import { forceTotal, type Tally } from '../formations';
+import { TALLY, forceTotal, forcesAt, garrisonOf, mixIn, peopleOf, type Tally } from '../formations';
 import { carryBeliefs } from '../beliefs';
 
 /**
@@ -24,11 +24,12 @@ export function peopleLaws(g: Geography, s: State, t: Tally, P: Params, prev: Da
     if (pp <= 0) continue;
 
     if (isOccupied(g, s, r) && home >= 0 && atWar(s, O, home, o)) {
-      const fighters = forceCell(g, r, home, FORCE.troops);
       const willing = shareOf(s, r, KIND.loyalty) * shareOf(s, r, KIND.war);
-      if (s.amount[fighters] < P.uprisingCap * pp && willing > 0) {
-        rx.begin(LAW.uprising, r, P.uprising * pp * willing, packLimit(LIMIT.occupied, r));
-        rx.term(fighters, 1);
+      if (forcesAt(t, O, r, home, TALLY.troops) < P.uprisingCap * pp && willing > 0) {
+        const rate = P.uprising * pp * willing, fighters = garrisonOf(g, s, home, r, FORCE.troops, P.recruitReadiness);
+        mixIn(g, s, fighters, rate, P.recruitReadiness);
+        rx.begin(LAW.uprising, r, rate, packLimit(LIMIT.occupied, r));
+        rx.term(formCell(g, fighters, FORM.people), 1);
         rx.term(cell(r, KIND.working), -1);
         carryBeliefs(rx, s, r, 1);
       }
@@ -86,7 +87,7 @@ function enemyOf(g: Geography, s: State, t: Tally, r: number, holder: number): n
 
 /**
  * Soldiers desert a war their nation has turned against: below desertLine backing for it, a share of
- * every troop group goes home each day, more the fewer back the war. They return to civilian life
+ * every army formation goes home each day, more the fewer back the war. They return to civilian life
  * in the capital, or the nation's most populous home region it still holds, sharing its beliefs
  * but not its backing for the war.
  */
@@ -98,11 +99,13 @@ export function desertionLaws(g: Geography, s: State, P: Params, report: DayRepo
     const home = homeFor(g, s, o);
     if (home < 0 || people(s, home) <= 0) continue;
     const backing = shareOf(s, home, KIND.backing), loyal = shareOf(s, home, KIND.loyalty);
-    for (let r = 0; r < g.regions.length; r++) {
-      const troops = s.amount[forceCell(g, r, o, FORCE.troops)];
+    const f = s.forms;
+    for (let i = 0; i < MAX_FORMATIONS; i++) {
+      if (!f.alive[i] || f.owner[i] !== o || f.arm[i] !== FORCE.troops) continue;
+      const troops = peopleOf(g, s, i);
       if (troops < 1) continue;
-      rx.begin(LAW.desertion, r, (P.desertPerDay * troops * (P.desertLine - war)) / P.desertLine, packLimit(LIMIT.opinion, cell(home, KIND.war)));
-      rx.term(forceCell(g, r, o, FORCE.troops), -1);
+      rx.begin(LAW.desertion, f.region[i], (P.desertPerDay * troops * (P.desertLine - war)) / P.desertLine, packLimit(LIMIT.opinion, cell(home, KIND.war)));
+      rx.term(formCell(g, i, FORM.people), -1);
       rx.term(cell(home, KIND.working), 1);
       rx.term(cell(home, KIND.backing), backing);
       rx.term(cell(home, KIND.loyalty), loyal);

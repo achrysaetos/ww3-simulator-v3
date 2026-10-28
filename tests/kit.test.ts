@@ -1,24 +1,21 @@
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
-import { EQUIP, FORCE, KIND, SETTING, SETTINGS, STANCE, cell, equipCell, seatHolder, type EquipKind } from '../src/engine/world';
+import { EQUIP, FORCE, FORM, KIND, SETTING, SETTINGS, STANCE, cell, seatHolder, type EquipKind } from '../src/engine/world';
 import { TALLY } from '../src/engine/formations';
 import { EQUIP_LIST, KIT } from '../src/engine/kit';
 import { why } from '../src/engine/why';
 import { panelHtml } from '../src/ui/panel';
 import { distanceKm } from '../src/engine/laws/shared';
 import { raw, sites } from '../tools/data';
-import { forces, kit as kitOf, recount, setForce, setKit as placeKit } from '../tools/setup';
+import { clearKit, forces, kit as kitOf, leadCell, setForce, setKit as placeKit, setReadiness } from '../tools/setup';
 
 
 function world() {
   const sim = createSim(raw, sites, { habits: false });
   const g = sim.world.geo, s = sim.world.state;
   // Each test places the kit and arms works it needs, so the real ones are cleared first.
-  for (const r of g.regions) {
-    s.amount[cell(r.id, KIND.arms)] = 0;
-    for (let o = 0; o < g.owners.length; o++) for (const e of EQUIP_LIST) s.amount[equipCell(g, r.id, o, e)] = 0;
-  }
-  recount(sim);
+  for (const r of g.regions) s.amount[cell(r.id, KIND.arms)] = 0;
+  clearKit(sim);
   const iso = (code: string) => g.owners.findIndex((o) => o.iso === code);
   const id = (name: string) => g.regions.find((r) => r.name === name)!.id;
   const kit = (r: number, o: number, e: EquipKind) => kitOf(sim, r, o, e);
@@ -76,12 +73,13 @@ describe('equipment', () => {
 describe('a battle', () => {
   /** One day of CHN attacking TWN in a region with equal troops on each side, and the kit given to each. */
   function fight(region: string, attackKit: [EquipKind, number][], defendKit: [EquipKind, number][]) {
-    const w = world(), { sim, g, s, chn, twn, setKit } = w, O = g.owners.length, r = w.id(region);
+    const w = world(), { sim, g, chn, twn, setKit } = w, O = g.owners.length, r = w.id(region);
     war(sim, chn, twn);
     for (let o = 0; o < O; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) setForce(sim, r, o, f, 0);
     setForce(sim, r, chn, FORCE.troops, 5_000);
     setForce(sim, r, twn, FORCE.troops, 5_000);
-    s.readiness[r * O + chn] = s.readiness[r * O + twn] = 1;
+    setReadiness(sim, r, chn, 1);
+    setReadiness(sim, r, twn, 1);
     for (const [e, n] of attackKit) setKit(r, chn, e, n);
     for (const [e, n] of defendKit) setKit(r, twn, e, n);
     sim.advance(1);
@@ -113,10 +111,11 @@ describe('a battle', () => {
 });
 
 describe('an air strike', () => {
-  /** Days of CHN striking an empty Taichung from its biggest air base in range, with this much TWN air defence there. */
+  /** Days of CHN striking Taichung from its biggest air base in range, held by 1,000 TWN troops crewing this much air defence. */
   function strike(airDefence: number, days: number) {
     const w = world(), { sim, g, s, chn, twn, id, setKit } = w, target = id('Taichung'), base = airBase(sim, target);
     for (let o = 0; o < g.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) setForce(sim, target, o, f, 0);
+    setForce(sim, target, twn, FORCE.troops, 1_000);
     setKit(target, twn, EQUIP.airDefence, airDefence);
     s.amount[cell(target, KIND.arms)] = 1e6;
     const cap0 = s.amount[cell(target, KIND.capacity)], planes0 = forces(sim, base, chn, TALLY.airmen);
@@ -153,7 +152,7 @@ describe('arms works', () => {
     let value = 0;
     for (const r of g.regions) for (const e of EQUIP_LIST) value += kitOf(sim, r.id, chn, e) * KIT[e].cost.value;
     const armour = g.regions.find((r) => kitOf(sim, r.id, chn, EQUIP.armour) > 0)?.id ?? -1;
-    return { value, armour, why: armour >= 0 ? why(sim.world, sim.tally, sim.params, sim.causes, sim.report(), sim.intents, equipCell(g, armour, chn, EQUIP.armour)) : [] };
+    return { value, armour, why: armour >= 0 ? why(sim.world, sim.tally, sim.params, sim.causes, sim.report(), sim.intents, leadCell(sim, armour, chn, FORM.armour)) : [] };
   }
 
   it('turn a war budget into equipment, no faster than the works can make it', () => {

@@ -3,7 +3,7 @@
 
 import { FADE_DAYS, LOOK, believed, lastLook, type Look } from '../engine/knowledge';
 import { EQUIP, FORCE, STANCE, type Geography, type World } from '../engine/world';
-import { MAX_FORMATIONS, formationName, formationParent, type Tally } from '../engine/formations';
+import { MAX_FORMATIONS, formationName, formationParent, kitOf as kitHeld, peopleOf, type Tally } from '../engine/formations';
 import { INK, OWNER_INK, SANS } from './paint';
 import { kitPath, type Kit } from './kit';
 import type { Convoy } from './motion';
@@ -142,7 +142,7 @@ export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array
           const arm = ARMS[f.arm[i]], c = command();
           if (offscreen && c < 0) continue;
           const [ax, ay] = anchors[arm]?.[r.id] ?? [x, y];
-          parts.push({ r: r.id, o, arm, total: f.people[i], sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, how: LOOK.own, age: 0, command: c, form: i, parent: formationParent(g, f, i) });
+          parts.push({ r: r.id, o, arm, total: peopleOf(g, s, i), sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, how: LOOK.own, age: 0, command: c, form: i, parent: formationParent(g, f, i) });
         }
         continue;
       }
@@ -218,8 +218,8 @@ export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array
   const zoomFactor = v.k < 60 ? 3 : close ? 0.1 : 1;
   const formations = groups.filter((gr) => gr.total >= MIN_SHOWN[gr.arm] * zoomFactor * (gr.moving ? 0.25 : 1) || (gr.moving?.will && gr.owner === player));
   for (const gr of formations) {
-    gr.name = groupName(g, f, gr, cmds);
-    gr.kit = kitOf(f, gr);
+    gr.name = groupName(w, gr, cmds);
+    gr.kit = kitOf(w, gr);
     gr.echelon = echelonOf(gr.arm, gr.name, gr.total);
     gr.sx /= gr.total;
     gr.sy /= gr.total;
@@ -244,13 +244,14 @@ export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array
 }
 
 /** One formation's name; the command its formations all belong to; or, for several, the biggest and how many more. */
-function groupName(g: Geography, f: World['state']['forms'], gr: Group, cmds: Commands): string {
+function groupName(w: World, gr: Group, cmds: Commands): string {
+  const g = w.geo, f = w.state.forms;
   if (gr.command >= 0) return cmds.name[gr.command];
   if (!gr.forms.length) return '';
   if (gr.forms.length === 1) return formationName(g, f, gr.forms[0]);
   const parent = formationParent(g, f, gr.forms[0]);
   if (parent && gr.forms.every((i) => formationParent(g, f, i) === parent)) return parent;
-  const big = [...gr.forms].sort((a, b) => f.people[b] - f.people[a])[0];
+  const big = [...gr.forms].sort((a, b) => peopleOf(g, w.state, b) - peopleOf(g, w.state, a))[0];
   return `${formationName(g, f, big)} and ${gr.forms.length - 1} more`;
 }
 
@@ -260,14 +261,14 @@ function tokenScale(total: number): number {
 }
 
 /** What its token shows: a ship or a carrier, a jet, or for an army the kit it holds most of, weighted by what each piece does. */
-function kitOf(f: World['state']['forms'], gr: Group): Kit {
+function kitOf(w: World, gr: Group): Kit {
   if (gr.arm === 'air') return 'jet';
   if (gr.arm === 'fleet') return /carrier/i.test(gr.name) ? 'carrier' : 'ship';
   let armour = 0, guns = 0, sams = 0;
   for (const i of gr.forms) {
-    armour += f.kit[i * 3 + EQUIP.armour];
-    guns += f.kit[i * 3 + EQUIP.artillery] * 1.5;
-    sams += f.kit[i * 3 + EQUIP.airDefence] * 2;
+    armour += kitHeld(w.geo, w.state, i, EQUIP.armour);
+    guns += kitHeld(w.geo, w.state, i, EQUIP.artillery) * 1.5;
+    sams += kitHeld(w.geo, w.state, i, EQUIP.airDefence) * 2;
   }
   if (!gr.forms.length || armour >= guns && armour >= sams) return gr.forms.length && armour < 1 ? 'ifv' : 'tank';
   return guns >= sams ? 'gun' : 'sam';

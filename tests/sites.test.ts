@@ -124,7 +124,7 @@ describe('air bases', () => {
   it('launch the sorties: a wing whose bases are wrecked does no damage', () => {
     const hit = world(), control = world();
     const target = hit.region('Taichung');
-    const base = hit.g.regions.filter((r) => hit.s.holder[r.id] === hit.chn && restOf(hit.g, r.id, 'airbase') === 0 && forces(hit.sim, r.id, hit.chn, TALLY.airmen) > 0 && hit.g.sites.some((x) => x.region === r.id && x.kind === 'airbase'))
+    const base = hit.g.regions.filter((r) => hit.s.holder[r.id] === hit.chn && restOf(hit.g, r.id, 'airbase') === 0 && forces(hit.sim, r.id, hit.chn, TALLY.airmen) > 0 && hit.g.sites.some((x) => x.region === r.id && x.kind === 'airbase' && x.index >= 0))
       .filter((r) => kmToPoint(hit.g, r.id, hit.g.regions[target].lon, hit.g.regions[target].lat) <= hit.sim.params.airRangeKm)
       .sort((a, b) => forces(hit.sim, b.id, hit.chn, TALLY.airmen) - forces(hit.sim, a.id, hit.chn, TALLY.airmen))[0].id;
     for (const id of hit.g.sites.filter((x) => x.region === base && x.kind === 'airbase').map((x) => x.id)) hit.wreck(id);
@@ -157,7 +157,7 @@ describe('naval bases', () => {
     hit.sim.advance(40);
     control.sim.advance(40);
     const qingdao = hit.region('Qingdao'), i = qingdao * hit.g.owners.length + hit.chn;
-    expect(hit.s.readiness[i]).toBeLessThan(control.s.readiness[i] - 0.05);
+    expect(hit.sim.tally.readiness[i]).toBeLessThan(control.sim.tally.readiness[i] - 0.05);
   }, 60_000);
 });
 

@@ -3,7 +3,7 @@
 
 import type { Sim } from '../engine/sim';
 import {
-  BUILDS, BUILD_KINDS, EQUIP, EQUIP_NAMES, GOOD, GOODS, KIND, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, equipCell, forceCell, gdp0, goodKind, seatHolder,
+  BUILDS, BUILD_KINDS, EQUIP, EQUIP_NAMES, FORM, GOOD, GOODS, KIND, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, formCell, gdp0, goodKind, kitForm, seatHolder,
   shareOf, peopleIn, siteCell, type Belief, type BuildKind, type EquipKind, type Geography, type SiteBuildKind,
 } from '../engine/world';
 import { POLLS, nationalShares, seedOf } from '../engine/beliefs';
@@ -21,7 +21,7 @@ import { sourceOf } from '../engine/laws/supply';
 import { voicesHtml } from './voices';
 import { friendly } from '../engine/laws/shared';
 import { aimSeen, obstacles, type Aim, type AimVerb } from '../engine/aims';
-import { TALLY, forcesAt, formationName, formationParent, kitAt, kitKind, type TallyKind } from '../engine/formations';
+import { TALLY, formsAt, forcesAt, formationName, formationParent, kitAt, kitKind, kitOf, peopleOf, type TallyKind } from '../engine/formations';
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
 import { goodDays, why, whyBelief, whyGood, whyOutput, type WhyStep } from '../engine/why';
@@ -96,9 +96,11 @@ export function panelHtml(sim: Sim, r: number, whyFor: number, header?: string):
     const k = (kind: TallyKind) => believed(w, sim.tally, p, r, o, kind);
     const arms = ([[k(TALLY.troops), 'troops'], [k(TALLY.sailors), 'navy'], [k(TALLY.airmen), 'air']] as const).filter(([x]) => x >= 1).map(([x, name]) => `${fmt(x)} ${name}`);
     if (!arms.length) continue;
-    rows.push({ label: `${g.owners[o].name} forces`, value: `${exact ? '' : 'about '}${arms.join(', ')}`, cell: exact ? forceCell(g, r, o, 0) : undefined });
+    // A why-chain follows the largest formation there.
+    const lead = formsAt(sim.tally, O, r, o).reduce((a, i) => (a < 0 || peopleOf(g, s, i) > peopleOf(g, s, a) ? i : a), -1);
+    rows.push({ label: `${g.owners[o].name} forces`, value: `${exact ? '' : 'about '}${arms.join(', ')}`, cell: exact && lead >= 0 ? formCell(g, lead, FORM.people) : undefined });
     const kit = EQUIP_LIST.filter((e) => k(kitKind(e)) >= 1);
-    if (kit.length) rows.push({ label: 'Equipment', value: `${exact ? '' : 'about '}${kit.map((e) => `${fmt(k(kitKind(e)))} ${EQUIP_NAMES[e]}`).join(', ')}`, cell: exact ? equipCell(g, r, o, kit[0]) : undefined });
+    if (kit.length) rows.push({ label: 'Equipment', value: `${exact ? '' : 'about '}${kit.map((e) => `${fmt(k(kitKind(e)))} ${EQUIP_NAMES[e]}`).join(', ')}`, cell: exact && lead >= 0 ? formCell(g, lead, kitForm(kit[0])) : undefined });
     const supplied = rep.supplied[r * O + o];
     if (mine && supplied < 0.95) rows.push({ label: 'Supplied', value: `${Math.round(supplied * 100)}% of food and fuel`, cls: supplied < 0.5 ? 'bad' : 'warn' });
   }
@@ -636,29 +638,31 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
   const mine = u.owner === p || p < 0, iso = g.owners[u.owner].iso, arm = ARM_FORCE[u.arm];
   const at = (r: number) => believed(w, sim.tally, p, r, u.owner, arm);
   const named = u.forms.length > 0;
-  const strength = named ? u.forms.reduce((a, i) => a + f.people[i], 0) : u.regions.reduce((a, r) => a + at(r), 0);
-  const looks = u.regions.map((r) => lastLook(w, p, r));
+  // A named formation's card follows it as it moves; a group seen from afar stays where it was seen.
+  const regions = named ? [...new Set(u.forms.map((i) => f.region[i]))] : u.regions;
+  const strength = named ? u.forms.reduce((a, i) => a + peopleOf(g, s, i), 0) : u.regions.reduce((a, r) => a + at(r), 0);
+  const looks = regions.map((r) => lastLook(w, p, r));
   const exact = named || mine || s.stance[p * O + u.owner] === STANCE.ally || looks.every((l) => l.how === LOOK.own);
   const how = Math.min(...looks.map((l) => l.how)) as Look, age = s.day - Math.min(...looks.map((l) => l.day));
-  const biggest = [...u.regions].sort((a, b) => at(b) - at(a))[0];
+  const biggest = [...regions].sort((a, b) => at(b) - at(a))[0];
   const name = u.name || (SERVICE[iso]?.[u.arm] ?? `${g.owners[u.owner].name} ${u.arm}`);
   const parent = u.forms.length === 1 ? formationParent(g, f, u.forms[0]) : '';
-  const where = u.command ? (u.command.whole ? u.command.name : `${u.command.name}, behind the lines`) : u.regions.length > 1 ? `around ${g.regions[biggest].name}` : `at ${g.regions[biggest].name}`;
+  const where = u.command ? (u.command.whole ? u.command.name : `${u.command.name}, behind the lines`) : regions.length > 1 ? `around ${g.regions[biggest].name}` : `at ${g.regions[biggest].name}`;
   const sub = [parent, mine ? where : `${g.owners[u.owner].name}, ${seenWhen(how, age)}`].filter(Boolean).join(' · ');
   const card = `<button class="close" aria-label="Close">×</button><div class="card${exact ? '' : ' ghost'}">${u.echelon ? `<div class="ech">${u.echelon}</div>` : ''}<h2>${name}</h2>`
     + `<div class="sub"><span class="sideline" style="background:${colour};border-color:${colour}"></span>${sub}</div></div>`;
   const list: [string, string, string?][] = [[ARM_WORD[u.arm], `${exact ? '' : '~'}${fmt(strength)}`]];
   if (u.forms.length > 1) list.push(['formations', `${u.forms.length}`]);
-  else if (u.regions.length > 1) list.push(['districts', `${u.regions.length}`]);
+  else if (regions.length > 1) list.push(['districts', `${regions.length}`]);
   if (mine) {
-    const sup = Math.min(...u.regions.map((r) => rep.supplied[r * O + u.owner]));
+    const sup = Math.min(...regions.map((r) => rep.supplied[r * O + u.owner]));
     list.push(['supplied', `${Math.round(sup * 100)}%`, sup < 0.5 ? 'bad' : sup < 0.95 ? 'warn' : 'ok']);
   }
-  const stores = mine && u.arm !== 'air' ? suppliesHtml(sim, u.regions.length === 1 ? u.regions[0] : biggest, u.owner) : '';
+  const stores = mine && u.arm !== 'air' ? suppliesHtml(sim, regions.length === 1 ? regions[0] : biggest, u.owner) : '';
   let kit = '';
   if (named && u.arm === 'army') {
     for (const [e, k, word] of KIT_ROWS) {
-      const n = u.forms.reduce((a, i) => a + f.kit[i * 3 + e], 0);
+      const n = u.forms.reduce((a, i) => a + kitOf(g, s, i, e), 0);
       const types = typesOf(iso, e);
       if (n >= 1) kit += `<div class="kitrow">${kitSvg(k, colour)}<b>${fmt(n)}</b><span>${word}${types.length ? `<i>${types.join(', ')}</i>` : ''}</span></div>`;
     }
@@ -670,8 +674,8 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
     if (fought.length) parts = `<div class="section">Battles</div>${fought.slice(-LISTED).reverse().map((b) => `<div class="row"><span>${battleLine(sim, b, f.owner[i])}</span><span class="faint">${dateOf(b.ended >= 0 ? b.ended : b.started)}</span></div>`).join('')}`;
   }
   if (u.forms.length > 1) {
-    const rows = [...u.forms].sort((a, b) => f.people[b] - f.people[a]);
-    parts = `<div class="section">Made up of</div>${rows.slice(0, LISTED).map((i) => `<div class="row" tabindex="0" data-form="${i}"><span>${formationName(g, f, i)}</span><span>${fmt(f.people[i])}</span></div>`).join('')}`
+    const rows = [...u.forms].sort((a, b) => peopleOf(g, s, b) - peopleOf(g, s, a));
+    parts = `<div class="section">Made up of</div>${rows.slice(0, LISTED).map((i) => `<div class="row" tabindex="0" data-form="${i}"><span>${formationName(g, f, i)}</span><span>${fmt(peopleOf(g, s, i))}</span></div>`).join('')}`
       + (rows.length > LISTED ? `<div class="row"><span class="faint">and ${rows.length - LISTED} more</span><span></span></div>` : '');
   }
   const text = !mine ? `${exact ? 'Counted exactly' : `${capital(seenWhen(how, age))}${how <= LOOK.open ? ', a rough count' : ''}${age > 1 ? '. It may have moved since' : ''}`}. Drag your own forces onto it to fight it; generals run the battle.`

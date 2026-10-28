@@ -1,9 +1,10 @@
 import { type Params } from '../rules';
 import {
-  COMMIT, EQUIP_KINDS, FORCE, FORCE_KINDS, GOOD, GOODS, KIND, SETTING, cell, commitment, debtYears, equipCell, forceCell, gdp0, goodKind, seatHolder,
-  type EquipKind, type Geography, type State,
+  COMMIT, EQUIP_KINDS, FORCE, FORCE_KINDS, FORM, FORM_KINDS, GOOD, GOODS, KIND, MAX_FORMATIONS, SETTING, cell, commitment, debtYears, formCell, gdp0, goodKind, kitForm, seatHolder,
+  type EquipKind, type FormKind, type Geography, type State,
 } from '../world';
-import { EQUIP_LIST, KIT } from '../kit';
+import { garrisonOf, kitOf, mixIn, peopleOf } from '../formations';
+import { KIT } from '../kit';
 import { DEPENDENCE, MUNITION_CHIPS, shortageLoss } from '../goods';
 import { LAW, LIMIT, packLimit, type Law, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
@@ -189,7 +190,8 @@ const LIFT_READINESS = 0.8;
 
 /**
  * An overseas power fighting a war in full sends the forces it holds outside the map to its arrival
- * region, as fast as sea and air lift carry them, split between the services as its facts say.
+ * region, as fast as sea and air lift carry them, split between the services as its facts say. Each
+ * service lands in the nation's garrison of its arm there.
  */
 function lift(g: Geography, s: State, o: number, rx: Reactions) {
   const f = g.owners[o].facts;
@@ -199,15 +201,14 @@ function lift(g: Geography, s: State, o: number, rx: Reactions) {
   if (rate <= 0) return;
   const at = f.arrivalRegion.value, troops = f.liftTroops?.value ?? 0, ships = f.liftShips?.value ?? 0;
   const share = [troops, ships, Math.max(0, 1 - troops - ships)];
+  const into = share.map((x, k) => (x > 0 ? garrisonOf(g, s, o, at, k, LIFT_READINESS) : -1));
   rx.begin(LAW.lift, at, rate, packLimit(LIMIT.war, o));
   rx.term(pool, -1);
-  let here = 0;
   for (let k = 0; k < FORCE_KINDS; k++) {
-    here += s.amount[forceCell(g, at, o, k as 0 | 1 | 2)];
-    if (share[k] > 0) rx.term(forceCell(g, at, o, k as 0 | 1 | 2), share[k]);
+    if (into[k] < 0) continue;
+    rx.term(formCell(g, into[k], FORM.people), share[k]);
+    mixIn(g, s, into[k], rate * share[k], LIFT_READINESS);
   }
-  const i = at * g.owners.length + o;
-  s.readiness[i] = (s.readiness[i] * here + LIFT_READINESS * rate) / (here + rate);
 }
 
 /** MW of a region's plants burning a good that stand, by their condition, a plant built there among them. */
@@ -278,11 +279,8 @@ export function reservistsLeft(g: Geography, s: State, P: Params, o: number): nu
  */
 function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number, willing: number, works: number, armsLive: number, rx: Reactions, report: DayReport) {
   const cost = [P.troopCostUsd, P.shipCostUsd, P.planeCostUsd];
-  const total = [0, 0, 0];
-  for (let r = 0; r < g.regions.length; r++) {
-    if (s.holder[r] !== o || g.homeOwner[r] !== o) continue;
-    for (let f = 0; f < FORCE_KINDS; f++) total[f] += s.amount[forceCell(g, r, o, f as 0 | 1 | 2)];
-  }
+  const home = atHome(g, s, o), total = [0, 0, 0];
+  for (const i of home) total[s.forms.arm[i]] += peopleOf(g, s, i);
   const personnel = total[0] + total[1] + total[2];
   if (personnel <= 0) return;
 
@@ -296,7 +294,7 @@ function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number
     rx.begin(LAW.callUp, seatHolder(g, o), callUp, packLimit(why, o));
     rx.term(cell(seatHolder(g, o), KIND.money), -P.reservistCostUsd);
     rx.term(pool, -1);
-    join(g, s, o, [1, 0, 0], total, callUp, P.reserveReadiness, rx);
+    join(g, s, o, home, [1, 0, 0], callUp, P.reserveReadiness, rx);
     extra -= callUp * P.reservistCostUsd;
   }
   if (extra <= 0) return;
@@ -306,9 +304,9 @@ function raiseForces(g: Geography, s: State, P: Params, o: number, extra: number
   const rate = Math.min(extra, willing * P.mobilisePerDay * g.personnel0[o] * perPerson);
   rx.begin(LAW.build, seatHolder(g, o), rate, rate < extra ? packLimit(willing < 1 ? LIMIT.draft : LIMIT.training, o) : packLimit(LIMIT.budget, o));
   rx.term(cell(seatHolder(g, o), KIND.money), -1);
-  join(g, s, o, total.map((x) => x / personnel / perPerson), total, rate, P.recruitReadiness, rx);
+  join(g, s, o, home, total.map((x) => x / personnel / perPerson), rate, P.recruitReadiness, rx);
   const left = surgeMunitions(g, s, P, o, extra - rate, works, rx);
-  makeKit(g, s, o, left, armsLive, rx, report);
+  makeKit(g, s, o, home, left, armsLive, rx, report);
 }
 
 /** War money buys munitions beyond the peacetime pace, up to what the arms works can surge to. Returns the money left. */
@@ -322,24 +320,25 @@ function surgeMunitions(g: Geography, s: State, P: Params, o: number, money: num
 /**
  * War money left buys heavy equipment from the arms works in the nation's hands, up to what they can
  * make in a day with the power they have. The works make the kind the nation's will has set, else the
- * kind the army is furthest short of against its doctrine (KIT perThousand), and the new kit joins the
- * forces at home where troops stand. At the peacetime budget nothing is made: upkeep and replacement are already in that budget.
+ * kind the army is furthest short of against its doctrine (KIT perThousand). The new kit goes to the
+ * army formations at home furthest below their establishment of it, or, once none is, to all of them
+ * by their people. At the peacetime budget nothing is made: upkeep and replacement are already in that budget.
  */
-function makeKit(g: Geography, s: State, o: number, money: number, works: number, rx: Reactions, report: DayReport) {
+function makeKit(g: Geography, s: State, o: number, home: readonly number[], money: number, works: number, rx: Reactions, report: DayReport) {
   if (money <= 0 || works <= 0) return;
-  let troops = 0, homeTroops = 0;
-  const kit = [0, 0, 0];
-  for (let r = 0; r < g.regions.length; r++) {
-    const t = s.amount[forceCell(g, r, o, FORCE.troops)];
-    troops += t;
-    if (s.holder[r] === o && g.homeOwner[r] === o) homeTroops += t;
-    for (const e of EQUIP_LIST) kit[e] += s.amount[equipCell(g, r, o, e)];
+  const f = s.forms, kit = [0, 0, 0];
+  let troops = 0;
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    if (!f.alive[i] || f.owner[i] !== o) continue;
+    if (f.arm[i] === FORCE.troops) troops += peopleOf(g, s, i);
+    for (let e = 0; e < EQUIP_KINDS; e++) kit[e] += kitOf(g, s, i, e as EquipKind);
   }
-  if (homeTroops <= 0) return;
-  let short: EquipKind = EQUIP_LIST[0], least = Infinity;
-  for (const e of EQUIP_LIST) {
-    const ratio = kit[e] / (troops * KIT[e].perThousand.value);
-    if (ratio < least) { least = ratio; short = e; }
+  const army = home.filter((i) => f.arm[i] === FORCE.troops && peopleOf(g, s, i) > 0);
+  if (!army.length) return;
+  let short: EquipKind = 0, least = Infinity;
+  for (let e = 0; e < EQUIP_KINDS; e++) {
+    const ratio = kit[e] / (troops * KIT[e as EquipKind].perThousand.value);
+    if (ratio < least) { least = ratio; short = e as EquipKind; }
   }
   // The nation's will may set what the works make instead.
   if (s.makes[o] >= 0) short = s.makes[o] as EquipKind;
@@ -347,36 +346,51 @@ function makeKit(g: Geography, s: State, o: number, money: number, works: number
   report.made[o * EQUIP_KINDS + short] += rate / KIT[short].cost.value;
   rx.begin(LAW.equip, seatHolder(g, o), rate, rate < money ? packLimit(LIMIT.arms, o) : packLimit(LIMIT.budget, o));
   rx.term(cell(seatHolder(g, o), KIND.money), -1);
-  for (let r = 0; r < g.regions.length; r++) {
-    if (s.holder[r] !== o) continue;
-    const t = s.amount[forceCell(g, r, o, FORCE.troops)];
-    if (t > 0 && g.homeOwner[r] === o) rx.term(equipCell(g, r, o, short), t / homeTroops / KIT[short].cost.value);
+  const k = kitForm(short), want = army.map((i) => shortOf(g, s, i, k));
+  const weights = want.some((x) => x > 0) ? want : army.map((i) => peopleOf(g, s, i));
+  const sum = weights.reduce((a, x) => a + x, 0);
+  army.forEach((i, n) => { if (weights[n] > 0) rx.term(formCell(g, i, k), weights[n] / sum / KIT[short].cost.value); });
+}
+
+/** How far formation i is below its establishment of one kind. */
+const shortOf = (g: Geography, s: State, i: number, k: FormKind) => Math.max(0, s.forms.kitFull[i * FORM_KINDS + k] - s.amount[formCell(g, i, k)]);
+
+/** The nation's formations standing on home ground it holds. */
+function atHome(g: Geography, s: State, o: number): number[] {
+  const f = s.forms, out: number[] = [];
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    const r = f.region[i];
+    if (f.alive[i] && f.owner[i] === o && s.holder[r] === o && g.homeOwner[r] === o) out.push(i);
   }
+  return out;
 }
 
 /**
- * Terms adding `perUnit[f]` of each service per unit of the reaction, spread over home regions in
- * proportion to where that service stands. The newcomers are working-age civilians drawn from every
- * home region by its share of the working-age people, and they pull their forces' readiness down.
+ * Terms adding `perUnit[arm]` people of each arm per unit of the reaction to the formations at home:
+ * to those below their establishment, by how far below, or once none is, to all of the arm by their
+ * people. The newcomers are working-age civilians drawn from every home region by its share of the
+ * working-age people, and they pull their formations' readiness down.
  */
-function join(g: Geography, s: State, o: number, perUnit: number[], total: number[], rate: number, readiness: number, rx: Reactions) {
-  let working = 0, joining = 0;
-  for (let r = 0; r < g.regions.length; r++) {
-    if (s.holder[r] !== o || g.homeOwner[r] !== o) continue;
-    working += s.amount[cell(r, KIND.working)];
-    let here = 0, added = 0;
-    for (let f = 0; f < FORCE_KINDS; f++) {
-      const c = forceCell(g, r, o, f as 0 | 1 | 2), x = s.amount[c];
-      here += x;
-      if (x <= 0 || total[f] <= 0) continue;
-      const share = (x / total[f]) * perUnit[f];
-      rx.term(c, share);
+function join(g: Geography, s: State, o: number, home: readonly number[], perUnit: number[], rate: number, readiness: number, rx: Reactions) {
+  const f = s.forms;
+  let joining = 0;
+  for (let arm = 0; arm < FORCE_KINDS; arm++) {
+    if (!(perUnit[arm] > 0)) continue;
+    const forms = home.filter((i) => f.arm[i] === arm && peopleOf(g, s, i) > 0);
+    const want = forms.map((i) => Math.max(0, f.full[i] - peopleOf(g, s, i)));
+    const weights = want.some((x) => x > 0) ? want : forms.map((i) => peopleOf(g, s, i));
+    const sum = weights.reduce((a, x) => a + x, 0);
+    if (sum <= 0) continue;
+    forms.forEach((i, n) => {
+      const share = (weights[n] / sum) * perUnit[arm];
+      if (share <= 0) return;
+      rx.term(formCell(g, i, FORM.people), share);
+      mixIn(g, s, i, rate * share, readiness);
       joining += share;
-      added += rate * share;
-    }
-    const i = r * g.owners.length + o;
-    if (here + added > 0) s.readiness[i] = (s.readiness[i] * here + readiness * added) / (here + added);
+    });
   }
+  let working = 0;
+  for (let r = 0; r < g.regions.length; r++) if (s.holder[r] === o && g.homeOwner[r] === o) working += s.amount[cell(r, KIND.working)];
   if (working <= 0 || joining <= 0) return;
   for (let r = 0; r < g.regions.length; r++) {
     if (s.holder[r] !== o || g.homeOwner[r] !== o) continue;

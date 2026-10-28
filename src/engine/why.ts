@@ -4,10 +4,10 @@
 import { LAW_NAMES, LIMIT, unpackLimit, type Causes } from './reactions';
 import type { DayReport } from './report';
 import { navalDenial, worstZone } from './laws/sea';
-import { TALLY, forcesAt, type Tally } from './formations';
+import { TALLY, forcesAt, formationName, type Tally } from './formations';
 import type { Params } from './rules';
 import {
-  BUILDS, BUILD_KINDS, EQUIP_KINDS, EQUIP_NAMES, FORCE_KINDS, FORCE_NAMES, GOOD, GOODS, KIND, KINDS, KIND_NAMES, SETTING, SETTINGS, beliefIndex, buildBase, cell, equipBase, forceBase, goodKind, shareOf,
+  BUILDS, BUILD_KINDS, FORM, FORM_KINDS, FORM_NAMES, FORCE_NAMES, GOOD, GOODS, KIND, KINDS, KIND_NAMES, SETTING, SETTINGS, beliefIndex, buildBase, cell, formBase, goodKind, shareOf,
   siteBase, siteCell, type Belief, type World,
 } from './world';
 import { BUILD_DEFS, aBuild, buildWord } from './build';
@@ -97,9 +97,13 @@ function follow(w: World, t: Tally, P: Params, causes: Causes, report: DayReport
   const seen = new Set<number>();
   while (steps.length < MAX_STEPS && !seen.has(c)) {
     seen.add(c);
-    const law = causes.law[c];
+    const law = causes.law[c], slot = c >= formBase(g) ? Math.floor((c - formBase(g)) / FORM_KINDS) : -1;
+    if (slot >= 0 && s.forms.born[slot] > 0 && causes.day[c] < s.forms.born[slot]) {
+      steps.push({ text: `${capital(name(c))} has not changed since the formation was raised ${s.day - s.forms.born[slot]} days ago.` });
+      break;
+    }
     if (law < 0) {
-      steps.push({ text: `${name(c)} has not changed since the start (sourced snapshot).` });
+      steps.push({ text: `${capital(name(c))} has not changed since the start (sourced snapshot).` });
       break;
     }
     const delta = causes.delta[c];
@@ -396,7 +400,12 @@ function mainNetwork(w: World, report: DayReport, owner: number): number {
 
 export function describeCell(w: World, c: number): string {
   const g = w.geo;
-  const fb = forceBase(g), eb = equipBase(g), sb = siteBase(g), bb = buildBase(g);
+  const sb = siteBase(g), bb = buildBase(g), fb = formBase(g);
+  if (c >= fb) {
+    const i = Math.floor((c - fb) / FORM_KINDS), k = (c - fb) % FORM_KINDS, f = w.state.forms;
+    const what = k === FORM.people ? FORCE_NAMES[f.arm[i]] : FORM_NAMES[k];
+    return `the ${what} of ${g.owners[f.owner[i]].name}'s ${formationName(g, f, i)}`;
+  }
   if (c >= bb) {
     const r = Math.floor((c - bb) / BUILDS), kind = BUILD_KINDS[(c - bb) % BUILDS];
     return `the work on the ${buildWord(kind)} at ${g.regions[r].name}`;
@@ -404,18 +413,6 @@ export function describeCell(w: World, c: number): string {
   if (c >= sb) {
     const site = g.sites[c - sb];
     return `the condition of ${site.name}`;
-  }
-  if (c >= eb) {
-    const k = c - eb;
-    const e = k % EQUIP_KINDS, ro = Math.floor(k / EQUIP_KINDS);
-    const r = Math.floor(ro / g.owners.length), o = ro % g.owners.length;
-    return `${g.owners[o].name}'s ${EQUIP_NAMES[e]} in ${g.regions[r].name}`;
-  }
-  if (c >= fb) {
-    const k = c - fb;
-    const f = k % FORCE_KINDS, ro = Math.floor(k / FORCE_KINDS);
-    const r = Math.floor(ro / g.owners.length), o = ro % g.owners.length;
-    return `${g.owners[o].name}'s ${FORCE_NAMES[f]} in ${g.regions[r].name}`;
   }
   const holder = Math.floor(c / KINDS), kind = c % KINDS;
   const label = KIND_NAMES[kind];

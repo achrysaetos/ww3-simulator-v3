@@ -72,8 +72,11 @@ const WARS: Record<string, () => Sim> = {
 function unseenTwin(sim: Sim, o: number): { w: World; t: Tally; intents: Intent[] } {
   const g = sim.world.geo, s = sim.world.state, R = g.regions.length, O = g.owners.length;
   const state = cloneState(s);
-  const t = createTally(g, state);
+  const t = createTally(g);
   t.amount.set(sim.tally.amount);
+  t.readiness.set(sim.tally.readiness);
+  t.head.set(sim.tally.head);
+  t.next.set(sim.tally.next);
   for (let r = 0; r < R; r++) {
     if (s.holder[r] === o) continue;
     for (let b = 0; b < O; b++) {
@@ -87,7 +90,7 @@ function unseenTwin(sim: Sim, o: number): { w: World; t: Tally; intents: Intent[
       t.amount[c + TALLY.troops] += 30_000;
       t.amount[c + TALLY.sailors] += 3_000;
       t.amount[c + TALLY.airmen] += 1_000;
-      state.readiness[r * O + b] *= 0.5;
+      t.readiness[r * O + b] *= 0.5;
     }
   }
   // Half go for what o holds dear: its forces, and its own, its allies' and its partners' land. Half go nowhere that matters.

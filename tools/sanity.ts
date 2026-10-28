@@ -20,7 +20,7 @@ import { national } from '../src/engine/beliefs';
 import { LOOK, believed, lastLook, sight } from '../src/engine/knowledge';
 import { bans } from '../src/engine/statecraft';
 import { raw, sites } from './data';
-import { clearForces, forces, setForce, setKit } from './setup';
+import { clearForces, forces, setForce, setKit, setReadiness } from './setup';
 import { TALLY, type TallyKind } from '../src/engine/formations';
 import { SCENARIOS as SHOCKS } from './scenario';
 
@@ -292,7 +292,7 @@ function terrain(): Check[] {
     clearForces(game.sim, r);
     s.holder[r] = twn;
     setForce(game.sim, r, chn, FORCE.troops, 20_000); setForce(game.sim, r, twn, FORCE.troops, 20_000);
-    s.readiness[r * O + chn] = s.readiness[r * O + twn] = 1;
+    setReadiness(game.sim, r, chn, 1); setReadiness(game.sim, r, twn, 1);
     for (const [e, n] of kit) { setKit(game.sim, r, chn, e, n); setKit(game.sim, r, twn, e, n); }
     game.step(1);
     return (20_000 - game.force(r, chn, FORCE.troops)) / Math.max(20_000 - game.force(r, twn, FORCE.troops), 1);

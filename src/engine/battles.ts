@@ -3,7 +3,7 @@
 // whom where, how each side's strength went day by day, the moments that turned it, and which
 // formations lived through it. Formations gain a day of experience for each day they fight.
 
-import { MAX_FORMATIONS, TALLY, forcesAt, type Tally } from './formations';
+import { MAX_FORMATIONS, TALLY, forcesAt, peopleOf, type Tally } from './formations';
 import { atWar, friendly } from './laws/shared';
 import type { DayReport } from './report';
 import { type Geography, type State } from './world';
@@ -61,7 +61,7 @@ export function strengths(b: Battle): [number, number] {
 }
 
 /**
- * Open, extend and close battles from today's report: after captures and reconcile, so the formations
+ * Open, extend and close battles from today's report: after captures and relocation, so the formations
  * standing in each region are today's.
  */
 export function trackBattles(g: Geography, s: State, report: DayReport) {
@@ -87,7 +87,7 @@ export function trackBattles(g: Geography, s: State, report: DayReport) {
     day.sides.forEach((o, k) => { st[sideOf(s, O, b, o)] += day.str[k]; });
     const before = strengths(b), first = b.log.length === 0;
     b.log.push(st[0], st[1]);
-    const lead = (side: 0 | 1, from = -1): [number, number] => largest(s, O, b, side, from);
+    const lead = (side: 0 | 1, from = -1): [number, number] => largest(g, s, b, side, from);
     for (const side of [0, 1] as const) {
       const other = (1 - side) as 0 | 1;
       if (!first && st[side] < BREAK * before[side] && st[other] > st[side]) b.beats.push({ day: s.day, kind: 'breakthrough', side: other, form: lead(other) });
@@ -126,13 +126,14 @@ function hasForm(b: Battle, i: number, gen: number): boolean {
 }
 
 /** The side's largest formation that fought in the battle and lives, of one owner if given. */
-function largest(s: State, O: number, b: Battle, side: 0 | 1, owner: number): [number, number] {
-  const f = s.forms;
+function largest(g: Geography, s: State, b: Battle, side: 0 | 1, owner: number): [number, number] {
+  const f = s.forms, O = g.owners.length;
   let best: [number, number] = [-1, 0], most = 0;
   for (let k = 0; k < b.forms.length; k += 2) {
     const i = b.forms[k];
     if (!f.alive[i] || f.gen[i] !== b.forms[k + 1] || (owner >= 0 ? f.owner[i] !== owner : sideOf(s, O, b, f.owner[i]) !== side)) continue;
-    if (f.people[i] > most) { most = f.people[i]; best = [i, f.gen[i]]; }
+    const p = peopleOf(g, s, i);
+    if (p > most) { most = p; best = [i, f.gen[i]]; }
   }
   return best;
 }

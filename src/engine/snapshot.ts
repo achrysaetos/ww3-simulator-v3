@@ -21,9 +21,9 @@ import {
   STANCE,
   cell,
   cellCount,
-  equipCell,
+  EQUIP_KINDS,
+  MAX_FORMATIONS,
   goodKind,
-  forceCell,
   seatHolder,
   siteCell,
   type Fact,
@@ -43,7 +43,7 @@ import { createPicture } from './knowledge';
 import { beliefTables, seedOf } from './beliefs';
 import { BANS, LEDGER, favourSeed } from './statecraft';
 import { GOOD_DEFS, buildGoods, type RawGoods } from './goods';
-import { createFormations, seedFormations, type RawFormation } from './formations';
+import { START_READINESS, createFormations, peopleOf, seedFormations, type OrbatRow, type RawOrbat } from './formations';
 
 interface RawRegion {
   id: number; name: string; province: string; owner: string; kind: 'land' | 'sea' | 'outside';
@@ -59,8 +59,10 @@ export interface RawWorld {
   owners: RawOwner[];
   regions: RawRegion[];
   links: RawLink[];
+  /** Per region and owner, the forces open sources count: the yardstick for each nation's kit. */
   forces: RawForce[];
-  formations: RawFormation[];
+  /** data-build/out/orbat.json, which the boundary that reads the files attaches here: the formations. */
+  orbat: RawOrbat;
   ties: RawTie[];
   trade: RawTrade[];
   /** data-build/out/goods.json, which the boundary that reads the files attaches here. */
@@ -162,7 +164,6 @@ const DEFAULT_EXPORT_SHARE = 0.2;
  */
 const EXPORT_VALUE_ADDED: Readonly<Record<string, number>> = { JPN: 0.85, CHN: 0.8, KOR: 0.65, TWN: 0.6, PRK: 0.8 };
 const DEFAULT_REVENUE_SHARE = 0.2;
-const START_READINESS = 0.8;
 export const START_TREASURY_DAYS = 30;
 /** guess: coastal shipping links each port to this many nearest ports of the same nation. */
 const COASTAL_NEIGHBOURS = 2;
@@ -285,7 +286,6 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
     day: 0,
     seed,
     amount: new Float64Array(cellCount(geo)),
-    readiness: new Float64Array(R * O).fill(START_READINESS),
     holder: new Int32Array(R).fill(-1),
     stance: new Int8Array(O * O),
     offers: new Uint8Array(O * O),
@@ -341,21 +341,24 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
     state.setting[o.id * SETTINGS + SETTING.taxRate] = revenueShare[o.id];
     state.setting[o.id * SETTINGS + SETTING.militaryBudget] = fact(o.id, 'militaryUsd', 0) / 365;
   }
+  const kitTotal = new Float64Array(O * EQUIP_KINDS).fill(-1);
   for (const f of raw.forces) {
     const o = ownerIndex.get(f.owner);
     if (o === undefined) continue;
-    a[forceCell(geo, f.region, o, FORCE.troops)] += f.troops;
-    a[forceCell(geo, f.region, o, FORCE.ships)] += f.ships;
-    a[forceCell(geo, f.region, o, FORCE.planes)] += f.planes;
-    a[equipCell(geo, f.region, o, EQUIP.armour)] += f.armour ?? 0;
-    a[equipCell(geo, f.region, o, EQUIP.artillery)] += f.artillery ?? 0;
-    a[equipCell(geo, f.region, o, EQUIP.airDefence)] += f.airDefence ?? 0;
-    planes0[o] += f.planes;
-    personnel0[o] += f.troops + f.ships + f.planes;
+    const at = o * EQUIP_KINDS;
+    kitTotal[at + EQUIP.armour] = Math.max(0, kitTotal[at + EQUIP.armour]) + (f.armour ?? 0);
+    kitTotal[at + EQUIP.artillery] = Math.max(0, kitTotal[at + EQUIP.artillery]) + (f.artillery ?? 0);
+    kitTotal[at + EQUIP.airDefence] = Math.max(0, kitTotal[at + EQUIP.airDefence]) + (f.airDefence ?? 0);
+  }
+  seedFormations(geo, state, { rows: raw.orbat.rows.map((row) => ({ ...row, region: berth(geo, ownerIndex.get(row.owner), row) })) }, ownerIndex, kitTotal, START_READINESS);
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    if (!state.forms.alive[i]) continue;
+    const o = state.forms.owner[i], p = peopleOf(geo, state, i);
+    personnel0[o] += p;
+    if (state.forms.arm[i] === FORCE.planes) planes0[o] += p;
   }
   for (const t of ties) if (t.kind === 'ally') state.stance[t.i * O + t.j] = state.stance[t.j * O + t.i] = STANCE.ally;
   for (const site of sites) a[siteCell(geo, site.id)] = 1;
-  seedFormations(geo, state, raw.formations ?? [], ownerIndex);
   return { geo, state };
 }
 
@@ -610,4 +613,19 @@ function buildLanes(raw: RawWorld, regions: readonly Region[], links: readonly L
     }
   }
   return lanes;
+}
+
+/**
+ * Where a formation the orbat places at `r` starts: a naval base whose point falls just offshore
+ * belongs to the owner's nearest port, so a fleet starts at its base, not at sea.
+ */
+function berth(g: Geography, o: number | undefined, row: OrbatRow): number {
+  const r = row.region, port = (x: number) => g.regions[x].kind === 'land' && !!g.regions[x].ports;
+  if (o === undefined || row.arm !== 'fleet' || g.regions[r].kind !== 'sea') return r;
+  let best = r;
+  for (const x of g.regions) {
+    if (g.homeOwner[x.id] !== o || !port(x.id)) continue;
+    if (best === r || distanceKm(g.regions[r], x) < distanceKm(g.regions[r], g.regions[best])) best = x.id;
+  }
+  return best;
 }

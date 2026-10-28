@@ -21,6 +21,7 @@ from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
 import formations
+import seas
 import sites
 import us_forces
 from formations import PROVINCIAL_GARRISON
@@ -183,8 +184,7 @@ def sea_zones(land_regions: gpd.GeoDataFrame) -> gpd.GeoDataFrame:
             cell = gpd.GeoSeries([box(lon, lat, lon + SEA_CELL_DEG, lat + SEA_CELL_DEG)], crs="EPSG:4326").to_crs(EQUAL_AREA).iloc[0]
             water = cell.difference(land_union)
             if water.area / 1e6 > 2000:
-                rows.append({"name": f"Sea {lat + SEA_CELL_DEG / 2:.1f}N {lon + SEA_CELL_DEG / 2:.1f}E", "province": "sea",
-                             "owner": "", "districts": 0, "geometry": water})
+                rows.append({"name": "", "province": "", "owner": "", "districts": 0, "geometry": water})
             lon += SEA_CELL_DEG
         lat += SEA_CELL_DEG
     return gpd.GeoDataFrame(rows, geometry="geometry", crs=EQUAL_AREA)
@@ -232,6 +232,23 @@ def links(regions: gpd.GeoDataFrame) -> list[dict]:
                 crossing["rails"] = sum(1 for k in rail_tree.query(border) if rails.geometry.iloc[int(k)].intersects(border))
             out.append({"a": i, "b": j, "kind": kind, "borderKm": round(border_km, 1), **crossing})
     return out
+
+
+# Land links between regions that touch only across water. Each goes, so routes take the sea zone both touch.
+WATER_CROSSINGS = {
+    ("Quanzhou", "Jinhu"): "Kinmen lies a few kilometres off Xiamen across open water, with no bridge or causeway (recalled); the grown outlines only make them touch",
+    ("Shimonoseki", "Matsuyama"): "Shikoku and Honshu face each other across the Iyo Sea here; the Seto bridges join them far to the east (recalled)",
+    ("Kumamoto", "Nagasaki"): "the Shimabara peninsula and Kumamoto face each other across the Ariake Sea; the ferry is the only direct link (recalled)",
+}
+
+
+def without_water_crossings(regions: gpd.GeoDataFrame, link_rows: list[dict]) -> list[dict]:
+    name = lambda i: regions.iloc[i]["name"]
+    pair = lambda l: tuple(sorted((name(l["a"]), name(l["b"]))))
+    crossings = {tuple(sorted(k)) for k in WATER_CROSSINGS}
+    found = {pair(l) for l in link_rows if l["kind"] == "land"} & crossings
+    assert found == crossings, f"water crossings with no land link to delete: {crossings - found}"
+    return [l for l in link_rows if not (l["kind"] == "land" and pair(l) in crossings)]
 
 
 def border_lines(regions: gpd.GeoDataFrame, link_rows: list[dict]) -> list[dict]:
@@ -694,7 +711,12 @@ def main() -> None:
     site_rows = sites.build(wgs)
     sites.popgrid({iso: by_owner[iso]["facts"]["population"]["value"] for iso in DEEP})
     port_counts = ports(regions)
-    link_rows = links(regions)
+    link_rows = without_water_crossings(regions, links(regions))
+    marine = read_zip("ne_10m_geography_marine_polys").clip(box(*BBOX)).to_crs(EQUAL_AREA)
+    towns = seas.town_layer([c for c in site_rows if c["kind"] == "city"], read_zip("ne_10m_populated_places_simple")).to_crs(EQUAL_AREA)
+    for i, (name, sea) in seas.names(regions, link_rows, marine, towns).items():
+        regions.iat[i, regions.columns.get_loc("name")] = wgs.iat[i, wgs.columns.get_loc("name")] = name
+        regions.iat[i, regions.columns.get_loc("province")] = wgs.iat[i, wgs.columns.get_loc("province")] = sea
     energy = energy_facts()
     for iso in DEEP:
         o = by_owner[iso]["facts"]
@@ -729,10 +751,10 @@ def main() -> None:
             **({"arms": round(arms[i]), "rugged": round(rugged[i], 3)} if r.kind != "sea" else {}),
         })
     labels = {
-        "regions": "measured: geoBoundaries ADM2 (CHN, TWN, JPN, KOR, PRK) merged within provinces to at least 4,000 km2; Natural Earth admin-0 for outside countries; sea cells of 1.5 degrees clipped by Natural Earth land",
+        "regions": "measured: geoBoundaries ADM2 (CHN, TWN, JPN, KOR, PRK) merged within provinces to at least 4,000 km2; Natural Earth admin-0 for outside countries; sea cells of 1.5 degrees clipped by Natural Earth land, each named for the Natural Earth marine area covering most of it (its province, sourced) and the largest map city on the coast it touches most, or the nearest towns (measured; data-build/scripts/seas.py)",
         "people": "measured: WorldPop 2020 1 km sums per region, scaled to each nation's 2024 total (sourced)",
         "gdpUsd": "measured: Kummu et al. 2026 gridded GDP 2024 shares per region, scaled to each nation's 2024 GDP in current US$ (sourced)",
-        "links": "measured: shared borders of 3 km grown outlines; roads and rails are Natural Earth 10m lines crossing the border",
+        "links": "measured: shared borders of 3 km grown outlines, less the land links across open water that build.py WATER_CROSSINGS lists with reasons; roads and rails are Natural Earth 10m lines crossing the border",
         "ports": "measured: Natural Earth 10m ports within 5 km",
         "forces": "each nation's active personnel (sourced), split army, navy and air force (guess); troops at the named formations where open sources place them (world.formations: group army HQs and brigades, Korean corps, Japanese divisions and brigades, Taiwan's corps and brigades; each with its label and source, strengths a guess), China's 15,000 at each provincial seat (guess), the rest as garrisons in provincial seats and cities of a million (guess); air wings shared equally among each nation's military air bases and fleets among its naval bases by weight (sites.json); US bases, Guam and a deployed carrier group as data-build/scripts/us_forces.py lists them; armour, artillery and air defence split in proportion to troops from each nation's totals (see owner facts)",
         "arms": "measured: SIPRI Top 100 2023 arms revenue per nation (sourced; North Korea a guess) per day, split by GDP among the regions holding the top 80% of national GDP (guess); others 0",

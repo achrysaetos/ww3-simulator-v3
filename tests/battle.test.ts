@@ -5,7 +5,7 @@ import { frontKm, strengthOf } from '../src/engine/laws/shared';
 import { EQUIP, FORCE, FORCE_KINDS, type ForceKind } from '../src/engine/world';
 import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
-import { clearForces, forces, setForce, setKit } from '../tools/setup';
+import { clearForces, forces, setForce, setKit, setReadiness } from '../tools/setup';
 
 /** Douliou (flat farmland) cleared of forces, China at war with Taiwan, which holds it. */
 function field() {
@@ -22,8 +22,8 @@ function field() {
 
 describe('a deep defence', () => {
   it('never fights weaker for men added behind its front', () => {
-    const { sim, g, s, O, twn, r, front } = field();
-    s.readiness[r * O + twn] = 0.8;
+    const { sim, g, s, twn, r, front } = field();
+    setReadiness(sim, r, twn, 0.8);
     setKit(sim, r, twn, EQUIP.armour, 300);
     setKit(sim, r, twn, EQUIP.artillery, 300);
     setForce(sim, r, twn, FORCE.troops, front);
@@ -45,8 +45,8 @@ describe('a deep defence', () => {
       for (let o = 0; o < O; o++) for (let f = 0; f < FORCE_KINDS; f++) setForce(sim, back, o, f as ForceKind, 0);
       setForce(sim, r, chn, FORCE.troops, 20_000);
       setForce(sim, r, twn, FORCE.troops, front + depth);
-      s.readiness[r * O + chn] = 0.3;
-      s.readiness[r * O + twn] = 0.9;
+      setReadiness(sim, r, chn, 0.3);
+      setReadiness(sim, r, twn, 0.9);
       sim.advance(1);
       return forces(sim, back, chn, TALLY.troops);
     };
