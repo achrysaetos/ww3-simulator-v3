@@ -5,7 +5,7 @@
 // its trained reservists not yet called up).
 //
 // Goods (food, crude oil, fuel, gas, coal, chips) are kinds like any other, held by every region and by
-// the world market, which is the seat of the outside world ('WLD'). Munitions are kinds held by seats.
+// the world market, which is the seat of the outside world ('WLD').
 //
 // A region's people are its civilians, in three age groups. Soldiers, sailors and airmen are people
 // too: they are counted in their formations' cells, taken out of the working-age group when they join,
@@ -28,25 +28,23 @@ export const KIND = {
   young: 0, working: 1, old: 2, backing: 3,
   food: 4, crude: 5, fuel: 6, gas: 7, coal: 8, chips: 9,
   capacity: 10, money: 11, reservists: 12, arms: 13,
-  munitions: 14,
-  war: 15, loyalty: 16, wrecked: 17,
+  war: 14, loyalty: 15, wrecked: 16,
 } as const;
-export const KINDS = 18;
+export const KINDS = 17;
 export type Kind = (typeof KIND)[keyof typeof KIND];
 export const KIND_NAMES = ['children', 'working-age people', 'elderly', 'people backing the government', 'food', 'crude oil', 'fuel', 'gas', 'coal', 'chips',
-  'capacity', 'money', 'reservists', 'arms industry', 'munitions', 'people backing the war', 'people loyal to their nation', 'wrecked capacity'] as const;
+  'capacity', 'money', 'reservists', 'arms industry', 'people backing the war', 'people loyal to their nation', 'wrecked capacity'] as const;
 /**
  * Units of each kind. A belief (backing, war, loyalty) is stored as the number of people who hold it, so
  * moving people moves their beliefs with them; its share is that number over the region's civilians.
- * Goods (food to chips) are held in every region and in the world market's seat; munitions (missiles
- * and interceptors, counted by what they cost) only in a nation's seat. Reservists sit at a nation's seat; an overseas power's
+ * Goods (food to chips) are held in every region and in the world market's seat. Reservists sit at a nation's seat; an overseas power's
  * seat also holds the forces it can send from outside the map (its 'reinforcements' fact), which arrive
  * by lift (laws/convert). Wrecked capacity is output capacity strikes destroyed that the region has not yet
  * rebuilt (laws/build).
  */
 export const KIND_UNITS = ['persons aged 0-14', 'persons aged 15-64', 'persons aged 65+', 'persons', 'person-days of food',
   'barrels of crude oil', 'barrels of refined fuel', 'tonnes of LNG equivalent', 'tonnes of coal (6,000 kcal)', 'US$ of chips at 2024 prices',
-  'US$ per day of output', 'US$', 'persons', 'US$ per day of military equipment', 'US$ of munitions', 'persons', 'persons', 'US$ per day of output'] as const;
+  'US$ per day of output', 'US$', 'persons', 'US$ per day of military equipment', 'persons', 'persons', 'US$ per day of output'] as const;
 /** The goods, in kind order: index g holds kind KIND.food + g. */
 export const GOOD = { food: 0, crude: 1, fuel: 2, gas: 3, coal: 4, chips: 5 } as const;
 export const GOODS = 6;
@@ -92,6 +90,14 @@ export const FORM = {
 export const FORM_KINDS = 11;
 export type FormKind = (typeof FORM)[keyof typeof FORM];
 export const FORM_NAMES = ['people', 'armour', 'artillery', 'air defence', 'aircraft', 'warships', 'troop berths', 'interceptors', 'missiles', 'food', 'fuel'] as const;
+/**
+ * Kinds from here on are used up: rounds and stores. Eating, firing, losses and transfers take them
+ * from what today's earlier draws left (reactions.ts unasked), so that a formation short of them is
+ * never rationed in what moves or dies.
+ */
+export const USED_UP = FORM.interceptors;
+/** The formation kinds that hold rounds, interceptors then missiles; per-owner round tables are indexed owner * ROUNDS.length + n. */
+export const ROUNDS = [FORM.interceptors, FORM.missiles] as const;
 /** The formation cell kind holding one kind of kit. */
 export const kitForm = (e: EquipKind) => (FORM.armour + e) as FormKind;
 /** Most formations alive at once. The snapshot fields about 800; splits and garrisons take the rest. */
@@ -200,8 +206,10 @@ export interface GoodsGeo {
   readonly worldSpare: Float64Array;
   /** Per owner: US$ of munitions made per day in peacetime, counting only what serves in the region. */
   readonly munitionsMade: Float64Array;
-  /** Per owner: US$ of munitions held at the snapshot, against which the AI keeps a reserve. */
-  readonly munitionStock0: Float64Array;
+  /** Per owner x ROUNDS: rounds held at the snapshot, the yardstick of its magazines and of the reserve the AI keeps. */
+  readonly rounds0: Float64Array;
+  /** Per owner x ROUNDS: rounds of each kind its works make per US$ of munitions, at its peacetime mix. */
+  readonly roundsPerUsd: Float64Array;
   /** Per owner: 1 where open sources give its munitions, so that running short of them matters. */
   readonly armed: Uint8Array;
   /** Per owner: its arms works at home at the snapshot, the yardstick of its munition production. */
@@ -357,8 +365,6 @@ export interface State {
   readonly casualties: Float64Array;
   /** Per owner: 1 while protests and strikes are spreading because few back the government. */
   readonly protesting: Uint8Array;
-  /** Per owner: share of yesterday's need for munitions that was met, 1 when none was needed. */
-  readonly ammo: Float64Array;
   /** Per good: the box's net purchase from the rest of the world per day, as the rest of the world has come to expect it. */
   readonly worldTrade: Float64Array;
   /** What each nation has seen of the others, and when (knowledge.ts). */
@@ -465,7 +471,6 @@ export function cloneState(s: State): State {
     warStart: s.warStart.slice(),
     casualties: s.casualties.slice(),
     protesting: s.protesting.slice(),
-    ammo: s.ammo.slice(),
     worldTrade: s.worldTrade.slice(),
     picture: { day: s.picture.day.slice(), how: s.picture.how.slice(), who: s.picture.who.slice(), amount: s.picture.amount.slice(), site: s.picture.site.slice(), work: s.picture.work.slice(), stock: s.picture.stock.slice(), stockDay: s.picture.stockDay.slice(), watching: s.picture.watching.slice(), raidDay: s.picture.raidDay.slice(), raidBy: s.picture.raidBy.slice(), raidOnto: s.picture.raidOnto.slice(), raidSite: s.picture.raidSite.slice(), base: s.picture.base.slice() },
     building: s.building.slice(),
@@ -509,7 +514,6 @@ export function fingerprint(s: State): string {
   mix(s.warStart);
   mix(s.casualties);
   mix(s.protesting);
-  mix(s.ammo);
   mix(s.worldTrade);
   mix(s.picture.day);
   mix(s.picture.who);

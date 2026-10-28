@@ -12,8 +12,8 @@
 import { AIM, LANDING_KM, inClaim } from './aims';
 import { distanceKm } from './laws/shared';
 import { isSlot, progress } from './sites';
-import { KIND, SITE_BUILDS, STANCE, buildCell, cell, seatHolder, siteBase, type Geography, type State, type World } from './world';
-import { TALLY, TALLY_KINDS, forceTotal, forcesAt, type Tally, type TallyKind } from './formations';
+import { FORM, SITE_BUILDS, STANCE, buildCell, siteBase, type Geography, type State, type World } from './world';
+import { TALLY, TALLY_KINDS, forceTotal, forcesAt, heldBy, type Tally, type TallyKind } from './formations';
 import type { Intent } from './orders';
 import { STREAM, noise } from './noise';
 
@@ -43,7 +43,7 @@ export interface Picture {
   readonly site: Float32Array;
   /** Per watcher x site: for a site a nation can build, how far its work had got at the latest look, 0 to 1. */
   readonly work: Float32Array;
-  /** Per watcher x owner x munition: the stock as last estimated by intelligence, and the day. */
+  /** Per watcher x owner: its missiles as last estimated by intelligence, and the day. */
   readonly stock: Float32Array;
   readonly stockDay: Int32Array;
   /** Per owner: 1 while it keeps its picture day by day (see involved). */
@@ -81,7 +81,7 @@ const FIGURES: Readonly<Record<Look, number>> = { 0: 0, 1: 1, 2: 1, 3: 2, 4: 0 }
 export const STRIKE_SEEN_DAYS = 3;
 /** Days over which the map fades an old sighting to its faintest. */
 export const FADE_DAYS = 30;
-/** Days between intelligence estimates of a nation's munition stocks (spies, budgets, open sources). */
+/** Days between intelligence estimates of a nation's missiles (spies, budgets, open sources). */
 const SPY_DAYS = 60;
 /** Links out a nation sees from its land and from each kind of force (troops, ships, planes): radar and patrols. */
 const REACH = { land: 1, troops: 1, ships: 2, planes: 2 } as const;
@@ -357,7 +357,7 @@ function refresh(g: Geography, s: State, t: Tally, sc: Scratch, o: number) {
 
 /**
  * Today's looks, taken at the end of the day so tomorrow's decisions read them: what each nation
- * sees, the strikes it flew, and every SPY_DAYS an estimate of each armed nation's munitions. Only
+ * sees, the strikes it flew, and every SPY_DAYS an estimate of each armed nation's missiles. Only
  * nations that keep their picture record looks, their own and their allies' and partners'.
  */
 export function look(g: Geography, s: State, t: Tally, intents: readonly Intent[], player: number) {
@@ -416,7 +416,7 @@ function raided(g: Geography, s: State, sc: Scratch, it: Intent, day: number) {
 
 function estimateStock(g: Geography, s: State, pic: Picture, o: number, b: number, day: number) {
   const O = g.owners.length;
-  const x = s.amount[cell(seatHolder(g, b), KIND.munitions)];
+  const x = heldBy(g, s, b, FORM.missiles);
   pic.stock[o * O + b] = roundTo(x * (1 + ERROR[LOOK.open] * (2 * noise(s.seed, o, b, STREAM.stock, day) - 1)), 1);
   pic.stockDay[o * O + b] = day;
 }
@@ -499,10 +499,10 @@ export function workSeen(w: World, o: number, site: number): number {
   return s.picture.work[o * g.sites.length + site];
 }
 
-/** A nation's munitions stock as o last estimated it, and the day, or exact for itself and its allies. */
+/** A nation's missiles as o last estimated them, and the day, or exact for itself and its allies. */
 export function stockSeen(w: World, o: number, b: number): { readonly value: number; readonly day: number } {
   const g = w.geo, s = w.state, O = g.owners.length;
-  if (knowsExactly(w, o, b)) return { value: s.amount[cell(seatHolder(g, b), KIND.munitions)], day: s.day };
+  if (knowsExactly(w, o, b)) return { value: heldBy(g, s, b, FORM.missiles), day: s.day };
   return { value: s.picture.stock[o * O + b], day: s.picture.stockDay[o * O + b] };
 }
 

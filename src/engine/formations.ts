@@ -10,10 +10,10 @@
 // rest of the state. A dead slot has alive 0 and empty cells, and is reused.
 
 import {
-  EQUIP_KINDS, FORM, FORM_KINDS, MAX_FORMATIONS, formCell, kitForm,
+  EQUIP_KINDS, FORM, FORM_KINDS, MAX_FORMATIONS, ROUNDS, USED_UP, formCell, kitForm,
   type EquipKind, type FormKind, type Geography, type Label, type State,
 } from './world';
-import { LAW, type Reactions } from './reactions';
+import { LAW, unasked, type Reactions } from './reactions';
 import { KIT } from './kit';
 
 export { MAX_FORMATIONS };
@@ -81,6 +81,26 @@ export const kitAt = (t: Tally, O: number, r: number, o: number, e: EquipKind) =
 export function forceTotal(t: Tally, O: number, r: number, o: number): number {
   const i = (r * O + o) * TALLY_KINDS, a = t.amount;
   return a[i] + a[i + 1] + a[i + 2];
+}
+
+/** What all of an owner's formations hold of one kind. */
+export function heldBy(g: Geography, s: State, o: number, k: FormKind): number {
+  const f = s.forms;
+  let x = 0;
+  for (let i = 0; i < MAX_FORMATIONS; i++) if (f.alive[i] && f.owner[i] === o) x += s.amount[formCell(g, i, k)];
+  return x;
+}
+
+/** The missiles an owner can strike with, those of its wings and army formations (a fleet's fire only at sea), and their establishment. */
+export function strikeMissiles(g: Geography, s: State, o: number): { readonly held: number; readonly full: number } {
+  const f = s.forms;
+  let held = 0, full = 0;
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    if (!f.alive[i] || f.owner[i] !== o || f.arm[i] === 1) continue;
+    held += s.amount[formCell(g, i, FORM.missiles)];
+    full += f.kitFull[i * FORM_KINDS + FORM.missiles];
+  }
+  return { held, full };
 }
 
 /** What formation i holds of one kind. */
@@ -223,27 +243,31 @@ export function detach(g: Geography, s: State, i: number, share: number, limit: 
   const j = sibling(g, s, i);
   shareEstablishment(s.forms, i, j, share);
   rx.begin(LAW.move, s.forms.region[i], share, limit);
-  const a = s.amount, ci = formCell(g, i, 0), cj = formCell(g, j, 0);
+  const ci = formCell(g, i, 0), cj = formCell(g, j, 0);
   for (let k = 0; k < FORM_KINDS; k++) {
-    if (a[ci + k] <= 0) continue;
-    rx.term(ci + k, -a[ci + k]);
-    rx.term(cj + k, a[ci + k]);
+    const x = holdsToday(s, rx, ci + k, k);
+    if (x <= 0) continue;
+    rx.term(ci + k, -x);
+    rx.term(cj + k, x);
   }
   return j;
 }
+
+/** What a formation cell of kind k holds for a share-taking draw today: all of it, or for rounds and stores what earlier draws left. */
+const holdsToday = (s: State, rx: Reactions, c: number, k: number) => (k >= USED_UP ? unasked(s.amount, rx, c) : s.amount[c]);
 
 /**
  * Losses on formations as one reaction's terms: per unit of its rate, each loses `perUnit` of
  * everything it holds, its kit less where it is well protected unless `all` of it is lost.
  */
 export function lossTerms(g: Geography, s: State, forms: readonly number[], perUnit: number, all: boolean, rx: Reactions) {
-  const a = s.amount;
   for (const i of forms) {
     const c = formCell(g, i, 0);
     for (let k = 0; k < FORM_KINDS; k++) {
-      if (a[c + k] <= 0) continue;
+      const x = holdsToday(s, rx, c + k, k);
+      if (x <= 0) continue;
       const kit = k >= FORM.armour && k <= FORM.airDefence;
-      rx.term(c + k, -a[c + k] * perUnit * (kit && !all ? 1 - KIT[(k - FORM.armour) as EquipKind].protection.value : 1));
+      rx.term(c + k, -x * perUnit * (kit && !all ? 1 - KIT[(k - FORM.armour) as EquipKind].protection.value : 1));
     }
   }
 }
@@ -308,7 +332,7 @@ export function pickShare(g: Geography, s: State, t: Tally, region: number, owne
 }
 
 /** Below this many people a formation is gone: what it still holds joins another of its kind there, or is abandoned. */
-const DEAD = 1;
+export const DEAD = 1;
 
 /**
  * The day's regrouping, as reactions. A formation down to its last few folds what it still holds into
@@ -355,9 +379,10 @@ function fold(g: Geography, s: State, i: number, j: number, rx: Reactions) {
   rx.begin(LAW.regroup, f.region[i], 1, 0);
   const cj = j >= 0 ? formCell(g, j, 0) : -1;
   for (let k = 0; k < FORM_KINDS; k++) {
-    if (a[ci + k] <= 0) continue;
-    rx.term(ci + k, -a[ci + k]);
-    if (cj >= 0) rx.term(cj + k, a[ci + k]);
+    const x = holdsToday(s, rx, ci + k, k);
+    if (x <= 0) continue;
+    rx.term(ci + k, -x);
+    if (cj >= 0) rx.term(cj + k, x);
   }
 }
 
@@ -389,6 +414,20 @@ export function relocate(s: State, moves: Relocations) {
   moves.length = 0;
 }
 
+/** Where owner o's formations hold less of kind k than `target` (-1 for none), the rest is added to them by `weight`. */
+function spreadShortfall(g: Geography, s: State, o: number, k: FormKind, target: number, weight: (i: number) => number) {
+  const f = s.forms, a = s.amount;
+  let held = 0, sum = 0;
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    if (!f.alive[i] || f.owner[i] !== o) continue;
+    held += a[formCell(g, i, k)];
+    sum += weight(i);
+  }
+  if (target < 0 || held >= target || sum <= 0) return;
+  const add = (target - held) / sum;
+  for (let i = 0; i < MAX_FORMATIONS; i++) if (f.alive[i] && f.owner[i] === o) a[formCell(g, i, k)] += add * weight(i);
+}
+
 /** A formation as data-build/out/orbat.json lists it. */
 export interface OrbatRow {
   readonly owner: string;
@@ -414,6 +453,8 @@ const ROW_KINDS = ['armour', 'artillery', 'airDefence', 'aircraft', 'warships', 
  * magazines. Where a nation's sourced kit total (`kitTotal`, per owner x EQUIP_KINDS, -1 for none) is
  * more than its rows list, the rest is spread over its army formations by their people: the rows come
  * from unit lists that miss most towed guns and older vehicles, and the sourced totals stay the yardstick.
+ * Likewise its sourced stock of rounds (goods.json) beyond what the rows' launchers hold loaded is
+ * spread over the formations that hold that kind, by their load: the reloads each carries.
  */
 export function seedFormations(g: Geography, s: State, orbat: RawOrbat, ownerIndex: ReadonlyMap<string, number>, kitTotal: Float64Array, readiness: number) {
   const defs = g.formations as FormationDef[], f = s.forms, a = s.amount;
@@ -428,22 +469,10 @@ export function seedFormations(g: Geography, s: State, orbat: RawOrbat, ownerInd
     a[formCell(g, i, FORM.interceptors)] = row.magazine.interceptors;
     a[formCell(g, i, FORM.missiles)] = row.magazine.missiles;
   }
-  const O = g.owners.length;
+  const O = g.owners.length, N = ROUNDS.length, gd = g.goods;
   for (let o = 0; o < O; o++) {
-    for (let e = 0; e < EQUIP_KINDS; e++) {
-      const target = kitTotal[o * EQUIP_KINDS + e];
-      if (target < 0) continue;
-      let held = 0, troops = 0;
-      for (let i = 0; i < MAX_FORMATIONS; i++) {
-        if (!f.alive[i] || f.owner[i] !== o) continue;
-        held += kitOf(g, s, i, e as EquipKind);
-        if (f.arm[i] === 0) troops += peopleOf(g, s, i);
-      }
-      if (held >= target || troops <= 0) continue;
-      for (let i = 0; i < MAX_FORMATIONS; i++) {
-        if (f.alive[i] && f.owner[i] === o && f.arm[i] === 0) a[formCell(g, i, kitForm(e as EquipKind))] += ((target - held) * peopleOf(g, s, i)) / troops;
-      }
-    }
+    for (let e = 0; e < EQUIP_KINDS; e++) spreadShortfall(g, s, o, kitForm(e as EquipKind), kitTotal[o * EQUIP_KINDS + e], (i) => (f.arm[i] === 0 ? peopleOf(g, s, i) : 0));
+    for (let n = 0; n < N; n++) spreadShortfall(g, s, o, ROUNDS[n], gd.armed[o] ? gd.rounds0[o * N + n] : -1, (i) => holds(g, s, i, ROUNDS[n]));
   }
   for (let i = 0; i < MAX_FORMATIONS; i++) {
     if (!f.alive[i]) continue;

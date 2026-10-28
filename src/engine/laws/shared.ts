@@ -1,7 +1,7 @@
 import { type Params } from '../rules';
-import { GOODS, KIND, SETTING, SETTINGS, STANCE, cell, peopleIn, seatHolder, shareOf, type Geography, type State } from '../world';
-import { TALLY, TALLY_KINDS, forceTotal, type Tally } from '../formations';
-import { LAW, type Reactions } from '../reactions';
+import { FORCE, FORM, GOODS, KIND, SETTING, SETTINGS, STANCE, formCell, peopleIn, shareOf, type FormKind, type Geography, type State } from '../world';
+import { TALLY, TALLY_KINDS, forceTotal, forcesAt, formsAt, type Tally } from '../formations';
+import { LAW, unasked, type Reactions } from '../reactions';
 import { EQUIP_LIST, KIT } from '../kit';
 
 export const people = peopleIn;
@@ -46,7 +46,7 @@ export function strengthOf(g: Geography, s: State, t: Tally, P: Params, r: numbe
   if (raw <= 0) return 0;
   const front = Math.min(raw, P.frontDensity * frontKm(g, r));
   const morale = g.quality[o] * t.readiness[r * g.owners.length + o];
-  if (g.regions[r].kind === 'sea') return front * morale * (1 - P.seaMissileShare * (1 - ammoOf(g, s, o)));
+  if (g.regions[r].kind === 'sea') return front * morale * (1 - P.seaMissileShare * (1 - seaFire(g, s, t, P, r, o)));
   const rugged = g.regions[r].rugged;
   const k0 = c + TALLY.armour;
   const hasKit = a[k0] > 0 || a[k0 + 1] > 0 || a[k0 + 2] > 0;
@@ -141,8 +141,6 @@ export interface GoodsDay {
   readonly burnRx: Int32Array;
   /** Trade reactions today: reaction index, owner * GOODS + good, and +1 for an import or -1 for an export. */
   readonly trade: number[];
-  /** Munitions fired today: reaction index and owner. */
-  readonly fire: number[];
   /** Per region x good, scratch for the market: each network's stock and need at its root, and what each port ships abroad. */
   readonly netStock: Float64Array;
   readonly netNeed: Float64Array;
@@ -153,7 +151,7 @@ export function createGoodsDay(g: Geography): GoodsDay {
   const R = g.regions.length, O = g.owners.length;
   return {
     need: new Float64Array(R * GOODS), made: new Float64Array(O * GOODS), trend: new Float64Array(O), grid: new Float64Array(R),
-    useRx: new Int32Array(R * GOODS), burnRx: new Int32Array(R * GOODS), trade: [], fire: [],
+    useRx: new Int32Array(R * GOODS), burnRx: new Int32Array(R * GOODS), trade: [],
     netStock: new Float64Array(R * GOODS), netNeed: new Float64Array(R * GOODS), exportDraw: new Float64Array(R * GOODS),
   };
 }
@@ -164,19 +162,39 @@ export function resetGoodsDay(day: GoodsDay) {
   day.useRx.fill(-1);
   day.burnRx.fill(-1);
   day.trade.length = 0;
-  day.fire.length = 0;
   day.netStock.fill(0);
   day.netNeed.fill(0);
   day.exportDraw.fill(0);
 }
 
-/** Share of what it needed of munitions a nation got yesterday; 1 for a nation whose munitions open sources do not give. */
-export const ammoOf = (g: Geography, s: State, o: number) => (g.goods.armed[o] ? s.ammo[o] : 1);
+/** An owner's fleets standing in a sea region, as of the last count. */
+export const fleetsAt = (s: State, t: Tally, O: number, r: number, o: number) => formsAt(t, O, r, o).filter((i) => s.forms.arm[i] === FORCE.ships);
 
-/** A nation fires `want` US$ of munitions today: one reaction drawing them from the seat, read back after rationing as tomorrow's ammo. */
-export function fire(g: Geography, o: number, want: number, limit: number, day: GoodsDay, rx: Reactions) {
-  if (!g.goods.armed[o] || !(want > 0)) return;
-  const seat = seatHolder(g, o);
-  day.fire.push(rx.begin(LAW.fire, seat, want, limit), o);
-  rx.term(cell(seat, KIND.munitions), -1);
+/**
+ * Share of a day of battle's missiles an owner's fleets in a sea region hold in their own magazines;
+ * 1 for a nation whose munitions open sources do not give.
+ */
+export function seaFire(g: Geography, s: State, t: Tally, P: Params, r: number, o: number): number {
+  const want = P.missilesPerSailor * forcesAt(t, g.owners.length, r, o, TALLY.sailors);
+  if (!g.goods.armed[o] || !(want > 0)) return 1;
+  let held = 0;
+  for (const i of fleetsAt(s, t, g.owners.length, r, o)) held += s.amount[formCell(g, i, FORM.missiles)];
+  return Math.min(1, held / want);
+}
+
+/**
+ * Formations of owner o fire `want` rounds of kind k today, as one reaction drawing from each by what
+ * it holds beyond what today's earlier draws took. Returns the share of `want` they hold, which is
+ * how far today's fire lands; a nation whose munitions open sources do not give fires in full without
+ * counting.
+ */
+export function fire(g: Geography, s: State, o: number, forms: readonly number[], k: FormKind, want: number, limit: number, rx: Reactions): number {
+  if (!g.goods.armed[o] || !(want > 0)) return 1;
+  const free = forms.map((i) => unasked(s.amount, rx, formCell(g, i, k)));
+  const held = free.reduce((a, x) => a + x, 0);
+  if (held <= 0) return 0;
+  const rate = Math.min(want, held);
+  rx.begin(LAW.fire, s.forms.region[forms[0]], rate, limit);
+  forms.forEach((i, n) => { if (free[n] > 0) rx.term(formCell(g, i, k), -free[n] / held); });
+  return rate / want;
 }

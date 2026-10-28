@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
-import { EQUIP, FORCE, FORM, KIND, SETTING, SETTINGS, STANCE, cell, seatHolder, type EquipKind } from '../src/engine/world';
-import { TALLY } from '../src/engine/formations';
+import { EQUIP, FORCE, FORM, KIND, SETTING, SETTINGS, STANCE, cell, formCell, seatHolder, type EquipKind } from '../src/engine/world';
+import { TALLY, formationsAt } from '../src/engine/formations';
 import { EQUIP_LIST, KIT } from '../src/engine/kit';
 import { why } from '../src/engine/why';
 import { panelHtml } from '../src/ui/panel';
@@ -193,12 +193,13 @@ describe('the region panel', () => {
 });
 
 describe('supply', () => {
-  /** A TWN force fighting deep in China, out of reach of friendly ground, with this many tanks. */
+  /** A TWN force fighting deep in China, out of reach of friendly ground, its stores spent, with this many tanks. */
   function cutOff(tanks: number) {
     const w = world(), { sim, g, chn, twn, id, setKit } = w, O = g.owners.length, r = id('Changsha');
     war(sim, chn, twn);
     setForce(sim, r, twn, FORCE.troops, 5_000);
     setKit(r, twn, EQUIP.armour, tanks);
+    for (const i of formationsAt(sim.world.state.forms, r, twn)) for (const k of [FORM.food, FORM.fuel]) sim.world.state.amount[formCell(g, i, k)] = 0;
     return sim.advance(1)[0].supplied[r * O + twn];
   }
 

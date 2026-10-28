@@ -9,11 +9,12 @@
 // Korea export a tenth to a third of theirs, Taiwan about breaks even), so no blockade or strike in
 // the box makes it scarce, and a stock that never binds changes nothing.
 //
-// One munitions stock, held by each nation's seat and counted in US$: missiles (ballistic, cruise and
-// anti-ship) and SAM interceptors.
+// Munitions are two kinds of rounds, held in formations' magazines (world.ts FORM): missiles
+// (ballistic, cruise and anti-ship) and SAM interceptors. This file gives their snapshot stocks and
+// what the arms works make of each per dollar.
 
 import {
-  GOOD, GOODS, type Fact, type GoodsGeo, type Label, type Lane, type Owner, type Site,
+  GOOD, GOODS, ROUNDS, type Fact, type GoodsGeo, type Label, type Lane, type Owner, type Site,
 } from './world';
 
 const fact = (value: number, unit: string, label: Label, source: string): Fact => ({ value, unit, label, source });
@@ -113,11 +114,11 @@ export const shortageLoss = (dependence: number, met: number) => dependence * (1
 export const RESERVE = fact(0.3, 'share', 'guess', 'a third of the magazine kept for the decisive battle, as both sides rationed guided rounds in Ukraine after 2022');
 
 /**
- * The goods.json munition types counted as one munitions stock by what they cost: the guided rounds
- * strikes, fleets and air defence fire. Artillery shells are left out: guns fight as their kit says,
- * and a stock of shells worth more than all the guided rounds would let strikes run for months.
+ * The goods.json munition types and the ROUNDS index each counts as: the guided rounds strikes,
+ * fleets and air defence fire. Artillery shells are left out: guns fight as their kit says, and a
+ * stock of shells worth more than all the guided rounds would let strikes run for months.
  */
-const MUNITION_TYPES = ['ballisticMissile', 'cruiseMissile', 'antiShipMissile', 'samInterceptor'] as const;
+const MUNITION_TYPES = { samInterceptor: 0, ballisticMissile: 1, cruiseMissile: 1, antiShipMissile: 1 } as const;
 /** Share of munitions' cost that is chips: guidance, seekers and radios. */
 export const MUNITION_CHIPS = fact(0.2, 'share', 'guess', 'missiles near 15% and interceptors near 25% of their cost (the PAC-3 seeker alone is a large part of its cost), weighted by the box\'s stocks');
 
@@ -172,8 +173,6 @@ export interface GoodsInput {
 
 export interface GoodsBuilt {
   readonly geo: GoodsGeo;
-  /** Per owner x munition: stock at the snapshot. */
-  readonly munitionStock: Float64Array;
 }
 
 /** guess: crude a refinery runs per barrel a day of capacity in a nation whose refineries no source sizes: a usual utilisation. */
@@ -319,28 +318,29 @@ export function buildGoods(input: GoodsInput): GoodsBuilt {
     return share > 0 ? d.spare.value * made * (1 - share) / share : 0;
   });
 
-  // Munitions: open-source stocks and peacetime production at their unit costs; United States stocks
-  // are worldwide, so only the Indo-Pacific share counts here.
-  const munitionsMade = new Float64Array(O), munitionStock = new Float64Array(O), armed = new Uint8Array(O);
+  // Munitions: open-source stocks and peacetime production, counted in rounds and made at their unit
+  // costs; United States stocks are worldwide, so only the Indo-Pacific share counts here.
+  const N = ROUNDS.length, munitionsMade = new Float64Array(O), rounds0 = new Float64Array(O * N), roundsPerUsd = new Float64Array(O * N), armed = new Uint8Array(O);
   const usShare = num(raw.munitions.usInRegionShare);
   for (const o of owners) {
     const m = raw.munitions.nations[o.iso];
     if (!m) continue;
     armed[o.id] = 1;
     const share = o.iso === 'USA' ? usShare : 1;
-    for (const t of MUNITION_TYPES) {
-      const cost = raw.munitions.types[t]?.unitCost.value ?? 0;
-      munitionStock[o.id] += share * num(m[t]?.stock) * cost;
-      munitionsMade[o.id] += (share * num(m[t]?.production) * cost) / 365;
+    for (const [t, n] of Object.entries(MUNITION_TYPES)) {
+      const made = (share * num(m[t]?.production)) / 365;
+      rounds0[o.id * N + n] += share * num(m[t]?.stock);
+      roundsPerUsd[o.id * N + n] += made;
+      munitionsMade[o.id] += made * (raw.munitions.types[t]?.unitCost.value ?? 0);
     }
+    for (let n = 0; n < N; n++) roundsPerUsd[o.id * N + n] = munitionsMade[o.id] > 0 ? roundsPerUsd[o.id * N + n] / munitionsMade[o.id] : 0;
   }
   const arms0 = new Float64Array(O);
   for (const r of regions) if (r.kind === 'land' && homeOwner[r.id] >= 0) arms0[homeOwner[r.id]] += r.arms ?? 0;
   const armsAt = Int32Array.from(regions.filter((r) => (r.arms ?? 0) > 0).map((r) => r.id));
 
   return {
-    geo: { price0, stockDays, perDollar, perPerson, use0, net0, lane0, bill0, made, refine, burn, burnPerMW, perBpd, laneShare, world, worldStock, worldSpare, munitionsMade, munitionStock0: munitionStock, armed, arms0, armsAt },
-    munitionStock,
+    geo: { price0, stockDays, perDollar, perPerson, use0, net0, lane0, bill0, made, refine, burn, burnPerMW, perBpd, laneShare, world, worldStock, worldSpare, munitionsMade, rounds0, roundsPerUsd, armed, arms0, armsAt },
   };
 }
 

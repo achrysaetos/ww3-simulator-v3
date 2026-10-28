@@ -4,8 +4,8 @@ import { buildRefusal, declareWar } from '../src/engine/orders';
 import { LOOK, believed, lastLook, sight, workSeen } from '../src/engine/knowledge';
 import { progress, slotOf } from '../src/engine/sites';
 import { distanceKm } from '../src/engine/laws/shared';
-import { FORCE, KIND, STANCE, cell, seatHolder } from '../src/engine/world';
-import { TALLY } from '../src/engine/formations';
+import { FORCE, FORM, STANCE } from '../src/engine/world';
+import { TALLY, heldBy } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
 import { forces, setForce } from '../tools/setup';
 
@@ -70,12 +70,11 @@ describe('what a nation knows', () => {
         setForce(sim, next, chn, FORCE.ships, forces(sim, next, chn, TALLY.sailors) + 5_000);
         setForce(sim, zone, chn, FORCE.ships, 0);
       }
-      const missiles = cell(seatHolder(g, twn), KIND.munitions);
-      const missiles0 = s.amount[missiles];
+      const missiles0 = heldBy(g, s, twn, FORM.missiles);
       const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'strike', from: base, to: zone } });
       expect(res.ok).toBe(true);
       const day1 = sim.advance(1)[0].strikes.filter((x) => x.owner === twn && x.to === zone);
-      const fired = missiles0 - s.amount[missiles];
+      const fired = missiles0 - heldBy(g, s, twn, FORM.missiles);
       const ships = forces(sim, zone, chn, TALLY.sailors) + forces(sim, next, chn, TALLY.sailors);
       sim.advance(1);
       const intent = sim.intents.find((i) => i.verb === 'strike' && i.owner === twn)!;

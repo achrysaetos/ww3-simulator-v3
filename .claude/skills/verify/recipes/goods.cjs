@@ -9,7 +9,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const before = await game(() => window.game.panelText());
   log('Taipei day 0:', before.replace(/\n/g, ' | '));
   for (const good of ['Food', 'Fuel', 'Gas']) assert(new RegExp(`(^|\\n)${good}\\n?\\s*\\d+ days`).test(before), `${good} shows as days left`);
-  assert(/Munitions\n?\s*\$[\d.]+(bn|m|k)?/.test(before) && !/Interceptors|Shells/.test(before), 'the nation section lists its munitions as one stock in dollars');
+  assert(/Missiles\n?\s*[\d.]+(k|m)?/.test(before) && /Interceptors\n?\s*[\d.]+(k|m)?/.test(before) && !/Munitions|Shells/.test(before), 'the nation section counts the rounds in its formations\' magazines, missiles and interceptors');
   await page.locator('#panel .row', { hasText: /^Gas/ }).click();
   const why0 = await page.locator('#panel .why').innerText();
   log('gas why day 0:', why0);

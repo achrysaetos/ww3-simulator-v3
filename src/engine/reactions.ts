@@ -84,10 +84,19 @@ export class Reactions {
   termStart = new Int32Array((1 << 15) + 1);
   termCell = new Int32Array(1 << 17);
   termCoef = new Float64Array(1 << 17);
+  /** Per cell from `askedFrom` on: what today's reactions so far ask of it at the rates their laws set, before rationing. */
+  readonly asked: Float64Array;
+  private readonly askedCells: number[] = [];
+
+  constructor(cells: number, readonly askedFrom: number) {
+    this.asked = new Float64Array(cells);
+  }
 
   reset() {
     this.n = 0;
     this.nTerms = 0;
+    for (const c of this.askedCells) this.asked[c] = 0;
+    this.askedCells.length = 0;
   }
 
   begin(law: Law, site: number, rate: number, limit: number) {
@@ -107,6 +116,11 @@ export class Reactions {
     if (this.nTerms + 1 >= this.termCell.length) this.growTerms();
     this.termCell[this.nTerms] = cellId;
     this.termCoef[this.nTerms] = coef;
+    const d = cellId >= this.askedFrom ? this.rate[this.n - 1] * coef : 0;
+    if (d < 0) {
+      if (this.asked[cellId] === 0) this.askedCells.push(cellId);
+      this.asked[cellId] -= d;
+    }
     this.nTerms++;
     this.termStart[this.n] = this.nTerms;
   }
@@ -132,6 +146,9 @@ export class Reactions {
     const k = new Float64Array(n); k.set(this.termCoef); this.termCoef = k;
   }
 }
+
+/** What is left of a cell (from `askedFrom` on) once today's reactions so far have taken what they ask. */
+export const unasked = (amount: Float64Array, rx: Reactions, c: number) => Math.max(0, amount[c] - rx.asked[c]);
 
 /**
  * The largest contributor to each cell's change on the last day it changed: the law, its site and its

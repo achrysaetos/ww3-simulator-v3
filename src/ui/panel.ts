@@ -3,8 +3,8 @@
 
 import type { Sim } from '../engine/sim';
 import {
-  BUILDS, BUILD_KINDS, EQUIP, EQUIP_NAMES, FORM, GOOD, GOODS, KIND, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, formCell, gdp0, goodKind, kitForm, seatHolder,
-  shareOf, peopleIn, siteCell, type Belief, type BuildKind, type EquipKind, type Geography, type SiteBuildKind,
+  BUILDS, BUILD_KINDS, EQUIP, EQUIP_NAMES, FORM, GOOD, GOODS, KIND, ROUNDS, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, formCell, gdp0, goodKind, kitForm, seatHolder,
+  shareOf, peopleIn, siteCell, type Belief, type BuildKind, type EquipKind, type FormKind, type Geography, type SiteBuildKind,
 } from '../engine/world';
 import { POLLS, nationalShares, seedOf } from '../engine/beliefs';
 import { GOOD_DEFS } from '../engine/goods';
@@ -17,11 +17,11 @@ import { OWNER_INK } from './paint';
 import { typesOf } from '../engine/arsenal';
 import { battlesOf, liveBattles, reservesFor, sideOf, strengths, type Battle, type Beat } from '../engine/battles';
 import { fallBack } from '../engine/laws/contest';
-import { sourceOf } from '../engine/laws/supply';
+import { foodNeed, fuelNeed, sourceOf } from '../engine/laws/supply';
 import { voicesHtml } from './voices';
 import { friendly } from '../engine/laws/shared';
 import { obstacles, type Aim, type AimVerb } from '../engine/aims';
-import { TALLY, formsAt, forcesAt, formationName, formationParent, kitAt, kitKind, kitOf, peopleOf, type TallyKind } from '../engine/formations';
+import { TALLY, formsAt, forcesAt, formationName, formationParent, heldBy, kitAt, kitKind, kitOf, peopleOf, type TallyKind } from '../engine/formations';
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
 import { goodDays, why, whyBelief, whyGood, whyOutput, type WhyStep } from '../engine/why';
@@ -191,12 +191,14 @@ function goodsRows(sim: Sim, r: number): Row[] {
   return rows;
 }
 
-/** The nation's munitions in hand, marked where yesterday's firing outran them. */
+/** The nation's rounds, counted over its formations' magazines, marked as they fall well below its stock at the start. */
 function munitionRows(sim: Sim, o: number): Row[] {
-  const g = sim.world.geo, s = sim.world.state;
+  const g = sim.world.geo, s = sim.world.state, N = ROUNDS.length;
   if (!g.goods.armed[o]) return [];
-  const c = cell(seatHolder(g, o), KIND.munitions), got = s.ammo[o];
-  return [{ label: 'Munitions', value: `$${fmt(s.amount[c])}${got >= 0.95 ? '' : ', ran short'}`, cell: c, cls: got >= 0.95 ? '' : got < 0.5 ? 'bad' : 'warn' }];
+  return [1, 0].map((n) => {
+    const held = heldBy(g, s, o, ROUNDS[n]), share = held / Math.max(1, g.goods.rounds0[o * N + n]);
+    return { label: n ? 'Missiles' : 'Interceptors', value: fmt(held), cls: share < 0.2 ? 'bad' : share < 0.5 ? 'warn' : '' };
+  });
 }
 
 const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
@@ -656,7 +658,7 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
     const sup = Math.min(...regions.map((r) => rep.supplied[r * O + u.owner]));
     list.push(['supplied', `${Math.round(sup * 100)}%`, sup < 0.5 ? 'bad' : sup < 0.95 ? 'warn' : 'ok']);
   }
-  const stores = mine && u.arm !== 'air' ? suppliesHtml(sim, regions.length === 1 ? regions[0] : biggest, u.owner) : '';
+  const stores = mine && named ? storesHtml(sim, u.forms, regions.length === 1 ? regions[0] : biggest, u.owner) : '';
   let kit = '';
   if (named && u.arm === 'army') {
     for (const [e, k, word] of KIT_ROWS) {
@@ -684,18 +686,23 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
 }
 
 /**
- * Where a force draws its food and fuel, and how many days of each that place holds at today's use:
- * its own district, or on enemy ground the friendly one behind it.
+ * What formations carry: days of food at today's eating and of fuel at a fighting pace in their own
+ * stores, the rounds in their magazines, and where the stores refill from: their own district, on
+ * enemy ground the friendly one behind it, or nowhere when they are cut off.
  */
-function suppliesHtml(sim: Sim, r: number, o: number): string {
-  const w = sim.world, g = w.geo, src = sourceOf(g, w.state, r, o);
-  if (src < 0) return `<div class="supplies bad">Cut off: no friendly ground behind it to draw food and fuel from.</div>`;
-  const left = (k: number) => {
-    const { days, normal } = goodDays(w, sim.report(), src, k);
-    const cls = days < 3 || days < 0.25 * normal ? 'bad' : days < 0.6 * normal ? 'warn' : '';
-    return `<span class="${cls}">${!Number.isFinite(days) ? 'plenty of' : days < 1 ? 'under a day of' : `${Math.round(days)} days of`} ${GOOD_DEFS[k].name.toLowerCase()}</span>`;
+function storesHtml(sim: Sim, forms: readonly number[], r: number, o: number): string {
+  const w = sim.world, g = w.geo, s = w.state, P = sim.params, src = sourceOf(g, s, r, o);
+  const sum = (x: (i: number) => number) => forms.reduce((a, i) => a + x(i), 0);
+  const days = (k: FormKind, need: number) => (need > 0 ? sum((i) => s.amount[formCell(g, i, k)]) / need : Infinity);
+  const food = days(FORM.food, sum((i) => foodNeed(g, s, P, i))), fuel = days(FORM.fuel, sum((i) => fuelNeed(g, s, P, i)));
+  const left = (d: number, what: string) => {
+    const cls = d < 3 ? 'bad' : d < 0.6 * P.storeDays ? 'warn' : '';
+    return `<span class="${cls}">${!Number.isFinite(d) ? 'no need of' : d < 1 ? 'under a day of' : `${Math.round(d)} days of`} ${what}</span>`;
   };
-  return `<div class="supplies">Draws on ${src === r ? 'the stores' : `${g.regions[src].name}`} ${src === r ? 'here' : 'behind it'}: ${left(GOOD.fuel)}, ${left(GOOD.food)}.</div>`;
+  const rounds = ([[FORM.missiles, 'missiles'], [FORM.interceptors, 'interceptors']] as const)
+    .map(([k, word]) => [sum((i) => s.amount[formCell(g, i, k)]), word] as const).filter(([n]) => n >= 1).map(([n, word]) => `${fmt(n)} ${word}`);
+  const from = src < 0 ? 'Cut off: no friendly ground behind it to refill from.' : `Refills from ${src === r ? 'the district it stands in' : `${g.regions[src].name} behind it`}.`;
+  return `<div class="supplies${src < 0 ? ' bad' : ''}">Carries ${left(food, 'food')} and ${left(fuel, 'fuel in battle')}${rounds.length ? `, ${rounds.join(' and ')}` : ''}. ${from}</div>`;
 }
 
 /** One battle as a formation's history reads it, from its own side. */

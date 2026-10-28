@@ -1,6 +1,6 @@
 import { type Params } from '../rules';
 import {
-  COMMIT, EQUIP_KINDS, FORCE, FORCE_KINDS, FORM, FORM_KINDS, GOOD, GOODS, KIND, MAX_FORMATIONS, SETTING, cell, commitment, debtYears, formCell, gdp0, goodKind, kitForm, seatHolder,
+  COMMIT, EQUIP_KINDS, FORCE, FORCE_KINDS, FORM, FORM_KINDS, GOOD, GOODS, KIND, MAX_FORMATIONS, ROUNDS, SETTING, cell, commitment, debtYears, formCell, gdp0, goodKind, kitForm, seatHolder,
   type EquipKind, type FormKind, type Geography, type State,
 } from '../world';
 import { garrisonOf, kitOf, mixIn, peopleOf } from '../formations';
@@ -8,7 +8,7 @@ import { KIT } from '../kit';
 import { DEPENDENCE, MUNITION_CHIPS, shortageLoss } from '../goods';
 import { LAW, LIMIT, packLimit, type Law, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
-import { people, setting, willingToServe, workFactor, type GoodsDay } from './shared';
+import { friendly, people, setting, willingToServe, workFactor, type GoodsDay } from './shared';
 import { carryBeliefs } from '../beliefs';
 import { condition, gridShares, powerLoss, isBuilt, regionShare, restOf, restPower, siteSize, sizeIn, slotOf, standing, worstIn } from '../sites';
 
@@ -246,13 +246,30 @@ function refineLoad(g: Geography, s: State): Float64Array {
 }
 
 /**
- * US$ of munitions made at the seat today, paying `usd` a dollar beyond the peacetime budget. Their
- * chips come from the regions where the nation's arms works stand, in proportion to them.
+ * US$ of munitions made today, paying `usd` a dollar beyond the peacetime budget. The rounds, at the
+ * nation's peacetime mix, rearm its formations standing on ground its side holds: those below their
+ * establishment of each kind, by how far below, or once none is, all of them by their establishment.
+ * Their chips come from the regions where the nation's arms works stand, in proportion to them.
  */
 function makeMunitions(g: Geography, s: State, o: number, rate: number, usd: number, limit: number, rx: Reactions) {
   if (!(rate > 0)) return;
   rx.begin(LAW.arms, seatHolder(g, o), rate, limit);
-  rx.term(cell(seatHolder(g, o), KIND.munitions), 1);
+  const f = s.forms, O = g.owners.length, N = ROUNDS.length, forms: number[] = [];
+  const short = new Float64Array(N), full = new Float64Array(N);
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    const h = s.holder[f.region[i]];
+    if (!f.alive[i] || f.owner[i] !== o || h < 0 || !friendly(s, O, o, h)) continue;
+    forms.push(i);
+    for (let n = 0; n < N; n++) { short[n] += shortOf(g, s, i, ROUNDS[n]); full[n] += f.kitFull[i * FORM_KINDS + ROUNDS[n]]; }
+  }
+  for (let n = 0; n < N; n++) {
+    const k = ROUNDS[n], per = g.goods.roundsPerUsd[o * N + n], byShort = short[n] > 0, sum = byShort ? short[n] : full[n];
+    if (!(per > 0) || sum <= 0) continue;
+    for (const i of forms) {
+      const w = byShort ? shortOf(g, s, i, k) : f.kitFull[i * FORM_KINDS + k];
+      if (w > 0) rx.term(formCell(g, i, k), (per * w) / sum);
+    }
+  }
   if (usd > 0) rx.term(cell(seatHolder(g, o), KIND.money), -usd);
   const chips = MUNITION_CHIPS.value / g.goods.price0[GOOD.chips];
   let works = 0;
