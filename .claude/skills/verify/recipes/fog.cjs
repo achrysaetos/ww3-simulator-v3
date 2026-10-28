@@ -23,7 +23,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('army', setup);
   const ordered = await game(({ from, to }) => {
     const G = window.game, g = G.sim.world.geo, kor = g.owners.findIndex((o) => o.iso === 'KOR');
-    return G.sim.order({ owner: kor, origin: 'will', act: { verb: 'move', from: G.regionId(from), to: G.regionId(to), share: 1, arm: 'army' } });
+    return G.sim.order({ owner: kor, origin: 'will', act: { verb: 'move', forms: G.sim.pick(kor, G.regionId(from), 'army'), to: G.regionId(to) } });
   }, setup);
   assert(ordered.ok, 'the South Korean army is ordered out (an engine shortcut: the player cannot order another nation)');
   const truthAt = (name) => game((n) => window.game.truth(n, 'KOR'), name);

@@ -7,8 +7,8 @@ import { parseWorld, type RawSites, type RawWorld } from './snapshot';
 import { createCauses, type Causes } from './reactions';
 import type { DayReport } from './report';
 import { createScratch, step, type StepScratch } from './step';
-import { tallyOf, type Tally } from './formations';
-import { issue, type Intent, type Issued, type Order } from './orders';
+import { MAX_FORMATIONS, pickForms, tallyOf, type Tally } from './formations';
+import { issue, type Arm, type FormRef, type Intent, type Issued, type Order } from './orders';
 import { decide } from './habits';
 import { watch } from './knowledge';
 import { distanceKm } from './laws/shared';
@@ -29,6 +29,8 @@ export interface Sim {
   readonly tally: Tally;
   advance(days: number): DayReport[];
   order(order: Order): Issued;
+  /** The owner's formations making up `share` of an arm's forces in a region, not already on the way: what an order sends (formations.ts pickForms). */
+  pick(owner: number, region: number, arm?: Arm, share?: number): FormRef[];
   fingerprint(): string;
   /** The game as it stands, to continue later with `open`. */
   save(): SaveFile;
@@ -91,6 +93,7 @@ export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {})
       const bad = malformed(world, order) ?? outOfReach(world, params, order);
       return bad ? { ok: false, reason: bad } : issue(world, scratch.tally, params, intents, order, nextId);
     },
+    pick: (owner, region, arm = 'all', share = 1) => pickForms(world, intents, owner, region, arm, share),
     fingerprint: () => fingerprint(world.state),
     save: () => writeSave(world.geo, parts(), sim.player, id),
     open(file) {
@@ -114,11 +117,16 @@ export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {})
 /** A strike beyond the air wings' range is refused before it can declare a war it could not wage. */
 function outOfReach(w: World, P: Params, order: Order): string | null {
   const act = order.act;
-  if (act.verb !== 'strike') return null;
+  if (act.verb !== 'strike' || !act.forms.length) return null;
+  const from = w.state.forms.region[act.forms[0].slot];
   const site = act.site === undefined ? null : w.geo.sites[act.site];
-  const km = site ? kmToPoint(w.geo, act.from, site.lon, site.lat) : distanceKm(w.geo, act.from, act.to);
+  const km = site ? kmToPoint(w.geo, from, site.lon, site.lat) : distanceKm(w.geo, from, act.to);
   return km > P.airRangeKm ? 'the target is out of range of that air base' : null;
 }
+
+/** Formation refs: real slots, and a part of one only as a positive number of people. */
+const refs = (forms: unknown): boolean => Array.isArray(forms) && forms.every((r: Partial<FormRef>) =>
+  Number.isInteger(r?.slot) && r.slot! >= 0 && r.slot! < MAX_FORMATIONS && Number.isInteger(r.gen) && (r.people === undefined || (Number.isFinite(r.people) && r.people > 0)));
 
 /** Orders come from outside the engine; below this point their places, nations and amounts are trusted. */
 function malformed(w: World, order: Order): string | null {
@@ -126,16 +134,16 @@ function malformed(w: World, order: Order): string | null {
   const place = (r: number) => Number.isInteger(r) && r >= 0 && r < R;
   const nation = (o: number) => Number.isInteger(o) && o >= 0 && o < O;
   if (!nation(order.owner)) return 'no such nation';
+  if ('forms' in act && !refs(act.forms)) return 'no such formation';
   switch (act.verb) {
     case 'move': case 'take': case 'give':
-      return place(act.from) && place(act.to) ? (Number.isFinite(act.share) ? null : 'no share given') : 'no such place';
+      return place(act.to) ? null : 'no such place';
     case 'strike':
-      if (!place(act.from) || !place(act.to)) return 'no such place';
-      if (act.share !== undefined && !Number.isFinite(act.share)) return 'no share given';
+      if (!place(act.to)) return 'no such place';
       if (act.site === undefined) return null;
       return Number.isInteger(act.site) && act.site >= 0 && act.site < w.geo.sites.length ? (w.geo.sites[act.site].region === act.to ? null : 'that site is not in that place') : 'no such site';
-    case 'blockade': return place(act.from) && place(act.coast) ? (act.share === undefined || Number.isFinite(act.share) ? null : 'no share given') : 'no such place';
-    case 'hold': return place(act.at) ? null : 'no such place';
+    case 'blockade': return place(act.coast) ? null : 'no such place';
+    case 'hold': return null;
     case 'produce': return act.kind === -1 || (Number.isInteger(act.kind) && act.kind >= 0 && act.kind < EQUIP_KINDS) ? null : 'no such equipment';
     case 'aim': return act.aim === null || AIM_VERBS.includes(act.aim) ? (act.aim === null || place(act.at) ? null : 'no such place') : 'no such aim';
     case 'peace': case 'trade': return nation(act.with) ? null : 'no such nation';

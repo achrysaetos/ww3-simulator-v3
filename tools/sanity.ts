@@ -137,7 +137,7 @@ function munitions(): Check[] {
   const game = new Game('CHN', false), chn = game.me, twn = game.o('TWN'), g = game.g, s = game.s;
   const bases = g.regions.filter((r) => s.holder[r.id] === chn && game.force(r.id, chn, FORCE.planes) > 0 && r.lon > 110 && r.lat < 32);
   const targets = ['Taipei', 'New Taipei', 'Taichung', 'Kaohsiung'].map((n) => game.r(n));
-  bases.forEach((b, i) => game.order({ verb: 'strike', from: b.id, to: targets[i % targets.length] }));
+  bases.forEach((b, i) => game.order({ verb: 'strike', forms: game.sim.pick(game.me, b.id, 'air'), to: targets[i % targets.length] }));
   const stock = (o: number) => s.amount[cell(seatHolder(g, o), KIND.munitions)];
   const chn0 = stock(chn), twn0 = stock(twn);
   let third = -1, dry = -1;
@@ -152,7 +152,7 @@ function munitions(): Check[] {
 /** China strikes Taichung from every air base in range for 60 days, both sides make peace, and the world runs to day 240. */
 function bombing(): Check[] {
   const game = new Game('CHN'), chn = game.me, twn = game.o('TWN'), target = game.r('Taichung'), calm = untouched().capacity;
-  for (const b of game.bases(chn, target, game.sim.params.airRangeKm)) game.order({ verb: 'strike', from: b, to: target });
+  for (const b of game.bases(chn, target, game.sim.params.airRangeKm)) game.order({ verb: 'strike', forms: game.sim.pick(game.me, b, 'air'), to: target });
   const cap = new Map<number, number>();
   game.step(240, () => {
     if (game.day === 60) { game.order({ verb: 'peace', with: twn }, chn); game.order({ verb: 'peace', with: chn }, twn); }
@@ -170,7 +170,7 @@ function usBase(): Check[] {
     const site = atKadena ? kadena : g.sites.filter((x) => x.kind === 'airbase' && g.homeOwner[x.region] === game.o('TWN')).sort((a, b) => b.size - a.size || a.id - b.id)[0];
     const inRange = (r: number, x: { lon: number; lat: number }) => kmToPoint(g, r, x.lon, x.lat) <= game.sim.params.airRangeKm;
     for (const r of g.regions) {
-      if (game.s.holder[r.id] === chn && game.force(r.id, chn, FORCE.planes) > 0 && inRange(r.id, kadena) && inRange(r.id, site)) game.order({ verb: 'strike', from: r.id, to: site.region, site: site.id });
+      if (game.s.holder[r.id] === chn && game.force(r.id, chn, FORCE.planes) > 0 && inRange(r.id, kadena) && inRange(r.id, site)) game.order({ verb: 'strike', forms: game.sim.pick(game.me, r.id, 'air'), to: site.region, site: site.id });
     }
     game.step(1);
     return game.commitment('USA', 'CHN');
@@ -203,7 +203,7 @@ function invasion(): Check[] {
 function stalledFront(): Check[] {
   const game = new Game('KOR'), kor = game.me, py = game.r('Pyongyang');
   const from = game.g.regions.find((r) => game.s.holder[r.id] === kor && game.force(r.id, kor, FORCE.planes) > 0)!.id;
-  game.order({ verb: 'strike', from, to: py });
+  game.order({ verb: 'strike', forms: game.sim.pick(game.me, from, 'air'), to: py });
   const started = game.atWar('KOR', 'PRK');
   game.sim.player = -1;
   let peace = -1, lastMoved = 0;
@@ -233,7 +233,7 @@ function fog(): Check[] {
     setForce(game.sim, zone, chn, FORCE.ships, 5_000);
     game.sim.player = twn;
     if (moved) { setForce(game.sim, next, chn, FORCE.ships, 5_000); setForce(game.sim, zone, chn, FORCE.ships, 0); }
-    game.order({ verb: 'strike', from: base, to: zone });
+    game.order({ verb: 'strike', forms: game.sim.pick(game.me, base, 'air'), to: zone });
     game.step(1);
     const later = believed(game.sim.world, game.sim.tally, twn, next, chn, TALLY.sailors);
     return { later, sunk: 5_000 - game.force(zone, chn, FORCE.ships) - (moved ? game.force(next, chn, FORCE.ships) : 0) };

@@ -7,7 +7,7 @@ module.exports = async ({ page, game, shot, log }) => {
   // Setup by shortcut: the blockade's drags are proven in landing.cjs.
   await game(() => {
     const g = window.game.sim.world.geo, id = (n) => g.regions.find((r) => r.name === n).id;
-    for (const p of ['Quanzhou', 'Shanghai', 'Guangzhou']) window.game.sim.order({ owner: window.game.sim.player, origin: 'will', act: { verb: 'blockade', from: id(p), coast: id('Kaohsiung') } });
+    for (const p of ['Quanzhou', 'Shanghai', 'Guangzhou']) window.game.sim.order({ owner: window.game.sim.player, origin: 'will', act: { verb: 'blockade', forms: window.game.sim.pick(window.game.sim.player, id(p), 'fleet'), coast: id('Kaohsiung') } });
     window.game.advance(5);
   });
   await page.locator('button[data-speed="7"]').click();

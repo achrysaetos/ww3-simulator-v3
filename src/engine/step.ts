@@ -122,10 +122,14 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   return report;
 }
 
-/** The formations live orders carry, which do not rejoin others until they arrive. */
+/** The formations live orders carry or are about to split, which do not rejoin others until they arrive. */
 function carried(intents: readonly Intent[]): Set<number> {
   const out = new Set<number>();
-  for (const it of intents) if (isLive(it)) for (const i of it.forms) out.add(i);
+  for (const it of intents) {
+    if (!isLive(it)) continue;
+    for (const i of it.forms) out.add(i);
+    for (const r of it.split) out.add(r.slot);
+  }
   return out;
 }
 

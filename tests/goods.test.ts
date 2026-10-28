@@ -28,7 +28,7 @@ function strikeFromEverywhere(w: World, target: number) {
   for (const r of g.regions) {
     if (s.holder[r.id] !== chn || forces(sim, r.id, chn, TALLY.airmen) <= 0) continue;
     if (kmToPoint(g, r.id, t.lon, t.lat) > sim.params.airRangeKm) continue;
-    sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', from: r.id, to: target } });
+    sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, r.id, 'air'), to: target } });
   }
 }
 

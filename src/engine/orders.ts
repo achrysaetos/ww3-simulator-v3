@@ -10,34 +10,30 @@ import {
   type BuildKind, type Commit, type EquipKind, type Geography, type SiteBuildKind, type State, type World,
 } from './world';
 import { buildTerms } from './build';
-import { isBuilt, progress, siteWord, slotOf } from './sites';
+import { effectivePorts, isBuilt, progress, siteWord, slotOf } from './sites';
 import { strikeUnseen, watch } from './knowledge';
 import type { Params } from './rules';
 import { BANS, banAt, giveMoney } from './statecraft';
-import { TALLY, forcesAt, kitOf, peopleOf, pickShare, type Tally, type TallyKind } from './formations';
+import { ARM_KINDS, MAX_FORMATIONS, TALLY, forcesAt, kitOf, peopleOf, pickForms, refPeople, type FormRef, type Tally, type TallyKind } from './formations';
+import { seaStateIn } from './season';
+import { atWar, linkBetween } from './laws/shared';
+
+export type { FormRef };
 
 export type Verb = 'take' | 'hold' | 'strike' | 'give' | 'move' | 'change' | 'watch';
 
-/** Which of a place's forces a move sends: all of them, one arm, or troops with the ships that carry them. */
+/** Which of a place's forces a pick sends: all of them, one arm, or troops with the ships that carry them (formations.ts ARM_KINDS). */
 export type Arm = 'all' | 'fleet' | 'army' | 'air' | 'landing';
-const ARM_KINDS: Record<Arm, readonly number[]> = {
-  all: [FORCE.troops, FORCE.ships, FORCE.planes],
-  fleet: [FORCE.ships],
-  army: [FORCE.troops],
-  air: [FORCE.planes],
-  landing: [FORCE.troops, FORCE.ships],
-};
 
-/** A move of `share` of a place's forces of an arm, or with `formations` of those formations whole (formations.ts). */
+/** Orders that send forces name the formations they send (formations.ts pickForms turns "half of Seoul" into refs). */
 export type Act =
-  | { readonly verb: 'move'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm; readonly formations?: readonly number[] }
-  | { readonly verb: 'take'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm; readonly formations?: readonly number[] }
-  | { readonly verb: 'give'; readonly from: number; readonly to: number; readonly share: number; readonly arm?: Arm; readonly formations?: readonly number[] }
-  /** `share` of the fleet sails, all of it when left out. */
-  | { readonly verb: 'blockade'; readonly from: number; readonly coast: number; readonly share?: number }
-  /** A strike on a place, or with `site` on one site in it (`to` is then the site's region), by `share` of the planes (all when left out). */
-  | { readonly verb: 'strike'; readonly from: number; readonly to: number; readonly site?: number; readonly share?: number }
-  | { readonly verb: 'hold'; readonly at: number }
+  | { readonly verb: 'move' | 'take' | 'give'; readonly forms: readonly FormRef[]; readonly to: number }
+  /** The fleets spread over the seas along that coast. */
+  | { readonly verb: 'blockade'; readonly forms: readonly FormRef[]; readonly coast: number }
+  /** A strike on a place, or with `site` on one site in it (`to` is then the site's region), by these air wings. */
+  | { readonly verb: 'strike'; readonly forms: readonly FormRef[]; readonly to: number; readonly site?: number }
+  /** These formations stop where they stand. */
+  | { readonly verb: 'hold'; readonly forms: readonly FormRef[] }
   /** Set the kind of heavy equipment the nation's arms works make, or -1 for whatever its army is furthest short of. */
   | { readonly verb: 'produce'; readonly kind: EquipKind | -1 }
   /** Set what the nation's will aims at, or with no aim drop it. */
@@ -92,6 +88,12 @@ export interface Intent {
   readonly kit: number[];
   /** The formations it carries; carry and kit are their sums where they stand. */
   forms: number[];
+  /** Parts of formations it sends, split off on its first day, when it forms up; then empty. */
+  split: FormRef[];
+  /** Where its troops come ashore, -1 if they never cross water. */
+  readonly beach: number;
+  /** When it was expected to arrive, as estimated when it was given (plan). */
+  readonly eta: Arrival;
   status: IntentStatus;
   reason: string;
   readonly issuedDay: number;
@@ -101,62 +103,54 @@ export type Issued =
   | { readonly ok: true; readonly intent?: Intent; readonly note: string }
   | { readonly ok: false; readonly reason: string };
 
+/** What a group is made of, which decides where it can go: troops need land or ships to carry them, ships need water or a port. */
+interface Mover { readonly troops: boolean; readonly ships: boolean; readonly planes: boolean }
+
+function moverAt(t: Tally, O: number, owner: number, from: number, arm: Arm): Mover {
+  const has = (f: number) => ARM_KINDS[arm].includes(f) && forcesAt(t, O, from, owner, f as TallyKind) > 0;
+  return { troops: has(FORCE.troops), ships: has(FORCE.ships), planes: has(FORCE.planes) };
+}
+
 /**
- * Shortest path by km that a group can travel: troops need land (or ships to carry them), ships need
- * water or a port. `afloat` lets a landing's troops sail whether or not ships stand with them.
+ * Shortest path by km that the owner's forces of an arm at `from` can travel. `afloat` lets a
+ * landing's troops sail whether or not ships stand with them.
  */
 export function findPath(g: Geography, s: State, t: Tally, owner: number, from: number, to: number, arm: Arm = 'all', afloat = false): number[] | null {
-  const any = route(g, s, t, owner, from, to, arm, false, afloat);
-  if (!any) return null;
-  const safe = route(g, s, t, owner, from, to, arm, true, afloat);
-  return safe && safe.km <= SAFE_DETOUR * any.km ? safe.path : any.path;
+  return pathOf(g, s, owner, from, to, moverAt(t, g.owners.length, owner, from, arm), afloat);
 }
 
 /** A route that keeps off land held by an enemy at war, except the destination, or null. */
 export function findSafePath(g: Geography, s: State, t: Tally, owner: number, from: number, to: number, arm: Arm = 'all'): number[] | null {
-  return route(g, s, t, owner, from, to, arm, true)?.path ?? null;
+  return route(g, s, owner, from, to, moverAt(t, g.owners.length, owner, from, arm), true)?.path ?? null;
+}
+
+function pathOf(g: Geography, s: State, owner: number, from: number, to: number, m: Mover, afloat = false): number[] | null {
+  const any = route(g, s, owner, from, to, m, false, afloat);
+  if (!any) return null;
+  const safe = route(g, s, owner, from, to, m, true, afloat);
+  return safe && safe.km <= SAFE_DETOUR * any.km ? safe.path : any.path;
 }
 
 /** How much longer than the shortest route a way round enemy ground may be. A guess. */
 const SAFE_DETOUR = 1.5;
 
-/** How a group would travel: an army that cannot march there sails as a landing, on the ships where it stands. */
-export function planRoute(g: Geography, s: State, t: Tally, owner: number, from: number, to: number, asked: Arm): { arm: Arm; path: number[] | null } {
-  const path = findPath(g, s, t, owner, from, to, asked);
-  if (path || asked !== 'army') return { arm: asked, path };
-  return { arm: 'landing', path: findPath(g, s, t, owner, from, to, 'landing', true) };
-}
-
-/**
- * The troops a group would put to sea on its path and how many of them the ships it takes along can
- * lift in one wave, before the weather; null when it crosses no water or carries no troops.
- */
-export function seaLift(g: Geography, t: Tally, P: Params, owner: number, from: number, path: readonly number[], arm: Arm, share: number): { troops: number; lift: number } | null {
-  if (!ARM_KINDS[arm].includes(FORCE.troops) || !path.some((r) => g.regions[r].kind === 'sea')) return null;
-  const O = g.owners.length, troops = share * forcesAt(t, O, from, owner, TALLY.troops);
-  if (troops <= 0) return null;
-  const ships = ARM_KINDS[arm].includes(FORCE.ships) ? share * forcesAt(t, O, from, owner, TALLY.sailors) : 0;
-  return { troops, lift: Math.min(troops, ships * P.liftPerShip) };
-}
-
-/** Why troops at `from` cannot put to sea: the ships there lift too few, and where the owner's fleets are instead. */
-export function noLift(g: Geography, t: Tally, owner: number, from: number): string {
-  let afloat = false;
-  for (const r of g.regions) afloat ||= r.kind === 'sea' && forcesAt(t, g.owners.length, r.id, owner, TALLY.sailors) > 0;
-  return `no ships at ${g.regions[from].name} to carry them${afloat ? '; your fleets are at sea' : ''}`;
-}
+const hasCoast = (g: Geography, r: number) => {
+  for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) if (g.links[g.adjLink[k]].kind === 'coast') return true;
+  return false;
+};
 
 /**
  * Shortest route by km. Ground forces never cross land of a nation they are at peace with, other
  * than their own, an ally's or the destination; a safe route also keeps off land held by an enemy.
+ * Troops that sail come ashore where they were sent when it has a coast, and otherwise on the coast
+ * nearest the way there.
  */
-function route(g: Geography, s: State, t: Tally, owner: number, from: number, to: number, arm: Arm, safe: boolean, afloat = false): { path: number[]; km: number } | null {
+function route(g: Geography, s: State, owner: number, from: number, to: number, m: Mover, safe: boolean, afloat = false): { path: number[]; km: number } | null {
   const O = g.owners.length, target = s.holder[to];
-  const kinds = ARM_KINDS[arm];
-  const has = (f: number) => kinds.includes(f) && forcesAt(t, O, from, owner, f as TallyKind) > 0;
-  const hasTroops = has(FORCE.troops);
-  const hasShips = has(FORCE.ships) || (afloat && hasTroops && kinds.includes(FORCE.ships));
-  const flying = !hasShips && !hasTroops && has(FORCE.planes);
+  const hasTroops = m.troops;
+  const hasShips = m.ships || (afloat && hasTroops);
+  const flying = !hasShips && !hasTroops && m.planes;
+  const beach = g.regions[to].kind === 'land' && hasCoast(g, to) ? to : -1;
   const canEnter = (r: number) => {
     const k = g.regions[r].kind;
     if (flying) return true;
@@ -191,6 +185,7 @@ function route(g: Geography, s: State, t: Tally, owner: number, from: number, to
       const v = l.a === u ? l.b : l.a;
       // Ships cross no land, so troops sailing with them embark where they start: once ashore they stay ashore.
       if (done[v] || !canEnter(v) || (hasShips && u !== from && g.regions[u].kind === 'land' && g.regions[v].kind === 'sea')) continue;
+      if (beach >= 0 && v !== beach && g.regions[u].kind === 'sea' && g.regions[v].kind === 'land') continue;
       const d = dist[u] + l.km;
       if (d < dist[v]) {
         dist[v] = d;
@@ -203,6 +198,164 @@ function route(g: Geography, s: State, t: Tally, owner: number, from: number, to
   const path: number[] = [];
   for (let v = to; v >= 0; v = prev[v]) path.push(v);
   return { path: path.reverse(), km: dist[to] };
+}
+
+/** What sets the pace of a move: the march, a link's daily passage by road and rail, the beach, too few ships, or the sea state. */
+export type Bound = 'march' | 'road' | 'lift' | 'beach' | 'season';
+
+/** The days on which a move's first and last troops reach where they were sent (Infinity: never), and what sets that pace. */
+export interface Arrival { readonly first: number; readonly last: number; readonly bound: Bound }
+
+/** How formations would go somewhere: the plan the drag tag shows, the will weighs and the order then runs. */
+export interface Plan {
+  readonly from: number;
+  readonly path: readonly number[];
+  /** Where the troops come ashore, -1 if they never cross water. */
+  readonly beach: number;
+  /** The port's fleets taken along to lift the troops, when none were named. */
+  readonly lift: readonly FormRef[];
+  /** The troops that would put to sea, and how many of them the ships lift and the seas let embark. */
+  readonly troops: number;
+  readonly lifted: number;
+  /** Districts next to enemy ground the move would leave without troops of their own: `people` is what stays, 0 for none. */
+  readonly screens: readonly { readonly region: number; readonly people: number }[];
+  readonly arrival: Arrival;
+}
+
+/** guess: the furthest ahead an arrival is worked out; a move that would take longer is refused. */
+const PLAN_DAYS = 730;
+
+/**
+ * How these formations would go to `to`, or why they cannot. It reads only the owner's own
+ * formations, the map, the ports and the seasons, never the enemy, so the player and every AI nation
+ * see the same plan before they commit. Refs to formations that are gone are passed over.
+ */
+export function plan(w: World, P: Params, intents: readonly Intent[], owner: number, forms: readonly FormRef[], to: number): Plan | { readonly refusal: string } {
+  const g = w.geo, s = w.state, f = s.forms;
+  const live = forms.filter((r) => f.alive[r.slot] && f.gen[r.slot] === r.gen && f.owner[r.slot] === owner);
+  if (!live.length) return { refusal: 'no forces there to send' };
+  const from = f.region[live[0].slot];
+  if (live.some((r) => f.region[r.slot] !== from)) return { refusal: 'the formations stand in different places' };
+  if (from === to) return { refusal: 'already there' };
+  const carry = [0, 0, 0];
+  for (const r of live) carry[f.arm[r.slot]] += refPeople(g, s, r);
+  const m: Mover = { troops: carry[FORCE.troops] > 0, ships: carry[FORCE.ships] > 0, planes: carry[FORCE.planes] > 0 };
+  const path = pathOf(g, s, owner, from, to, m) ?? (m.troops && !m.ships ? pathOf(g, s, owner, from, to, m, true) : null);
+  if (!path) return { refusal: 'no route the force can travel' };
+  const troops = carry[FORCE.troops], sails = troops > 0 && path.some((r) => g.regions[r].kind === 'sea');
+  let lift: FormRef[] = [];
+  if (sails && carry[FORCE.ships] <= 0) {
+    let ships = 0;
+    for (let i = 0; i < MAX_FORMATIONS; i++) if (f.alive[i] && f.owner[i] === owner && f.region[i] === from && f.arm[i] === FORCE.ships) ships += peopleOf(g, s, i);
+    lift = ships > 0 ? pickForms(w, intents, owner, from, 'fleet', troops / P.liftPerShip / ships) : [];
+    for (const r of lift) carry[FORCE.ships] += refPeople(g, s, r);
+  }
+  if (sails && Math.min(troops, carry[FORCE.ships] * P.liftPerShip) < P.minLanding) return { refusal: noLift(g, s, owner, from) };
+  const run = estimate(g, s, P, owner, path, carry, s.day);
+  if (!Number.isFinite(run.arrival.first)) return { refusal: `it would take more than ${PLAN_DAYS / 365} years to get there` };
+  let beach = -1;
+  for (let k = 1; k < path.length && beach < 0; k++) if (troops > 0 && g.regions[path[k - 1]].kind === 'sea' && g.regions[path[k]].kind === 'land') beach = path[k];
+  return { from, path, beach, lift, troops: sails ? troops : 0, lifted: sails ? run.lifted : 0, screens: screens(g, s, owner, from, troops), arrival: run.arrival };
+}
+
+/** Why troops at `from` cannot put to sea: the ships there lift too few, and where the owner's fleets are instead. */
+function noLift(g: Geography, s: State, owner: number, from: number): string {
+  const f = s.forms;
+  let afloat = false;
+  for (let i = 0; i < MAX_FORMATIONS && !afloat; i++) afloat = f.alive[i] === 1 && f.owner[i] === owner && f.arm[i] === FORCE.ships && g.regions[f.region[i]].kind === 'sea';
+  return `no ships at ${g.regions[from].name} to carry them${afloat ? '; your fleets are at sea' : ''}`;
+}
+
+/** The district left behind, when the move takes the last of the owner's troops from land next to an enemy's. */
+function screens(g: Geography, s: State, owner: number, from: number, sent: number): Plan['screens'] {
+  if (sent <= 0 || g.regions[from].kind !== 'land') return [];
+  const f = s.forms, O = g.owners.length;
+  let here = 0;
+  for (let i = 0; i < MAX_FORMATIONS; i++) if (f.alive[i] && f.owner[i] === owner && f.region[i] === from && f.arm[i] === FORCE.troops) here += peopleOf(g, s, i);
+  if (here - sent > 1) return [];
+  for (let k = g.adjStart[from]; k < g.adjStart[from + 1]; k++) {
+    const l = g.links[g.adjLink[k]], n = l.a === from ? l.b : l.a, h = s.holder[n];
+    if (l.kind === 'land' && h >= 0 && atWar(s, O, owner, h)) return [{ region: from, people: 0 }];
+  }
+  return [];
+}
+
+/**
+ * Day by day, the move law's own rules for a group carrying `carry` along `path` from day `start`, with
+ * nobody in the way: its march, sail or flight, each link's daily passage (hopCapacity), the ships' lift
+ * and the season's seas at the ports it sails from. The whole group arrives at once, so first and last
+ * are one day; the troops the ships leave behind never come.
+ */
+function estimate(g: Geography, s: State, P: Params, owner: number, path: readonly number[], carry: readonly number[], start: number): { arrival: Arrival; lifted: number } {
+  const O = g.owners.length, sea = (r: number) => g.regions[r].kind === 'sea';
+  const barred = (r: number) => s.holder[r] >= 0 && atWar(s, O, owner, s.holder[r]);
+  let troops = carry[FORCE.troops], ships = carry[FORCE.ships], at = 0, km = 0, queued = 0, day = start, road = 0, beach = 0, liftCut = 0, seaCut = 0;
+  while (at < path.length - 1) {
+    if (day - start > PLAN_DAYS) return { arrival: { first: Infinity, last: Infinity, bound: 'march' }, lifted: troops };
+    const here = path[at];
+    let next = path[at + 1];
+    const flying = troops <= 0 && ships <= 0;
+    km += flying ? P.flyKmPerDay : sea(next) || sea(here) ? P.sailKmPerDay : P.marchKmPerDay;
+    const link = linkBetween(g, here, next), cap = link >= 0 ? hopCapacity(g, s, P, link, day) : Infinity;
+    if (Number.isFinite(cap) && troops > 0) {
+      queued += cap;
+      if (queued < troops) {
+        km = Math.min(km, hopKm(g, here, next));
+        if (g.links[link].kind === 'coast') beach++; else road++;
+        day++;
+        continue;
+      }
+    }
+    let reach = at + 1, need = hopKm(g, here, next);
+    if (km < need) { day++; continue; }
+    while (reach < path.length - 1 && !barred(path[reach])) {
+      const a = path[reach], b = path[reach + 1], step = hopKm(g, a, b);
+      if (km < need + step || barred(b)) break;
+      if (!flying && g.regions[a].kind !== g.regions[b].kind) break;
+      if (troops > hopCapacity(g, s, P, linkBetween(g, a, b), day)) break;
+      need += step;
+      reach++;
+    }
+    next = path[reach];
+    km -= need;
+    queued = 0;
+    if (sea(next) && troops > 0) {
+      const room = (ships * P.liftPerShip) / troops;
+      let share = Math.min(1, room);
+      if (!sea(here)) {
+        liftCut = 1 - share;
+        const seas = Math.min(1, room * seaStateIn(g, next, day).share);
+        seaCut = share > 0 ? 1 - seas / share : 0;
+        share = seas;
+      }
+      troops *= share;
+    } else if (troops > 0) ships = 0;
+    at = reach;
+    day++;
+  }
+  const bound: Bound = liftCut >= 0.1 ? 'lift' : seaCut >= 0.1 ? 'season' : beach > 0 && beach >= road ? 'beach' : road > 0 ? 'road' : 'march';
+  return { arrival: { first: day, last: day, bound }, lifted: troops };
+}
+
+/**
+ * Troops a day that can cross a link on `day`: roads, rail and open country over land, ports and the
+ * beaches over a coast, as the sea state there allows; Infinity at sea. The move law and the plan both use it.
+ */
+export function hopCapacity(g: Geography, s: State, P: Params, l: number, day = s.day): number {
+  const link = g.links[l];
+  if (link.kind === 'land') return P.roadPerDay * link.roads + P.railPerDay * link.rails + P.offRoadPerKm * link.borderKm;
+  if (link.kind === 'coast') {
+    const land = g.regions[link.a].kind === 'sea' ? link.b : link.a;
+    const sea = land === link.a ? link.b : link.a;
+    return P.portPerDay * effectivePorts(g, s, land) + P.beachPerKm * link.borderKm * seaStateIn(g, sea, day).share;
+  }
+  return Infinity;
+}
+
+/** Km of one hop along a path, centre to centre. */
+export function hopKm(g: Geography, a: number, b: number): number {
+  const link = linkBetween(g, a, b);
+  return link >= 0 ? g.links[link].km : 100;
 }
 
 /**
@@ -222,46 +375,21 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
     case 'move':
     case 'take':
     case 'give': {
-      if (act.from === act.to) return { ok: false, reason: 'already there' };
+      // Planes take no ground: a take sends troops and the ships to carry them, and planes strike.
+      const forms = act.verb === 'take' ? act.forms.filter((r) => s.forms.arm[r.slot] !== FORCE.planes) : act.forms;
+      if (act.verb === 'take' && !forms.length && act.forms.length) return { ok: false, reason: 'planes cannot take ground; strike instead' };
       const recipient = s.holder[act.to];
       if (act.verb === 'give' && (recipient < 0 || recipient === order.owner)) return { ok: false, reason: 'nobody there to give to' };
       if (act.verb === 'give' && s.stance[order.owner * O + recipient] === STANCE.war) return { ok: false, reason: 'at war with them' };
       if (act.verb === 'take' && g.regions[act.to].kind === 'outside') return { ok: false, reason: 'beyond the map' };
       if (act.verb === 'take' && recipient >= 0 && s.stance[order.owner * O + recipient] === STANCE.ally) return { ok: false, reason: `${g.owners[recipient].name} is an ally; move there instead` };
-      // Planes take no ground: a take sends troops and the ships to carry them, and planes strike.
-      if (act.verb === 'take' && act.arm === 'air') return { ok: false, reason: 'planes cannot take ground; strike instead' };
-      const asked = act.verb === 'take' && (act.arm ?? 'all') === 'all' ? 'landing' : act.arm ?? 'all';
-      if (ARM_KINDS[asked].every((f) => forcesAt(t, O, act.from, order.owner, f as TallyKind) <= 0)) return { ok: false, reason: 'no forces there to send' };
-      // An army that cannot march there embarks on the ships in its port; with too few to lift a
-      // landing, nobody sails.
-      const { arm, path } = planRoute(g, s, t, order.owner, act.from, act.to, asked);
-      const share = Math.max(0, Math.min(1, act.share));
-      if (!path) return { ok: false, reason: 'no route the force can travel' };
-      const lift = seaLift(g, t, P, order.owner, act.from, path, arm, share);
-      if (lift && lift.lift < P.minLanding) return { ok: false, reason: noLift(g, t, order.owner, act.from) };
-      let redirected = -1, redirectedVerb = '';
-      // A player's order redirects forces already on the way from the same place. A habit order
-      // gives way to it whole. An earlier order of the player's, when this one sends all of a kind,
-      // loses those forces, and ends if nothing is left or its troops would be left without ships.
-      // Named formations leave their orders themselves (named below).
-      for (const it of act.formations ? [] : intents) {
-        if (it.owner !== order.owner || it.status !== 'moving' || it.path[it.at] !== act.from || order.origin !== 'will') continue;
-        if (it.origin === 'will') {
-          if (share < 1 || !ARM_KINDS[arm].some((f) => it.carry[f] > 0)) continue;
-          for (const f of ARM_KINDS[arm]) it.carry[f] = 0;
-          it.forms = it.forms.filter((i) => !ARM_KINDS[arm].includes(s.forms.arm[i]));
-          if (it.carry[FORCE.troops] <= 0) it.kit.fill(0);
-          const stranded = it.carry[FORCE.troops] > 0 && it.carry[FORCE.ships] <= 0 && it.path.slice(it.at).some((r) => g.regions[r].kind === 'sea');
-          if (it.carry.some((x) => x > 0) && !stranded) continue;
-          redirected = it.path[it.path.length - 1];
-          redirectedVerb = it.verb;
-        }
-        it.status = 'cancelled';
-        it.reason = 'replaced by a new order';
-      }
-      let note = act.verb === 'give' ? `${g.owners[recipient].name} takes them on arrival` : redirected >= 0
-        ? redirectedVerb === act.verb ? `redirected from ${g.regions[redirected].name}` : `took the forces on their way to ${g.regions[redirected].name}`
-        : '';
+      const over = takenOver(g, s, intents, order, forms);
+      const p = plan(w, P, intents.filter((it) => !over.has(it)), order.owner, forms, act.to);
+      if ('refusal' in p) return { ok: false, reason: p.refusal };
+      const sent = [...forms, ...p.lift].filter((r) => s.forms.alive[r.slot] && s.forms.gen[r.slot] === r.gen && s.forms.owner[r.slot] === order.owner);
+      const redirected = leave(intents, over, sent);
+      let note = act.verb === 'give' ? `${g.owners[recipient].name} takes them on arrival`
+        : redirected ? redirected.verb === act.verb ? `redirected from ${g.regions[redirected.to].name}` : `took the forces on their way to ${g.regions[redirected.to].name}` : '';
       if (act.verb === 'take') {
         const target = s.holder[act.to];
         if (target >= 0 && target !== order.owner && s.stance[order.owner * O + target] !== STANCE.war) {
@@ -269,13 +397,11 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
           note = `war with ${g.owners[target].name}`;
         }
       }
-      const forms = act.formations ? named(g, s, t, P, intents, order.owner, act.from, arm, act.formations) : picked(g, s, t, intents, order.owner, act.from, arm, share);
-      const { carry, kit } = loadOf(g, s, forms);
-      if (carry.every((x) => x <= 0)) return { ok: false, reason: 'no forces there to send' };
+      const { carry, kit } = loadOf(g, s, sent);
       const intent: Intent = {
-        id: nextId(), owner: order.owner, verb: act.verb, origin: order.origin, path, at: 0, progressKm: 0, queued: 0, seaCut: 0, liftCut: 0, recipient: act.verb === 'give' ? recipient : -1, site: -1,
-        carry, kit, forms,
-        status: 'moving', reason: '', issuedDay: s.day,
+        id: nextId(), owner: order.owner, verb: act.verb, origin: order.origin, path: p.path, at: 0, progressKm: 0, queued: 0, seaCut: 0, liftCut: 0, recipient: act.verb === 'give' ? recipient : -1, site: -1,
+        carry, kit, forms: sent.filter((r) => r.people === undefined).map((r) => r.slot), split: sent.filter((r) => r.people !== undefined),
+        beach: p.beach, eta: p.arrival, status: 'moving', reason: '', issuedDay: s.day,
       };
       intents.push(intent);
       return { ok: true, intent, note };
@@ -288,13 +414,11 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       if (s.stance[order.owner * O + target] === STANCE.ally) return { ok: false, reason: `${g.owners[target].name} is an ally` };
       const zones = blockadeZones(g, s, act.coast, target);
       const sent: Intent[] = [];
-      let reason = 'no sea the fleet can reach along that coast';
-      // Each zone gets an equal part of the fleet.
-      const busy = busyForms(intents, order.owner);
+      let reason = zones.length ? 'no forces there to send' : 'no sea the fleet can reach along that coast';
+      // Each zone gets an equal part of every fleet sent.
+      const part = zones.length > 1 ? act.forms.map((r): FormRef => ({ slot: r.slot, gen: r.gen, people: refPeople(g, s, r) / zones.length })) : act.forms;
       for (const z of zones) {
-        const formations = pickShare(g, s, t, act.from, order.owner, FORCE.ships, (act.share ?? 1) / zones.length, busy);
-        for (const i of formations) busy.add(i);
-        const res = issue(w, t, P, intents, { owner: order.owner, origin: order.origin, act: { verb: 'move', from: act.from, to: z, share: 1, arm: 'fleet', formations } }, nextId);
+        const res = issue(w, t, P, intents, { owner: order.owner, origin: order.origin, act: { verb: 'move', forms: part, to: z } }, nextId);
         if (res.ok && res.intent) sent.push(res.intent); else if (!res.ok) reason = res.reason;
       }
       if (!sent.length) return { ok: false, reason };
@@ -308,8 +432,11 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
     case 'strike': {
       // Air wings stay at their base and strike the target every day until told otherwise. On an
       // ally's ground they strike only the enemies standing there.
-      const planes = forcesAt(t, O, act.from, order.owner, TALLY.airmen);
-      if (planes <= 0) return { ok: false, reason: 'no air wing there' };
+      const f = s.forms, wings = act.forms.filter((r) => f.alive[r.slot] && f.gen[r.slot] === r.gen && f.owner[r.slot] === order.owner && f.arm[r.slot] === FORCE.planes);
+      if (!wings.length) return { ok: false, reason: 'no air wing there' };
+      const from = f.region[wings[0].slot];
+      if (wings.some((r) => f.region[r.slot] !== from)) return { ok: false, reason: 'the formations stand in different places' };
+      const planes = wings.reduce((a, r) => a + refPeople(g, s, r), 0);
       watch(w, t, order.owner);
       const blind = act.site === undefined ? strikeUnseen(w, order.owner, act.to) : null;
       if (blind) return { ok: false, reason: blind };
@@ -334,10 +461,10 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
         wars.push(g.owners[operator].name);
       }
       // A strike by all of a base's planes replaces the strikes already flying from it, and says so.
-      const share = Math.max(0, Math.min(1, act.share ?? 1));
+      const all = planes >= forcesAt(t, O, from, order.owner, TALLY.airmen) * (1 - 1e-9);
       const notes = wars.length ? [`war with ${wars.join(' and ')}`] : [];
       for (const it of intents) {
-        if (share < 1 || it.owner !== order.owner || it.verb !== 'strike' || it.status !== 'striking' || it.path[0] !== act.from) continue;
+        if (!all || it.owner !== order.owner || it.verb !== 'strike' || it.status !== 'striking' || it.path[0] !== from) continue;
         it.status = 'cancelled';
         it.reason = 'replaced by a new target';
         const was = it.site >= 0 ? g.sites[it.site].name : g.regions[it.path[1]].name;
@@ -345,20 +472,21 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       }
       const note = notes.join(', ');
       const intent: Intent = {
-        id: nextId(), owner: order.owner, verb: 'strike', origin: order.origin, path: [act.from, act.to], at: 0, progressKm: 0, queued: 0, seaCut: 0, liftCut: 0, recipient: -1, site: act.site ?? -1,
-        carry: [0, 0, share * planes], kit: [0, 0, 0], forms: [], status: 'striking', reason: '', issuedDay: s.day,
+        id: nextId(), owner: order.owner, verb: 'strike', origin: order.origin, path: [from, act.to], at: 0, progressKm: 0, queued: 0, seaCut: 0, liftCut: 0, recipient: -1, site: act.site ?? -1,
+        carry: [0, 0, planes], kit: [0, 0, 0], forms: [], split: [], beach: -1, eta: { first: s.day, last: s.day, bound: 'march' }, status: 'striking', reason: '', issuedDay: s.day,
       };
       intents.push(intent);
       return { ok: true, intent, note };
     }
     case 'hold': {
+      const slots = new Set(act.forms.filter((r) => s.forms.gen[r.slot] === r.gen).map((r) => r.slot));
       let n = 0;
       for (const it of intents) {
-        if (it.owner === order.owner && it.status === 'moving' && it.path[it.at] === act.at) {
-          it.status = 'cancelled';
-          it.reason = 'ordered to hold';
-          n++;
-        }
+        if (it.owner !== order.owner || it.status !== 'moving' || !dropForms(it, slots)) continue;
+        if (it.forms.length || it.split.length) continue;
+        it.status = 'cancelled';
+        it.reason = 'ordered to hold';
+        n++;
       }
       return { ok: true, note: n ? `${n} movement stopped` : 'holding' };
     }
@@ -452,47 +580,67 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
   }
 }
 
-/** The formations live orders (of one owner, or of all) are carrying. */
-function busyForms(intents: readonly Intent[], owner = -1): Set<number> {
-  const busy = new Set<number>();
-  for (const it of intents) if ((owner < 0 || it.owner === owner) && it.status === 'moving') for (const i of it.forms) busy.add(i);
-  return busy;
-}
-
-/** `share` of each of the arm's force kinds at a place, as whole formations not already on the way, split for the last of it. */
-function picked(g: Geography, s: State, t: Tally, intents: readonly Intent[], owner: number, from: number, arm: Arm, share: number): number[] {
-  const busy = busyForms(intents, owner);
-  return ARM_KINDS[arm].flatMap((k) => pickShare(g, s, t, from, owner, k, share, busy));
+/** Takes these formations out of a live order; true if it carried any of them. */
+function dropForms(it: Intent, slots: ReadonlySet<number>): boolean {
+  const n = it.forms.length + it.split.length;
+  it.forms = it.forms.filter((i) => !slots.has(i));
+  it.split = it.split.filter((r) => !slots.has(r.slot));
+  return it.forms.length + it.split.length < n;
 }
 
 /**
- * The formations a player picked, of the arm, standing there: each leaves any order it was on, which
- * ends when nothing is left to it. A landing takes as many of the port's ships as it needs to lift them.
+ * The live orders a new order takes over whole: those left with nothing once its formations leave
+ * them, those whose troops would be left with no ships for the sea ahead, and those whose ships were
+ * lifting troops that now go elsewhere. A part of a formation takes it only from an order the whole
+ * was on. A player's order also overrides the nation's habit orders from the same place.
  */
-function named(g: Geography, s: State, t: Tally, P: Params, intents: Intent[], owner: number, from: number, arm: Arm, ids: readonly number[]): number[] {
-  const f = s.forms;
-  const forms = ids.filter((i) => f.alive[i] && f.owner[i] === owner && f.region[i] === from && ARM_KINDS[arm].includes(f.arm[i]));
+function takenOver(g: Geography, s: State, intents: readonly Intent[], order: Order, forms: readonly FormRef[]): Set<Intent> {
+  const f = s.forms, live = forms.filter((r) => f.alive[r.slot] && f.gen[r.slot] === r.gen), out = new Set<Intent>();
+  const any = new Set(live.map((r) => r.slot)), whole = new Set(live.filter((r) => r.people === undefined).map((r) => r.slot));
+  const from = live.length ? f.region[live[0].slot] : -1;
   for (const it of intents) {
-    if (it.owner !== owner || it.status !== 'moving' || !it.forms.some((i) => forms.includes(i))) continue;
-    it.forms = it.forms.filter((i) => !forms.includes(i));
-    if (it.forms.length) continue;
-    it.status = 'cancelled';
-    it.reason = 'replaced by a new order';
+    if (it.owner !== order.owner || it.status !== 'moving') continue;
+    if (order.origin === 'will' && it.origin === 'habit' && it.path[it.at] === from) { out.add(it); continue; }
+    const forms = it.forms.filter((i) => !any.has(i)), split = it.split.filter((r) => !whole.has(r.slot));
+    if (forms.length === it.forms.length && split.length === it.split.length) continue;
+    const has = (arm: number, xs: readonly number[], ys: readonly FormRef[]) => xs.some((i) => f.arm[i] === arm) || ys.some((r) => f.arm[r.slot] === arm);
+    const sea = it.path.slice(it.at).some((r) => g.regions[r].kind === 'sea');
+    const troops = has(FORCE.troops, forms, split), ships = has(FORCE.ships, forms, split), carried = has(FORCE.troops, it.forms, it.split);
+    if ((!forms.length && !split.length) || (sea && troops && !ships) || (sea && carried && !troops)) out.add(it);
   }
-  if (arm !== 'landing' || forms.some((i) => f.arm[i] === FORCE.ships)) return forms;
-  const troops = forms.reduce((a, i) => a + (f.arm[i] === FORCE.troops ? peopleOf(g, s, i) : 0), 0);
-  const ships = forcesAt(t, g.owners.length, from, owner, TALLY.sailors);
-  const busy = busyForms(intents, owner);
-  return [...forms, ...pickShare(g, s, t, from, owner, FORCE.ships, ships > 0 ? troops / P.liftPerShip / ships : 0, busy)];
+  return out;
 }
 
-/** What formations carry: people by force kind, and kit. */
-export function loadOf(g: Geography, s: State, forms: readonly number[]): { carry: number[]; kit: number[] } {
+/**
+ * The formations a new order sends leave the orders they were on, and the orders it takes over end.
+ * Returns the earlier player's order it took over, if any.
+ */
+function leave(intents: Intent[], over: ReadonlySet<Intent>, sent: readonly FormRef[]): { verb: Intent['verb']; to: number } | null {
+  const whole = new Set(sent.filter((r) => r.people === undefined).map((r) => r.slot)), any = new Set(sent.map((r) => r.slot));
+  let redirected: { verb: Intent['verb']; to: number } | null = null;
+  for (const it of intents) {
+    if (it.status !== 'moving') continue;
+    if (over.has(it)) {
+      if (it.origin === 'will') redirected ??= { verb: it.verb, to: it.path[it.path.length - 1] };
+      it.status = 'cancelled';
+      it.reason = 'replaced by a new order';
+      continue;
+    }
+    it.forms = it.forms.filter((i) => !any.has(i));
+    it.split = it.split.filter((r) => !whole.has(r.slot));
+  }
+  return redirected;
+}
+
+/** What formations carry: people by force kind, and kit; a ref to part of a formation carries its share. */
+export function loadOf(g: Geography, s: State, forms: readonly (number | FormRef)[]): { carry: number[]; kit: number[] } {
   const f = s.forms, carry = [0, 0, 0], kit = Array<number>(EQUIP_KINDS).fill(0);
-  for (const i of forms) {
+  for (const x of forms) {
+    const i = typeof x === 'number' ? x : x.slot;
     if (!f.alive[i]) continue;
-    carry[f.arm[i]] += peopleOf(g, s, i);
-    for (let e = 0; e < EQUIP_KINDS; e++) kit[e] += kitOf(g, s, i, e as EquipKind);
+    const p = peopleOf(g, s, i), part = typeof x === 'number' || x.people === undefined || p <= 0 ? 1 : Math.min(1, x.people / p);
+    carry[f.arm[i]] += p * part;
+    for (let e = 0; e < EQUIP_KINDS; e++) kit[e] += kitOf(g, s, i, e as EquipKind) * part;
   }
   return { carry, kit };
 }

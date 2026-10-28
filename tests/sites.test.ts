@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
-import { throughput } from '../src/engine/laws/contest';
+import { hopCapacity } from '../src/engine/orders';
 import { SITE_KINDS, kmToPoint, restOf, siteOf, sizeIn } from '../src/engine/sites';
 import { allSites } from '../src/engine/snapshot';
 import { why, whyOutput } from '../src/engine/why';
@@ -52,7 +52,7 @@ function strikeFromEverywhere(w: ReturnType<typeof world>, siteId: number) {
   for (const r of g.regions) {
     if (s.holder[r.id] !== chn || forces(sim, r.id, chn, TALLY.airmen) <= 0) continue;
     if (kmToPoint(g, r.id, site.lon, site.lat) > sim.params.airRangeKm) continue;
-    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', from: r.id, to: site.region, site: siteId } }).ok).toBe(true);
+    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, r.id, 'air'), to: site.region, site: siteId } }).ok).toBe(true);
   }
 }
 
@@ -105,7 +105,7 @@ describe('a port', () => {
       expect(control.sim.report().laneOpen[l.id]).toBe(1);
     }
     const coast = hit.g.links.findIndex((l) => l.kind === 'coast' && (l.a === kaohsiung || l.b === kaohsiung));
-    expect(throughput(hit.g, hit.s, hit.sim.params, coast)).toBeLessThan(throughput(control.g, control.s, control.sim.params, coast));
+    expect(hopCapacity(hit.g, hit.s, hit.sim.params, coast)).toBeLessThan(hopCapacity(control.g, control.s, control.sim.params, coast));
   }, 30_000);
 });
 
@@ -129,7 +129,7 @@ describe('air bases', () => {
       .sort((a, b) => forces(hit.sim, b.id, hit.chn, TALLY.airmen) - forces(hit.sim, a.id, hit.chn, TALLY.airmen))[0].id;
     for (const id of hit.g.sites.filter((x) => x.region === base && x.kind === 'airbase').map((x) => x.id)) hit.wreck(id);
     for (const w of [hit, control]) {
-      expect(w.sim.order({ owner: w.chn, origin: 'will', act: { verb: 'strike', from: base, to: target } }).ok).toBe(true);
+      expect(w.sim.order({ owner: w.chn, origin: 'will', act: { verb: 'strike', forms: w.sim.pick(w.chn, base, 'air'), to: target } }).ok).toBe(true);
       w.sim.advance(2);
     }
     const damage = (w: ReturnType<typeof world>) => w.sim.report().strikes.reduce((a, x) => a + (x.from === base ? x.damage : 0), 0);
@@ -165,12 +165,14 @@ describe('a strike order on a site', () => {
   it('is refused when malformed, mismatched, on your own ground or out of range', () => {
     const w = world();
     const plant = w.site('Taizhong Taichung');
-    const quanzhou = w.region('Quanzhou'), harbin = w.region('Harbin');
-    const order = (act: { from: number; to: number; site: number }, owner = w.chn) => w.sim.order({ owner, origin: 'will', act: { verb: 'strike', ...act } });
+    const quanzhou = w.region('Quanzhou');
+    const far = w.g.regions.filter((r) => w.sim.world.state.holder[r.id] === w.chn && forces(w.sim, r.id, w.chn, TALLY.airmen) > 0)
+      .sort((a, b) => kmToPoint(w.g, b.id, plant.lon, plant.lat) - kmToPoint(w.g, a.id, plant.lon, plant.lat))[0].id;
+    const order = ({ from, ...act }: { from: number; to: number; site: number }, owner = w.chn) => w.sim.order({ owner, origin: 'will', act: { verb: 'strike', forms: w.sim.pick(owner, from, 'air'), ...act } });
     expect(order({ from: quanzhou, to: plant.region, site: 99_999 })).toEqual({ ok: false, reason: 'no such site' });
     expect(order({ from: quanzhou, to: quanzhou, site: plant.id })).toEqual({ ok: false, reason: 'that site is not in that place' });
     const mine = w.sitesOf('CHN', 'power').filter((x) => x.index >= 0).sort((a, b) => kmToPoint(w.g, quanzhou, a.lon, a.lat) - kmToPoint(w.g, quanzhou, b.lon, b.lat))[0];
     expect(order({ from: quanzhou, to: mine.region, site: mine.id })).toEqual({ ok: false, reason: 'it is your own' });
-    expect(order({ from: harbin, to: plant.region, site: plant.id })).toEqual({ ok: false, reason: 'the target is out of range of that air base' });
+    expect(order({ from: far, to: plant.region, site: plant.id })).toEqual({ ok: false, reason: 'the target is out of range of that air base' });
   });
 });

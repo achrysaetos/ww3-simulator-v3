@@ -33,7 +33,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   // Setup through the engine, not the user path: China blockades from three ports, and a month passes.
   await game(() => {
     const s = window.game.sim, chn = s.world.geo.owners.findIndex((o) => o.iso === 'CHN');
-    for (const p of ['Quanzhou', 'Shanghai', 'Guangzhou']) s.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: window.game.regionId(p), coast: window.game.regionId('Kaohsiung') } });
+    for (const p of ['Quanzhou', 'Shanghai', 'Guangzhou']) s.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms: s.pick(chn, window.game.regionId(p), 'fleet'), coast: window.game.regionId('Kaohsiung') } });
   });
   await game(() => window.game.advance(30));
   await game(() => window.game.zoomTo('Taipei', 160));

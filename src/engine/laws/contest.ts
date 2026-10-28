@@ -1,23 +1,61 @@
 import { type Params } from '../rules';
 import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, KIND, MAX_FORMATIONS, buildCell, cell, peopleIn, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
 import { KIT } from '../kit';
-import { loadOf, type Intent } from '../orders';
-import { TALLY, TALLY_KINDS, detach, forceTotal, forcesAt, formsAt, kitAt, lossTerms, peopleOf, type Relocations, type Tally } from '../formations';
+import { hopCapacity, hopKm, loadOf, type Intent } from '../orders';
+import { TALLY, TALLY_KINDS, detach, forceTotal, forcesAt, formsAt, kitAt, lossTerms, peopleOf, splitOff, type Relocations, type Tally } from '../formations';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
-import { condition, effectivePorts, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
+import { condition, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
 import { seaStateIn } from '../season';
 import { ammoOf, atWar, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, friendly, inNationAtWar, linkBetween, strengthOf, type GoodsDay } from './shared';
 import { carryBeliefs } from '../beliefs';
 import { believedEnemies } from '../knowledge';
 
-/** An order carries what its formations hold where they stand today, after yesterday's losses and top-ups. */
-function refreshLoad(g: Geography, s: State, it: Intent, here: number) {
+/**
+ * An order carries what its formations hold where they stand today, after yesterday's losses and
+ * top-ups; of a formation it shares with the people staying behind today, only its part.
+ */
+function refreshLoad(g: Geography, s: State, it: Intent, here: number, part: ReadonlyMap<number, number>) {
   const f = s.forms;
   it.forms = it.forms.filter((i) => f.alive[i] && f.region[i] === here && f.owner[i] === it.owner);
-  const load = loadOf(g, s, it.forms);
+  const load = loadOf(g, s, it.forms.map((i) => (part.has(i) ? { slot: i, gen: f.gen[i], people: part.get(i)! * peopleOf(g, s, i) } : i)));
   for (let k = 0; k < FORCE_KINDS; k++) it.carry[k] = load.carry[k];
   for (let e = 0; e < it.kit.length; e++) it.kit[e] = load.kit[e];
+}
+
+/**
+ * The parts of formations that orders given since yesterday send split off, as reactions. The first
+ * order to claim part of a formation takes the formation itself, under a detachment's name, and sets
+ * out today with its part; the people staying behind keep the name. Each further claim on it becomes a
+ * detachment that forms up today and sets out tomorrow. Returns the orders forming up, and the part of
+ * its formation each first claim carries today.
+ */
+function formUp(g: Geography, s: State, intents: Intent[], rx: Reactions): { forming: Set<Intent>; part: Map<number, number> } {
+  const forming = new Set<Intent>(), part = new Map<number, number>(), claims = new Map<number, { it: Intent; people: number }[]>(), f = s.forms;
+  for (const it of intents) {
+    if (it.status !== 'moving' || !it.split.length) continue;
+    for (const r of it.split) {
+      if (!f.alive[r.slot] || f.gen[r.slot] !== r.gen || f.region[r.slot] !== it.path[it.at]) continue;
+      const list = claims.get(r.slot) ?? [];
+      list.push({ it, people: r.people ?? peopleOf(g, s, r.slot) });
+      claims.set(r.slot, list);
+    }
+    it.split = [];
+  }
+  for (const [i, list] of [...claims].sort((a, b) => a[0] - b[0])) {
+    const p = peopleOf(g, s, i), asked = list.reduce((a, c) => a + c.people, 0), stay = p - asked, scale = asked > p ? p / asked : 1;
+    const first = p > 0 ? (list[0].people * scale) / p : 0;
+    const rest = [...(stay > 1e-9 * p ? [stay] : []), ...list.slice(1).map((c) => c.people * scale)];
+    const parts = rest.length ? splitOff(g, s, i, rest, packLimit(LIMIT.order, list[0].it.id), rx) : [];
+    if (stay > 1e-9 * p) {
+      const kept = parts.shift()!;
+      [f.naming[i], f.naming[kept]] = [f.naming[kept], f.naming[i]];
+    }
+    list[0].it.forms.push(i);
+    part.set(i, first);
+    list.slice(1).forEach((c, k) => { c.it.forms.push(parts[k]); forming.add(c.it); });
+  }
+  return { forming, part };
 }
 
 /**
@@ -28,16 +66,17 @@ function refreshLoad(g: Geography, s: State, it: Intent, here: number) {
 export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: Intent[], rx: Reactions, supplied: Float64Array, moves: Relocations) {
   const O = g.owners.length;
   // Troops waiting on each link today: columns that share a road or a port share what it carries.
+  const { forming: formingUp, part } = formUp(g, s, intents, rx);
   const waiting = new Map<number, number>();
   const linkOf = (it: Intent) => (it.at < it.path.length - 1 ? linkBetween(g, it.path[it.at], it.path[it.at + 1]) : -1);
   for (const it of intents) {
-    const l = it.status === 'moving' ? linkOf(it) : -1;
-    if (l >= 0 && Number.isFinite(throughput(g, s, P, l))) waiting.set(l, (waiting.get(l) ?? 0) + it.carry[FORCE.troops]);
+    const l = it.status === 'moving' && !formingUp.has(it) ? linkOf(it) : -1;
+    if (l >= 0 && Number.isFinite(hopCapacity(g, s, P, l))) waiting.set(l, (waiting.get(l) ?? 0) + it.carry[FORCE.troops]);
   }
   for (const it of intents) {
-    if (it.status !== 'moving') continue;
+    if (it.status !== 'moving' || formingUp.has(it)) continue;
     const here = it.path[it.at];
-    refreshLoad(g, s, it, here);
+    refreshLoad(g, s, it, here, part);
     const present = (f: number) => it.carry[f];
     const left = present(FORCE.troops) + present(FORCE.ships) + present(FORCE.planes);
     if (left <= 0) {
@@ -67,7 +106,7 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
     it.progressKm += speed;
     // The column streams through the link at its share of what the link carries; the tail must be
     // through before the group counts as across.
-    const link = linkBetween(g, here, next), cap = link >= 0 ? throughput(g, s, P, link) : Infinity;
+    const link = linkBetween(g, here, next), cap = link >= 0 ? hopCapacity(g, s, P, link) : Infinity;
     const troops = present(FORCE.troops);
     if (Number.isFinite(cap) && troops > 0) {
       it.queued += (cap * troops) / Math.max(troops, waiting.get(link) ?? troops);
@@ -86,7 +125,7 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
       const step = hopKm(g, a, b);
       if (it.progressKm < km + step || barred(b)) break;
       if (!flying && g.regions[a].kind !== g.regions[b].kind) break;
-      if (troops > throughput(g, s, P, linkBetween(g, a, b))) break; // a column bigger than a day's passage queues again
+      if (troops > hopCapacity(g, s, P, linkBetween(g, a, b))) break; // a column bigger than a day's passage queues again
       km += step;
       reach++;
     }
@@ -127,8 +166,9 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
     for (const i of it.forms) {
       const arm = s.forms.arm[i];
       if ((arm === FORCE.ships && ashore) || (arm === FORCE.troops && liftShare <= 0)) continue;
-      if (arm === FORCE.troops && liftShare < 1) detach(g, s, i, 1 - liftShare, limit, rx);
-      moved += peopleOf(g, s, i) * (arm === FORCE.troops ? liftShare : 1);
+      const held = part.get(i) ?? 1;
+      if (arm === FORCE.troops && liftShare < 1) detach(g, s, i, (1 - liftShare) * held, limit, rx, held);
+      moved += peopleOf(g, s, i) * held * (arm === FORCE.troops ? liftShare : 1);
       moves.push(i, next, taker);
       keep.push(i);
     }
@@ -492,18 +532,3 @@ export function readinessDrift(g: Geography, s: State, P: Params, supplied: Floa
  * coast for a landing as far as the season's seas allow; harbours are sheltered. Between sea zones,
  * ships are not held up.
  */
-export function throughput(g: Geography, s: State, P: Params, l: number): number {
-  const link = g.links[l];
-  if (link.kind === 'land') return P.roadPerDay * link.roads + P.railPerDay * link.rails + P.offRoadPerKm * link.borderKm;
-  if (link.kind === 'coast') {
-    const land = g.regions[link.a].kind === 'sea' ? link.b : link.a;
-    const sea = land === link.a ? link.b : link.a;
-    return P.portPerDay * effectivePorts(g, s, land) + P.beachPerKm * link.borderKm * seaStateIn(g, sea, s.day).share;
-  }
-  return Infinity;
-}
-
-function hopKm(g: Geography, a: number, b: number): number {
-  const link = linkBetween(g, a, b);
-  return link >= 0 ? g.links[link].km : 100;
-}

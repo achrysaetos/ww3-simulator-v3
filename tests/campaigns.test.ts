@@ -18,7 +18,7 @@ function game() {
   const strikeThenWatch = (iso: string, target: string) => {
     sim.player = o(iso);
     const from = g.regions.find((x) => s.holder[x.id] === o(iso) && planes(x.id, iso) > 0)!.id;
-    expect(sim.order({ owner: o(iso), origin: 'will', act: { verb: 'strike', from, to: r(target) } }).ok).toBe(true);
+    expect(sim.order({ owner: o(iso), origin: 'will', act: { verb: 'strike', forms: sim.pick(o(iso), from, 'air'), to: r(target) } }).ok).toBe(true);
     sim.player = -1;
   };
   return { sim, g, s, O, o, r, atWar, anyWar, strikeThenWatch };

@@ -52,7 +52,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     const twn = g.owners.findIndex((o) => o.iso === 'TWN');
     sim.params.blameAttacked = 1;
     const id = (n) => g.regions.find((r) => r.name === n).id;
-    sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id('Quanzhou'), coast: id('Kaohsiung') } });
+    sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms: sim.pick(chn, id('Quanzhou'), 'fleet'), coast: id('Kaohsiung') } });
     // Force cells sit after the holders and before equipment, sites and build cells (7 a region; engine world.ts).
     const forceBase = s.amount.length - R * 7 - g.sites.length - 2 * R * O * 3;
     const ships = (r) => s.amount[forceBase + (r * O + chn) * 3 + 1];
@@ -63,7 +63,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     zones.forEach((_, i) => served.set(ports[i % ports.length], (served.get(ports[i % ports.length]) ?? 0) + 1));
     return zones.map((to, i) => {
       const from = ports[i % ports.length];
-      return sim.order({ owner: chn, origin: 'will', act: { verb: 'move', from, to, share: 1 / served.get(from) } }).ok;
+      return sim.order({ owner: chn, origin: 'will', act: { verb: 'move', forms: sim.pick(chn, from, 'all', 1 / served.get(from)), to } }).ok;
     }).filter(Boolean).length;
   });
   log('fleets sent to the seas around Taiwan:', sailed);
