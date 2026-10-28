@@ -3,15 +3,17 @@ import { createSim, type Sim } from '../src/engine/sim';
 import { declareWar, findPath, findSafePath } from '../src/engine/orders';
 import { reservistsLeft } from '../src/engine/laws/convert';
 import { distanceKm } from '../src/engine/laws/shared';
-import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, equipCell, forceCell, gdp0, shareOf, seatHolder, peopleIn } from '../src/engine/world';
+import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, gdp0, shareOf, seatHolder, peopleIn } from '../src/engine/world';
 import { EQUIP_LIST } from '../src/engine/kit';
+import { TALLY, forceTotal } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
+import { clearForces, kit, recount, setForce, setKit, forces as tallied } from '../tools/setup';
 
 /** China's biggest air wing within range of a target: real bases, wherever the data puts them. */
 function airBase(sim: Sim, target: number): number {
   const g = sim.world.geo, s = sim.world.state, chn = g.owners.findIndex((o) => o.iso === 'CHN');
   return g.regions.filter((r) => s.holder[r.id] === chn && distanceKm(g, r.id, target) <= sim.params.airRangeKm)
-    .sort((a, b) => s.amount[forceCell(g, b.id, chn, FORCE.planes)] - s.amount[forceCell(g, a.id, chn, FORCE.planes)])[0].id;
+    .sort((a, b) => tallied(sim, b.id, chn, TALLY.airmen) - tallied(sim, a.id, chn, TALLY.airmen))[0].id;
 }
 
 
@@ -62,11 +64,8 @@ describe('peace', () => {
 describe('an air strike', () => {
   it('destroys capacity where no forces stand, every day, until told otherwise', () => {
     const { sim, chn, id } = china();
-    const target = id('Taichung'), g = sim.world.geo, s = sim.world.state;
-    for (let o = 0; o < g.owners.length; o++) {
-      for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(g, target, o, f)] = 0;
-      for (const e of EQUIP_LIST) s.amount[equipCell(g, target, o, e)] = 0;
-    }
+    const target = id('Taichung'), s = sim.world.state;
+    clearForces(sim, target);
     const cap0 = s.amount[cell(target, KIND.capacity)];
     expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', from: airBase(sim, target), to: target } }).ok).toBe(true);
     sim.advance(10);
@@ -94,24 +93,25 @@ describe('occupation', () => {
     const s = sim.world.state, gg = sim.world.geo, r = id('Taichung');
     sim.order({ owner: chn, origin: 'will', act: { verb: 'peace', with: twn } });
     s.stance[chn * gg.owners.length + twn] = s.stance[twn * gg.owners.length + chn] = STANCE.war;
-    for (let o = 0; o < gg.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(gg, r, o, f)] = 0;
+    for (let o = 0; o < gg.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) setForce(sim, r, o, f, 0);
     s.holder[r] = chn;
     const twin = createSim(raw, sites, { habits: false });
     twin.world.state.amount.set(s.amount);
     twin.world.state.holder.set(s.holder);
     twin.world.state.stance.set(s.stance);
     twin.world.state.amount[cell(r, KIND.loyalty)] = 0;
+    recount(twin);
     sim.advance(1);
     twin.advance(1);
-    expect(s.amount[forceCell(gg, r, twn, FORCE.troops)]).toBeGreaterThan(0);
-    expect(twin.world.state.amount[forceCell(gg, r, twn, FORCE.troops)]).toBe(0);
+    expect(tallied(sim, r, twn, TALLY.troops)).toBeGreaterThan(0);
+    expect(tallied(twin, r, twn, TALLY.troops)).toBe(0);
   });
 
   it('frees a region its occupier has left without a garrison', () => {
     const { sim, chn, twn, id } = china();
     const s = sim.world.state, gg = sim.world.geo, r = id('Taichung');
     s.stance[chn * gg.owners.length + twn] = s.stance[twn * gg.owners.length + chn] = STANCE.war;
-    for (let o = 0; o < gg.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) s.amount[forceCell(gg, r, o, f)] = 0;
+    for (let o = 0; o < gg.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) setForce(sim, r, o, f, 0);
     s.holder[r] = chn;
     sim.advance(2);
     expect(s.holder[r]).toBe(twn);
@@ -121,16 +121,16 @@ describe('occupation', () => {
 describe('a gift', () => {
   it('hands the forces over on arrival and leaves the giver at peace', () => {
     const { sim, twn, id } = china();
-    const g = sim.world.geo, s = sim.world.state;
+    const g = sim.world.geo;
     const usa = g.owners.findIndex((o) => o.iso === 'USA');
-    const base = g.regions.find((r) => s.amount[forceCell(g, r.id, usa, FORCE.planes)] > 0)!.id;
-    const sent = s.amount[forceCell(g, base, usa, FORCE.planes)];
+    const base = g.regions.find((r) => tallied(sim, r.id, usa, TALLY.airmen) > 0)!.id;
+    const sent = tallied(sim, base, usa, TALLY.airmen);
     const field = id('Taichung');
-    const before = s.amount[forceCell(g, field, twn, FORCE.planes)];
+    const before = tallied(sim, field, twn, TALLY.airmen);
     expect(sim.order({ owner: usa, origin: 'will', act: { verb: 'give', from: base, to: field, share: 1, arm: 'air' } }).ok).toBe(true);
     sim.advance(10);
-    expect(s.amount[forceCell(g, field, twn, FORCE.planes)]).toBeCloseTo(before + sent, 0);
-    expect(s.amount[forceCell(g, field, usa, FORCE.planes)]).toBe(0);
+    expect(tallied(sim, field, twn, TALLY.airmen)).toBeCloseTo(before + sent, 0);
+    expect(tallied(sim, field, usa, TALLY.airmen)).toBe(0);
     expect(stance(sim, usa, twn)).toBe(STANCE.peace);
   }, 30_000);
 
@@ -153,8 +153,8 @@ describe('people under fire', () => {
     const s = sim.world.state, gg = sim.world.geo, r = id('Zhongli'), twn = gg.owners.findIndex((o) => o.iso === 'TWN');
     // A landed force as strong as the defenders, so the region stays fought over.
     declareWar(s, gg.owners.length, chn, twn);
-    s.amount[forceCell(gg, r, chn, FORCE.troops)] = 3 * s.amount[forceCell(gg, r, twn, FORCE.troops)];
-    for (const e of EQUIP_LIST) s.amount[equipCell(gg, r, chn, e)] = 3 * s.amount[equipCell(gg, r, twn, e)];
+    setForce(sim, r, chn, FORCE.troops, 3 * tallied(sim, r, twn, TALLY.troops));
+    for (const e of EQUIP_LIST) setKit(sim, r, chn, e, 3 * kit(sim, r, twn, e));
     sim.advance(120);
     const left = peopleIn(s, r) / gg.regions[r].people0;
     expect(left).toBeLessThan(0.9);
@@ -167,7 +167,7 @@ describe('a war budget', () => {
     const { sim, chn } = china();
     const gg = sim.world.geo, s = sim.world.state;
     s.amount[cell(seatHolder(gg, chn), KIND.reservists)] = 0;
-    const forces = () => gg.regions.reduce((a, r) => a + [0, 1, 2].reduce((b, f) => b + s.amount[forceCell(gg, r.id, chn, f as 0 | 1 | 2)], 0), 0);
+    const forces = () => gg.regions.reduce((a, r) => a + forceTotal(sim.tally, gg.owners.length, r.id, chn), 0);
     const start = forces();
     const base = gg.owners[chn].facts.militaryUsd!.value / 365;
     sim.order({ owner: chn, origin: 'will', act: { verb: 'change', setting: SETTING.militaryBudget, value: base * 3 } });
@@ -181,7 +181,7 @@ describe('a war budget', () => {
     const { sim, twn } = china();
     sim.player = twn;
     const gg = sim.world.geo, s = sim.world.state, pool = cell(seatHolder(gg, twn), KIND.reservists);
-    const troops = () => gg.regions.reduce((a, r) => a + s.amount[forceCell(gg, r.id, twn, FORCE.troops)], 0);
+    const troops = () => gg.regions.reduce((a, r) => a + tallied(sim, r.id, twn, TALLY.troops), 0);
     const start = troops(), reservists = s.amount[pool];
     const base = gg.owners[twn].facts.militaryUsd!.value / 365;
     sim.order({ owner: twn, origin: 'will', act: { verb: 'change', setting: SETTING.militaryBudget, value: base * 2 } });
@@ -193,8 +193,8 @@ describe('a war budget', () => {
 
   it('raises nothing at the peacetime budget', () => {
     const { sim, chn } = china();
-    const gg = sim.world.geo, s = sim.world.state;
-    const forces = () => gg.regions.reduce((a, r) => a + [0, 1, 2].reduce((b, f) => b + s.amount[forceCell(gg, r.id, chn, f as 0 | 1 | 2)], 0), 0);
+    const gg = sim.world.geo;
+    const forces = () => gg.regions.reduce((a, r) => a + forceTotal(sim.tally, gg.owners.length, r.id, chn), 0);
     const start = forces();
     sim.advance(30);
     expect(forces()).toBeCloseTo(start, 0);
@@ -206,7 +206,7 @@ describe('a gift in flight', () => {
     const { sim, chn, id } = china();
     const g = sim.world.geo, s = sim.world.state;
     const jpn = g.owners.findIndex((o) => o.iso === 'JPN');
-    const base = g.regions.find((r) => g.homeOwner[r.id] === jpn && s.amount[forceCell(g, r.id, jpn, FORCE.planes)] > 0)!.id;
+    const base = g.regions.find((r) => g.homeOwner[r.id] === jpn && tallied(sim, r.id, jpn, TALLY.airmen) > 0)!.id;
     const field = id('Taichung');
     const gift = sim.order({ owner: jpn, origin: 'will', act: { verb: 'give', from: base, to: field, share: 1, arm: 'air' } });
     expect(gift.ok).toBe(true);
@@ -214,7 +214,7 @@ describe('a gift in flight', () => {
     sim.advance(10);
     const it = sim.intents.find((i) => i.verb === 'give')!;
     expect(it.status).toBe('impossible');
-    expect(s.amount[forceCell(g, field, chn, FORCE.planes)]).toBe(0);
+    expect(tallied(sim, field, chn, TALLY.airmen)).toBe(0);
   }, 30_000);
 });
 
@@ -222,13 +222,13 @@ describe('a fleet', () => {
   it('never sails across land on its way', () => {
     const { sim } = china();
     const g = sim.world.geo, s = sim.world.state;
-    const fleets = g.regions.filter((r) => r.kind === 'land' && g.owners.some((_, o) => s.amount[forceCell(g, r.id, o, FORCE.ships)] > 0));
+    const fleets = g.regions.filter((r) => r.kind === 'land' && g.owners.some((_, o) => tallied(sim, r.id, o, TALLY.sailors) > 0));
     const ports = g.regions.filter((r) => r.kind === 'land' && r.ports > 0);
     let checked = 0;
     for (const from of fleets) {
-      const o = g.owners.findIndex((_, x) => s.amount[forceCell(g, from.id, x, FORCE.ships)] > 0);
+      const o = g.owners.findIndex((_, x) => tallied(sim, from.id, x, TALLY.sailors) > 0);
       for (const to of ports.slice(0, 40)) {
-        const path = findPath(g, s, o, from.id, to.id, 'fleet');
+        const path = findPath(g, s, sim.tally, o, from.id, to.id, 'fleet');
         if (!path) continue;
         checked++;
         expect(path.slice(1, -1).every((r) => g.regions[r].kind === 'sea')).toBe(true);
@@ -244,21 +244,21 @@ describe('an occupied city', () => {
     const g = sim.world.geo, s = sim.world.state, r = id('Taichung');
     sim.player = -1;
     s.stance[chn * g.owners.length + twn] = s.stance[twn * g.owners.length + chn] = STANCE.war;
-    s.amount[forceCell(g, r, chn, FORCE.troops)] = 40_000;
+    setForce(sim, r, chn, FORCE.troops, 40_000);
     s.holder[r] = chn;
     return { sim, chn, twn, id, g, s, r };
   }
 
   it('is marched around, not through, when there is a way around', () => {
-    const { twn, id, g, s, r } = occupy();
-    const path = findSafePath(g, s, twn, id('Chiayi'), id('Zhubei'), 'army');
+    const { sim, twn, id, g, s, r } = occupy();
+    const path = findSafePath(g, s, sim.tally, twn, id('Chiayi'), id('Zhubei'), 'army');
     expect(path).not.toBeNull();
     expect(path).not.toContain(r);
   });
 
   it('is retaken when its nation can gather the odds', () => {
-    const { sim, s, r, chn, twn, g } = occupy();
-    s.amount[forceCell(g, r, chn, FORCE.troops)] = 8_000;
+    const { sim, s, r, chn, twn } = occupy();
+    setForce(sim, r, chn, FORCE.troops, 8_000);
     sim.advance(60);
     expect(s.holder[r]).toBe(twn);
   }, 30_000);
@@ -271,7 +271,7 @@ describe('an occupied city', () => {
       const l = g.links[g.adjLink[k]], n = l.a === r ? l.b : l.a;
       if (g.regions[n].kind === 'land' && s.holder[n] === twn) edges.push(n);
     }
-    const troops = () => edges.reduce((a, n) => a + s.amount[forceCell(g, n, twn, FORCE.troops)], 0);
+    const troops = () => edges.reduce((a, n) => a + tallied(sim, n, twn, TALLY.troops), 0);
     const before = troops();
     sim.advance(30);
     expect(troops()).toBeGreaterThan(1.5 * before);
@@ -452,7 +452,7 @@ describe('supply', () => {
     const { sim, twn, id } = china();
     const g = sim.world.geo, s = sim.world.state, O = g.owners.length;
     const home = id('Taipei'), away = id('Changsha');
-    s.amount[forceCell(g, away, twn, FORCE.troops)] = 5000;
+    setForce(sim, away, twn, FORCE.troops, 5000);
     const reports = sim.advance(60);
     expect(reports[59].supplied[home * O + twn]).toBe(1);
     expect(reports[59].supplied[away * O + twn]).toBe(sim.params.forage);
@@ -473,7 +473,7 @@ describe('people in uniform', () => {
       let working = 0, forces = 0;
       for (const r of g.regions) {
         if (g.homeOwner[r.id] === twn) working += s.amount[cell(r.id, KIND.working)];
-        for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) forces += s.amount[forceCell(g, r.id, twn, f)];
+        for (const k of [TALLY.troops, TALLY.sailors, TALLY.airmen]) forces += tallied(sim, r.id, twn, k);
       }
       return { working, forces };
     };

@@ -7,6 +7,7 @@ import { parseWorld, type RawSites, type RawWorld } from './snapshot';
 import { createCauses, type Causes } from './reactions';
 import type { DayReport } from './report';
 import { createScratch, step, type StepScratch } from './step';
+import { tallyOf, type Tally } from './formations';
 import { issue, type Intent, type Issued, type Order } from './orders';
 import { decide } from './habits';
 import { watch } from './knowledge';
@@ -24,6 +25,8 @@ export interface Sim {
   player: number;
   /** The last day's report. */
   readonly report: () => DayReport;
+  /** The forces standing in each place, as of the last day's step or the opened game. */
+  readonly tally: Tally;
   advance(days: number): DayReport[];
   order(order: Order): Issued;
   fingerprint(): string;
@@ -48,7 +51,7 @@ export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {})
   const world = parseWorld(raw, sites);
   const params = { ...defaultParams(), ...opts.params };
   const causes = createCauses(cellCount(world.geo));
-  const scratch: StepScratch = createScratch(world.geo, cellCount(world.geo));
+  const scratch: StepScratch = createScratch(world.geo, world.state, cellCount(world.geo));
   const intents: Intent[] = [];
   let id = 0;
   const nextId = () => id++;
@@ -57,16 +60,16 @@ export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {})
   const parts = (): SimParts => ({ state: world.state, causes, report: scratch.report, intents });
 
   const sim: Sim = {
-    world, params, causes, intents,
+    world, params, causes, intents, tally: scratch.tally,
     get player() { return player; },
     /** The nation the player takes starts keeping its picture of the others at once. */
-    set player(p: number) { player = p; watch(world, p); },
+    set player(p: number) { player = p; watch(world, scratch.tally, p); },
     report: () => scratch.report,
     advance(days) {
       const out: DayReport[] = [];
       for (let d = 0; d < days; d++) {
         if (habits) {
-          for (const order of decide(world, intents, scratch.report, params, sim.player)) issue(world, params, intents, order, nextId);
+          for (const order of decide(world, scratch.tally, intents, scratch.report, params, sim.player)) issue(world, scratch.tally, params, intents, order, nextId);
         }
         out.push(step(world, intents, params, causes, scratch, sim.player));
         // Keep the intent list short: finished intents older than a month are dropped.
@@ -79,7 +82,7 @@ export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {})
     },
     order(order) {
       const bad = malformed(world, order) ?? outOfReach(world, params, order);
-      return bad ? { ok: false, reason: bad } : issue(world, params, intents, order, nextId);
+      return bad ? { ok: false, reason: bad } : issue(world, scratch.tally, params, intents, order, nextId);
     },
     fingerprint: () => fingerprint(world.state),
     save: () => writeSave(world.geo, parts(), sim.player, id),
@@ -90,6 +93,7 @@ export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {})
         ok: true, day: got.day, player: got.player,
         resume() {
           got.apply(parts());
+          tallyOf(world.geo, world.state, scratch.tally);
           sim.player = got.player;
           id = got.nextId;
         },

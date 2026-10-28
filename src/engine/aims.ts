@@ -6,7 +6,8 @@ import { LOOK, believed, lastLook } from './knowledge';
 import { seaStateIn } from './season';
 import { distanceKm } from './laws/shared';
 import { national } from './beliefs';
-import { EQUIP, FORCE, FORCE_KINDS, KIND, STANCE, equipCell, forceCell, type World } from './world';
+import { EQUIP, KIND, STANCE, type World } from './world';
+import { TALLY, forcesAt, kitAt, type Tally } from './formations';
 import type { Params } from './rules';
 import type { Geography } from './world';
 
@@ -52,39 +53,39 @@ export function aimRefusal(w: World, o: number, verb: AimVerb, at: number): stri
 }
 
 /** What stands between the nation and its aim, at most four, in the order they are read. */
-export function obstacles(w: World, P: Params, o: number, aim: Aim): Obstacle[] {
-  return OBSTACLES[aim.verb](w, P, o, aim.at);
+export function obstacles(w: World, t: Tally, P: Params, o: number, aim: Aim): Obstacle[] {
+  return OBSTACLES[aim.verb](w, t, P, o, aim.at);
 }
 
-const OBSTACLES: Record<AimVerb, (w: World, P: Params, o: number, at: number) => Obstacle[]> = {
+const OBSTACLES: Record<AimVerb, (w: World, t: Tally, P: Params, o: number, at: number) => Obstacle[]> = {
   /**
    * Taking ground: the troops holding it and beside it against what the nation can bring (its troops
    * next door, or what its ships in reach land at a time), the enemy's warships off it against its own,
    * the air defence there and beside it, and for a crossing the weather window.
    */
-  take(w, P, o, t) {
-    const g = w.geo, s = w.state, e = s.holder[t];
+  take(w, tally, P, o, t) {
+    const g = w.geo, s = w.state, e = s.holder[t], O = g.owners.length;
     const look = lastLook(w, o, t), age = look.how === LOOK.none ? -1 : s.day - look.day;
     const land = around(w, t).filter((n) => g.regions[n].kind === 'land');
     // Its approaches from the sea: the waters off it and off the enemy's ground beside it.
     const seas = [...new Set([t, ...land.filter((r) => s.holder[r] === e)].flatMap((r) => around(w, r).filter((z) => g.regions[z].kind === 'sea')))];
-    const held = (r: number) => (e >= 0 ? believed(w, o, r, e, FORCE.troops) : 0);
+    const held = (r: number) => (e >= 0 ? believed(w, tally, o, r, e, TALLY.troops) : 0);
     const defenders = held(t) + land.filter((r) => s.holder[r] === e).reduce((a, r) => a + held(r), 0);
     const beside = land.filter((r) => s.holder[r] === o);
     // What answers the defenders: the nation's troops next door, else what its ships in reach land at a time.
-    let against = beside.reduce((a, r) => a + s.amount[forceCell(g, r, o, FORCE.troops)], 0);
+    let against = beside.reduce((a, r) => a + forcesAt(tally, O, r, o, TALLY.troops), 0);
     if (!beside.length) {
       for (let r = 0; r < g.regions.length; r++) {
         if (g.regions[r].kind !== 'land' || s.holder[r] !== o || !g.regions[r].ports || distanceKm(g, r, t) > LANDING_KM) continue;
-        against += Math.min(s.amount[forceCell(g, r, o, FORCE.troops)], s.amount[forceCell(g, r, o, FORCE.ships)] * P.liftPerShip);
+        against += Math.min(forcesAt(tally, O, r, o, TALLY.troops), forcesAt(tally, O, r, o, TALLY.sailors) * P.liftPerShip);
       }
     }
     const out: Obstacle[] = [{ key: 'defenders', value: defenders, against, age, overland: beside.length > 0 }];
     if (seas.length) {
-      const theirs = e >= 0 ? seas.reduce((a, z) => a + believed(w, o, z, e, FORCE.ships), 0) : 0;
-      out.push({ key: 'warships', value: theirs, against: seas.reduce((a, z) => a + s.amount[forceCell(g, z, o, FORCE.ships)], 0), age });
+      const theirs = e >= 0 ? seas.reduce((a, z) => a + believed(w, tally, o, z, e, TALLY.sailors), 0) : 0;
+      out.push({ key: 'warships', value: theirs, against: seas.reduce((a, z) => a + forcesAt(tally, O, z, o, TALLY.sailors), 0), age });
     }
-    const ad = e >= 0 ? [t, ...land.filter((r) => s.holder[r] === e)].reduce((a, r) => a + believed(w, o, r, e, FORCE_KINDS + EQUIP.airDefence), 0) : 0;
+    const ad = e >= 0 ? [t, ...land.filter((r) => s.holder[r] === e)].reduce((a, r) => a + believed(w, tally, o, r, e, TALLY.airDefence), 0) : 0;
     out.push({ key: 'airDefence', value: ad, against: -1, age });
     if (!beside.length && seas.length) out.push(weather(w, seas));
     return out;
@@ -94,7 +95,7 @@ const OBSTACLES: Record<AimVerb, (w: World, P: Params, o: number, at: number) =>
    * away), against the nation's own there, its air defence there, and how many of its people back the
    * government.
    */
-  protect(w, P, o, t) {
+  protect(w, tally, P, o, t) {
     const g = w.geo, s = w.state, O = g.owners.length;
     // Two links out: a district across a strait is one sea zone away.
     const near = [...new Set([t, ...around(w, t).flatMap((r) => [r, ...around(w, r)])])];
@@ -102,11 +103,11 @@ const OBSTACLES: Record<AimVerb, (w: World, P: Params, o: number, at: number) =>
     for (const r of near) {
       const look = lastLook(w, o, r);
       if (s.holder[r] !== o && look.how !== LOOK.none) age = age < 0 ? s.day - look.day : Math.min(age, s.day - look.day);
-      if (s.holder[r] === o) mine += s.amount[forceCell(g, r, o, FORCE.troops)];
-      if (s.holder[r] === o) ad += s.amount[equipCell(g, r, o, EQUIP.airDefence)];
+      if (s.holder[r] === o) mine += forcesAt(tally, O, r, o, TALLY.troops);
+      if (s.holder[r] === o) ad += kitAt(tally, O, r, o, EQUIP.airDefence);
       for (let b = 0; b < O; b++) {
         if (b === o || s.stance[o * O + b] === STANCE.ally) continue;
-        threat += believed(w, o, r, b, FORCE.troops) + (g.regions[r].kind === 'sea' ? believed(w, o, r, b, FORCE.ships) * P.liftPerShip : 0);
+        threat += believed(w, tally, o, r, b, TALLY.troops) + (g.regions[r].kind === 'sea' ? believed(w, tally, o, r, b, TALLY.sailors) * P.liftPerShip : 0);
       }
     }
     return [{ key: 'threat', value: threat, against: mine, age }, { key: 'airDefence', value: ad, against: -1, age: 0 }, { key: 'backing', value: Math.max(0, national(g, s, o, KIND.backing)) }];
@@ -153,7 +154,7 @@ const SURE_DAYS = 7, FAIR_DAYS = 30;
  * Another nation's aim as `watcher` can read it: only through the troops and warships of that nation
  * it has seen in and around the target, and for a take in the ports in reach of it. A nation whose aim leaves no forces in sight shows no sign.
  */
-export function aimSeen(w: World, watcher: number, o: number): AimSeen | null {
+export function aimSeen(w: World, tally: Tally, watcher: number, o: number): AimSeen | null {
   const aim = aimOf(w, o);
   if (!aim) return null;
   const g = w.geo, s = w.state;
@@ -161,7 +162,7 @@ export function aimSeen(w: World, watcher: number, o: number): AimSeen | null {
   const staging = aim.verb === 'take' ? g.regions.filter((r) => r.kind === 'land' && s.holder[r.id] === o && r.ports && distanceKm(g, r.id, aim.at) <= LANDING_KM).map((r) => r.id) : [];
   let troops = 0, sailors = 0, age = Infinity, how: number = LOOK.none;
   for (const r of new Set([aim.at, ...around(w, aim.at), ...staging])) {
-    const t = believed(w, watcher, r, o, FORCE.troops), sh = believed(w, watcher, r, o, FORCE.ships);
+    const t = believed(w, tally, watcher, r, o, TALLY.troops), sh = believed(w, tally, watcher, r, o, TALLY.sailors);
     if (t + sh <= 0) continue;
     troops += t;
     sailors += sh;

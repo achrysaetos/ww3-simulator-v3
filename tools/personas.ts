@@ -9,8 +9,10 @@
 import { createSim, type Sim } from '../src/engine/sim';
 import type { DayReport } from '../src/engine/report';
 import type { Act } from '../src/engine/orders';
-import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, forceCell, shareOf, seatHolder, peopleIn } from '../src/engine/world';
+import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, shareOf, seatHolder, peopleIn } from '../src/engine/world';
 import { raw, sites } from './data';
+import { forces } from './setup';
+import type { TallyKind } from '../src/engine/formations';
 
 
 /** A game under way, with the helpers a persona plays through. */
@@ -35,7 +37,7 @@ export class Game {
     return r.id;
   }
   name(r: number) { return this.g.regions[r].name; }
-  force(r: number, o: number, f: number) { return this.s.amount[forceCell(this.g, r, o, f as 0 | 1 | 2)]; }
+  force(r: number, o: number, f: number) { return forces(this.sim, r, o, f as TallyKind); }
   forces(o: number, f: number) { let t = 0; for (const r of this.g.regions) t += this.force(r.id, o, f); return t; }
   held(o: number) { return this.g.regions.filter((r) => r.kind === 'land' && this.s.holder[r.id] === o).map((r) => r.id); }
   /** A nation's people: civilians at home plus everyone in its forces, who were civilians once. */

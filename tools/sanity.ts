@@ -13,13 +13,15 @@ import type { Params } from '../src/engine/rules';
 import { kmToPoint } from '../src/engine/sites';
 import { distanceKm } from '../src/engine/laws/shared';
 import {
-  COMMIT, EQUIP, FORCE, FORCE_KINDS, GOOD, GOODS, KIND, SETTING, SETTINGS, STANCE, cell, equipCell, forceCell, goodKind, seatHolder, type EquipKind,
+  COMMIT, EQUIP, FORCE, FORCE_KINDS, GOOD, GOODS, KIND, SETTING, SETTINGS, STANCE, cell, goodKind, seatHolder, type EquipKind,
 } from '../src/engine/world';
-import { EQUIP_LIST } from '../src/engine/kit';
+import {  } from '../src/engine/kit';
 import { national } from '../src/engine/beliefs';
 import { LOOK, believed, lastLook, sight } from '../src/engine/knowledge';
 import { bans } from '../src/engine/statecraft';
 import { raw, sites } from './data';
+import { clearForces, forces, setForce, setKit } from './setup';
+import { TALLY, type TallyKind } from '../src/engine/formations';
 import { SCENARIOS as SHOCKS } from './scenario';
 
 interface Check { readonly claim: string; readonly pass: boolean; readonly got: string }
@@ -48,10 +50,10 @@ class Game {
       each?.();
     }
   }
-  force(r: number, o: number, f: number) { return this.s.amount[forceCell(this.g, r, o, f as 0 | 1 | 2)]; }
+  force(r: number, o: number, f: TallyKind) { return forces(this.sim, r, o, f); }
   forces(o: number) {
     let t = 0;
-    for (const r of this.g.regions) for (let f = 0; f < FORCE_KINDS; f++) t += this.force(r.id, o, f);
+    for (const r of this.g.regions) for (let f = 0; f < FORCE_KINDS; f++) t += this.force(r.id, o, f as TallyKind);
     return t;
   }
   /** Output today of the regions in the nation's home land. */
@@ -106,7 +108,7 @@ function blockade(): Check[] {
     sum.chn += game.output(chn); sum.chnCalm += calm[d][chn];
     if (gasOut < 0 && daysOf(GOOD.gas) < 1) gasOut = d;
     if (d === 60) oil60 = (stock(GOOD.crude) + stock(GOOD.fuel)) / oil0;
-    if (d === 30) chain30 = whyOutput(game.sim.world, game.sim.params, game.sim.causes, game.rep, game.sim.intents, game.r('Taipei')).map((x) => x.text).join(' ');
+    if (d === 30) chain30 = whyOutput(game.sim.world, game.sim.tally, game.sim.params, game.sim.causes, game.rep, game.sim.intents, game.r('Taipei')).map((x) => x.text).join(' ');
     if (d === 90 || d === 220) war.set(d, national(g, s, twn, KIND.war));
     if (usIn < 0 && game.atWar('USA', 'CHN')) usIn = d;
     if (d === 120) gifts = game.sim.intents.filter((i) => i.owner === usa && i.verb === 'give').length;
@@ -218,7 +220,7 @@ function stalledFront(): Check[] {
 function fog(): Check[] {
   const strike = (moved: boolean) => {
     const game = new Game(null, false), g = game.g, s = game.s, chn = game.o('CHN'), twn = game.o('TWN');
-    const live = sight(game.sim.world, twn);
+    const live = sight(game.sim.world, game.sim.tally, twn);
     const bases = game.bases(twn, game.r('Taipei'), Infinity).filter((b) => game.force(b, twn, FORCE.planes) > 50);
     let zone = -1, next = -1, base = -1;
     for (const z of g.regions) {
@@ -228,20 +230,20 @@ function fog(): Check[] {
       if (b !== undefined && n !== undefined) { zone = z.id; next = n; base = b; }
     }
     declareWar(s, g.owners.length, chn, twn);
-    s.amount[forceCell(g, zone, chn, FORCE.ships)] = 5_000;
+    setForce(game.sim, zone, chn, FORCE.ships, 5_000);
     game.sim.player = twn;
-    if (moved) { s.amount[forceCell(g, next, chn, FORCE.ships)] = 5_000; s.amount[forceCell(g, zone, chn, FORCE.ships)] = 0; }
+    if (moved) { setForce(game.sim, next, chn, FORCE.ships, 5_000); setForce(game.sim, zone, chn, FORCE.ships, 0); }
     game.order({ verb: 'strike', from: base, to: zone });
     game.step(1);
-    const later = believed(game.sim.world, twn, next, chn, FORCE.ships);
+    const later = believed(game.sim.world, game.sim.tally, twn, next, chn, TALLY.sailors);
     return { later, sunk: 5_000 - game.force(zone, chn, FORCE.ships) - (moved ? game.force(next, chn, FORCE.ships) : 0) };
   };
   const picture = (allied: boolean) => {
     const game = new Game(null, false), g = game.g, s = game.s, O = g.owners.length, jpn = game.o('JPN'), usa = game.o('USA');
     game.sim.player = jpn;
-    const ally = sight(game.sim.world, jpn);
+    const ally = sight(game.sim.world, game.sim.tally, jpn);
     s.stance[jpn * O + usa] = s.stance[usa * O + jpn] = STANCE.peace;
-    const alone = sight(game.sim.world, jpn);
+    const alone = sight(game.sim.world, game.sim.tally, jpn);
     if (allied) s.stance[jpn * O + usa] = s.stance[usa * O + jpn] = STANCE.ally;
     game.step(3);
     const byUs = g.regions.filter((r) => ally[r.id] && !alone[r.id]);
@@ -287,14 +289,11 @@ function terrain(): Check[] {
     const game = new Game(null, false), g = game.g, s = game.s, O = g.owners.length, chn = game.o('CHN'), twn = game.o('TWN'), r = game.r(region);
     const kit: [EquipKind, number][] = [[EQUIP.armour, 100], [EQUIP.artillery, 60]];
     declareWar(s, O, chn, twn);
-    for (let o = 0; o < O; o++) {
-      for (let f = 0; f < FORCE_KINDS; f++) s.amount[forceCell(g, r, o, f as 0 | 1 | 2)] = 0;
-      for (const e of EQUIP_LIST) s.amount[equipCell(g, r, o, e)] = 0;
-    }
+    clearForces(game.sim, r);
     s.holder[r] = twn;
-    s.amount[forceCell(g, r, chn, FORCE.troops)] = s.amount[forceCell(g, r, twn, FORCE.troops)] = 20_000;
+    setForce(game.sim, r, chn, FORCE.troops, 20_000); setForce(game.sim, r, twn, FORCE.troops, 20_000);
     s.readiness[r * O + chn] = s.readiness[r * O + twn] = 1;
-    for (const [e, n] of kit) s.amount[equipCell(g, r, chn, e)] = s.amount[equipCell(g, r, twn, e)] = n;
+    for (const [e, n] of kit) { setKit(game.sim, r, chn, e, n); setKit(game.sim, r, twn, e, n); }
     game.step(1);
     return (20_000 - game.force(r, chn, FORCE.troops)) / Math.max(20_000 - game.force(r, twn, FORCE.troops), 1);
   };

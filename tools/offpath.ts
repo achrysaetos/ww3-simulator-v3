@@ -1,6 +1,8 @@
 import { createSim, type Sim } from '../src/engine/sim';
-import { FORCE, KIND, cell, forceCell, seatHolder, STANCE, peopleIn } from '../src/engine/world';
+import { KIND, cell, seatHolder, STANCE, peopleIn } from '../src/engine/world';
 import { raw, sites } from './data';
+import { forces } from './setup';
+import { TALLY, type TallyKind } from '../src/engine/formations';
 
 const O = (sim: Sim, iso: string) => sim.world.geo.owners.findIndex((o) => o.iso === iso);
 const R = (sim: Sim, name: string) => { const r = sim.world.geo.regions.find((x) => x.name === name); if (!r) throw new Error('no region ' + name); return r.id; };
@@ -13,9 +15,9 @@ function health(sim: Sim) {
   for (let i = 0; i < a.length; i++) { if (!Number.isFinite(a[i])) nan++; else if (a[i] < -1e-6 && !debt.has(i)) neg++; }
   return nan || neg ? `BAD nan=${nan} neg=${neg}` : 'ok';
 }
-function forces(sim: Sim, o: number) {
-  const g = sim.world.geo, s = sim.world.state; const t = [0, 0, 0];
-  for (const r of g.regions) for (const f of [0, 1, 2]) t[f] += s.amount[forceCell(g, r.id, o, f as 0 | 1 | 2)];
+function totals(sim: Sim, o: number) {
+  const g = sim.world.geo; const t = [0, 0, 0];
+  for (const r of g.regions) for (const f of [0, 1, 2]) t[f] += forces(sim, r.id, o, f as TallyKind);
   return t.map((x) => Math.round(x)).join('/');
 }
 function people(sim: Sim, o: number) {
@@ -53,10 +55,10 @@ const probes: Probe[] = [
   ['A Japan strikes Shanghai (does USA join? does China hit back?)', () => {
     const sim = createSim(raw, sites); const jpn = O(sim, 'JPN'); sim.player = jpn;
     const g = sim.world.geo, s = sim.world.state;
-    const bases = g.regions.filter((r) => s.holder[r.id] === jpn && s.amount[forceCell(g, r.id, jpn, FORCE.planes)] > 0);
+    const bases = g.regions.filter((r) => s.holder[r.id] === jpn && forces(sim, r.id, jpn, TALLY.airmen) > 0);
     for (const b of bases) say(sim, 'strike from ' + b.name, sim.order({ owner: jpn, origin: 'will', act: { verb: 'strike', from: b.id, to: R(sim, 'Shanghai') } }));
     console.log('   wars now', wars(sim)); run(sim, 120);
-    console.log('   habit orders:', habitOrders(sim, 0)); console.log('   JPN', people(sim, jpn), 'forces', forces(sim, jpn), '| CHN forces', forces(sim, O(sim, 'CHN')));
+    console.log('   habit orders:', habitOrders(sim, 0)); console.log('   JPN', people(sim, jpn), 'forces', totals(sim, jpn), '| CHN forces', totals(sim, O(sim, 'CHN')));
   }],
   ['B Taiwan invades Fujian', () => {
     const sim = createSim(raw, sites); const twn = O(sim, 'TWN'); sim.player = twn;
@@ -64,7 +66,7 @@ const probes: Probe[] = [
     const fz = g.regions.filter((r) => s.holder[r.id] === O(sim, 'CHN') && r.lon > 118 && r.lon < 120 && r.lat > 24 && r.lat < 26.5 && r.kind === 'land');
     console.log('   targets', fz.map((r) => r.name).join(', '));
     for (const r of g.regions.filter((r) => s.holder[r.id] === twn && r.ports > 0)) say(sim, 'take from ' + r.name, sim.order({ owner: twn, origin: 'will', act: { verb: 'take', from: r.id, to: fz[0].id, share: 1 } }));
-    run(sim, 150); console.log('   habit orders:', habitOrders(sim, 0)); console.log('   TWN', people(sim, twn), forces(sim, twn));
+    run(sim, 150); console.log('   habit orders:', habitOrders(sim, 0)); console.log('   TWN', people(sim, twn), totals(sim, twn));
   }],
   ['C South Korea invades the North (China and Russia are its allies)', () => {
     const sim = createSim(raw, sites); const kor = O(sim, 'KOR'); sim.player = kor;
@@ -75,36 +77,36 @@ const probes: Probe[] = [
   ['D China attacks its ally North Korea', () => {
     const sim = createSim(raw, sites); const chn = O(sim, 'CHN'); sim.player = chn;
     const g = sim.world.geo, s = sim.world.state; const py = R(sim, 'Pyongyang');
-    const near = g.regions.filter((r) => s.holder[r.id] === chn && r.lat > 39 && r.lon > 121 && r.lon < 131 && s.amount[forceCell(g, r.id, chn, FORCE.troops)] > 0);
+    const near = g.regions.filter((r) => s.holder[r.id] === chn && r.lat > 39 && r.lon > 121 && r.lon < 131 && forces(sim, r.id, chn, TALLY.troops) > 0);
     for (const r of near.slice(0, 4)) say(sim, 'take from ' + r.name, sim.order({ owner: chn, origin: 'will', act: { verb: 'take', from: r.id, to: py, share: 1 } }));
     console.log('   wars now', wars(sim)); run(sim, 150); console.log('   PRK', people(sim, O(sim, 'PRK')));
   }],
   ['E Order for a thin nation (Russia takes Hokkaido; India takes Lhasa)', () => {
     const sim = createSim(raw, sites); const rus = O(sim, 'RUS'); const g = sim.world.geo, s = sim.world.state;
-    const from = g.regions.find((r) => s.holder[r.id] === rus && s.amount[forceCell(g, r.id, rus, FORCE.troops)] > 0);
-    console.log('   Russia has forces at', from?.name, forces(sim, rus));
+    const from = g.regions.find((r) => s.holder[r.id] === rus && forces(sim, r.id, rus, TALLY.troops) > 0);
+    console.log('   Russia has forces at', from?.name, totals(sim, rus));
     const hk = g.regions.find((r) => s.holder[r.id] === O(sim, 'JPN') && r.lat > 42.5);
     if (from && hk) say(sim, 'RUS take ' + hk.name, sim.order({ owner: rus, origin: 'will', act: { verb: 'take', from: from.id, to: hk.id, share: 1 } }));
-    console.log('   India forces', forces(sim, O(sim, 'IND')), 'regions held', g.regions.filter((r) => s.holder[r.id] === O(sim, 'IND')).length);
+    console.log('   India forces', totals(sim, O(sim, 'IND')), 'regions held', g.regions.filter((r) => s.holder[r.id] === O(sim, 'IND')).length);
     run(sim, 60);
   }],
   ['F Taiwan gives all its forces to China', () => {
     const sim = createSim(raw, sites); const twn = O(sim, 'TWN'), chn = O(sim, 'CHN'); sim.player = twn;
     const g = sim.world.geo, s = sim.world.state; const target = g.regions.find((r) => s.holder[r.id] === chn && r.name.includes('Fuzhou')) ?? g.regions.find((r) => s.holder[r.id] === chn && r.lon > 119 && r.lat > 25 && r.lat < 26.5)!;
     let n = 0; for (const r of g.regions.filter((r) => s.holder[r.id] === twn)) { const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'give', from: r.id, to: target.id, share: 1 } }); if (res.ok) n++; }
-    console.log('   gave from', n, 'regions to', target.name); run(sim, 60); console.log('   TWN forces', forces(sim, twn), people(sim, twn), '| does China invade the defenceless island?', habitOrders(sim, 0));
+    console.log('   gave from', n, 'regions to', target.name); run(sim, 60); console.log('   TWN forces', totals(sim, twn), people(sim, twn), '| does China invade the defenceless island?', habitOrders(sim, 0));
   }],
   ['G Absurd settings: tax 100% of output, military budget 1e15/day, then negative', () => {
     for (const [tax, mil] of [[1, 0], [0, 1e15], [-1, -1e12], [Infinity, NaN]]) {
       const sim = createSim(raw, sites); const twn = O(sim, 'TWN'); sim.player = twn;
       say(sim, `tax=${tax}`, sim.order({ owner: twn, origin: 'will', act: { verb: 'change', setting: 0, value: tax } }));
       say(sim, `mil=${mil}`, sim.order({ owner: twn, origin: 'will', act: { verb: 'change', setting: 1, value: mil } }));
-      run(sim, 365, false); console.log('   TWN', people(sim, twn), 'forces', forces(sim, twn), 'money', sim.world.state.amount[cell(R(sim, 'Taipei'), KIND.money)].toExponential(2));
+      run(sim, 365, false); console.log('   TWN', people(sim, twn), 'forces', totals(sim, twn), 'money', sim.world.state.amount[cell(R(sim, 'Taipei'), KIND.money)].toExponential(2));
     }
   }],
   ['H Peace spam: war and an offer every day for 60 days', () => {
     const sim = createSim(raw, sites); const chn = O(sim, 'CHN'), twn = O(sim, 'TWN'); sim.player = chn;
-    const g = sim.world.geo, s = sim.world.state; const from = g.regions.find((r) => s.holder[r.id] === chn && r.lon > 119 && r.lat > 24 && r.lat < 26.5 && s.amount[forceCell(g, r.id, chn, FORCE.planes)] > 0);
+    const g = sim.world.geo, s = sim.world.state; const from = g.regions.find((r) => s.holder[r.id] === chn && r.lon > 119 && r.lat > 24 && r.lat < 26.5 && forces(sim, r.id, chn, TALLY.airmen) > 0);
     let peaces = 0;
     for (let d = 0; d < 60; d++) {
       if (from) sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', from: from.id, to: R(sim, 'Taipei') } });
@@ -144,7 +146,7 @@ const probes: Probe[] = [
   }],
   ['K Strike a target with a wing, then give the planes away', () => {
     const sim = createSim(raw, sites); const usa = O(sim, 'USA'), jpn = O(sim, 'JPN'); sim.player = jpn; const g = sim.world.geo, s = sim.world.state;
-    const base = g.regions.filter((r) => s.holder[r.id] === jpn && s.amount[forceCell(g, r.id, jpn, FORCE.planes)] > 0)[0];
+    const base = g.regions.filter((r) => s.holder[r.id] === jpn && forces(sim, r.id, jpn, TALLY.airmen) > 0)[0];
     say(sim, 'strike Shanghai from ' + base.name, sim.order({ owner: jpn, origin: 'will', act: { verb: 'strike', from: base.id, to: R(sim, 'Shanghai') } }));
     say(sim, 'give everything to Taiwan', sim.order({ owner: jpn, origin: 'will', act: { verb: 'give', from: base.id, to: R(sim, 'Taipei'), share: 1 } }));
     run(sim, 20); const st = sim.intents.filter((i) => i.owner === jpn && i.verb === 'strike'); console.log('   strike intents', st.map((i) => i.status + ' carry ' + i.carry.map(Math.round)).join('; '));
@@ -153,14 +155,14 @@ const probes: Probe[] = [
   ['L China takes Mongolia', () => {
     const sim = createSim(raw, sites); const chn = O(sim, 'CHN'), mng = O(sim, 'MNG'); sim.player = chn; const g = sim.world.geo, s = sim.world.state;
     const ub = g.regions.find((r) => s.holder[r.id] === mng && /Ulaan|Ulan/.test(r.name)) ?? g.regions.find((r) => s.holder[r.id] === mng)!;
-    const from = g.regions.filter((r) => s.holder[r.id] === chn && s.amount[forceCell(g, r.id, chn, FORCE.troops)] > 0).sort((a, b) => Math.hypot(a.lon - ub.lon, a.lat - ub.lat) - Math.hypot(b.lon - ub.lon, b.lat - ub.lat))[0];
-    console.log('   MNG regions', g.regions.filter((r) => s.holder[r.id] === mng).length, 'forces', forces(sim, mng));
+    const from = g.regions.filter((r) => s.holder[r.id] === chn && forces(sim, r.id, chn, TALLY.troops) > 0).sort((a, b) => Math.hypot(a.lon - ub.lon, a.lat - ub.lat) - Math.hypot(b.lon - ub.lon, b.lat - ub.lat))[0];
+    console.log('   MNG regions', g.regions.filter((r) => s.holder[r.id] === mng).length, 'forces', totals(sim, mng));
     say(sim, `take ${ub.name} from ${from.name}`, sim.order({ owner: chn, origin: 'will', act: { verb: 'take', from: from.id, to: ub.id, share: 1 } }));
     run(sim, 120); console.log('   MNG', people(sim, mng));
   }],
   ['M Watch mode, 3 years, nobody playing', () => {
     const sim = createSim(raw, sites); const t = Date.now(); run(sim, 365 * 3, true); console.log('   took', Date.now() - t, 'ms; habit orders', habitOrders(sim, 0));
-    for (const c of ['CHN', 'TWN', 'JPN', 'KOR', 'PRK']) console.log('   ', c, people(sim, O(sim, c)), forces(sim, O(sim, c)));
+    for (const c of ['CHN', 'TWN', 'JPN', 'KOR', 'PRK']) console.log('   ', c, people(sim, O(sim, c)), totals(sim, O(sim, c)));
   }],
 ];
 const pick = process.argv[2];

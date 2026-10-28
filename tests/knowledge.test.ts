@@ -4,8 +4,10 @@ import { buildRefusal, declareWar } from '../src/engine/orders';
 import { LOOK, believed, lastLook, sight, workSeen } from '../src/engine/knowledge';
 import { progress, slotOf } from '../src/engine/sites';
 import { distanceKm } from '../src/engine/laws/shared';
-import { FORCE, KIND, STANCE, cell, forceCell, seatHolder } from '../src/engine/world';
+import { FORCE, KIND, STANCE, cell, seatHolder } from '../src/engine/world';
+import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
+import { forces, setForce } from '../tools/setup';
 
 function game(opts: { player?: string } = {}) {
   const sim = createSim(raw, sites, { habits: false });
@@ -18,8 +20,8 @@ function game(opts: { player?: string } = {}) {
 
 /** A sea zone the watcher does not patrol, within strike range of one of its air bases, and that base. */
 function farSea(sim: Sim, watcher: number) {
-  const g = sim.world.geo, s = sim.world.state, live = sight(sim.world, watcher);
-  const bases = g.regions.filter((r) => s.holder[r.id] === watcher && s.amount[forceCell(g, r.id, watcher, FORCE.planes)] > 50).map((r) => r.id);
+  const g = sim.world.geo, s = sim.world.state, live = sight(sim.world, sim.tally, watcher);
+  const bases = g.regions.filter((r) => s.holder[r.id] === watcher && forces(sim, r.id, watcher, TALLY.airmen) > 50).map((r) => r.id);
   for (const z of g.regions) {
     if (z.kind !== 'sea' || live[z.id]) continue;
     const base = bases.find((b) => distanceKm(g, b, z.id) < 0.8 * sim.params.airRangeKm);
@@ -37,12 +39,12 @@ describe('what a nation knows', () => {
       const { sim, g, s, o, id } = game();
       const chn = o('CHN'), twn = o('TWN'), from = id('Changsha');
       const to = g.links.map((l) => (l.a === from ? l.b : l.b === from ? l.a : -1)).find((v) => v >= 0 && s.holder[v] === chn)!;
-      if (wingThere) s.amount[forceCell(g, from, twn, FORCE.planes)] = 1;
+      if (wingThere) setForce(sim, from, twn, FORCE.planes, 1);
       sim.player = twn;
-      const live = sight(sim.world, twn)[from], before = believed(sim.world, twn, from, chn, FORCE.troops);
+      const live = sight(sim.world, sim.tally, twn)[from], before = believed(sim.world, sim.tally, twn, from, chn, TALLY.troops);
       expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'move', from, to, share: 1, arm: 'army' } }).ok).toBe(true);
       sim.advance(20);
-      return { live, before, gone: s.amount[forceCell(g, from, chn, FORCE.troops)], after: believed(sim.world, twn, from, chn, FORCE.troops), look: lastLook(sim.world, twn, from) };
+      return { live, before, gone: forces(sim, from, chn, TALLY.troops), after: believed(sim.world, sim.tally, twn, from, chn, TALLY.troops), look: lastLook(sim.world, twn, from) };
     };
     const blind = play(false), seeing = play(true);
     expect(blind.live).toBe(LOOK.none);
@@ -61,12 +63,12 @@ describe('what a nation knows', () => {
       const chn = o('CHN'), twn = o('TWN');
       const { zone, next, base } = farSea(sim, twn);
       declareWar(s, O, chn, twn);
-      s.amount[forceCell(g, zone, chn, FORCE.ships)] = 5_000;
+      setForce(sim, zone, chn, FORCE.ships, 5_000);
       sim.player = twn;
-      expect(believed(sim.world, twn, zone, chn, FORCE.ships)).toBeGreaterThan(0);
+      expect(believed(sim.world, sim.tally, twn, zone, chn, TALLY.sailors)).toBeGreaterThan(0);
       if (moved) {
-        s.amount[forceCell(g, next, chn, FORCE.ships)] += 5_000;
-        s.amount[forceCell(g, zone, chn, FORCE.ships)] = 0;
+        setForce(sim, next, chn, FORCE.ships, forces(sim, next, chn, TALLY.sailors) + 5_000);
+        setForce(sim, zone, chn, FORCE.ships, 0);
       }
       const missiles = cell(seatHolder(g, twn), KIND.munitions);
       const missiles0 = s.amount[missiles];
@@ -74,7 +76,7 @@ describe('what a nation knows', () => {
       expect(res.ok).toBe(true);
       const day1 = sim.advance(1)[0].strikes.filter((x) => x.owner === twn && x.to === zone);
       const fired = missiles0 - s.amount[missiles];
-      const ships = s.amount[forceCell(g, zone, chn, FORCE.ships)] + s.amount[forceCell(g, next, chn, FORCE.ships)];
+      const ships = forces(sim, zone, chn, TALLY.sailors) + forces(sim, next, chn, TALLY.sailors);
       sim.advance(1);
       const intent = sim.intents.find((i) => i.verb === 'strike' && i.owner === twn)!;
       return { day1, fired, ships, intent };
@@ -92,11 +94,11 @@ describe('what a nation knows', () => {
   }, 60_000);
 
   it('refuses a strike at sea on a place the nation has not seen for days', () => {
-    const { sim, g, s, O, o } = game();
+    const { sim, s, O, o } = game();
     const chn = o('CHN'), twn = o('TWN');
     const { zone, base } = farSea(sim, twn);
     declareWar(s, O, chn, twn);
-    s.amount[forceCell(g, zone, chn, FORCE.ships)] = 5_000;
+    setForce(sim, zone, chn, FORCE.ships, 5_000);
     sim.player = twn;
     sim.advance(5);
     const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'strike', from: base, to: zone } });
@@ -108,9 +110,9 @@ describe('what a nation knows', () => {
     const play = (allied: boolean) => {
       const { sim, g, s, O, o } = game({ player: 'JPN' });
       const jpn = o('JPN'), usa = o('USA');
-      const ally = sight(sim.world, jpn);
+      const ally = sight(sim.world, sim.tally, jpn);
       s.stance[jpn * O + usa] = s.stance[usa * O + jpn] = STANCE.peace;
-      const alone = sight(sim.world, jpn);
+      const alone = sight(sim.world, sim.tally, jpn);
       if (allied) s.stance[jpn * O + usa] = s.stance[usa * O + jpn] = STANCE.ally;
       sim.advance(3);
       const byUs = g.regions.filter((r) => ally[r.id] && !alone[r.id]);
@@ -126,9 +128,9 @@ describe('what a nation knows', () => {
     const play = (wingThere: boolean) => {
       const { sim, g, s, o } = game();
       const chn = o('CHN'), twn = o('TWN');
-      const live = sight(sim.world, chn);
+      const live = sight(sim.world, sim.tally, chn);
       const at = g.regions.find((r) => s.holder[r.id] === twn && !live[r.id] && slotOf(g, r.id, 'power') >= 0 && !buildRefusal(g, s, twn, r.id, 'power'))!.id;
-      if (wingThere) s.amount[forceCell(g, at, chn, FORCE.planes)] = 1;
+      if (wingThere) setForce(sim, at, chn, FORCE.planes, 1);
       sim.player = chn;
       expect(sim.order({ owner: twn, origin: 'will', act: { verb: 'build', at, what: 'power' } }).ok).toBe(true);
       sim.advance(60);

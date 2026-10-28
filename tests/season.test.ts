@@ -3,12 +3,14 @@ import { createSim } from '../src/engine/sim';
 import { why } from '../src/engine/why';
 import { monthOf, seaState } from '../src/engine/season';
 import { FORCE, forceCell } from '../src/engine/world';
+import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
+import { forces } from '../tools/setup';
 
 /** China lands everything at Quanzhou on Taichung, ordered on a given day; troops ashore on the first day any land, and why. */
 function landing(day: number) {
   const sim = createSim(raw, sites, { habits: false });
-  const g = sim.world.geo, s = sim.world.state;
+  const g = sim.world.geo;
   const chn = g.owners.findIndex((o) => o.iso === 'CHN');
   const r = (n: string) => g.regions.find((x) => x.name === n)!.id;
   const to = r('Taichung');
@@ -16,8 +18,8 @@ function landing(day: number) {
   expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'take', from: r('Quanzhou'), to, share: 1 } }).ok).toBe(true);
   for (let d = 0; d < 10; d++) {
     sim.advance(1);
-    const ashore = s.amount[forceCell(g, to, chn, FORCE.troops)];
-    if (ashore > 0) return { ashore, why: why(sim.world, sim.params, sim.causes, sim.report(), sim.intents, forceCell(g, to, chn, FORCE.troops)).map((x) => x.text).join(' ') };
+    const ashore = forces(sim, to, chn, TALLY.troops);
+    if (ashore > 0) return { ashore, why: why(sim.world, sim.tally, sim.params, sim.causes, sim.report(), sim.intents, forceCell(g, to, chn, FORCE.troops)).map((x) => x.text).join(' ') };
   }
   return { ashore: 0, why: '' };
 }
