@@ -45,10 +45,17 @@ export interface SimOptions {
   readonly player?: number;
   /** Whether AI nations act on their habits. Off gives a world with no decisions at all. */
   readonly habits?: boolean;
+  /**
+   * The run's seed (State.seed): polls start within their margin, opinion wanders and estimates err by it.
+   * Default 1: of seeds 0 to 5, Taiwan under blockade loses two thirds of its output by day 180 in all
+   * but seed 0, where one strike on a different fleet leaves a fifth of its lanes open (measured), so
+   * the default plays the common case.
+   */
+  readonly seed?: number;
 }
 
 export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {}): Sim {
-  const world = parseWorld(raw, sites);
+  const world = parseWorld(raw, sites, opts.seed ?? 1);
   const params = { ...defaultParams(), ...opts.params };
   const causes = createCauses(cellCount(world.geo));
   const scratch: StepScratch = createScratch(world.geo, world.state, cellCount(world.geo));

@@ -5,7 +5,8 @@ import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';
 import { TOKEN_H, TOKEN_W, inkOf, type Group } from './badges';
 import { LOOK } from '../engine/knowledge';
-import { GOOD, GOODS, KIND, cell, seedOf, shareOf, type Geography, type World, peopleIn } from '../engine/world';
+import { GOOD, GOODS, KIND, cell, shareOf, type Geography, type World, peopleIn } from '../engine/world';
+import { seedOf } from '../engine/beliefs';
 import { project } from './shapes';
 import { drawGlyph, PLACE_STYLE } from './icons';
 import { INFRA_R, type Place } from './places';
@@ -44,7 +45,7 @@ function condition(w: World, rep: DayReport, r: number): number {
   const cap = w.state.amount[cell(r, KIND.capacity)];
   const out = cap > 0 ? rep.output[r] / cap : 1;
   const home = g.homeOwner[r];
-  const backing = home >= 0 ? shareOf(w.state, r, KIND.backing) / Math.max(seedOf(g, home, KIND.backing), 0.01) : 1;
+  const backing = home >= 0 ? shareOf(w.state, r, KIND.backing) / Math.max(seedOf(g, w.state, home, KIND.backing), 0.01) : 1;
   return Math.min(1, foodDays, rep.energyMet[r], backing, out || 1);
 }
 

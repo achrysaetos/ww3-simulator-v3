@@ -1,9 +1,9 @@
 import { type Params } from '../rules';
-import { COHORTS, COHORT_YEARS, GOOD, GOODS, KIND, SETTING, STANCE, cell, debtYears, seedOf, type Belief, type Geography, type State } from '../world';
+import { COHORTS, COHORT_YEARS, GOOD, GOODS, KIND, SETTING, STANCE, cell, debtYears, type Belief, type Geography, type State } from '../world';
 import { BASKET } from '../goods';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
-import { carryBeliefs } from '../beliefs';
+import { carryBeliefs, drift, seedOf } from '../beliefs';
 import { people, setting, workFactor } from './shared';
 
 export function changeLaws(g: Geography, s: State, P: Params, prev: DayReport, rx: Reactions) {
@@ -55,6 +55,9 @@ interface NationTerms {
   readonly blame: Float64Array;
   /** Per owner: share of dear living and lost work its relief covers, 0 to 1. */
   readonly relief: Float64Array;
+  /** Per owner: where backing for the government and for a war settle with nothing pulling, its start plus today's drift. */
+  readonly calmBacking: Float64Array;
+  readonly calmWar: Float64Array;
 }
 
 function nationTerms(g: Geography, s: State, P: Params): NationTerms {
@@ -73,8 +76,11 @@ function nationTerms(g: Geography, s: State, P: Params): NationTerms {
   const t: NationTerms = {
     rally: new Float64Array(O), casualties: new Float64Array(O), lost, won, capitalLost: new Uint8Array(O),
     tax: new Float64Array(O), prices: new Float64Array(O), blame: new Float64Array(O).fill(1), relief: new Float64Array(O),
+    calmBacking: new Float64Array(O), calmWar: new Float64Array(O),
   };
   for (let o = 0; o < O; o++) {
+    t.calmBacking[o] = seedOf(g, s, o, KIND.backing) + drift(s, P, o, KIND.backing);
+    t.calmWar[o] = seedOf(g, s, o, KIND.war) + drift(s, P, o, KIND.war);
     t.tax[o] = g.revenueShare[o] > 0 ? P.costTax * Math.max(0, setting(s, o, SETTING.taxRate) / g.revenueShare[o] - 1) : 0;
     t.prices[o] = P.costDebt * Math.max(0, debtYears(g, s, o) - P.debtTolerance);
     t.relief[o] = Math.min(1, setting(s, o, SETTING.relief) / P.reliefFull);
@@ -108,7 +114,7 @@ function beliefLaws(g: Geography, s: State, P: Params, prev: DayReport, lived: N
   const deep = g.owners[h].depth === 'deep';
 
   // Backing for the war.
-  let target = seedOf(g, h, KIND.war);
+  let target = lived.calmWar[h];
   pick.reset();
   if (deep) {
     const hunger = 1 - prev.foodMet[r];
@@ -124,13 +130,13 @@ function beliefLaws(g: Geography, s: State, P: Params, prev: DayReport, lived: N
   relax(s, r, pp, KIND.war, target, tau, rx);
 
   // Backing for the government. Its own people blame it for hardship at home, and for a war they have turned against.
-  target = seedOf(g, h, KIND.backing);
+  target = lived.calmBacking[h];
   pick.reset();
   if (deep) {
     const warNow = s.amount[cell(r, KIND.war)] / pp;
     target += pick.pull(P.rallyBacking * lived.rally[h], packLimit(LIMIT.rally, h))
       + pick.pull(-P.costCapital * lived.capitalLost[h], packLimit(LIMIT.occupied, Math.max(0, g.capital[h])))
-      + pick.pull(-P.warDrag * Math.max(0, seedOf(g, h, KIND.war) - warNow), packLimit(LIMIT.opinion, cell(r, KIND.war)));
+      + pick.pull(s.warStart[h] < 0 ? 0 : -P.warDrag * Math.max(0, seedOf(g, s, h, KIND.war) - warNow), packLimit(LIMIT.opinion, cell(r, KIND.war)));
     if (s.holder[r] === h) {
       const out0 = s.amount[cell(r, KIND.capacity)];
       // Work lost to disruption, not to an ageing workforce: output against what its people could make.
@@ -187,7 +193,7 @@ const pick = {
 
 function relax(s: State, r: number, pp: number, b: Belief, target: number, tau: number, rx: Reactions) {
   const m = s.amount[cell(r, b)] / pp, gap = Math.max(0, Math.min(1, target)) - m;
-  // A belief already where its people's lives put it needs no reaction: most regions, most days of peace.
+  // A belief already at its target needs no reaction.
   if (gap < 1e-6 && gap > -1e-6) return;
   rx.begin(LAW.opinion, r, (pp * gap) / tau,pick.limit >= 0 ? pick.limit : packLimit(LIMIT.polls, cell(r, b)));
   rx.term(cell(r, b), 1);
