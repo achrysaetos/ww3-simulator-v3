@@ -15,7 +15,7 @@ AI nations start wars on their own, rarely, with a motive (`press` in `src/engin
 - `no-sign`: on seed 10 at the start China shows no gathering and stands only at its floor, pressure on Taiwan.
 - `aim-seen`: on seed 10 China presses on Wuqiu from day 106 and gathers at Quanzhou; on day 118 Taiwan reads the gathering with high confidence and China's footing line says it presses its claim.
 - `warn-surge`: on day 122 the United States warns China, naming the gathering across from Jinhu, and its fleet and wings set out from its home at the east edge.
-- `stand-down`: China stands down on day 155, its line naming Quanzhou and why, and the United States on day 164, told in a chronicle line; by day 170 no gathering shows and China is back at its floor.
+- `stand-down`: China stands down on day 162 (R2; 155 before China's coast guard patrols), its line naming Quanzhou and why, and the United States on day 171, nine days later, told in a chronicle line; the recipe waits up to 21 days after China's stand-down for it, then no gathering shows and China is back at its floor.
 
 ## How to get to it (user POV)
 

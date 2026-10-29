@@ -6,7 +6,7 @@
 // The lines say what is true and never what to do.
 
 import type { DayReport, PressureWord, StandDownWord, Word } from './report';
-import { coastsOf } from './laws/shared';
+import { watersOf } from './laws/shared';
 import type { Intent } from './orders';
 import type { Params } from './rules';
 import type { Causes } from './reactions';
@@ -382,8 +382,8 @@ const count = (n: number, what: string) => (n === 0 ? `no ${what === 'ship' ? 's
 
 /** A sea zone of b's waters where x's forces stood this week, for the line's place; b's capital if none. */
 function pressedZone(g: Geography, s: State, x: number, b: number): number {
-  const O = g.owners.length, coasts = coastsOf(g);
-  for (let z = 0; z < g.regions.length; z++) if (coasts[z].includes(b) && s.pressedDay[z * O + x] >= s.day - 7) return z;
+  const O = g.owners.length;
+  for (const z of watersOf(g)[b]) if (s.pressedDay[z * O + x] >= s.day - 7) return z;
   return g.capital[b];
 }
 

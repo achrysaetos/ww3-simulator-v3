@@ -15,6 +15,8 @@ function world() {
   const iso = (code: string) => g.owners.findIndex((o) => o.iso === code);
   const chn = iso('CHN'), twn = iso('TWN');
   const magong = g.regions.find((r) => r.name === 'Taiwan Strait off Magong')!.id;
+  // China is the player, so its will sails no patrols of its own (tests/ladder.test.ts): only this test's forces stand in Taiwan's waters.
+  sim.player = chn;
   return { sim, g, s, O, chn, twn, magong };
 }
 
