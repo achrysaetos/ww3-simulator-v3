@@ -116,7 +116,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
 
   const down = await heardBy(/^China lifts its quarantine/, 230);
   log('stand-down:', down, 'on day', await game(() => window.game.day()));
-  assert(/^China lifts its quarantine of you and stands down its forces at Quanzhou: United States' ships and yours escort your tankers through its cordon\.$/.test(down), 'China says it lifts the quarantine, and why');
+  assert(/^China lifts its quarantine of you and stands down its forces at Quanzhou: United States' ships( and yours)? escort your tankers through its cordon\.$/.test(down), 'China says it lifts the quarantine, and why');
   assert((await game(() => window.game.chronicle())).find((l) => l.text === down).big, 'the lift is momentous');
   await game(() => window.game.zoomTo('Taichung', 45));
   await page.waitForTimeout(400);

@@ -151,8 +151,8 @@ function quarantineBackers(rd: Reading, e: number, supposed: boolean): Step['bac
 
 /** e and its friends whose ships o sees in the zones of e's waters where o's own ships stand: the escorts through its cordon. */
 function escorts(rd: Reading, e: number): Step['backers'] {
-  const { w, o } = rd, O = w.geo.owners.length, cordon = watersOf(w.geo)[e].filter((z) => rd.own(z, TALLY.sailors) > 0);
-  return w.geo.owners.map((_, x) => x).filter((x) => x !== o && (x === e || friends(rd, x, e) || w.state.stance[x * O + e] === STANCE.ally) && cordon.some((z) => rd.forces(x, z, TALLY.sailors) > 0))
+  const cordon = watersOf(rd.w.geo)[e].filter((z) => rd.own(z, TALLY.sailors) > 0);
+  return rd.w.geo.owners.map((_, x) => x).filter((x) => x !== rd.o && (x === e || friends(rd, x, e)) && cordon.some((z) => rd.forces(x, z, TALLY.sailors) > 0))
     .map((b) => ({ b, level: COMMIT.none }));
 }
 
