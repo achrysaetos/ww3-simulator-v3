@@ -89,6 +89,12 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
     const slots = [...it.forms];
     let berths = 0;
     for (const i of it.forms) if (f.arm[i] === FORCE.ships) berths += holds(g, s, i, FORM.lift) * (part.get(i) ?? 1);
+    const stranded = leg && berths <= 0 ? walkers.reduce((a, m) => a + (m.arm === FORCE.troops && m.hop === 0 && !m.aboard ? m.people : 0), 0) : 0;
+    if (stranded > 0) {
+      it.status = 'impossible';
+      it.reason = `its ships were lost, and ${Math.round(stranded)} troops could not sail from ${g.regions[path[0]].name}`;
+      continue;
+    }
     const barred = (r: number) => enemyStrength(g, s, t, P, r, it.owner) > 0 || (s.holder[r] >= 0 && atWar(s, O, it.owner, s.holder[r]));
     const pinned = (r: number) => {
       const enemy = enemyStrength(g, s, t, P, r, it.owner);
