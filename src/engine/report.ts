@@ -83,9 +83,10 @@ export interface RequisitionWord { readonly kind: 'requisition'; readonly owner:
 /**
  * A week of one nation's quarantine of another's energy shipping, as the inspections announce it: the
  * share of the tankers bound for it turned back yesterday, the days its LNG and oil last at
- * yesterday's use, and the share of its people's power need its grid met.
+ * yesterday's use, the share of its people's power need its grid met, and the nations whose ships
+ * escort its tankers.
  */
-export interface QuarantineWord { readonly kind: 'quarantine'; readonly owner: number; readonly toward: number; readonly week: number; readonly inspected: number; readonly gasDays: number; readonly oilDays: number; readonly power: number }
+export interface QuarantineWord { readonly kind: 'quarantine'; readonly owner: number; readonly toward: number; readonly week: number; readonly inspected: number; readonly gasDays: number; readonly oilDays: number; readonly power: number; readonly escorts: readonly number[] }
 export interface Presence { readonly zone: number; readonly by: number; readonly on: number; readonly weight: number; readonly aircraft: number; readonly ships: number; readonly met: boolean; readonly usd: number }
 /** A week of one nation's forces in another's waters, as the nation whose waters they are counted them: aircraft and ships a day summed over the week, how many it met, and what meeting them cost it. */
 export interface PressureWord { readonly kind: 'pressure'; readonly owner: number; readonly toward: number; readonly aircraft: number; readonly ships: number; readonly met: number; readonly usd: number }

@@ -90,9 +90,10 @@ export function worstZone(g: Geography, s: State, laneId: number, denial: Float6
 /**
  * Each 7th day of a quarantine, its numbers as the inspections announce them: the share of the energy
  * shipping bound for the target that was turned back yesterday (its lanes weighed by the energy they
- * carry), and how long the target's LNG and oil last at yesterday's use.
+ * carry), how long the target's LNG and oil last at yesterday's use, and who escorts its tankers: the
+ * target and its friends with ships on its inspected lanes.
  */
-export function sayQuarantine(g: Geography, s: State, yesterday: DayReport, words: Word[]) {
+export function sayQuarantine(g: Geography, s: State, t: Tally, yesterday: DayReport, words: Word[]) {
   const O = g.owners.length, G = GOODS;
   for (let x = 0; x < O; x++) for (let b = 0; b < O; b++) {
     const i = x * O + b;
@@ -107,9 +108,14 @@ export function sayQuarantine(g: Geography, s: State, yesterday: DayReport, word
       lit += n * yesterday.energyMet[r];
     }
     const days = (have: number, use: number) => (use > 0 ? have / use : Infinity);
+    const zones = new Set(g.lanes.filter((l) => l.purpose === 'import' && s.holder[l.to] === b && yesterday.laneInspected[l.id] > 0).flatMap((l) => l.via));
+    const escorts: number[] = [];
+    for (let e = 0; e < O; e++) {
+      if (e !== x && (e === b || friendly(s, O, e, b) || g.partners[e * O + b]) && [...zones].some((z) => t.amount[(z * O + e) * TALLY_KINDS + TALLY.sailors] >= 1)) escorts.push(e);
+    }
     words.push({
       kind: 'quarantine', owner: x, toward: b, week: (s.day - s.footingDay[i]) / 7, inspected: turnedBack(g, s, yesterday, b),
-      gasDays: days(stock[GOOD.gas], need[GOOD.gas]), oilDays: days(stock[GOOD.crude] + stock[GOOD.fuel], need[GOOD.fuel]), power: people > 0 ? lit / people : 1,
+      gasDays: days(stock[GOOD.gas], need[GOOD.gas]), oilDays: days(stock[GOOD.crude] + stock[GOOD.fuel], need[GOOD.fuel]), power: people > 0 ? lit / people : 1, escorts,
     });
   }
 }

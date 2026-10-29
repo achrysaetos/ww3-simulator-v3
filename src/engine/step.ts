@@ -77,7 +77,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   const rx = sc.rx, t = sc.tally;
   sayFootings(w, t, prev, intents, P, report.words);
   sayPressure(g, s, report.words);
-  sayQuarantine(g, s, prev, report.words);
+  sayQuarantine(g, s, t, prev, report.words);
   rx.reset();
   resetGoodsDay(sc.goods);
   const live = intents.filter(isLive);
