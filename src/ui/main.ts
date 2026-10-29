@@ -698,9 +698,10 @@ class Game {
     if (!foreign && !hostileAtSea) {
       if (lift && !lift.ok) return { tag: capitalise(lift.refusal), war: false, drop: () => this.say(`Cannot move to ${name}: ${lift.refusal}.`) };
       const move = () => this.send('move', group, from, to, group.arm, share);
-      // A worn force onto quiet ground of its side may rest there instead, and come back once ready.
+      // A worn force onto quiet ground of its side may rest there instead, and come back once ready. A
+      // force a step under REST_BACK from drift is not worn, and its march stays one drop.
       const ready = this.readinessOf(group);
-      if (ready < REST_BACK && !restRefusal(w, this.sim.tally, p, to)) {
+      if (ready < REST_BACK - 0.1 && !restRefusal(w, this.sim.tally, p, to)) {
         const rest: RingItem = { label: `Rest at ${name} until ${Math.round(REST_BACK * 100)}% ready, then back`, run: () => this.send('move', group, from, to, group.arm, share, true) };
         return { tag: `Move to or rest at ${name} · ${Math.round(ready * 100)}% ready${size}${lifted}`, war: false, drop: asks([{ label: `Move to ${name}`, run: move }, rest, cancel]) };
       }
@@ -716,7 +717,7 @@ class Game {
     // A wing onto a nation at peace may only look: a pair of its aircraft over the place for a day, under its air defence.
     if (group.arm === 'air' && !friend) {
       const look: RingItem = { label: `Look over ${name} (not war)`, run: () => this.look(group, from, to) };
-      return { tag: `Look over or strike ${name} · ${this.lookWords(to)}`, war: false, drop: asks([look, war, cancel]) };
+      return { tag: `Look over or strike ${name}${size} · ${this.lookWords(to)}`, war: false, drop: asks([look, war, cancel]) };
     }
     if (group.arm === 'fleet' && !friend) {
       const quarantine: RingItem = { label: `Quarantine ${nation}'s energy (not war)`, run: () => this.blockade(group, from, to, share, true) };

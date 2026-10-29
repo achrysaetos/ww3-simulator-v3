@@ -39,7 +39,7 @@ module.exports = async ({ page, game, shot, log }) => {
   assert(wing, 'a Taiwanese wing is in view');
   const lookTag = await dragTo(page, game, [wing.x, wing.y], target);
   log(`${wing.name} onto Zhangpingxian: "${lookTag}"; ring: ${(await ring(page)).join(' | ')}`);
-  assert(/^Look over or strike Zhangpingxian · (last seen \d+ days ago|seen today), counts within 30%/.test(lookTag), 'the tag says what the look would improve on');
+  assert(/^Look over or strike Zhangpingxian · all [\d.,]+k? aircraft · (last seen \d+ days ago|seen today), counts within 30%/.test(lookTag), 'the tag says what the look would improve on');
   assert.deepStrictEqual((await ring(page)).slice(0, 2), ['Look over Zhangpingxian (not war)', 'Strike Zhangpingxian (war with China)'], 'the ring leads with the look');
   await shot('look-ring');
   await pick(page, 'Look over');
