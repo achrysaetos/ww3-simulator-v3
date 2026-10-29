@@ -247,8 +247,17 @@ export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array
   const intruding = (gr: Group) => player >= 0 && gr.owner !== player && gr.regions.some((r) => coasts[r].includes(player) && s.pressedDay[r * O + gr.owner] >= s.day - 1);
   for (const gr of groups) if (gr.forms.length === 1 && isForming(s, gr.forms[0])) gr.forming = true;
   const formations = groups.filter((gr) => gr.total * AS_PEOPLE[gr.arm] >= MIN_SHOWN[gr.arm] * zoomFactor * (gr.moving ? 0.25 : 1) || (gr.moving?.will && gr.owner === player) || (gr.owner === player && gr.forms.length === 1 && apart(gr.forms[0])) || intruding(gr));
-  // Formations too small to draw join a drawn token of their owner and arm in the same district, so a
-  // drag of that token sends every force of its kind there, as an order for the district does.
+  for (const gr of formations) {
+    gr.name = groupName(w, gr, cmds);
+    gr.kit = kitOf(w, gr);
+    gr.echelon = echelonOf(gr.arm, gr.name, gr.total);
+    gr.sx /= gr.total;
+    gr.sy /= gr.total;
+    gr.radius = tokenScale(gr.total * AS_PEOPLE[gr.arm]) * (gr.moving ? 0.85 : 1) * TOKEN_W / 2;
+  }
+  // Formations too small to draw ride with a drawn token of their owner and arm in the same district, so a
+  // drag of that token sends every force of its kind there, as an order for the district does. The token
+  // keeps the name and place of what it draws, and counts them.
   const shown = new Set(formations);
   for (const gr of groups) {
     if (shown.has(gr) || gr.moving || !gr.forms.length) continue;
@@ -257,16 +266,6 @@ export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array
     into.forms.push(...gr.forms);
     for (const r of gr.regions) if (!into.regions.includes(r)) into.regions.push(r);
     into.total += gr.total;
-    into.sx += gr.sx;
-    into.sy += gr.sy;
-  }
-  for (const gr of formations) {
-    gr.name = groupName(w, gr, cmds);
-    gr.kit = kitOf(w, gr);
-    gr.echelon = echelonOf(gr.arm, gr.name, gr.total);
-    gr.sx /= gr.total;
-    gr.sy /= gr.total;
-    gr.radius = tokenScale(gr.total * AS_PEOPLE[gr.arm]) * (gr.moving ? 0.85 : 1) * TOKEN_W / 2;
   }
   // A command's army sits on its headquarters, sized by its strength, with its fleet and air wing tucked beside it.
   const armyOf = new Map(formations.filter((gr) => gr.command >= 0 && gr.arm === 'army').map((gr) => [gr.command, gr]));
@@ -300,9 +299,7 @@ function groupName(w: World, gr: Group, cmds: Commands): string {
   if (gr.forms.length === 1) return formationName(g, f, gr.forms[0]);
   const big = [...gr.forms].sort((a, b) => peopleOf(g, w.state, b) - peopleOf(g, w.state, a))[0];
   const parent = formationParent(g, f, big);
-  // Named for the service most of its people belong to: a small unit of another beside them does not rename it.
-  const of = (pick: (i: number) => boolean) => gr.forms.reduce((n, i) => n + (pick(i) ? peopleOf(g, w.state, i) : 0), 0);
-  if (parent && of((i) => formationParent(g, f, i) === parent) * 2 > of(() => true)) return `${parent} at ${g.regions[f.region[big]].name}`;
+  if (parent && gr.forms.every((i) => formationParent(g, f, i) === parent)) return `${parent} at ${g.regions[f.region[big]].name}`;
   return `${formationName(g, f, big)} and ${gr.forms.length - 1} more`;
 }
 
