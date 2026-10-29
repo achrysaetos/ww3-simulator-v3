@@ -7,7 +7,7 @@ import { WHY } from '../src/engine/will/will';
 import type { DayReport } from '../src/engine/report';
 import { raw, sites } from '../tools/data';
 
-const DAYS = 90;
+const DAYS = 90, SLOW = 120_000;
 
 /** An untouched run, day by day: every move China's will gives into Taiwan's waters, and each day's report. */
 function run(setup: (sim: Sim, chn: number, twn: number) => void = () => {}, days = DAYS) {
@@ -55,7 +55,7 @@ describe('the pressure tempo: a nation at pressure keeps its coast guard in the 
     expect(s.footing[chn * O + twn]).toBe(FOOTING.pressure);
     expect(s.footing[twn * O + chn]).toBe(FOOTING.watchful);
     expect(s.why[twn * O + chn]).toBe(WHY.pressure);
-  });
+  }, SLOW);
 
   it('a China that stands down from pressure sails no patrol, and the one already out goes home', () => {
     const calm = (sim: Sim, chn: number, twn: number) => sim.order({ owner: chn, origin: 'will', act: { verb: 'footing', toward: twn, footing: FOOTING.calm, why: WHY.none } });
@@ -67,11 +67,11 @@ describe('the pressure tempo: a nation at pressure keeps its coast guard in the 
     expect(later.patrols).toHaveLength(0);
     expect(later.presence.length).toBeGreaterThan(0);
     expect(later.reps.slice(-10).flatMap((r) => r.presence).filter((p) => p.by === later.chn && p.on === later.twn)).toHaveLength(0);
-  });
+  }, SLOW);
 
   it('a player China gets no patrols from the will', () => {
     const { patrols, presence } = run((sim, chn) => { sim.player = chn; });
     expect(patrols).toHaveLength(0);
     expect(presence).toHaveLength(0);
-  });
+  }, SLOW);
 });

@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createSim } from '../src/engine/sim';
 import { read } from '../src/engine/will/read';
 import { sayReasons } from '../src/engine/will/stakes';
-import { COOL_DAYS, REVIEW_DAYS, level, press, type Press } from '../src/engine/will/will';
+import { COOL_DAYS, REVIEW_DAYS, level, press, type Level, type Press } from '../src/engine/will/will';
 import { aimOf } from '../src/engine/aims';
 import { rivalSeen } from '../src/engine/knowledge';
 import { STANCE } from '../src/engine/world';
@@ -12,24 +12,25 @@ import { raw, sites } from '../tools/data';
 
 /**
  * Two untouched years of one seed: China's presses as it decided them, when Taiwan first saw a gathering
- * after each, the war China started, and the world's fingerprint 30 days past the first press.
+ * after each, the day it stood down from ready after each stand-down, the war China started, and the world's fingerprint 30 days past the first press.
  */
 function crisis(seed: number, days = 730) {
   const sim = createSim(raw, sites, { seed });
   const g = sim.world.geo, s = sim.world.state, O = g.owners.length, o = (iso: string) => g.owners.findIndex((x) => x.iso === iso);
   const chn = o('CHN'), twn = o('TWN');
   const presses: { day: number; p: Press }[] = [];
-  const downs: { day: number; p: Press; calm: number }[] = [];
+  const downs: { day: number; p: Press; eased: number }[] = [];
   let aimed = -1, seen = -1, war = -1, replayAt = '';
   for (let d = 0; d < days && war < 0; d++) {
     if ((s.day + chn) % REVIEW_DAYS === 0) {
       const p = press(read(sim.world, sim.tally, chn, sim.report(), sim.intents, sim.params));
       if (p) presses.push({ day: s.day, p });
-      if (p && STOOD_DOWN.includes(p.why)) downs.push({ day: s.day, p, calm: -1 });
+      if (p && STOOD_DOWN.includes(p.why)) downs.push({ day: s.day, p, eased: -1 });
     }
     sim.advance(1);
     const down = downs[downs.length - 1];
-    if (down && down.calm < 0 && level(s, O, twn, chn) === 'calm') down.calm = s.day;
+    // China's patrols keep Taiwan watchful: easing is falling back below ready.
+    if (down && down.eased < 0 && EASED.includes(level(s, O, twn, chn))) down.eased = s.day;
     if (aimOf(sim.world, chn)?.verb === 'take') {
       if (aimed < 0) aimed = s.day;
       if (seen < 0 && rivalSeen(sim.world, sim.tally, twn, chn)) seen = s.day;
@@ -41,6 +42,7 @@ function crisis(seed: number, days = 730) {
 }
 
 const STOOD_DOWN: readonly Press['why'][] = ['deterred', 'window', 'home'];
+const EASED: readonly Level[] = ['calm', 'watchful'];
 
 describe('wars of choice', () => {
   it('are rare, have a motive and an opening, and come after a buildup the rival sees', () => {
@@ -66,8 +68,8 @@ describe('wars of choice', () => {
     for (const x of downs) {
       expect(x.p.orders.filter((y) => y.act.verb === 'move').length, `seed ${x.seed} day ${x.day}: gathered troops sent home`).toBeGreaterThan(0);
       if (x.day + COOL_DAYS + REVIEW_DAYS > x.end) continue;
-      expect(x.calm, `seed ${x.seed}: Taiwan calm again after the stand-down on day ${x.day}`).toBeGreaterThan(0);
-      expect(x.calm - x.day, `seed ${x.seed}: days until Taiwan is calm`).toBeLessThanOrEqual(COOL_DAYS + REVIEW_DAYS);
+      expect(x.eased, `seed ${x.seed}: Taiwan eased from ready after the stand-down on day ${x.day}`).toBeGreaterThan(0);
+      expect(x.eased - x.day, `seed ${x.seed}: days until Taiwan eases`).toBeLessThanOrEqual(COOL_DAYS + REVIEW_DAYS);
     }
     const first = pressed[0];
     expect(crisis(first.seed, first.presses[0].day + 30).sim.fingerprint(), 'the same seed replayed to 30 days past its first press').toBe(first.replayAt);

@@ -15,7 +15,7 @@ import { STREAM, noise } from '../noise';
 import { AIM, LANDING_KM, claims, type AimVerb } from '../aims';
 import { seedOf } from '../beliefs';
 import { counterMeasures } from '../statecraft';
-import { coastsOf, distanceKm, intrudes, linkBetween } from '../laws/shared';
+import { distanceKm, intrudes, linkBetween, watersOf } from '../laws/shared';
 import type { Params } from '../rules';
 import type { DayReport, StandDown, Word } from '../report';
 import type { Arm, Intent, Order } from '../orders';
@@ -217,7 +217,8 @@ const PATROLS = { standing: 1, pressing: 2 } as const;
  * guard command sends one); otherwise none, and those out go home to the command they came from.
  */
 export function patrol(rd: Reading): Order[] {
-  const { w, o } = rd, g = w.geo, s = w.state, f = s.forms, O = g.owners.length, coasts = coastsOf(g);
+  const { w, o } = rd, g = w.geo, s = w.state, f = s.forms, O = g.owners.length;
+  if (!g.formations.some((d) => d.owner === o && d.perHull > 0)) return [];
   const commands: number[] = [], out: number[] = [];
   for (let i = 0; i < MAX_FORMATIONS; i++) {
     if (!f.alive[i] || f.owner[i] !== o || !whiteHulls(g, s, i)) continue;
@@ -231,8 +232,7 @@ export function patrol(rd: Reading): Order[] {
   const orders: Order[] = [], week = Math.floor(s.day / REVIEW_DAYS);
   for (let b = 0; b < O; b++) {
     if (b === o || s.stance[o * O + b] !== STANCE.peace) continue;
-    const waters: number[] = [];
-    for (let z = 0; z < g.regions.length; z++) if (coasts[z].includes(b) && intrudes(g, s, o, b, z)) waters.push(z);
+    const waters = watersOf(g)[b].filter((z) => intrudes(g, s, o, b, z));
     if (!waters.length) continue;
     const n = s.footing[o * O + b] !== FOOTING.pressure ? 0 : s.aim[o] === AIM.take && s.holder[s.aimAt[o]] === b ? PATROLS.pressing : PATROLS.standing;
     const roll = (z: number) => noise(s.seed, o * O + b, z, STREAM.patrol, week);
@@ -308,7 +308,7 @@ export function react(rd: Reading): Order[] {
     // Once above calm, a footing holds while a smaller rise is still there: one count's wobble does not stand it down.
     const answer = answering(rd, b), seen = answer ? null : rd.gathering(b);
     const rising = rd.gathering(b, now === FOOTING.calm ? 'watch' : 'still'), pressed = !seen && !rising && inWaters(rd, b);
-    const want: Footing = seen ? FOOTING.ready : pressed ? Math.max(now, FOOTING.watchful) as Footing : answer ? FOOTING.calm
+    const want: Footing = seen ? FOOTING.ready : pressed ? FOOTING.watchful : answer ? FOOTING.calm
       : rising ? Math.max(now, FOOTING.watchful) as Footing : FOOTING.calm;
     if (want > now || (want < now && s.day - s.footingDay[i] >= COOL_DAYS)) {
       out.push({ owner: o, origin: 'habit', act: { verb: 'footing', toward: b, footing: want, why: want === FOOTING.calm ? WHY.none : pressed ? WHY.pressure : WHY.buildup } });
@@ -349,9 +349,9 @@ function answering(rd: Reading, b: number): boolean {
 
 /** Whether o sees b's forces in its waters today: its coast radar and patrols watch them live. */
 function inWaters(rd: Reading, b: number): boolean {
-  const { w, o } = rd, g = w.geo, coasts = coastsOf(g);
-  for (let z = 0; z < g.regions.length; z++) {
-    if (!coasts[z].includes(o) || !intrudes(g, w.state, b, o, z)) continue;
+  const { w, o } = rd, g = w.geo;
+  for (const z of watersOf(g)[o]) {
+    if (!intrudes(g, w.state, b, o, z)) continue;
     if (rd.forces(b, z, TALLY.sailors) + rd.forces(b, z, TALLY.aircraft) > 0) return true;
   }
   return false;

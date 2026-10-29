@@ -5,7 +5,7 @@
 
 import type { Sim } from '../engine/sim';
 import { PRESSED, PRESSED_KINDS } from '../engine/world';
-import { coastsOf } from '../engine/laws/shared';
+import { watersOf } from '../engine/laws/shared';
 import { INK, OWNER_INK, SERIF } from './paint';
 import type { Shapes } from './shapes';
 
@@ -26,11 +26,10 @@ const WEEK = 7;
 export function pressureBrackets(sim: Sim): Bracket[] {
   const p = sim.player, g = sim.world.geo, s = sim.world.state, O = g.owners.length;
   if (p < 0) return [];
-  const coasts = coastsOf(g), out: Bracket[] = [];
+  const out: Bracket[] = [];
   for (let x = 0; x < O; x++) {
     if (x === p) continue;
-    const zones: number[] = [];
-    for (let z = 0; z < g.regions.length; z++) if (coasts[z].includes(p) && s.pressedDay[z * O + x] >= 0 && s.day - s.pressedDay[z * O + x] <= WEEK) zones.push(z);
+    const zones = watersOf(g)[p].filter((z) => s.pressedDay[z * O + x] >= 0 && s.day - s.pressedDay[z * O + x] <= WEEK);
     if (!zones.length) continue;
     const at = (x * O + p) * 2 * PRESSED_KINDS, last = at + PRESSED_KINDS, w = s.pressed;
     const lastWeek = w[last + PRESSED.ships] + w[last + PRESSED.aircraft] > 0, k = lastWeek ? last : at;

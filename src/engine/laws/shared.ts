@@ -45,6 +45,18 @@ export function coastsOf(g: Geography): readonly (readonly number[])[] {
   return out;
 }
 
+const ownWatersCache = new WeakMap<Geography, readonly (readonly number[])[]>();
+
+/** Per owner: the sea zones that are its waters, those touching its home coast. */
+export function watersOf(g: Geography): readonly (readonly number[])[] {
+  let out = ownWatersCache.get(g);
+  if (out) return out;
+  const by: number[][] = g.owners.map(() => []);
+  coastsOf(g).forEach((owners, z) => { for (const b of owners) by[b].push(z); });
+  ownWatersCache.set(g, (out = by));
+  return out;
+}
+
 /**
  * Whether x's forces in sea zone z stand in b's waters as an intruder: z touches b's home coast, the two
  * are at peace and neither's ally or partner. In waters x shares with b, its ships are at home unless
