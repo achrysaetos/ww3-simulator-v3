@@ -7,7 +7,7 @@ import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, gdp0, shareOf,
 import { EQUIP_LIST } from '../src/engine/kit';
 import { TALLY, forceTotal, formationsAt } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
-import { airCover } from '../tools/scenario';
+import { airCover, coverSeas } from '../tools/scenario';
 import { clearForces, kit, setForce, setKit, forces as tallied } from '../tools/setup';
 
 /** China's biggest air wing within range of a target: real bases, wherever the data puts them. */
@@ -35,6 +35,8 @@ describe('a blockade', () => {
       expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms: sim.pick(chn, id(port), 'fleet'), coast: id('Kaohsiung') } }).ok).toBe(true);
     }
     expect(stance(sim, chn, twn)).toBe(STANCE.war);
+    // Taiwan's fighters over its own waters escort its shipping: the blockade needs China's air over them too.
+    coverSeas(sim, chn, [...new Set(sim.intents.filter((it) => it.owner === chn && it.verb === 'move').map((it) => it.path[it.path.length - 1]))]);
     const reports = sim.advance(21);
     expect(reports[reports.length - 1].exportAccess[twn]).toBeLessThan(0.3);
   }, 30_000);

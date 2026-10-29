@@ -8,9 +8,11 @@ import { regionShare } from '../sites';
 
 /**
  * Per (sea zone, owner): the share of shipping to that owner a hostile navy denies there.
- * denial = hostile / (hostile + escorts + floor). Only sea zones are computed.
+ * denial = hostile / (hostile + escorts + floor). Only sea zones are computed. `air` is the day's
+ * aircraft weight over each zone by owner (DayReport.skyAir), so the side that holds the air over a
+ * lane denies it more.
  */
-export function navalDenial(g: Geography, s: State, t: Tally, P: Params): Float64Array {
+export function navalDenial(g: Geography, s: State, t: Tally, P: Params, air: ArrayLike<number>): Float64Array {
   const R = g.regions.length, O = g.owners.length;
   const out = new Float64Array(R * O);
   const strength = new Float64Array(O), there = new Int32Array(O);
@@ -21,8 +23,7 @@ export function navalDenial(g: Geography, s: State, t: Tally, P: Params): Float6
     for (let o = 0; o < O; o++) {
       const c = (z * O + o) * TALLY_KINDS;
       // A plane over the lane counts like half an air force member did: a quarter of its fighting weight in sailors.
-      const ships = amount[c + TALLY.sailors] + (0.25 * P.planeWeight * amount[c + TALLY.aircraft]) / P.shipWeight;
-      strength[o] = ships * quality[o] * readiness[z * O + o];
+      strength[o] = amount[c + TALLY.sailors] * quality[o] * readiness[z * O + o] + (0.25 * P.planeWeight * air[z * O + o]) / P.shipWeight;
       if (strength[o] !== 0) there[n++] = o;
       if (strength[o] > 0) any = true;
     }

@@ -8,7 +8,7 @@
 // famine and blackouts; the day's battles, which both sides see and report. Each is a guess about what
 // a government can know.
 
-import { LOOK, believed, gathering, lastLook, raidsSeen, siteSeen, strikeUnseen, workSeen, type Raid, type Rise, type RivalSeen } from '../knowledge';
+import { LOOK, believed, gathering, lastLook, raidsSeen, siteSeen, skySeen, skyShareSeen, strikeUnseen, workSeen, type Raid, type Rise, type RivalSeen } from '../knowledge';
 
 export type { Raid, Rise, RivalSeen };
 import { TALLY, berthsAt, forcesAt, type TallyKind, type Tally } from '../formations';
@@ -53,6 +53,8 @@ export interface Reading {
   /** A site's condition, and how far work on it had got, as o last saw them. */
   siteSeen(site: number): number;
   workSeen(site: number): number;
+  /** o's side's share of the sky over r as it sees it, 0 to 1 (knowledge.ts skySeen), with `extra` more weight of its own over it. */
+  sky(r: number, extra?: number): number;
   /** Why o cannot plan a strike on region r, or null. */
   strikeUnseen(r: number): string | null;
   /** The route o's forces would take that keeps off enemy ground, or null. */
@@ -98,6 +100,7 @@ export function read(w: World, t: Tally, o: number, report: DayReport, intents: 
     budget: (b) => s.setting[b * SETTINGS + SETTING.militaryBudget],
     siteSeen: (site) => siteSeen(w, o, site),
     workSeen: (site) => workSeen(w, o, site),
+    sky: (r, extra = 0) => skyShareSeen(skySeen(w, t, report, intents, o, r, extra)),
     strikeUnseen: (r) => strikeUnseen(w, o, r),
     safePath: (from, to, arm) => findSafePath(g, s, t, o, from, to, arm),
     path: (from, to, arm) => findPath(g, s, t, o, from, to, arm),

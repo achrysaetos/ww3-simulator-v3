@@ -82,7 +82,9 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   const live = intents.filter(isLive);
 
   regroupLaws(g, s, carried(intents), rx);
-  const seaControl = navalDenial(g, s, t, P);
+  // The sky is fought first: sea control, sea battles and strikes all read who holds the air.
+  const sky = airLaws(g, s, t, P, intents, report, rx);
+  const seaControl = navalDenial(g, s, t, P, report.skyAir);
   lanesOpen(g, s, seaControl, report);
   nationalShares(g, s, report.shares);
   convertLaws(g, s, P, prev, report, rx, sc.goods);
@@ -97,7 +99,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   supplyLaws(g, s, sc.supply, rx);
   moveLaws(g, s, t, P, intents, rx, prev.supplied, sc.moves);
   battleLaws(g, s, t, P, intents, report, rx, sc.moves);
-  strikeLaws(g, s, t, P, airLaws(g, s, t, P, intents, report, rx), report, rx);
+  strikeLaws(g, s, t, P, sky, report, rx);
   const met = presenceLaws(g, s, t, P, report, rx);
 
   ration(g, s, sc);

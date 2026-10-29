@@ -57,7 +57,7 @@ describe('what a nation knows', () => {
     expect(seeing.after).toBe(0);
   }, 60_000);
 
-  it('strikes empty sea when the fleet moved after the last look, and stands down once it sees that', () => {
+  it('strikes empty sea when the fleet moved after the last look, and covers the empty sea once it sees that', () => {
     const play = (moved: boolean) => {
       const { sim, g, s, O, o } = game();
       const chn = o('CHN'), twn = o('TWN');
@@ -76,17 +76,18 @@ describe('what a nation knows', () => {
       const day1 = sim.advance(1)[0].strikes.filter((x) => x.owner === twn && x.to === zone);
       const fired = missiles0 - heldBy(g, s, twn, FORM.missiles);
       const ships = forces(sim, zone, chn, TALLY.sailors) + forces(sim, next, chn, TALLY.sailors);
-      sim.advance(1);
+      const day2 = sim.advance(1)[0];
       const intent = sim.intents.find((i) => i.verb === 'fly' && i.owner === twn)!;
-      return { day1, fired, ships, intent };
+      return { day1, fired, ships, intent, struck: day2.strikes.some((x) => x.owner === twn), cover: day2.skyAir[zone * O + twn] };
     };
     const missed = play(true), hit = play(false);
     expect(missed.day1).toHaveLength(1);
     expect(missed.day1[0].hit).toBe(false);
     expect(missed.fired).toBeGreaterThan(0);
     expect(missed.ships).toBe(5_000);
-    expect(missed.intent.status).toBe('impossible');
-    expect(missed.intent.reason).toBe('no enemy seen there any more');
+    expect(missed.intent.status).toBe('flying');
+    expect(missed.struck).toBe(false);
+    expect(missed.cover).toBeGreaterThan(0);
     expect(hit.day1[0].hit).toBe(true);
     expect(hit.ships).toBeLessThan(5_000);
     expect(hit.intent.status).toBe('flying');

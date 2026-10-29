@@ -12,7 +12,7 @@ import { TALLY, holds, pickForms, aircraftCarried, strikeMissiles, type TallyKin
 import { seaStateIn } from '../season';
 import { LANDING_KM, LANDING_SEASON, claims } from '../aims';
 import { kmToPoint } from '../sites';
-import { Force, airDefence, canFlyFrom, inStrength, seenAt } from '../postures';
+import { Force, canFlyFrom, inStrength, seenAt } from '../postures';
 import { distanceKm, fightingWeight, linkBetween } from '../laws/shared';
 import type { Params } from '../rules';
 import { hopCapacity, plan, type Arm, type Order } from '../orders';
@@ -513,7 +513,7 @@ function strikeBases(v: View, e: number, kinds: readonly SiteKind[], out: Order[
     if (planes * P.planeWeight < MIN_SEND || v.striking.has(r) || v.busy.has(r) || !canFlyFrom(g, s, o, r)) continue;
     const use = P.missilesPerSortie * planes * g.quality[o] * v.rd.readiness(r);
     if (use > spare) continue;
-    const k = targets.findIndex((t) => kmToPoint(g, r, t.lon, t.lat) <= P.airRangeKm && airDefence(v.rd, t.region) < planes);
+    const k = targets.findIndex((t) => kmToPoint(g, r, t.lon, t.lat) <= P.airRangeKm && v.rd.sky(t.region, planes * g.quality[o]) >= 1 / 2);
     if (k < 0) continue;
     out.push({ owner: o, origin: 'habit', act: { verb: 'fly', forms: pick(v.rd, r, 'air'), to: targets[k].region, site: targets[k].id } });
     targets.splice(k, 1);

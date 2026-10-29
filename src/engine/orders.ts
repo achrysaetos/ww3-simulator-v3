@@ -13,7 +13,7 @@ import {
 } from './world';
 import { buildTerms } from './build';
 import { effectivePorts, isBuilt, progress, siteWord, slotOf } from './sites';
-import { strikeUnseen, watch } from './knowledge';
+import { strikeUnseen, strikesAt, watch } from './knowledge';
 import type { Params } from './rules';
 import { BANS, banAt, giveMoney } from './statecraft';
 import { ARM_KINDS, MAX_FORMATIONS, TALLY, forcesAt, holds, kitOf, peopleOf, refPeople, type FormRef, type Tally, type TallyKind } from './formations';
@@ -33,9 +33,9 @@ export type Act =
   | { readonly verb: 'move' | 'take' | 'give'; readonly forms: readonly FormRef[]; readonly to: number }
   /** The fleets spread over the seas along that coast. */
   | { readonly verb: 'blockade'; readonly forms: readonly FormRef[]; readonly coast: number }
-  /** A strike on a place, or with `site` on one site in it (`to` is then the site's region), by these air wings. */
+  /** A day's flying by these air wings over a place, or with `site` at one site in it (`to` is then the site's region): over hostile ground or enemy forces they strike, anywhere else they cover the sky. */
   | { readonly verb: 'fly'; readonly forms: readonly FormRef[]; readonly to: number; readonly site?: number }
-  /** These formations stop where they stand. */
+  /** These formations stop where they stand; wings on a mission stand down. */
   | { readonly verb: 'hold'; readonly forms: readonly FormRef[] }
   /** These formations take up a posture of their arm (postures.ts); the orders their old one gave end. */
   | { readonly verb: 'posture'; readonly forms: readonly FormRef[]; readonly posture: PostureName }
@@ -96,7 +96,7 @@ export interface Intent {
   readonly carry: number[];
   /** Armour, artillery and air defence moving with the troops: the kit of the formations it carries. */
   readonly kit: number[];
-  /** The formations it carries, carry and kit their sums where they stand; for a strike, the wings that fly it. */
+  /** The formations it carries, carry and kit their sums where they stand; for a mission, the wings that fly it. */
   forms: number[];
   /** Parts of formations it sends, split off on its first day, when it forms up; then empty. */
   split: FormRef[];
@@ -685,17 +685,20 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       return { ok: true, intent: sent[0], note };
     }
     case 'fly': {
-      // Air wings stay at their base and strike the target every day until told otherwise. On an
-      // ally's ground they strike only the enemies standing there.
+      // Air wings stay at their base and fly to the target every day until told otherwise: over hostile
+      // ground or enemy forces they strike, over their own side's ground or empty sea they cover the sky.
+      // On an ally's ground they strike only the enemies standing there.
       const f = s.forms, wings = act.forms.filter((r) => f.alive[r.slot] && f.gen[r.slot] === r.gen && f.owner[r.slot] === order.owner && f.arm[r.slot] === FORCE.planes);
       if (!wings.length) return { ok: false, reason: 'no air wing there' };
       const from = f.region[wings[0].slot];
       if (wings.some((r) => f.region[r.slot] !== from)) return { ok: false, reason: 'the formations stand in different places' };
       const planes = wings.reduce((a, r) => a + refPeople(g, s, r), 0);
       watch(w, t, order.owner);
-      const blind = act.site === undefined ? strikeUnseen(w, order.owner, act.to) : null;
-      if (blind) return { ok: false, reason: blind };
       const target = s.holder[act.to];
+      const foreign = target >= 0 && target !== order.owner && s.stance[order.owner * O + target] !== STANCE.ally;
+      const covers = act.site === undefined && !foreign && !strikesAt(w, t, order.owner, act.to);
+      const blind = act.site === undefined && !covers ? strikeUnseen(w, order.owner, act.to) : null;
+      if (blind) return { ok: false, reason: blind };
       if (act.site !== undefined && progress(g, s, g.sites[act.site]) <= 0) return { ok: false, reason: 'nothing has been built there yet' };
       if (act.site !== undefined && (target === order.owner || (target >= 0 && s.stance[order.owner * O + target] === STANCE.ally))) {
         return { ok: false, reason: target === order.owner ? 'it is your own' : `it belongs to ${g.owners[target].name}, an ally` };
@@ -733,6 +736,7 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
           if (part === undefined && it.origin === 'will' && !notes.includes(`redirected from ${was}`)) notes.push(`redirected from ${was}`);
         }
       }
+      if (covers) notes.unshift(`covering ${g.regions[act.to].name}`);
       const note = notes.join(', ');
       const intent: Intent = {
         id: nextId(), owner: order.owner, verb: 'fly', origin: order.origin, path: [from, act.to], at: 0, progressKm: 0, stall: null, recipient: -1, site: act.site ?? -1,
@@ -743,15 +747,24 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
     }
     case 'hold': {
       const slots = new Set(act.forms.filter((r) => s.forms.gen[r.slot] === r.gen).map((r) => r.slot));
-      let n = 0;
+      let n = 0, down = 0;
       for (const it of intents) {
-        if (it.owner !== order.owner || it.status !== 'moving' || !dropForms(it, slots)) continue;
+        if (it.owner !== order.owner) continue;
+        // Wings on a mission stand down and go back to their posture.
+        if (it.status === 'flying' && it.forms.some((i) => slots.has(i))) {
+          it.status = 'cancelled';
+          it.reason = 'stood down';
+          down++;
+          continue;
+        }
+        if (it.status !== 'moving' || !dropForms(it, slots)) continue;
         if (it.forms.length || it.split.length) continue;
         it.status = 'cancelled';
         it.reason = 'ordered to hold';
         n++;
       }
-      return { ok: true, note: n ? `${n} movement stopped` : 'holding' };
+      const said = [n ? `${n} movement stopped` : '', down ? 'stood down' : ''].filter(Boolean).join(', ');
+      return { ok: true, note: said || 'holding' };
     }
     case 'posture': {
       const f = s.forms, slots = new Set<number>();
