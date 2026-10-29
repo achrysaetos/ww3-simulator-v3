@@ -7,11 +7,11 @@ import type { Geography, Site as EngineSite, SiteBuildKind } from '../engine/wor
 import { BUILD_DEFS } from '../engine/build';
 import { project } from './shapes';
 
-export type PlaceKind = 'city' | 'port' | 'power' | 'refinery' | 'terminal' | 'airbase' | 'airport' | 'navalbase';
+export type PlaceKind = 'city' | 'port' | 'power' | 'refinery' | 'terminal' | 'airbase' | 'airport' | 'navalbase' | 'fab';
 
 export interface Place {
   readonly site: Site;
-  /** The engine's site for it (Geography.sites), or -1 for a city or civil airport. Real sites the engine folds into their region are not drawn. */
+  /** The engine's site for it (Geography.sites), or -1 for a city, civil airport or chip fab. Real sites the engine folds into their region are not drawn. */
   readonly siteId: number;
   readonly kind: PlaceKind;
   /** World position. */
@@ -28,6 +28,8 @@ const STRAIT_K = 136;
 export const INFRA_R = 7;
 /** A site under this condition is drawn with its damage, a scar that stays until it is repaired. */
 export const SITE_WHOLE = 0.98;
+/** A site under half its condition is wrecked, in its hover line (guess, the same half the smoke over it uses). */
+export const WRECKED = 0.5;
 /** Below this scale only cities show. */
 const INFRA_MIN_K = 80;
 
@@ -44,6 +46,7 @@ function minKOf(s: Site): number {
     case 'lng_terminal': return STRAIT_K * Math.sqrt(8e6 / Math.max(1, s.tonnes));
     case 'port': return { large: 110, medium: 220, small: 440 }[s.harbour];
     case 'naval_base': return s.weight === 3 ? 90 : s.weight === 2 ? 120 : s.weight === 1 ? 170 : 260;
+    case 'fab': return STRAIT_K * Math.sqrt(0.3 / s.share);
     case 'airport':
       if (s.military) return { large: 110, medium: 140, base: 200, small: 320 }[s.class];
       return { large: 220, medium: 440, small: 900, base: 900 }[s.class];
@@ -52,7 +55,7 @@ function minKOf(s: Site): number {
 
 export const cityRadius = (pop: number) => 2.2 + 1.5 * Math.sqrt(Math.min(pop, 20e6) / 2e6);
 
-/** The places to draw: cities, civil airports, and the real sites the engine names (the biggest of each kind in each province). */
+/** The places to draw: cities, civil airports, chip fabs, and the real sites the engine names (the biggest of each kind in each province). */
 export function buildPlaces(sites: readonly Site[], g: Geography): Place[] {
   const engineId = new Map(g.sites.filter((s) => s.index >= 0).map((s) => [s.index, s.id]));
   return sites
@@ -61,7 +64,7 @@ export function buildPlaces(sites: readonly Site[], g: Geography): Place[] {
       const minK = kind === 'city' ? minKOf(site) : Math.max(INFRA_MIN_K, minKOf(site));
       return { site, siteId: engineId.get(i) ?? -1, kind, x, y, minK, radius: site.kind === 'city' ? cityRadius(site.population) : INFRA_R };
     })
-    .filter((p) => p.siteId >= 0 || p.kind === 'city' || p.kind === 'airport')
+    .filter((p) => p.siteId >= 0 || p.kind === 'city' || p.kind === 'airport' || p.kind === 'fab')
     .sort(byShowing);
 }
 

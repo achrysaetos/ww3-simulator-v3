@@ -32,15 +32,16 @@ import { fillStore } from '../engine/laws/supply';
 import { ARMS, ARM_FORCE, THEATRE_K, TOKEN_H, TOKEN_W, anchorsFor, drawBadges, echelonOf, groupForces, postureMark, postureOfGroup, type Anchors, type BadgeArm, type Group } from './badges';
 import { POSTURES, POSTURE_SAYS, homePort } from '../engine/postures';
 import { buildDots, drawDots, type Dots } from './dots';
+import { buildUrban, cityShare, drawUrban, type Urban } from './city';
 import { drawBrackets, footingWords, intelBrackets, type Bracket, type FootingWord } from './brackets';
 import { cordons, drawCordons, type Cordon } from './cordon';
 import { COAST, INK, NEUTRAL, OWNER_COLOURS, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, namedGroups, type NoteDrawn, AIM_NAMES_KM, LABEL_BUDGET, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
-import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, cardBattle, flagSvg, dateOf, handHtml, handOf, lanesAt, nationHtml, offersHtml, panelHtml, placeHtml, seasonOf, settingLabel, shortDate, unitHtml, whyHtml, type Hand, type HandDrag, type UnitPick } from './panel';
+import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, cardBattle, flagSvg, dateOf, handHtml, handOf, lanesAt, nationHtml, offersHtml, panelHtml, placeHtml, placeLine, seasonOf, settingLabel, shortDate, unitHtml, whyHtml, type Hand, type HandDrag, type PlaceNews, type UnitPick } from './panel';
 import { BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
 import { GOOD_DEFS } from '../engine/goods';
 import { INFRA_R, SITE_WHOLE, buildPlaces, builtPlace, byShowing, placesShown, type Place } from './places';
 import { BUILD_STYLE, PLACE_STYLE, drawGlyph } from './icons';
-import { loadPopGrid, loadSites, type PopGrid, type RawSites } from './sites';
+import { fabSites, loadPopGrid, loadSites, type PopGrid, type RawSites } from './sites';
 import { Flashes, Trips, motionRate, type Convoy } from './motion';
 import { Fronts } from './fronts';
 import { Flows } from './flows';
@@ -188,6 +189,7 @@ class Game {
   private readonly commands: Commands;
   private readonly shapes: Shapes;
   private readonly dots: Dots;
+  private readonly urban: Urban;
   /** Per district: its largest city, which its refugee streams are named for. */
   private readonly towns = new Map<number, string>();
   private readonly rail: Rail;
@@ -212,6 +214,10 @@ class Game {
   private tag: { key: string; drop: Drop | null } = { key: '', drop: null };
   /** Where the drag tag was last drawn, in screen pixels. */
   private tagDrawn: ReturnType<typeof pillBox> | null = null;
+  /** The hover line of the place under the pointer as last drawn, or ''. */
+  private hoverLine = '';
+  /** The built-up layer as last drawn: how much of it shows, the districts drawn dark, and the milliseconds it took. */
+  private cityDrawn: { share: number; dark: number[]; ms: number } = { share: 0, dark: [], ms: 0 };
   /** Where the pointer last let go: what an act did is said there. */
   private point = { x: 0, y: 0 };
   /** What the player's last act did, held on the drag tag where it was let go. */
@@ -243,7 +249,7 @@ class Game {
     this.relief.onload = () => { this.dirty = true; };
     this.relief.src = reliefUrl;
     this.shapes = buildShapes(g, geometry, [...project(...RELIEF_NW), ...project(...RELIEF_SE)]);
-    this.places = this.basePlaces = buildPlaces(sites.sites, g);
+    this.places = this.basePlaces = buildPlaces([...sites.sites, ...fabSites(raw.goods.places)], g);
     const biggest = new Map<number, number>();
     for (const s of sites.sites) if (s.kind === 'city' && s.population > (biggest.get(s.region) ?? 0)) { biggest.set(s.region, s.population); this.towns.set(s.region, s.name); }
     const bases = (kinds: Place['kind'][]) => this.places.filter((p) => kinds.includes(p.kind)).map((p) => ({ region: p.site.region, x: p.x, y: p.y }));
@@ -267,6 +273,7 @@ class Game {
     this.resetMotion();
     this.month = monthOf(sim.world.state.day);
     this.dots = buildDots(sim.world, this.shapes, geometry, pop);
+    this.urban = buildUrban(pop);
     this.seen = sight(sim.world, sim.tally, sim.player);
     this.fit();
     this.wire();
@@ -1099,6 +1106,8 @@ class Game {
         ctx.fill(this.shapes.paths[r.id]);
       }
     }
+    const t0 = performance.now(), dark = this.drawBuilt(ctx, this.k, this.viewBox());
+    this.cityDrawn = { share: cityShare(this.k), dark, ms: performance.now() - t0 };
     // Districts in a fine dotted rule, firmer as the map zooms in; nations in a dash and dot.
     ctx.lineWidth = 0.5 * px;
     ctx.strokeStyle = `rgba(72,88,102,${Math.min(0.42, Math.max(0.14, 0.14 + (this.k - 100) / 1500)).toFixed(2)})`;
@@ -1146,6 +1155,38 @@ class Game {
     ctx.strokeStyle = COAST;
     for (const r of land) ctx.stroke(this.shapes.paths[r.id]);
     return c;
+  }
+
+  /**
+   * Built-up land at scale k inside `box` (world x0, y0, x1, y1), clipped to the land there rather than
+   * to every outline, which costs more than the layer. Returns the districts drawn dark.
+   */
+  private drawBuilt(ctx: CanvasRenderingContext2D, k: number, box: readonly [number, number, number, number]): number[] {
+    if (cityShare(k) <= 0) return [];
+    const g = this.sim.world.geo, land = new Path2D(), inBox = new Set<number>();
+    for (const r of g.regions) {
+      const [x0, y0, x1, y1] = this.shapes.bounds[r.id];
+      if (r.kind === 'sea' || x1 < box[0] || x0 > box[2] || y1 < box[1] || y0 > box[3]) continue;
+      land.addPath(this.shapes.paths[r.id]);
+      inBox.add(r.id);
+    }
+    const dark = this.marksToday().filter((m) => m.kind === 'blackout' && inBox.has(m.region)).map((m) => m.region);
+    drawUrban(ctx, this.urban, k, box, land, dark.map((r) => this.shapes.paths[r]));
+    return dark;
+  }
+
+  /** The day's marks as the player's nation knows them, gathered once a day. */
+  private marksToday(): Mark[] {
+    const key = `${this.sim.world.state.day}|${this.sim.player}`;
+    if (key !== this.dayMarks.key) this.dayMarks = { key, marks: gatherMarks(this.sim, this.seen, this.memory, (r) => this.towns.get(r) ?? this.sim.world.geo.regions[r].name) };
+    return this.dayMarks.marks;
+  }
+
+  /** A district's lights and people leaving it, as today's marks show them. */
+  private newsAt(r: number): PlaceNews {
+    const marks = this.marksToday();
+    const leaving = marks.find((m) => m.kind === 'flight' && m.region === r)?.text ?? '';
+    return { dark: marks.some((m) => m.kind === 'blackout' && m.region === r), leaving };
   }
 
   /** The largest city shown in each district: where its marks stand. */
@@ -1287,8 +1328,7 @@ class Game {
     drawPlaces(ctx, standing.filter((p) => p.kind === 'city'), px, condition, pl?.kind === 'city' ? pl : null);
     this.drawWorks(ctx, this.shown.filter(building), px);
     const view = { k: this.k, tx: this.tx, ty: this.ty }, cities = this.citiesShown();
-    if (key !== this.dayMarks.key) this.dayMarks = { key, marks: gatherMarks(this.sim, this.seen, this.memory, (r) => this.towns.get(r) ?? g.regions[r].name) };
-    this.marksDrawn = placeMarks(g, this.dayMarks.marks, this.k, (r) => { const c = cities.get(r); return c ? [c.x, c.y] : null; }, this.shapes.centre);
+    this.marksDrawn = placeMarks(g, this.marksToday(), this.k, (r) => { const c = cities.get(r); return c ? [c.x, c.y] : null; }, this.shapes.centre);
     const marked = drawUnder(ctx, this.marksDrawn, view, (r) => cities.get(r)?.radius ?? 3, this.t);
     const voices = layoutVoices(ctx, this.marksDrawn, view, mapRight());
     const stamped = this.marksDrawn.filter((m) => m.kind === 'stamp' || m.kind === 'order').map((m) => ({ kind: 'stamp' as const, text: m.text, x: m.x * this.k + this.tx, y: m.y * this.k + this.ty, seed: m.region }));
@@ -1338,8 +1378,16 @@ class Game {
       const drop = this.tag.drop;
       if (drop) this.pill(drop.tag, this.drag.x, this.drag.y, drop.war ? '#b23a26' : '#1d2933');
     }
+    this.hoverLine = '';
     if (this.buildDrag?.moved) this.drawBuildDrag(ctx, px, this.buildDrag);
     else if (this.said && !this.drag?.moved && performance.now() < this.said.until) this.pill(this.said.text, this.said.x, this.said.y, '#1d2933');
+    else if (this.pointer && !this.drag && !hovered && !inLens(this.lens, ...this.pointer)) {
+      const place = this.placeAt(...this.pointer);
+      if (place) {
+        this.hoverLine = placeLine(this.sim, place, place.siteId >= 0 ? this.memory.struck.get(place.siteId) : undefined, this.newsAt(place.site.region));
+        this.pill(this.hoverLine, place.x * this.k + this.tx, place.y * this.k + this.ty + place.radius + 6, '#1d2933');
+      }
+    }
   }
 
   /** The battle the margin's card shows, drawn close in at the map's bottom-left: land, coast, people, the front, pencil, places and tokens at the lens's scale. */
@@ -1369,6 +1417,7 @@ class Game {
         ctx.drawImage(this.relief, x0, y0, x1 - x0, y1 - y0);
         ctx.globalCompositeOperation = 'source-over';
       }
+      this.drawBuilt(ctx, lens.k, box);
       ctx.lineWidth = 1.5 * px;
       ctx.strokeStyle = COAST;
       for (const r of land) ctx.stroke(this.shapes.paths[r.id]);
@@ -1766,6 +1815,10 @@ class Game {
         siteId: p.siteId, condition: p.siteId >= 0 ? siteSeen(this.sim.world, this.sim.player, p.siteId) : null,
         progress: p.siteId >= 0 ? workSeen(this.sim.world, this.sim.player, p.siteId) : null,
       })),
+      /** The hover line of the place under the pointer as last drawn, or ''. */
+      card: () => this.hoverLine,
+      /** The built-up layer as last drawn: `share` 0 at the strait view to 1 close in, the districts whose built-up land is dark, and the milliseconds the layer took. */
+      city: () => ({ share: this.cityDrawn.share, dark: this.cityDrawn.dark.map((r) => g.regions[r].name), ms: this.cityDrawn.ms }),
       /** Merchant ships sailing on screen in the last frame, all and by the nation holding each lane's end, and how many wait at blockades. */
       ships: () => {
         const byNation: Record<string, number> = {};
@@ -1893,6 +1946,11 @@ class Game {
         id: c.id, owner: g.owners[c.owner].iso, arm: c.arm, afloat: c.afloat, here: g.regions[c.here].name, next: g.regions[c.next].name,
         pos: c.pos, x: c.x * this.k + this.tx, y: c.y * this.k + this.ty,
       })),
+      /** A longitude and latitude's point on screen. */
+      screenPointAt: (lon: number, lat: number) => {
+        const [x, y] = project(lon, lat);
+        return [x * this.k + this.tx, y * this.k + this.ty];
+      },
       screenPoint: (name: string) => {
         const [x, y] = this.shapes.centre[byName(name)];
         return [x * this.k + this.tx, y * this.k + this.ty];
