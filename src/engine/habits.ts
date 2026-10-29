@@ -220,7 +220,7 @@ function warBudget(w: World, o: number, P: Params, out: Order[]) {
 /**
  * What a nation fights each enemy for, from why it fights. Land its constitution claims it fights to
  * take; a war it started without such a claim it fights to make the enemy pay; any other war it
- * fights to hold its own, which retake, defend and air support already do.
+ * fights to hold its own, which its formations' postures do.
  */
 type Aim = 'take' | 'punish' | 'defend';
 
