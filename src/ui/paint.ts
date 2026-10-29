@@ -8,7 +8,7 @@ import { LOOK } from '../engine/knowledge';
 import type { Geography, World } from '../engine/world';
 import { project } from './shapes';
 import { drawGlyph, PLACE_STYLE } from './icons';
-import { INFRA_R, type Place } from './places';
+import { INFRA_R, SITE_WHOLE, type Place } from './places';
 import type { RailLine } from './sites';
 
 /** The printed-atlas palette: paper, land and sea, and four greys of ink. */
@@ -322,7 +322,7 @@ export function drawPlaces(ctx: CanvasRenderingContext2D, shown: readonly Place[
     ctx.arc(p.x, p.y, INFRA_R * px, 0, Math.PI * 2);
     ctx.fill();
     const lost = p.siteId >= 0 ? 1 - condition(p.siteId) : 0;
-    if (lost > 0.02) {
+    if (lost > 1 - SITE_WHOLE) {
       const a0 = -Math.PI / 2, a1 = a0 + lost * Math.PI * 2;
       ctx.fillStyle = '#c9ced4';
       ctx.beginPath();

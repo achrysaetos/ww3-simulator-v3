@@ -201,7 +201,7 @@ const PERSONAS: Record<string, Persona> = {
       for (const r of g.held(prk).filter((r) => g.g.regions[r].lat < 39.3 && g.force(r, prk, FORCE.troops) > 0)) g.order({ verb: 'take', forms: g.sim.pick(g.me, r, 'army'), to: seoul });
       for (const r of g.bases(FORCE.planes, seoul, 400)) g.order({ verb: 'fly', forms: g.sim.pick(g.me, r, 'air'), to: seoul });
       g.step(90);
-      const lost = g.reports.reduce((a, r) => a + r.battles.reduce((b, x) => b + x.losses, 0), 0);
+      const lost = g.reports.reduce((a, r) => a + r.battles.reduce((b, x) => b + x.lost.reduce((c, y) => c + y, 0), 0), 0);
       const battleDays = g.reports.filter((r) => r.battles.length).length;
       const fell = g.taken.get(seoul);
       return {

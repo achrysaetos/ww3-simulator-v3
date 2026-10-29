@@ -14,7 +14,7 @@ import type { DayReport } from './report';
 import type { Geography, State } from './world';
 
 /** Bump when the envelope below changes, or when an intent's fields change meaning. */
-export const SAVE_FORMAT = 11;
+export const SAVE_FORMAT = 12;
 
 /** The parts of a running sim that a save holds. */
 export interface SimParts {

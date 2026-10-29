@@ -4,7 +4,7 @@ The map draws only what departs from normal, and names only what the player is l
 
 - **Names.** `namedGroups` ranks the formations to name: the hovered token, the selected one, those at the aim's district, those in a battle the player's side fights, the player's own within 300 km of the aim (nearest first), then, while the player has no aim, the player's own by size. Foreign sightings carry no name at the strait view unless one of those ranks names them; hovering a token shows its name and estimate. From scale 250 every formation is named, the player's own first. `drawLabels` draws them in that order, skipping a name that would cover another, and stops at `LABEL_BUDGET` (20, a guess) per view. A command's fleet and air wing leave the name to its army.
 - **Lanes.** No lane track or cargo web is drawn. Merchant ships sail the lanes. A selected port or naval base draws its own lanes in blue; a lane closed by damage draws a red stub into its port.
-- **Land.** Land carries its holder's tint and nothing else. The player's land is not shaded by its condition; shortage will show as a mark where it is true (L4).
+- **Land.** Land carries its holder's tint and nothing else. The player's land is not shaded by its condition; shortage shows as a mark where it is true (see [scars.md](./scars.md)).
 - **Cards.** Place and formation cards carry facts only, with no help paragraph at the foot.
 
 ## Sub-features

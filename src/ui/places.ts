@@ -26,6 +26,8 @@ export interface Place {
 /** The strait overview's scale at 1400x900, the yardstick for when places show. */
 const STRAIT_K = 136;
 export const INFRA_R = 7;
+/** A site under this condition is drawn with its damage, a scar that stays until it is repaired. */
+export const SITE_WHOLE = 0.98;
 /** Below this scale only cities show. */
 const INFRA_MIN_K = 80;
 

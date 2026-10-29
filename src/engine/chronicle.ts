@@ -129,7 +129,8 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
     if (fresh.length) write(s, `Your troops at ${fresh.slice(0, 3).map((r) => g.regions[r].name).join(', ')}${fresh.length > 3 ? ` and ${fresh.length - 3} more` : ''} are out of supply: their own stores are spent and food and fuel are not getting through.`, false, fresh[0]);
     for (const b of liveBattles(s, O, p)) {
       if (b.started === today) write(s, battleWords(w, intents, b, p), b.sides.includes(p), b.region, chain(formWhy(g, s, lead(g, s, b, p))));
-      for (const beat of b.beats) if (beat.day === today) write(s, beatText(w, p, b, beat), false, b.region, chain(formWhy(g, s, beat.form)));
+      // A surrender is told below from the day's report, with its prisoners and the formations given up.
+      for (const beat of b.beats) if (beat.day === today && beat.kind !== 'surrender') write(s, beatText(w, p, b, beat), false, b.region, chain(formWhy(g, s, beat.form)));
     }
     for (const b of s.battles) {
       if (b.ended !== today || b.outcome !== 'held' || sideOf(s, O, b, p) !== 1) continue;
@@ -292,6 +293,7 @@ export function beatText(w: World, p: number, b: Battle, beat: Beat): string {
     case 'rout': return `${who} fell back from ${place}.`;
     case 'last stand': return `${who} holds on at ${place}, outnumbered three to one for a week.`;
     case 'out of supply': return `${who} at ${place} is out of supply.`;
+    case 'surrender': return `${who} surrendered at ${place}.`;
   }
 }
 

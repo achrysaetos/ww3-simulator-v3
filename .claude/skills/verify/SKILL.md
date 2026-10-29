@@ -66,6 +66,7 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/air-cover.cjs` at war drags a wing onto the Taiwan Strait and asserts the tag says Cover, an orbit circles the zone the next day with no strike mark, clicking the orbit opens the zone's card with its Sky row and the mission, Stand down ends it and the orbit goes; then a wing dragged onto one of China's air bases says Rebase and moves there.
 - `recipes/air-line.cjs` at war covers the strait with every Chinese wing in reach and asserts a strait zone washes in China's ink, the headline "You now hold the air over the Taiwan Strait ..." after two days, and the aim on Taichung reads the air off the beach as seen.
 - `recipes/strike-site.cjs`
+- `recipes/scars.cjs` strikes Houshi and Taiwan's grid and lands on a reinforced Kinmen: smoke over Houshi with Xiamen lit, Taiwan's cities dark, a stamp at Jinhu that is a scar 60 days on, and no smoke or scar once Houshi is repaired; peace draws no marks (`window.game.marks()`).
 - `recipes/strike-two.cjs` drags one wing onto two targets in turn and asserts the second replaces the first, that each strike names the dragged badge's wings only (Zhangpingxian's army aviation brigade stays home), and that half the wing (key 5) flies beside the other half.
 - `recipes/landing.cjs`
 - `recipes/campaign.cjs` (run with `play=TWN`) has Taiwan strike Quanzhou and watches China's own war: raids on Taiwan's air bases in its first week (raid marks on Taiwan), then a landing of at least 20k troops on Taiwan itself when the crossing window opens in April.

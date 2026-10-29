@@ -259,8 +259,7 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
     // Formations that have fought before fight better.
     seasoned ??= seasonedAt(g, s);
     for (let o = 0; o < O; o++) if (str[o] > 0) str[o] *= 1 + P.veteranBonus * Math.min(1, seasoned[r * O + o] / P.veteranDays);
-    const sides: number[] = [], fell: number[] = [];
-    let losses = 0;
+    const sides: number[] = [], fell: number[] = [], lost: number[] = [];
     for (let o = 0; o < O; o++) {
       if (str[o] <= 0) continue;
       let hostile = 0, worstEnemy = -1, worstStr = 0;
@@ -270,6 +269,7 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
       }
       if (hostile <= 0) continue;
       sides.push(o);
+      lost.push(0);
       // Fleets fire missiles from their own magazines every day they fight, as far as those hold.
       if (g.regions[r].kind === 'sea') fire(g, s, o, fleetsAt(s, t, O, r, o), FORM.missiles, P.missilesPerSailor * forcesAt(t, O, r, o, TALLY.sailors), packLimit(LIMIT.enemy, worstEnemy), rx);
       // On land the troops hold the line: airmen and sailors in port share the losses but not the fight.
@@ -310,7 +310,7 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
           lossTerms(g, s, given, 1, true, rx);
           if (prisoners >= DEAD) report.surrenders.push({ region: r, owner: o, by: worstEnemy, prisoners, names: given.map((i) => formationName(g, s.forms, i)) });
         }
-        losses += retreatLoss * gone + prisoners;
+        lost[lost.length - 1] = retreatLoss * gone + prisoners;
         // A landing beaten off its beach, or an attack beaten where it went in, is over: whoever has
         // not sailed or set out stays where they are, rather than going into the same defeat one by one.
         for (const it of intents) {
@@ -321,7 +321,7 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
         continue;
       }
       const loss = Math.min(total, P.attrition * hostile);
-      losses += loss;
+      lost[lost.length - 1] = loss;
       // Losses shake a force: readiness falls with the share of it lost today, and recovers in quiet.
       const shock = P.shock * (loss / Math.max(fighters, 1));
       for (const i of forms) s.forms.readiness[i] = Math.max(0, s.forms.readiness[i] - shock);
@@ -329,7 +329,7 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
       rx.begin(LAW.battle, r, loss, packLimit(LIMIT.enemy, worstEnemy));
       lossTerms(g, s, forms, 1 / total, loss >= total, rx);
     }
-    report.battles.push({ region: r, sides, str: sides.map((o) => str[o]), fell, losses });
+    report.battles.push({ region: r, sides, str: sides.map((o) => str[o]), fell, lost });
   }
 }
 
