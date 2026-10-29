@@ -206,9 +206,9 @@ export function campaign(rd: Reading): Order[] {
 
 /**
  * Land e holds that o fights to win back: its own home land, and the home land of each nation it
- * fights for because e invaded it (stakes.ts invaded). Protected land is attacked from every friendly
- * neighbour at once where o's own troops there would carry it (carries) against the enemy holding
- * it as seen; o's own is left to the counter formations next to it. Short of that, o gathers beside
+ * fights for because e invaded it (stakes.ts invaded). It is attacked from every friendly neighbour at
+ * once where o's own troops there would carry it (carries) against the enemy holding it as seen, so
+ * what it gathers goes in even where the counter posture's odds are out of reach. Short of that, o gathers beside
  * the land, at the neighbour with the most of its troops, as many as would carry it, a front at least,
  * reckoned like those already there once a front stands there and like its army's before.
  */
@@ -228,7 +228,7 @@ function winBack(v: View, e: number, out: Order[]) {
       force.region(o, n, ATTACK_SHARE);
     });
     if (staging < 0) continue;
-    if (home !== o && from.length && carries(v, t, force, force.troops, held)) {
+    if (from.length && carries(v, t, force, force.troops, held)) {
       for (const n of from) {
         out.push({ owner: o, origin: 'habit', act: { verb: 'take', forms: pick(v.rd, n, 'army', ATTACK_SHARE), to: t } });
         v.committed.add(n);

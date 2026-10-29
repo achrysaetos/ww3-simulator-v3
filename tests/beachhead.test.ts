@@ -9,9 +9,9 @@ import { clearForces, recount, setForce } from '../tools/setup';
 const HELD = 60_000;
 
 /**
- * China holds Changhua with 60k in mid-April, at war with Taiwan, every nation on its habits: its
- * ferries and landing ships stand in Changhua's harbour where they landed them, and 100k Taiwanese
- * stand at Douliou next door. With `sunk`, every troop berth it has, the requisitioned ferries among
+ * China holds Changhua with 60k in mid-April, at war with Taiwan, every nation but Taiwan on its
+ * habits: its ferries and landing ships stand in Changhua's harbour where they landed them, and 100k
+ * Taiwanese stand at Douliou next door, held to the player's orders so they do not go in. With `sunk`, every troop berth it has, the requisitioned ferries among
  * them, is gone two days in. The most Chinese troops on Taiwan's land on any of the next `days` days.
  */
 function beachhead(sunk: boolean, days: number): number {
@@ -19,7 +19,7 @@ function beachhead(sunk: boolean, days: number): number {
   const g = sim.world.geo, s = sim.world.state, f = s.forms, O = g.owners.length;
   const iso = (code: string) => g.owners.findIndex((o) => o.iso === code);
   const chn = iso('CHN'), twn = iso('TWN'), at = g.regions.find((r) => r.name === 'Changhua')!.id;
-  sim.player = -1;
+  sim.player = twn;
   sim.advance(105);
   declareWar(s, O, chn, twn);
   s.holder[at] = chn;

@@ -38,9 +38,9 @@ describe('a war that goes nowhere', () => {
       if (!anyWar()) peaceDay = d;
     }
     expect(peaceDay).toBeGreaterThan(0);
-    // A side that sues (a quarter of its people under enemy rule) may be granted peace at once; otherwise it comes weeks after the front stood still.
+    // A side that sues (a quarter of its people under enemy rule), or a claimant whose aim is out of reach taking a standing offer, may make peace at once; otherwise it comes weeks after the front stood still.
     const O = sim.world.geo.owners.length, kor = o('KOR'), prk = o('PRK');
-    const sued = [s.why[kor * O + prk], s.why[prk * O + kor]].some((x) => x === WHY.suing || x === WHY.fallen);
+    const sued = [s.why[kor * O + prk], s.why[prk * O + kor]].some((x) => x === WHY.suing || x === WHY.fallen || x === WHY.reach);
     if (!sued) expect(peaceDay - lastMoved).toBeGreaterThanOrEqual(14);
   }, 240_000);
 });
