@@ -870,6 +870,7 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       const r = act.at, name = g.regions[r].name;
       if (g.regions[r].kind !== 'land' || s.holder[r] !== order.owner) return { ok: false, reason: 'a nation evacuates only districts it holds' };
       if ((s.evacuating[r] === order.owner) === act.on) return { ok: false, reason: act.on ? `already evacuating ${name}` : `not evacuating ${name}` };
+      if (act.on && !refuges(g, s, r).length) return { ok: false, reason: `${name}'s people have no road out to ground your nation holds` };
       s.evacuating[r] = act.on ? order.owner : -1;
       return { ok: true, note: act.on ? `${name}'s people leave along its roads, and its work falls with them` : `${name}'s people stay where they are` };
     }
@@ -1053,6 +1054,16 @@ function wouldStartWar(g: Geography, s: State, order: Order): boolean {
   const operator = act.verb === 'fly' && act.site !== undefined ? g.sites[act.site].operator : -1;
   const attacked = (act.verb === 'fly' || act.verb === 'move') && act.attack !== undefined ? act.attack : -1;
   return [target, operator, attacked].some((x) => x >= 0 && x !== order.owner && s.stance[order.owner * O + x] === STANCE.peace);
+}
+
+/** The land next to r its people can go to by road: held by r's holder or by the nation r belongs to (laws/people). */
+export function refuges(g: Geography, s: State, r: number): number[] {
+  const out: number[] = [];
+  for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
+    const l = g.links[g.adjLink[k]], v = l.a === r ? l.b : l.a;
+    if (g.regions[v].kind === 'land' && (s.holder[v] === s.holder[r] || s.holder[v] === g.homeOwner[r])) out.push(v);
+  }
+  return out;
 }
 
 /** guess: the readiness a resting formation recovers to before it goes back: a trained force's at peace (START_READINESS). */

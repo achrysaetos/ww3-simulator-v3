@@ -6,6 +6,7 @@ import type { DayReport } from '../report';
 import { atWar, people, unrestIn } from './shared';
 import { DEAD, forceTotal, lossTerms, peopleOf, type Tally } from '../formations';
 import { carryBeliefs } from '../beliefs';
+import { refuges } from '../orders';
 
 /**
  * People's simple responses. Under an enemy at war with their own nation, those who resist bleed a
@@ -37,10 +38,8 @@ export function peopleLaws(g: Geography, s: State, t: Tally, P: Params, prev: Da
     const ordered = s.evacuating[r] === o && pp > P.evacStay * reg.people0;
     if (flees || ordered) {
       let to = -1, best = -Infinity;
-      for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
-        const l = g.links[g.adjLink[k]];
-        const v = l.a === r ? l.b : l.a;
-        if ((s.holder[v] !== o && s.holder[v] !== home) || fought[v] || g.regions[v].kind !== 'land') continue;
+      for (const v of refuges(g, s, r)) {
+        if (fought[v]) continue;
         // The hungry go only where there is more to eat; under one ration there is nowhere better.
         if (!fought[r] && !ordered && prev.foodMet[v] < prev.foodMet[r] + P.fleeFoodGap) continue;
         // People under an enemy go to their own side when they can.

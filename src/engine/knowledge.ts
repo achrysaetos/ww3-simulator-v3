@@ -78,7 +78,7 @@ export interface Raid {
 /** Relative error of a count, by how it was seen. Strike damage assessment is coarser than a patrol's count, and a look flown over the place (lookAt) finer. */
 export const ERROR: Readonly<Record<Look, number>> = { 0: 0, 1: 0.3, 2: 0.2, 3: 0.1, 4: 0.05, 5: 0 };
 /** Significant figures a count is given to, by how it was seen. */
-const FIGURES: Readonly<Record<Look, number>> = { 0: 0, 1: 1, 2: 1, 3: 2, 4: 2, 5: 0 };
+const FIGURES: Readonly<Record<Look, number>> = { 0: 0, 1: 1, 2: 1, 3: 2, 4: 3, 5: 0 };
 
 /** Days a strike may be planned on a sighting: an army marches a day's distance in hours, a fleet farther. */
 export const STRIKE_SEEN_DAYS = 3;
@@ -283,7 +283,7 @@ function roundTo(x: number, figures: number): number {
   if (figures <= 0) return x;
   let mag = 1;
   while (mag * 10 <= x) mag *= 10;
-  if (figures >= 2 && mag >= 10) mag /= 10;
+  for (let f = 1; f < figures && mag >= 10; f++) mag /= 10;
   return Math.round(x / mag) * mag;
 }
 
