@@ -15,7 +15,7 @@ import { kmToPoint } from '../sites';
 import { Force, airDefence, canFlyFrom, inStrength, seenAt } from '../postures';
 import { distanceKm, fightingWeight, linkBetween } from '../laws/shared';
 import type { Params } from '../rules';
-import { hopCapacity, type Arm, type Order } from '../orders';
+import { hopCapacity, plan, type Arm, type Order } from '../orders';
 import { pushRate } from '../laws/contest';
 import { RESERVE } from '../goods';
 import type { Reading } from './read';
@@ -470,9 +470,10 @@ function gather(v: View, at: number, need: number, out: Order[]) {
     v.threat(q.id) === 0 && v.own(q.id, TALLY.troops) * RESERVE_SHARE >= MIN_SEND).map((q) => q.id).sort((a, b) => distanceKm(g, a, at) - distanceKm(g, b, at));
   for (const q of spare) {
     if (left <= 0) break;
-    // Not safePath: a route into an ally's land counts the ally's other land as the enemy's (orders.ts route).
-    if (!v.rd.path(q, at, 'army')) continue;
-    out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', forms: pick(v.rd, q, 'army', RESERVE_SHARE), to: at } });
+    // The order's own plan: over land, or by sea from a port where ships wait, as to a beachhead.
+    const forms = pick(v.rd, q, 'army', RESERVE_SHARE);
+    if ('refusal' in plan(v.w, v.P, v.rd.intents, v.owner, forms, at)) continue;
+    out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', forms, to: at } });
     v.committed.add(q);
     left -= v.own(q, TALLY.troops) * RESERVE_SHARE;
   }

@@ -266,10 +266,10 @@ export function plan(w: World, P: Params, intents: readonly Intent[], owner: num
     // The ships of an order carrying these troops are theirs to sail on.
     const named = new Set(live.map((r) => r.slot)), busy = busySlots(intents.filter((it) => !it.forms.some((i) => named.has(i))), owner);
     for (const i of taken) busy.add(i);
-    const idle = (at: number, taken = false) => {
+    const idle = (at: number, held = false) => {
       const out: FormRef[] = [];
       for (let i = 0; i < MAX_FORMATIONS; i++) {
-        if (f.alive[i] && f.owner[i] === owner && f.region[i] === at && f.arm[i] === FORCE.ships && !named.has(i) && busy.has(i) === taken && holds(g, s, i, FORM.lift) > 0) out.push({ slot: i, gen: f.gen[i] });
+        if (f.alive[i] && f.owner[i] === owner && f.region[i] === at && f.arm[i] === FORCE.ships && !named.has(i) && busy.has(i) === held && holds(g, s, i, FORM.lift) > 0) out.push({ slot: i, gen: f.gen[i] });
       }
       return out;
     };
@@ -283,8 +283,8 @@ export function plan(w: World, P: Params, intents: readonly Intent[], owner: num
       leg = seaLegOf(g, P, path)!;
       lift = idle(path[leg.port]);
     } else if (!lift.length && !ships && !enemyGround) {
-      const held = embarkVia(g, s, owner, from, to, m, (r) => idle(r, true).length > 0);
-      if (held) return { refusal: `no ships at ${g.regions[from].name} to carry them; those at ${g.regions[held[seaLegOf(g, P, held)!.port]].name} carry another order` };
+      const other = embarkVia(g, s, owner, from, to, m, (r) => idle(r, true).length > 0);
+      if (other) return { refusal: `no ships at ${g.regions[from].name} to carry them; those at ${g.regions[other[seaLegOf(g, P, other)!.port]].name} carry another order` };
     }
   }
   const sent = [...live, ...lift];
