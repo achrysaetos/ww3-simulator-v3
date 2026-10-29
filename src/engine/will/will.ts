@@ -133,14 +133,14 @@ function odds(rd: Reading, at: number): number {
 
 /** Where o would strike `at` from: its strongest ground next to it, else the port in reach with the most lift; -1 if none. */
 function staging(rd: Reading, at: number): number {
-  const { w, o, P } = rd, g = w.geo, s = w.state;
+  const { w, o } = rd, g = w.geo, s = w.state;
   let from = -1, most = 0;
   for (let r = 0; r < g.regions.length; r++) {
     if (g.regions[r].kind !== 'land' || s.holder[r] !== o) continue;
     const next = linkBetween(g, r, at) >= 0;
     if (!next && (!g.regions[r].ports || distanceKm(g, r, at) > LANDING_KM)) continue;
     const troops = rd.own(r, TALLY.troops);
-    const can = next ? troops : Math.min(troops, rd.own(r, TALLY.sailors) * P.liftPerShip);
+    const can = next ? troops : Math.min(troops, rd.lift(r, at));
     if (can > most) { most = can; from = r; }
   }
   return from;

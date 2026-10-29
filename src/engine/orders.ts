@@ -7,7 +7,7 @@
 import { AIM, aimRefusal, type AimVerb } from './aims';
 import { sayReasons, type Reason } from './will/stakes';
 import {
-  BUILD, BUILDS, COMMIT, EQUIP_KINDS, EQUIP_NAMES, FORCE, GOOD, GOODS, SITE_BUILDS, STANCE, SETTINGS,
+  BUILD, BUILDS, COMMIT, EQUIP_KINDS, EQUIP_NAMES, FORCE, FORM, GOOD, GOODS, SITE_BUILDS, STANCE, SETTINGS,
   type BuildKind, type Commit, type EquipKind, type Footing, type Geography, type SiteBuildKind, type State, type World,
 } from './world';
 import { buildTerms } from './build';
@@ -15,10 +15,10 @@ import { effectivePorts, isBuilt, progress, siteWord, slotOf } from './sites';
 import { strikeUnseen, watch } from './knowledge';
 import type { Params } from './rules';
 import { BANS, banAt, giveMoney } from './statecraft';
-import { ARM_KINDS, MAX_FORMATIONS, TALLY, forcesAt, kitOf, peopleOf, pickForms, refPeople, type FormRef, type Tally, type TallyKind } from './formations';
+import { ARM_KINDS, MAX_FORMATIONS, TALLY, forcesAt, holds, kitOf, peopleOf, refPeople, type FormRef, type Tally, type TallyKind } from './formations';
 import { seaStateIn } from './season';
 import { POSTURE_SAYS, postureIndex, type PostureName } from './postures';
-import { atWar, linkBetween } from './laws/shared';
+import { atWar, distanceKm, linkBetween } from './laws/shared';
 
 export type { FormRef };
 
@@ -81,14 +81,11 @@ export interface Intent {
   readonly verb: 'move' | 'take' | 'give' | 'strike';
   readonly origin: Origin;
   readonly path: readonly number[];
+  /** Where its lead wave is: the index on the path of the furthest region its troops (or, with none, its forces) have reached, and km on toward the next. */
   at: number;
   progressKm: number;
-  /** Troops of this group that have passed through the next link so far: a big column takes days to cross. */
-  queued: number;
-  /** Share of the group's troops the season's seas kept from embarking; 0 if they never did. */
-  seaCut: number;
-  /** Share of the group's troops its ships could not lift; 0 if they never had to. */
-  liftCut: number;
+  /** What holds its troops up today, or null when nothing waits. */
+  stall: Stall | null;
   /** For a gift, the nation it is for; -1 otherwise. */
   readonly recipient: number;
   /** For a strike aimed at one site, the site; -1 otherwise. */
@@ -217,17 +214,20 @@ export type Bound = 'march' | 'road' | 'lift' | 'beach' | 'season';
 /** The days on which a move's first and last troops reach where they were sent (Infinity: never), and what sets that pace. */
 export interface Arrival { readonly first: number; readonly last: number; readonly bound: Bound }
 
+/** Why a move's troops wait today: where they wait to cross to, how many, and what a day passes there. */
+export interface Stall { readonly bound: Exclude<Bound, 'march'>; readonly region: number; readonly to: number; readonly waiting: number; readonly perDay: number; readonly berths: number }
+
 /** How formations would go somewhere: the plan the drag tag shows, the will weighs and the order then runs. */
 export interface Plan {
   readonly from: number;
   readonly path: readonly number[];
   /** Where the troops come ashore, -1 if they never cross water. */
   readonly beach: number;
-  /** The port's fleets taken along to lift the troops, when none were named. */
+  /** The idle fleets at the port taken along to lift the troops. */
   readonly lift: readonly FormRef[];
-  /** The troops that would put to sea, and how many of them the ships lift and the seas let embark. */
-  readonly troops: number;
-  readonly lifted: number;
+  /** Troop berths of all the order's fleets, and the troops a day they land in today's seas; 0 for a move that never sails. */
+  readonly berths: number;
+  readonly liftPerDay: number;
   /** Districts next to enemy ground the move would leave without troops of their own: `people` is what stays, 0 for none. */
   readonly screens: readonly { readonly region: number; readonly people: number }[];
   readonly arrival: Arrival;
@@ -253,23 +253,40 @@ export function plan(w: World, P: Params, intents: readonly Intent[], owner: num
   const m: Mover = { troops: carry[FORCE.troops] > 0, ships: carry[FORCE.ships] > 0, planes: carry[FORCE.planes] > 0 };
   const path = pathOf(g, s, owner, from, to, m) ?? (m.troops && !m.ships ? pathOf(g, s, owner, from, to, m, true) : null);
   if (!path) return { refusal: 'no route the force can travel' };
-  const troops = carry[FORCE.troops], sails = troops > 0 && path.some((r) => g.regions[r].kind === 'sea');
-  let lift: FormRef[] = [];
-  if (sails && carry[FORCE.ships] <= 0) {
-    let ships = 0;
-    for (let i = 0; i < MAX_FORMATIONS; i++) if (f.alive[i] && f.owner[i] === owner && f.region[i] === from && f.arm[i] === FORCE.ships) ships += peopleOf(g, s, i);
-    lift = ships > 0 ? pickForms(w, intents, owner, from, 'fleet', troops / P.liftPerShip / ships) : [];
-    for (const r of lift) carry[FORCE.ships] += refPeople(g, s, r);
+  const leg = m.troops ? seaLegOf(g, P, path) : null;
+  if (m.troops && !leg && g.regions[to].kind === 'sea') return { refusal: 'troops cannot stay at sea; send the fleets' };
+  const lift: FormRef[] = [];
+  if (leg) {
+    const named = new Set(live.map((r) => r.slot)), busy = busySlots(intents, owner);
+    for (let i = 0; i < MAX_FORMATIONS; i++) {
+      if (f.alive[i] && f.owner[i] === owner && f.region[i] === from && f.arm[i] === FORCE.ships && !named.has(i) && !busy.has(i) && holds(g, s, i, FORM.lift) > 0) lift.push({ slot: i, gen: f.gen[i] });
+    }
   }
-  if (sails && Math.min(troops, carry[FORCE.ships] * P.liftPerShip) < P.minLanding) return { refusal: noLift(g, s, owner, from) };
-  const run = estimate(g, s, P, owner, path, carry, s.day);
-  if (!Number.isFinite(run.arrival.first)) return { refusal: `it would take more than ${PLAN_DAYS / 365} years to get there` };
-  let beach = -1;
-  for (let k = 1; k < path.length && beach < 0; k++) if (troops > 0 && g.regions[path[k - 1]].kind === 'sea' && g.regions[path[k]].kind === 'land') beach = path[k];
-  return { from, path, beach, lift, troops: sails ? troops : 0, lifted: sails ? run.lifted : 0, screens: screens(g, s, owner, from, troops), arrival: run.arrival };
+  const sent = [...live, ...lift];
+  const berths = leg ? sent.reduce((a, r) => a + (f.arm[r.slot] === FORCE.ships ? holds(g, s, r.slot, FORM.lift) * refPeople(g, s, r) / Math.max(peopleOf(g, s, r.slot), 1e-9) : 0), 0) : 0;
+  if (leg && berths <= 0) return { refusal: noLift(g, s, owner, from) };
+  const movers = sent.map((r, k): Walker => ({ arm: f.arm[r.slot], kin: k, people: refPeople(g, s, r), hop: 0, km: 0, aboard: f.aboard[r.slot] >= 0 }));
+  const arrival = estimate(g, s, P, owner, path, leg, berths, movers, s.day);
+  if (!Number.isFinite(arrival.first)) return { refusal: `it would take more than ${PLAN_DAYS / 365} years to get there` };
+  return {
+    from, path, beach: leg ? path[leg.land] : -1, lift, berths,
+    liftPerDay: leg ? legCapacity(g, s, P, path, leg, berths, s.day).lift : 0,
+    screens: screens(g, s, owner, from, carry[FORCE.troops]), arrival,
+  };
 }
 
-/** Why troops at `from` cannot put to sea: the ships there lift too few, and where the owner's fleets are instead. */
+/** The formations an owner's live orders carry or are about to split off. */
+function busySlots(intents: readonly Intent[], owner: number): Set<number> {
+  const out = new Set<number>();
+  for (const it of intents) {
+    if (it.owner !== owner || it.status !== 'moving') continue;
+    for (const i of it.forms) out.add(i);
+    for (const r of it.split) out.add(r.slot);
+  }
+  return out;
+}
+
+/** Why troops at `from` cannot put to sea: no fleet there holds troop berths, and where the owner's fleets are instead. */
 function noLift(g: Geography, s: State, owner: number, from: number): string {
   const f = s.forms;
   let afloat = false;
@@ -292,73 +309,205 @@ function screens(g: Geography, s: State, owner: number, from: number, sent: numb
 }
 
 /**
- * Day by day, the move law's own rules for a group carrying `carry` along `path` from day `start`, with
- * nobody in the way: its march, sail or flight, each link's daily passage (hopCapacity), the ships' lift
- * and the season's seas at the ports it sails from. The whole group arrives at once, so first and last
- * are one day; the troops the ships leave behind never come.
+ * The move law's own day (moveDay) run forward from `start` with nobody in the way: no enemy forces,
+ * only enemy-held ground stops a column for the day, and no other order shares a road or a beach.
+ * First and last are the days its first and last troops (or, with none, its ships or planes) get
+ * there; the bound is what held them up on most days.
  */
-function estimate(g: Geography, s: State, P: Params, owner: number, path: readonly number[], carry: readonly number[], start: number): { arrival: Arrival; lifted: number } {
-  const O = g.owners.length, sea = (r: number) => g.regions[r].kind === 'sea';
-  const barred = (r: number) => s.holder[r] >= 0 && atWar(s, O, owner, s.holder[r]);
-  let troops = carry[FORCE.troops], ships = carry[FORCE.ships], at = 0, km = 0, queued = 0, day = start, road = 0, beach = 0, liftCut = 0, seaCut = 0;
-  while (at < path.length - 1) {
-    if (day - start > PLAN_DAYS) return { arrival: { first: Infinity, last: Infinity, bound: 'march' }, lifted: troops };
-    const here = path[at];
-    let next = path[at + 1];
-    const flying = troops <= 0 && ships <= 0;
-    km += flying ? P.flyKmPerDay : sea(next) || sea(here) ? P.sailKmPerDay : P.marchKmPerDay;
-    const link = linkBetween(g, here, next), cap = link >= 0 ? hopCapacity(g, s, P, link, day) : Infinity;
-    if (Number.isFinite(cap) && troops > 0) {
-      queued += cap;
-      if (queued < troops) {
-        km = Math.min(km, hopKm(g, here, next));
-        if (g.links[link].kind === 'coast') beach++; else road++;
-        day++;
-        continue;
-      }
+function estimate(g: Geography, s: State, P: Params, owner: number, path: readonly number[], leg: SeaLeg | null, berths: number, movers: Walker[], start: number): Arrival {
+  const O = g.owners.length, troops = movers.some((m) => m.arm === FORCE.troops);
+  const counted = movers.filter((m) => !troops || m.arm === FORCE.troops);
+  const days: Record<Stall['bound'], number> = { lift: 0, beach: 0, season: 0, road: 0 };
+  const there = (m: Walker) => m.people <= 0 || (m.hop >= stopOf(m, path, leg) && !m.aboard);
+  let first = Infinity;
+  for (let day = start; day - start <= PLAN_DAYS; day++) {
+    const ground: Ground = {
+      day, left: new Map(), enemyAt: () => false, pinned: () => false,
+      barred: (r) => s.holder[r] >= 0 && atWar(s, O, owner, s.holder[r]),
+      split: (m, _, into) => {
+        if (into) return into;
+        const x: Walker = { arm: m.arm, kin: m.kin, people: 0, hop: m.hop, km: m.km, aboard: m.aboard };
+        movers.push(x);
+        if (!troops || m.arm === FORCE.troops) counted.push(x);
+        return x;
+      },
+    };
+    const stall = moveDay(g, s, P, path, leg, -1, berths, movers, ground);
+    if (stall) days[stall.bound]++;
+    if (first === Infinity && counted.some((m) => m.people > 0 && there(m))) first = day + 1;
+    if (counted.every(there)) {
+      const bound = (['lift', 'beach', 'season', 'road'] as const).reduce<Bound>((b, k) => (days[k] > (b === 'march' ? 0 : days[b as Stall['bound']]) ? k : b), 'march');
+      return { first: Math.min(first, day + 1), last: day + 1, bound };
     }
-    let reach = at + 1, need = hopKm(g, here, next);
-    if (km < need) { day++; continue; }
-    while (reach < path.length - 1 && !barred(path[reach])) {
-      const a = path[reach], b = path[reach + 1], step = hopKm(g, a, b);
-      if (km < need + step || barred(b)) break;
-      if (!flying && g.regions[a].kind !== g.regions[b].kind) break;
-      if (troops > hopCapacity(g, s, P, linkBetween(g, a, b), day)) break;
-      need += step;
-      reach++;
-    }
-    next = path[reach];
-    km -= need;
-    queued = 0;
-    if (sea(next) && troops > 0) {
-      const room = (ships * P.liftPerShip) / troops;
-      let share = Math.min(1, room);
-      if (!sea(here)) {
-        liftCut = 1 - share;
-        const seas = Math.min(1, room * seaStateIn(g, next, day).share);
-        seaCut = share > 0 ? 1 - seas / share : 0;
-        share = seas;
-      }
-      troops *= share;
-    } else if (troops > 0) ships = 0;
-    at = reach;
-    day++;
   }
-  const bound: Bound = liftCut >= 0.1 ? 'lift' : seaCut >= 0.1 ? 'season' : beach > 0 && beach >= road ? 'beach' : road > 0 ? 'road' : 'march';
-  return { arrival: { first: day, last: day, bound }, lifted: troops };
+  return { first: Infinity, last: Infinity, bound: 'march' };
+}
+
+/** A troop move's crossing: they board at path[0] and come ashore at path[land], over `link`, after `km` at sea; the fleets stand off the beach at path[land - 1]. */
+export interface SeaLeg { readonly land: number; readonly km: number; readonly link: number }
+
+/** A path's crossing for troops, or null when it never puts to sea. Troops embark only where they start (route). */
+export function seaLegOf(g: Geography, P: Params, path: readonly number[]): SeaLeg | null {
+  const sea = (r: number) => g.regions[r].kind === 'sea';
+  if (path.length < 2 || !(sea(path[0]) || sea(path[1]))) return null;
+  let land = 1;
+  while (land < path.length && sea(path[land])) land++;
+  if (land >= path.length) return null;
+  return { land, km: P.seaDetour * distanceKm(g, path[0], path[land]), link: linkBetween(g, path[land - 1], path[land]) };
+}
+
+/**
+ * Troops a day `berths` land across a crossing of `km`, the ships shuttling: each round trip sails
+ * there and back and spends turnDays loading and unloading, at most maxTrips a day; `share` is the
+ * season's share of a calm day's lift.
+ */
+export function liftPerDay(P: Params, berths: number, km: number, share: number): number {
+  return berths * Math.min(P.maxTrips, 1 / ((2 * km) / P.sailKmPerDay + P.turnDays)) * share;
+}
+
+/**
+ * What a crossing passes on `day`: what the berths land, what the beach or port at the far end takes,
+ * and the season's share both get, which a short inshore crossing does not feel.
+ */
+export function legCapacity(g: Geography, s: State, P: Params, path: readonly number[], leg: SeaLeg, berths: number, day: number): { lift: number; beach: number; share: number } {
+  const zone = g.regions[path[0]].kind === 'sea' ? path[0] : path[1];
+  const share = leg.km < P.seaDetour * P.shortCrossingKm ? 1 : seaStateIn(g, zone, day).share;
+  return { lift: liftPerDay(P, berths, leg.km, share), beach: hopCapacity(g, s, P, leg.link, day, share), share };
+}
+
+/** One formation, or in a plan one ref, as the move rules step it: where it is on the path and whether it is aboard. */
+export interface Walker {
+  readonly arm: number;
+  /** Waves of one formation share it, so a later wave can catch up with the one before. */
+  readonly kin: number;
+  people: number;
+  hop: number;
+  km: number;
+  aboard: boolean;
+}
+
+/** What the move rules read of the world on one day: the law gives the truth, the plan nobody in the way. */
+export interface Ground {
+  readonly day: number;
+  /** Troops each crossing can still pass today, shared by every order: links by id, an order's lift by -1 - its id. */
+  readonly left: Map<number, number>;
+  /** Enemy forces stand there, so the fighting starts at its border. */
+  enemyAt(r: number): boolean;
+  /** Enemy forces stand there or the enemy holds it: a column stops there for the day. */
+  barred(r: number): boolean;
+  /** Forces standing there fight where they stand. */
+  pinned(r: number): boolean;
+  /** `people` of m cross as a wave: into `into`, an earlier wave of it just across, or else into a new walker at m's place, which it returns. */
+  split(m: Walker, people: number, into: Walker | null): Walker;
+}
+
+/** Where a walker's move ends: ships carrying troops stand off the beach, everything else goes to the end. */
+export const stopOf = (m: Walker, path: readonly number[], leg: SeaLeg | null) => (m.arm === FORCE.ships && leg ? leg.land - 1 : path.length - 1);
+
+/**
+ * One day of a move, for the law and the plan alike. Each walker goes at its own pace (march, sail or
+ * flight) and crosses as much of a link as the link has left today, in the order walkers are given.
+ * A formation too big for what is left sends a wave of what is left, if that is at least minWave or
+ * the link's whole day, and waits with the rest: nobody waits for the tail. Troops sailing board at
+ * the port up to the day's lift and the beach's passage; on a crossing under half a day's sail they
+ * land the same day, on a longer one they stay aboard until they have sailed it and a fleet of the
+ * order stands off the beach. Returns the worst wait today, or null.
+ */
+export function moveDay(g: Geography, s: State, P: Params, path: readonly number[], leg: SeaLeg | null, id: number, berths: number, walkers: Walker[], ground: Ground): Stall | null {
+  const sea = (r: number) => g.regions[r].kind === 'sea', n = walkers.length;
+  let stall: Stall | null = null;
+  // Walkers held at the same crossing add up; of different crossings the one holding most is told.
+  const held = new Map<string, Stall>();
+  const wait = (st: Stall) => {
+    const key = `${st.bound} ${st.region} ${st.to}`, was = held.get(key), now = was ? { ...was, waiting: was.waiting + st.waiting } : st;
+    held.set(key, now);
+    if (!stall || now.waiting > stall.waiting) stall = now;
+  };
+  const left = (key: number, full: number) => ground.left.get(key) ?? full;
+  const kinAt = (m: Walker, hop: number) => walkers.find((x) => x !== m && x.kin === m.kin && x.arm === m.arm && x.hop === hop && !x.aboard && x.people > 0) ?? null;
+  const wave = (m: Walker, go: number, hop: number, km: number, aboard: boolean) => {
+    if (go >= m.people) { m.hop = hop; m.km = km; m.aboard = aboard; return; }
+    const into = aboard ? null : kinAt(m, hop), x = ground.split(m, go, into);
+    m.people -= go;
+    x.people += go;
+    if (x !== into) { x.hop = hop; x.km = km; x.aboard = aboard; }
+  };
+  const board = (m: Walker, off: boolean) => {
+    if (!leg) return;
+    if (m.aboard) {
+      if (m.km >= leg.km && off) { m.aboard = false; m.hop = leg.land; m.km = 0; } else m.km += P.sailKmPerDay;
+      return;
+    }
+    if (ground.pinned(path[0])) return;
+    const c = legCapacity(g, s, P, path, leg, berths, ground.day), full = Math.min(c.lift, c.beach);
+    const lift = left(-1 - id, c.lift), beach = left(leg.link, c.beach), cap = Math.min(lift, beach);
+    const go = m.people <= cap ? m.people : cap > 0 && cap >= Math.min(P.minWave, full) ? cap : 0;
+    if (go < m.people) wait({ bound: c.share < 0.9 ? 'season' : c.lift <= c.beach ? 'lift' : 'beach', region: path[0], to: path[leg.land], waiting: m.people - go, perDay: full, berths });
+    if (go <= 0) return;
+    ground.left.set(-1 - id, lift - go);
+    ground.left.set(leg.link, beach - go);
+    if (leg.km <= P.sailKmPerDay / 2) wave(m, go, leg.land, 0, false);
+    else wave(m, go, 0, P.sailKmPerDay, true);
+  };
+  const walk = (m: Walker) => {
+    const stop = stopOf(m, path, leg), troops = m.arm === FORCE.troops;
+    if (m.hop >= stop || ground.pinned(path[m.hop])) return;
+    m.km += m.arm === FORCE.planes ? P.flyKmPerDay : m.arm === FORCE.ships ? P.sailKmPerDay : P.marchKmPerDay;
+    for (let first = true; m.hop < stop; first = false) {
+      const a = path[m.hop], b = path[m.hop + 1];
+      if (!first && (ground.barred(a) || ground.barred(b) || (m.arm !== FORCE.planes && sea(a) !== sea(b)))) break;
+      // Links run centre to centre; against enemies on land the fighting starts at the border, half way.
+      const need = hopKm(g, a, b) * (troops && first && !sea(b) && ground.enemyAt(b) ? 0.5 : 1);
+      if (m.km < need) break;
+      const l = linkBetween(g, a, b);
+      if (troops && l >= 0 && g.links[l].kind === 'land') {
+        const full = hopCapacity(g, s, P, l, ground.day), cap = left(l, full);
+        const go = m.people <= cap ? m.people : first && cap > 0 && cap >= Math.min(P.minWave, full) ? cap : 0;
+        if (go < m.people && first) wait({ bound: 'road', region: a, to: b, waiting: m.people - go, perDay: full, berths: 0 });
+        if (go <= 0) { m.km = Math.min(m.km, need); break; }
+        ground.left.set(l, cap - go);
+        if (go < m.people) {
+          wave(m, go, m.hop + 1, m.km - need, false);
+          m.km = need;
+          break;
+        }
+      }
+      m.km -= need;
+      m.hop++;
+    }
+  };
+  for (let k = 0; k < n; k++) if (walkers[k].arm === FORCE.ships && walkers[k].people > 0) walk(walkers[k]);
+  const off = !!leg && walkers.some((m) => m.arm === FORCE.ships && m.people > 0 && m.hop >= leg.land - 1);
+  for (let k = 0; k < n; k++) {
+    const m = walkers[k];
+    if (m.arm === FORCE.ships || m.people <= 0) continue;
+    if (leg && m.arm === FORCE.troops && (m.aboard || m.hop === 0)) board(m, off);
+    else walk(m);
+  }
+  return stall;
+}
+
+/** A stall in a line for the order's card and its end: "waiting on lift at Quanzhou: 8k berths for 40k troops". */
+export function stallText(g: Geography, st: Stall): string {
+  const n = (x: number) => (x >= 9500 ? `${Math.round(x / 1000)}k` : x >= 1000 ? `${(x / 1000).toFixed(1)}k` : `${Math.round(x)}`);
+  const at = g.regions[st.region].name, to = g.regions[st.to].name;
+  if (st.bound === 'lift') return `waiting on lift at ${at}: ${n(st.berths)} berths for ${n(st.waiting)} troops`;
+  if (st.bound === 'beach') return `the beach at ${to} passes ${n(st.perDay)} a day; ${n(st.waiting)} wait at ${at}`;
+  if (st.bound === 'season') return `the seas let ${n(st.perDay)} a day across to ${to}; ${n(st.waiting)} wait at ${at}`;
+  return `the roads from ${at} to ${to} pass ${n(st.perDay)} a day; ${n(st.waiting)} wait`;
 }
 
 /**
  * Troops a day that can cross a link on `day`: roads, rail and open country over land, ports and the
- * beaches over a coast, as the sea state there allows; Infinity at sea. The move law and the plan both use it.
+ * beaches over a coast, as the sea state there allows (or `share` of a calm day, when given); Infinity at sea.
  */
-export function hopCapacity(g: Geography, s: State, P: Params, l: number, day = s.day): number {
+export function hopCapacity(g: Geography, s: State, P: Params, l: number, day = s.day, share = -1): number {
   const link = g.links[l];
   if (link.kind === 'land') return P.roadPerDay * link.roads + P.railPerDay * link.rails + P.offRoadPerKm * link.borderKm;
   if (link.kind === 'coast') {
     const land = g.regions[link.a].kind === 'sea' ? link.b : link.a;
     const sea = land === link.a ? link.b : link.a;
-    return P.portPerDay * effectivePorts(g, s, land) + P.beachPerKm * link.borderKm * seaStateIn(g, sea, day).share;
+    return P.portPerDay * effectivePorts(g, s, land) + P.beachPerKm * link.borderKm * (share >= 0 ? share : seaStateIn(g, sea, day).share);
   }
   return Infinity;
 }
@@ -411,10 +560,11 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       }
       const { carry, kit } = loadOf(g, s, sent);
       const intent: Intent = {
-        id: nextId(), owner: order.owner, verb: act.verb, origin: order.origin, path: p.path, at: 0, progressKm: 0, queued: 0, seaCut: 0, liftCut: 0, recipient: act.verb === 'give' ? recipient : -1, site: -1,
+        id: nextId(), owner: order.owner, verb: act.verb, origin: order.origin, path: p.path, at: 0, progressKm: 0, stall: null, recipient: act.verb === 'give' ? recipient : -1, site: -1,
         carry, kit, forms: sent.filter((r) => r.people === undefined).map((r) => r.slot), split: sent.filter((r) => r.people !== undefined),
         beach: p.beach, eta: p.arrival, status: 'moving', reason: '', issuedDay: s.day,
       };
+      for (const i of intent.forms) { s.forms.hop[i] = 0; s.forms.km[i] = 0; }
       intents.push(intent);
       return { ok: true, intent, note };
     }
@@ -483,7 +633,7 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       }
       const note = notes.join(', ');
       const intent: Intent = {
-        id: nextId(), owner: order.owner, verb: 'strike', origin: order.origin, path: [from, act.to], at: 0, progressKm: 0, queued: 0, seaCut: 0, liftCut: 0, recipient: -1, site: act.site ?? -1,
+        id: nextId(), owner: order.owner, verb: 'strike', origin: order.origin, path: [from, act.to], at: 0, progressKm: 0, stall: null, recipient: -1, site: act.site ?? -1,
         carry: [0, 0, planes], kit: [0, 0, 0], forms: [], split: [], beach: -1, eta: { first: s.day, last: s.day, bound: 'march' }, status: 'striking', reason: '', issuedDay: s.day,
       };
       intents.push(intent);
