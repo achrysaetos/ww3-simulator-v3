@@ -2,7 +2,7 @@ import { type Params } from '../rules';
 import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, FORM, KIND, MAX_FORMATIONS, PRESSED, PRESSED_KINDS, buildCell, cell, depthKm, formCell, peopleIn, seatHolder, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
 import { KIT } from '../kit';
 import { beatenOffText, hopCapacity, legCapacity, loadOf, moveDay, screenFor, seaLegOf, stallText, stopOf, type Intent, type Walker } from '../orders';
-import { DEAD, NAMING, TALLY, TALLY_KINDS, aircraftLossTerms, detach, aircraftCarried, forceTotal, forcesAt, formationName, formsAt, fullMissiles, holds, isSalvo, kitAt, kitOf, lossTerms, peopleOf, splitOff, whiteHulls, type Formations, type Relocations, type Tally } from '../formations';
+import { DEAD, NAMING, TALLY, TALLY_KINDS, aircraftLossTerms, detach, aircraftCarried, forceTotal, forcesAt, formationName, formsAt, holds, isSalvo, salvoRounds, kitAt, kitOf, lossTerms, peopleOf, splitOff, whiteHulls, type Formations, type Relocations, type Tally } from '../formations';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport, Word } from '../report';
 import { condition, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
@@ -405,6 +405,7 @@ export function airLaws(g: Geography, s: State, t: Tally, P: Params, intents: In
     const planes = salvo ? 0 : aircraftCarried(g, s, it);
     if (!salvo && planes <= 0) { it.status = 'impossible'; it.reason = 'no planes left at the base'; continue; }
     if (salvo && !it.forms.length) { it.status = 'impossible'; it.reason = 'no rocket forces left there'; continue; }
+    if (salvo && it.forms.every((i) => holds(g, s, i, FORM.missiles) < 1)) { it.status = 'impossible'; it.reason = 'its missiles are spent'; continue; }
     const km = aim >= 0 ? kmToPoint(g, base, g.sites[aim].lon, g.sites[aim].lat) : distanceKm(g, base, target);
     if (km > P.airRangeKm) { it.status = 'impossible'; it.reason = 'the target is out of range'; continue; }
     const holder = s.holder[target];
@@ -414,7 +415,7 @@ export function airLaws(g: Geography, s: State, t: Tally, P: Params, intents: In
     const strikes = salvo || aim >= 0 || strikesAt(w, t, o, target);
     // A wing flies as many sorties as its region's air bases can launch; a rocket force fires its launchers' day.
     if (salvo) {
-      const rounds = P.salvoShare * Math.min(1, it.carry[FORCE.planes] / it.forms.reduce((a, i) => a + peopleOf(g, s, i), 0)) * fullMissiles(s, it.forms);
+      const rounds = salvoRounds(g, s, P.salvoShare, it);
       raids.push({ it, base, target, km, strikes, salvo, planes: 0, sortie: rounds / P.missilesPerSortie, weight: 0, byFighters: 0, byLaunchers: 0 });
       continue;
     }
