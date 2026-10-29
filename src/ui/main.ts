@@ -114,7 +114,7 @@ class Game {
   /** Groups on the move as last drawn. */
   private convoys: Convoy[] = [];
   private flashesDrawn = 0;
-  /** Lines the war layer drew in the last frame: raid arcs, denied-lane segments, order segments. */
+  /** Lines drawn in the last frame: raid arcs, denied-lane stubs, a selected port's lane routes, order segments. */
   private linesDrawn = { raids: 0, lanes: 0, routes: 0, orders: 0 };
   private weatherDrawn = 0;
   /** Raid marks as last drawn. */

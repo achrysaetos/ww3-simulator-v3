@@ -233,11 +233,11 @@ const QUEUE_MAX = 6;
  * it blockades leave open, so a blockade empties exactly the lanes it denies. Where a hostile fleet
  * stands on a lane (`block`, the distance along it, or Infinity), nothing sails past it: the ships
  * that would have wait in a still line on the approach, longer the more of the lane is denied.
- * Lanes in `lit` are drawn strong. Only ships inside `box` are drawn; returns how many sail, per
- * lane, and how many wait.
+ * No lane track is drawn: the ships are the traffic. Lanes in `lit`, a selected port's, are drawn
+ * and their ships strong. Only ships inside `box` are drawn; returns how many sail, per lane, and
+ * how many wait.
  */
 export function drawShipping(ctx: CanvasRenderingContext2D, sh: Shipping, open: Float64Array, block: Float64Array, t: number, px: number, box: Box, lit: ReadonlySet<number>): { sailing: Uint16Array; waiting: number } {
-  // Lanes draw no track: the ships are the traffic. Only the lanes of a selected port are drawn.
   ctx.setLineDash([3 * px, 4 * px]);
   ctx.strokeStyle = 'rgba(47,116,192,0.75)';
   ctx.lineWidth = 2.2 * px;
