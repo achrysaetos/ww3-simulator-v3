@@ -8,7 +8,7 @@ const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   const settle = () => page.waitForTimeout(700);
   const own = () => game(() => window.game.badges().filter((b) => b.owner === 'TWN' && b.forms > 0));
-  const toasts = () => page.locator('#toasts').innerText();
+  const told = () => game(() => window.game.heard().join('\n'));
 
   await game(() => window.game.zoomTo('Keelung', 260));
   await settle();
@@ -35,9 +35,9 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await mouse.click(army.mark);
   await settle();
   const switched = (await own()).find((b) => b.name === army.name && b.arm === 'army');
-  log('after one click on', army.name, switched.posture, '| toast:', (await toasts()).split('\n').pop());
+  log('after one click on', army.name, switched.posture, '| told:', (await told()).split('\n').pop());
   assert.strictEqual(switched.posture, 'counter', 'one click on the mark switches the token to counter');
-  assert((await toasts()).includes('on counter'), 'a toast says what counter does');
+  assert((await told()).includes('on counter'), 'a line says what counter does');
   await shot('counter-set');
 
   await game(() => window.game.advance(1));

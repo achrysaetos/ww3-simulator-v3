@@ -9,14 +9,18 @@ import {
 import { POLLS, nationalShares, seedOf } from '../engine/beliefs';
 import { GOOD_DEFS } from '../engine/goods';
 import { EQUIP_LIST } from '../engine/kit';
-import { LOOK, believed, lastLook, rivalSeen, siteSeen, workSeen, type Look } from '../engine/knowledge';
+import { LOOK, believed, gathering, lastLook, rivalSeen, siteSeen, workSeen, type Look } from '../engine/knowledge';
+import { level } from '../engine/will/will';
+import { read } from '../engine/will/read';
+import { sayReasons, stake } from '../engine/will/stakes';
+import { KIT_WORD, beatText, forcesWords, sawWords, worksAdd } from '../engine/chronicle';
 import { BUILD_STYLE, drawGlyph, PLACE_STYLE, type Glyph } from './icons';
 import { ARM_FORCE, type BadgeArm } from './badges';
-import { POSTURES, POSTURE_SAYS } from '../engine/postures';
+import { POSTURES } from '../engine/postures';
 import { kitSvg, type Kit } from './kit';
 import { OWNER_INK, fmt } from './paint';
 import { typesOf } from '../engine/arsenal';
-import { battlesOf, liveBattles, reservesFor, sideOf, strengths, type Battle, type Beat } from '../engine/battles';
+import { battlesOf, liveBattles, reservesFor, sideOf, strengths, type Battle } from '../engine/battles';
 import { wayOut } from '../engine/laws/contest';
 import { foodNeed, fuelNeed, sourceOf } from '../engine/laws/supply';
 import { voicesHtml } from './voices';
@@ -26,7 +30,7 @@ import { TALLY, formsAt, forcesAt, formationName, formationParent, heldBy, kitAt
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
 import { goodDays, why, whyBelief, whyGood, whyOutput, type WhyStep } from '../engine/why';
-import { DONE, SITE_KINDS, gridShares, powerLoss, nationShares, regionShare, restOf, siteSize, siteWord } from '../engine/sites';
+import { DONE, SITE_KINDS, gridShares, powerLoss, nationShares, regionShare, restOf, siteSize } from '../engine/sites';
 import { BUILD_DEFS, aBuild, buildTerms } from '../engine/build';
 import { buildRefusal, stallText } from '../engine/orders';
 import { reservistsLeft } from '../engine/laws/convert';
@@ -128,18 +132,9 @@ function worksRows(sim: Sim, r: number): Row[] {
   const s = sim.world.state, rows: Row[] = [];
   for (let b = 0; b < BUILDS; b++) {
     const n = s.works[r * BUILDS + b];
-    if (n > 0) rows.push({ label: `Opened here: ${n > 1 ? `${n} × ` : ''}${aBuild(BUILD_KINDS[b]).replace(/^an? /, '')}`, value: worksAdd(sim, BUILD_KINDS[b], n) });
+    if (n > 0) rows.push({ label: `Opened here: ${n > 1 ? `${n} × ` : ''}${aBuild(BUILD_KINDS[b]).replace(/^an? /, '')}`, value: worksAdd(sim.params, BUILD_KINDS[b], n) });
   }
   return rows;
-}
-
-/** What `n` finished buildings of a kind add, in plain words. */
-export function worksAdd(sim: Sim, kind: BuildKind, n: number): string {
-  const def = BUILD_DEFS[kind];
-  if (kind === 'factory') return `+$${fmt((n * def.costUsd.value) / sim.params.rebuildCostYears)} output a year`;
-  if (kind === 'arms') return `+$${fmt(n * def.size * 365)} of equipment a year`;
-  const unit = kind === 'power' ? `${fmt(n * def.size)} MW` : kind === 'refinery' ? `${fmt(n * def.size)} barrels a day` : kind === 'terminal' ? `${fmt(n * def.size / 1e6)}m t of LNG a year` : kind === 'port' ? `${n * def.size} berths` : `room for ${n * def.size} wings`;
-  return `+${unit}`;
 }
 
 /** The work under way in a region, each row asking why it stands where it does. */
@@ -211,7 +206,7 @@ function daysOf(sim: Sim, r: number, k: number): string {
   return !Number.isFinite(days) ? 'more than it uses' : days < 1 ? 'under a day' : `${Math.round(days)} days`;
 }
 
-const whyHtml = (steps: readonly WhyStep[]) => `<div class="why">${steps.map((st) => `<p>${st.text}</p>`).join('')}</div>`;
+export const whyHtml = (steps: readonly WhyStep[]) => `<div class="why">${steps.map((st) => `<p>${st.text}</p>`).join('')}</div>`;
 
 /**
  * Where you stand with the nation holding this region: peace on current lines while at war, and
@@ -226,21 +221,53 @@ function diplomacy(sim: Sim, b: number): string {
     const theyStopped = (s.embargo[b * O + p] === 1 ? ` ${name} no longer trades with you.` : '') + banWords(sim, b, p) + banWords(sim, p, b);
     const weStopped = s.embargo[p * O + b] === 1;
     const button = `<button class="act" data-trade="${b}" data-open="${weStopped ? 1 : 0}">${weStopped ? 'Resume trade' : 'Stop trading'} with ${name}</button>`;
-    return `<div class="sub" style="margin-top:10px">${standing}${theyStopped}</div><p class="note">${favourWords(sim, b)}</p>${intelLine(sim, b)}${button}`;
+    return `<div class="sub" style="margin-top:10px">${standing}${theyStopped}</div><p class="note">${favourWords(sim, b)}</p>${footingLine(sim, b)}${intelLine(sim, b)}${button}`;
   }
   const theyOffer = s.offers[b * O + p] === 1, weOffer = s.offers[p * O + b] === 1;
   const line = theyOffer ? `${name} offers peace on current lines.` : weOffer ? `You have offered ${name} peace on current lines.` : `You are at war with ${name}.`;
   const button = weOffer ? '' : `<button class="act" data-peace="${b}">${theyOffer ? 'Accept peace' : 'Offer peace on current lines'}</button>`;
-  return `<div class="sub bad" style="margin-top:10px">${line}</div>${intelLine(sim, b)}${button}`;
+  return `<div class="sub bad" style="margin-top:10px">${line}</div>${footingLine(sim, b)}${intelLine(sim, b)}${button}`;
 }
 
 /** What the player's nation reads of another gathering forces across from its land, with how sure it can be. */
 function intelLine(sim: Sim, b: number): string {
   const g = sim.world.geo, seen = rivalSeen(sim.world, sim.tally, sim.player, b);
   if (!seen) return `<p class="intel"><span>Intelligence</span>No gathering seen across from your land.</p>`;
-  const forces = [seen.troops >= 1 ? `${fmt(seen.troops)} troops` : '', seen.sailors >= 1 ? `${fmt(seen.sailors)} sailors on warships` : ''].filter(Boolean).join(' and ');
+  const forces = forcesWords(seen);
   const when = seen.age <= 1 ? 'seen today' : `last seen ${seen.age} days ago`;
   return `<p class="intel"><span>Intelligence</span>${forces} gathered at ${g.regions[seen.from].name}, across from your ${g.regions[seen.at].name}, up from the ${fmt(seen.before)} you usually see there; ${when}. Confidence ${seen.confidence}.</p>`;
+}
+
+/** Where the nation stands toward the others, under its stance: the face of its will. */
+function footingLine(sim: Sim, b: number): string {
+  return `<p class="intel"><span>Footing</span>${standingLines(sim, b).join(' ')}</p>`;
+}
+
+/**
+ * Where nation b stands toward each nation it is not calm toward, one sentence each, with why: the
+ * gathering behind a footing, as b has said it, the claim it presses once the player can see its
+ * forces gather, and the reasons it fights a war. A nation calm toward everyone says so.
+ */
+function standingLines(sim: Sim, b: number): string[] {
+  const w = sim.world, g = w.geo, s = w.state, O = g.owners.length, p = sim.player;
+  const name = (x: number) => (x === p ? 'you' : g.owners[x].name);
+  const who = g.owners[b].name, out: string[] = [];
+  for (let x = 0; x < O; x++) {
+    if (x === b || s.stance[b * O + x] === STANCE.ally) continue;
+    let lv = level(s, O, b, x);
+    if (lv === 'pressing' && p >= 0 && !gathering(w, sim.tally, p, b, 'watch')) lv = (['calm', 'watchful', 'ready'] as const)[s.footing[b * O + x]];
+    if (lv === 'calm') continue;
+    if (lv === 'limited' || lv === 'full') {
+      const reasons = stake(read(w, sim.tally, b, sim.report(), sim.intents, sim.params), b, x).reasons;
+      out.push(`${who} is at war with ${name(x)}, ${lv === 'full' ? 'in full' : 'with air strikes from its bases'}${reasons.length ? `: ${sayReasons(g, x, reasons)}` : ''}.`);
+    } else if (lv === 'pressing') {
+      out.push(`${who} presses its claim on ${name(x)}: its constitution claims ${x === p ? 'your' : `${g.owners[x].name}'s`} land.`);
+    } else {
+      const seen = gathering(w, sim.tally, b, x, 'still'), since = dateOf(s.footingDay[b * O + x]);
+      out.push(`${who} has been ${lv} toward ${name(x)} since ${since}${seen ? `: ${sawWords(g, p, b, seen)}` : ''}.`);
+    }
+  }
+  return out.length ? out : [`${who} is calm toward every nation.`];
 }
 
 /** One nation's bans on another, as a sentence; '' when there are none. */
@@ -363,16 +390,6 @@ function makesLine(sim: Sim): string {
 }
 
 /**
- * What the arms works delivered over a month, in whole pieces by kind with the leading type named.
- * With war money spent and nothing made, says where the money went; otherwise empty when nothing was made.
- */
-export function deliveredText(iso: string, made: ArrayLike<number>, warMoney: boolean): string {
-  const parts = KIT_ROWS.filter(([e]) => made[e] >= 1).map(([e, , word]) => `${fmt(made[e])} ${word}${typesOf(iso, e).length ? ` (${typesOf(iso, e)[0]})` : ''}`);
-  if (parts.length) return `This month your arms works made ${parts.join(', ')}.`;
-  return warMoney ? 'Your arms works made no heavy equipment this month: the war money went first to troops and munitions.' : '';
-}
-
-/**
  * Statecraft chips: the treasury to drag onto another nation as a gift, and each good the nation
  * sells abroad, or its whole market, to drag onto another nation to withhold or lift.
  */
@@ -428,8 +445,6 @@ function facts(list: readonly [string, string, string?][]): string {
   return `<div class="facts">${list.map(([k, v, cls]) => `<div><b class="${cls ?? ''}">${v}</b><span>${k}</span></div>`).join('')}</div>`;
 }
 
-const hint = (text: string) => `<p class="hint">${text}</p>`;
-
 /** Forces of one owner and kind over some regions, as the player's nation knows them, or null where it has never looked. */
 function forceSeen(sim: Sim, regions: readonly number[], o: number, f: TallyKind): number | null {
   if (regions.every((r) => lastLook(sim.world, sim.player, r).how === LOOK.none)) return null;
@@ -475,7 +490,6 @@ export function placeHtml(sim: Sim, place: Place, source: SiteSource | undefined
   const style = place.kind === 'city' ? { glyph: 'star' as Glyph, colour: '#1d2933', label: 'City' } : PLACE_STYLE[place.kind];
   const known = (x: number | null) => (x === null ? 'unseen' : `${own ? '' : '~'}${fmt(x)}`);
   const list: [string, string, string?][] = [];
-  let text = '';
   const based = g.regions.filter((t) => t.kind === 'land' && s.holder[t.id] === holder && (t.id === r || Math.hypot((t.lon - site.lon) * 0.85, t.lat - site.lat) < NEAR_DEG)).map((t) => t.id);
   const laneOpen = lanes.length ? lanes.reduce((a, l) => a + rep.laneOpen[l], 0) / lanes.length : 1;
   switch (place.kind) {
@@ -483,14 +497,12 @@ export function placeHtml(sim: Sim, place: Place, source: SiteSource | undefined
       list.push(['district people now', fmt(peopleIn(s, r))]);
       if (own && g.homeOwner[r] >= 0) list.push(['back the government', pct(shareOf(s, r, KIND.backing))]);
       list.push(['garrison', known(holder >= 0 ? forceSeen(sim, [r], holder, TALLY.troops) : null)]);
-      text = holder === p ? 'Your city. Drag an army chip onto it to reinforce it.' : 'Drag an army onto it to take it, or a jet to strike it. Nothing happens until you let go.';
       break;
     }
     case 'port':
       list.push(['sea lanes in', `${lanes.length}`], ['shipping open', `${Math.round(laneOpen * 100)}%`, laneOpen < 0.6 ? 'bad' : laneOpen < 0.95 ? 'warn' : 'ok']);
       if (holder >= 0) list.push(['sailors alongside', known(forceSeen(sim, based, holder, TALLY.sailors))]);
       if (own) list.push(['district output', `$${fmt(rep.output[r] * 365)}/yr`]);
-      text = holder === p ? 'The lit lanes are the shipping that feeds this port. Keep enemy fleets off them.' : 'The lit lanes are what feeds it. Drag a fleet onto this coast to cut them.';
       break;
     case 'power':
     case 'refinery':
@@ -501,23 +513,19 @@ export function placeHtml(sim: Sim, place: Place, source: SiteSource | undefined
         list.push(['energy demand met', `${Math.round(rep.energyMet[r] * 100)}%`, rep.energyMet[r] < 0.85 ? 'warn' : 'ok']);
         list.push(['district output', `${Math.round(cap > 0 ? (rep.output[r] / cap) * 100 : 0)}%`]);
       } else list.push(['held by', nation]);
-      text = holder === p ? 'It keeps this district running. Enemy jets whose ring covers it can strike it.' : 'Drag a jet onto it to strike its district.';
       break;
     }
     case 'airbase':
       list.push(['air crews based', known(holder >= 0 ? forceSeen(sim, based, holder, TALLY.airmen) : null)], ['reach', `${Math.round(sim.params.airRangeKm)} km`]);
-      text = holder === p ? 'The ring is how far its jets reach. Drag the jet chip onto anything inside it.' : 'The ring is how far its jets reach. Everything inside is under its air cover.';
       break;
     case 'navalbase':
       list.push(['sailors based', known(holder >= 0 ? forceSeen(sim, based, holder, TALLY.sailors) : null)], ['sea lanes in', `${lanes.length}`]);
-      text = holder === p ? 'Drag the ship chip onto a sea zone to sail, or onto an enemy coast to blockade it.' : 'Its fleet can close the lit lanes. Your jets can strike it.';
       break;
   }
-  if (place.siteId >= 0) text = siteHint(sim, place.siteId);
   const siteBlock = place.siteId >= 0 ? siteHtml(sim, place.siteId, whyFor) : '';
   const credit = source ? ` <span class="credit">${esc(source.name)}, ${esc(source.license || 'compiled by hand')}.</span>` : '';
   const header = head(chip(style.glyph, style.colour), esc(site.name), `${style.label} · ${nation}`) + `<p class="note">${place.siteId >= 0 && workSeen(w, sim.player, place.siteId) < DONE ? 'When finished: ' : ''}${describe(site)}${credit}</p>` +
-    siteBlock + facts(list) + hint(text) + `<div class="section">District · ${g.regions[r].name}</div>`;
+    siteBlock + facts(list) + `<div class="section">District · ${g.regions[r].name}</div>`;
   // A site being built and its district's row share the work's cell; its why-chain opens once, under the site.
   return panelHtml(sim, r, siteBlock.includes('class="why"') ? -1 : whyFor, header);
 }
@@ -604,16 +612,6 @@ function carries(sim: Sim, id: number): [string, string] {
 }
 
 /** What dragging onto a site does, from where the player stands with its holder. */
-function siteHint(sim: Sim, id: number): string {
-  const s = sim.world.state, g = sim.world.geo, holder = s.holder[g.sites[id].region], p = sim.player, O = g.owners.length;
-  const label = siteWord(g.sites[id].kind);
-  if (p < 0) return `Pick a nation to strike or defend its ${label}s.`;
-  if (workSeen(sim.world, p, id) < DONE) return holder === p ? 'Being built. Enemy jets within reach can strike the work and set it back.' : `Drag an air wing onto it to set the work back${holder >= 0 && s.stance[p * O + holder] !== STANCE.war ? '. That means war' : ''}.`;
-  if (holder === p) return `Your ${label}. Enemy jets within reach can strike it; repairs take months and treasury money.`;
-  if (holder >= 0 && s.stance[p * O + holder] === STANCE.ally) return `An ally's ${label}.`;
-  return `Drag an air wing onto it to strike it${holder >= 0 && s.stance[p * O + holder] !== STANCE.war ? '. That means war' : ''}.`;
-}
-
 export interface UnitPick {
   owner: number;
   arm: BadgeArm;
@@ -638,7 +636,7 @@ const SERVICE: Record<string, Record<BadgeArm, string>> = {
 export const ARM_WORD: Record<BadgeArm, string> = { army: 'troops', fleet: 'sailors', air: 'air crews' };
 
 /** The pieces of kit an army's card lists, each with its silhouette. */
-const KIT_ROWS: readonly [EquipKind, Kit, string][] = [[EQUIP.armour, 'tank', 'tanks'], [EQUIP.artillery, 'gun', 'guns and rocket launchers'], [EQUIP.airDefence, 'sam', 'air defence launchers']];
+const KIT_ROWS: readonly [EquipKind, Kit, string][] = [[EQUIP.armour, 'tank', KIT_WORD[EQUIP.armour]], [EQUIP.artillery, 'gun', KIT_WORD[EQUIP.artillery]], [EQUIP.airDefence, 'sam', KIT_WORD[EQUIP.airDefence]]];
 /** How many formations a card lists by name before it stops. */
 const LISTED = 8;
 
@@ -670,7 +668,7 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
   }
   const by = [0, 0];
   for (const i of u.forms) by[f.posture[i]] += peopleOf(g, s, i);
-  const posture = named && exact ? POSTURES[arm][by[1] > by[0] ? 1 : 0] : null, other = POSTURES[arm][by[1] > by[0] ? 0 : 1];
+  const posture = named && exact ? POSTURES[arm][by[1] > by[0] ? 1 : 0] : null;
   if (posture) list.push(['posture', posture]);
   const stores = (mine && named ? orderLine(sim, u.forms) : '') + (mine && named ? storesHtml(sim, u.forms, regions.length === 1 ? regions[0] : biggest, u.owner) : '');
   let kit = '';
@@ -692,12 +690,7 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
     parts = `<div class="section">Made up of</div>${rows.slice(0, LISTED).map((i) => `<div class="row" tabindex="0" data-form="${i}"><span>${formationName(g, f, i)}</span><span>${fmt(peopleOf(g, s, i))}</span></div>`).join('')}`
       + (rows.length > LISTED ? `<div class="row"><span class="faint">and ${rows.length - LISTED} more</span><span></span></div>` : '');
   }
-  const text = !mine ? `${exact ? 'Counted exactly' : `${capital(seenWhen(how, age))}${how <= LOOK.open ? ', a rough count' : ''}${age > 1 ? '. It may have moved since' : ''}`}. Drag your own forces onto it to fight it; generals run the battle.`
-    : u.arm === 'army' ? 'The outlined districts are a day\'s march. Drag the token onto any of them, or onto enemy ground to take it.'
-      : u.arm === 'fleet' ? 'Drag the token onto a sea zone to sail, or onto an enemy coast to blockade it.'
-        : 'The ring is its reach. Drag the token onto a target inside it to strike every day.';
-  const stance = posture && u.owner === p ? ` On ${posture} it ${POSTURE_SAYS[posture]}; click the mark on its corner for ${other}.` : '';
-  return card + facts(list) + stores + kit + parts + hint(u.command ? `${text}${stance} Zoom in to see its formations.` : text + stance);
+  return card + facts(list) + stores + kit + parts;
 }
 
 /** Where its order has the formation, in a line: aboard which fleet, and what holds its troops up today. */
@@ -735,25 +728,6 @@ function battleLine(sim: Sim, b: Battle, owner: number): string {
   const s = sim.world.state, place = sim.world.geo.regions[b.region].name, side = sideOf(s, sim.world.geo.owners.length, b, owner);
   if (b.outcome === 'fighting') return `Fighting at ${place}`;
   return side === 0 ? (b.outcome === 'taken' ? `Took ${place}` : `Beaten off at ${place}`) : b.outcome === 'taken' ? `Lost ${place}` : `Held ${place}`;
-}
-
-/** A formation named by slot and generation, with its nation unless it is the player's, if it still lives; else the side's nation. */
-function beatWho(sim: Sim, b: Battle, beat: Beat): string {
-  const g = sim.world.geo, f = sim.world.state.forms, [i, gen] = beat.form;
-  const nation = g.owners[b.sides[beat.side]].name;
-  if (i < 0 || !f.alive[i] || f.gen[i] !== gen) return nation;
-  return f.owner[i] === sim.player ? formationName(g, f, i) : `${g.owners[f.owner[i]].name}'s ${formationName(g, f, i)}`;
-}
-
-/** A moment of a battle in one plain line. */
-export function beatText(sim: Sim, b: Battle, beat: Beat): string {
-  const place = sim.world.geo.regions[b.region].name, who = beatWho(sim, b, beat);
-  switch (beat.kind) {
-    case 'breakthrough': return `${who} broke through at ${place}.`;
-    case 'rout': return `${who} fell back from ${place}.`;
-    case 'last stand': return `${who} holds on at ${place}, outnumbered three to one for a week.`;
-    case 'out of supply': return `${who} at ${place} is out of supply.`;
-  }
 }
 
 /** Odds as a person says them: "3 to 2 in your favour", whole numbers to one from two to one up. */
@@ -800,7 +774,7 @@ export function battlesHtml(sim: Sim, shown = 3): string {
       + `<div class="bar"><i style="width:${(share * 100).toFixed(1)}%;background:${inkOf(me)}"></i><i style="background:${inkOf(them)}"></i></div>`
       + `<div class="sides"><span>${g.owners[b.sides[me]].name} ${fmt(troops(b, me))}</span><span>${fmt(troops(b, them))} ${g.owners[b.sides[them]].name}</span></div>`
       + `<div class="kitrow"><span>${kit(b, me, inkOf(me))}</span><span>${kit(b, them, inkOf(them))}</span></div>`
-      + `<div class="odds">Odds ${oddsText(st[me], st[them])}</div>${last ? `<div class="beat">${beatText(sim, b, last)}</div>` : ''}`
+      + `<div class="odds">Odds ${oddsText(st[me], st[them])}</div>${last ? `<div class="beat">${beatText(sim.world, sim.player, b, last)}</div>` : ''}`
       + `<div class="calls"><button data-commit="${b.id}"${reserves >= 1 ? '' : ' disabled'} title="${reserves >= 1 ? 'Send your troops from the quiet districts next to it' : 'No quiet district of yours next to it has troops'}">Commit reserve${reserves >= 1 ? ` · ${fmt(reserves)}` : ''}</button>`
       + `<button data-pullback="${b.id}"${out ? '' : ' disabled'} title="${back}">Pull back</button></div></div>`;
   });

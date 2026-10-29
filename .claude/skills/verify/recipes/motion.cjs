@@ -7,7 +7,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const own = (await game(() => window.game.badges())).find((b) => b.owner === 'CHN' && b.arm === 'army' && b.regions.includes('Quanzhou'));
   await mouse.drag([own.x, own.y], await game(() => window.game.screenPoint('Taipei')));
   await page.locator('#ring button.danger').click();
-  log('toast:', (await page.locator('#toasts').innerText()).split('\n').pop());
+  log('told:', (await game(() => window.game.heard().join('\n'))).split('\n').pop());
   const convoy = async () => (await game(() => window.game.convoys())).find((c) => c.owner === 'CHN' && c.arm === 'army');
   const start = await convoy();
   assert(start, 'the landing is drawn as a group on the move');
@@ -46,7 +46,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const wing = (await game(() => window.game.badges())).filter((x) => x.owner === 'CHN' && x.arm === 'air' && x.moving < 0)
     .sort((x, y) => Math.hypot(x.x - plant.x, x.y - plant.y) - Math.hypot(y.x - plant.x, y.y - plant.y))[0];
   await mouse.drag([wing.x, wing.y], [plant.x, plant.y]);
-  log('toast:', (await page.locator('#toasts').innerText()).split('\n').pop());
+  log('told:', (await game(() => window.game.heard().join('\n'))).split('\n').pop());
   await page.locator('#bar button[data-speed="1"]').click();
   let flashes = 0;
   for (let i = 0; i < 40 && !flashes; i++) {
@@ -69,7 +69,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     .sort((x, y) => Math.hypot(x.x - target[0], x.y - target[1]) - Math.hypot(y.x - target[0], y.y - target[1]))[0];
   await mouse.drag([army.x, army.y], target);
   await page.locator('#ring button.danger').click();
-  log('toast:', (await page.locator('#toasts').innerText()).split('\n').pop());
+  log('told:', (await game(() => window.game.heard().join('\n'))).split('\n').pop());
   await page.locator('#bar button[data-speed="7"]').click();
   await page.waitForTimeout(1500);
   const early = await game(() => [window.game.day(), window.game.fronts()]);

@@ -6,6 +6,7 @@
 
 import { AIM, aimRefusal, type AimVerb } from './aims';
 import { sayReasons, type Reason } from './will/stakes';
+import type { StandDown } from './report';
 import {
   BUILD, BUILDS, COMMIT, EQUIP_KINDS, EQUIP_NAMES, FORCE, FORM, GOOD, GOODS, SITE_BUILDS, STANCE, SETTINGS, depthKm,
   type BuildKind, type Commit, type EquipKind, type Footing, type Geography, type SiteBuildKind, type State, type World,
@@ -40,8 +41,8 @@ export type Act =
   | { readonly verb: 'posture'; readonly forms: readonly FormRef[]; readonly posture: PostureName }
   /** Set the kind of heavy equipment the nation's arms works make, or -1 for whatever its army is furthest short of. */
   | { readonly verb: 'produce'; readonly kind: EquipKind | -1 }
-  /** Set what the nation's will aims at, or with no aim drop it. */
-  | { readonly verb: 'aim'; readonly aim: AimVerb | null; readonly at: number }
+  /** Set what the nation's will aims at, or with no aim drop it; a claimant standing down says why in the day's words (report.words). */
+  | { readonly verb: 'aim'; readonly aim: AimVerb | null; readonly at: number; readonly down?: StandDown }
   | { readonly verb: 'change'; readonly setting: number; readonly value: number }
   /** Offer peace on current lines, or accept one standing; `why` (will/will.ts WHY) is kept in State.why for the pair. */
   | { readonly verb: 'peace'; readonly with: number; readonly why?: number }

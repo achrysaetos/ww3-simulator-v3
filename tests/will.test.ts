@@ -13,6 +13,7 @@ import { setForce } from '../tools/setup';
 import { distanceKm } from '../src/engine/laws/shared';
 import { SCENARIOS } from '../tools/scenario';
 import type { Intent, Order } from '../src/engine/orders';
+import type { FootingWord } from '../src/engine/report';
 import { raw, sites } from '../tools/data';
 
 const DAYS = 40;
@@ -283,10 +284,10 @@ describe('a visible buildup', () => {
     const g = sim.world.geo, s = sim.world.state, O = g.owners.length, chn = o('CHN'), twn = o('TWN'), usa = o('USA');
     const start = s.day, budget = (x: number) => s.setting[x * SETTINGS + SETTING.militaryBudget];
     const peacetime = budget(twn);
-    const words = [];
+    const words: FootingWord[] = [];
     let ready = -1;
     for (let d = 0; d < 30; d++) {
-      words.push(...sim.advance(1)[0].words);
+      words.push(...sim.advance(1)[0].words.filter((x) => x.kind === 'footing'));
       if (ready < 0 && level(s, O, twn, chn) === 'ready') ready = s.day;
     }
     expect(ready - start, 'days until Taiwan is ready').toBeLessThanOrEqual(21);

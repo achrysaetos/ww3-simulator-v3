@@ -16,7 +16,7 @@ import { seedOf } from '../beliefs';
 import { counterMeasures } from '../statecraft';
 import { distanceKm, linkBetween } from '../laws/shared';
 import type { Params } from '../rules';
-import type { DayReport, Word } from '../report';
+import type { DayReport, StandDown, Word } from '../report';
 import type { Arm, Intent, Order } from '../orders';
 import { COMMIT, FOOTING, FORCE, KIND, MAX_FORMATIONS, SETTING, SETTINGS, STANCE, commitment, debtYears, peopleIn, type Commit, type Footing, type State, type World } from '../world';
 import { POSTURES, postureOf, type PostureName } from '../postures';
@@ -87,7 +87,11 @@ function pressing(rd: Reading): Press | null {
   if (e < 0 || e === o) return { why: 'held', against: e, at, opening: { odds: Infinity, backers: [] }, orders: [drop] };
   const op = theOpening(rd, e, BACKDOWN_ODDS);
   const step = (why: PressWhy, orders: readonly Order[]): Press => ({ why, against: e, at, opening: op, orders });
-  const down = (why: PressWhy) => step(why, [drop, ...homeward(rd)]);
+  const down = (why: StandDown['why']) => {
+    const backers = why === 'deterred' ? op.backers.map((x) => ({ b: x.b, level: x.stake.level === COMMIT.full ? COMMIT.full : COMMIT.limited })) : [];
+    const said: Order = { ...drop, act: { verb: 'aim', aim: null, at: -1, down: { why, toward: e, at, from: staging(rd, at), days: held, backers } } };
+    return step(why, [said, ...homeward(rd)]);
+  };
   if (rd.poll(o, KIND.war) < CONSENT_WAR) return down('home');
   if (op.odds < BACKDOWN_ODDS) return down('deterred');
   if (held > PRESS_DAYS) return down('window');
@@ -372,7 +376,7 @@ export function sayFootings(w: World, t: Tally, yesterday: DayReport, intents: r
       if (s.footingDay[i] !== s.day) continue;
       const footing = s.footing[i] as Footing;
       rd ??= read(w, t, o, yesterday, intents, P);
-      words.push({ owner: o, toward: b, footing, why: s.why[i], seen: footing === FOOTING.calm ? null : rd.gathering(b, footing === FOOTING.watchful ? 'watch' : 'gather') });
+      words.push({ kind: 'footing', owner: o, toward: b, footing, why: s.why[i], seen: footing === FOOTING.calm ? null : rd.gathering(b, footing === FOOTING.watchful ? 'watch' : 'gather') });
     }
   }
 }

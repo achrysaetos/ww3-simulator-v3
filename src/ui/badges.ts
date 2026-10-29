@@ -42,6 +42,12 @@ export interface Group {
   /** The kit drawn on its token, and its size mark (XXX a corps or group army, XX a division, X a brigade), '' for fleets and air wings. */
   kit: Kit;
   echelon: string;
+  /**
+   * The posture its token shows: for the player's own and its allies', the one most of its people stand
+   * on; for another nation's, an active posture (counter, patrol, support) where most of its people
+   * stand on one and the player watches every district it covers today; else null.
+   */
+  posture: PostureName | null;
 }
 
 /** A token's frame in pixels at scale 1; its radius is half its width. */
@@ -65,7 +71,7 @@ const RESERVE_K = 100;
 /** Where a command's fleet and air wing sit beside its army, in units of the army's radius. */
 const ARM_SLOT: Record<BadgeArm, readonly [number, number]> = { army: [0, 0], fleet: [1.25, 0.55], air: [-1.25, 0.55] };
 
-interface Seed { group: Group; sx: number; sy: number }
+interface Seed { group: Group; sx: number; sy: number; active: number }
 
 /** Per arm, per region: the world point its forces gather at (air wings at an air base, fleets at a naval base or port). */
 export type Anchors = Partial<Record<BadgeArm, readonly ((readonly [number, number]) | undefined)[]>>;
@@ -119,12 +125,12 @@ export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array
   }
   // Biggest forces seed badges first; a smaller one joins the nearest seed of its owner and arm in
   // reach, so badges never split along an arbitrary grid line.
-  const parts: { r: number; o: number; arm: BadgeArm; total: number; sx: number; sy: number; how: Look; age: number; command: number; form: number; parent: string }[] = [];
+  const parts: { r: number; o: number; arm: BadgeArm; total: number; sx: number; sy: number; how: Look; age: number; command: number; form: number; parent: string; active: number }[] = [];
   // The player's own and its allies' forces are their formations, those not on the move.
   const f = s.forms, close = v.k >= CLOSE_K, carried = new Set(moving.flatMap((c) => c.forms));
   const formsAt = new Map<number, number[]>();
   for (let i = 0; i < MAX_FORMATIONS; i++) {
-    if (!f.alive[i] || carried.has(i) || !exact(f.owner[i])) continue;
+    if (!f.alive[i] || carried.has(i)) continue;
     const key = f.region[i] * O + f.owner[i];
     (formsAt.get(key) ?? formsAt.set(key, []).get(key)!).push(i);
   }
@@ -143,7 +149,7 @@ export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array
           const arm = ARMS[f.arm[i]], c = command();
           if (offscreen && c < 0) continue;
           const [ax, ay] = anchors[arm]?.[r.id] ?? [x, y];
-          parts.push({ r: r.id, o, arm, total: peopleOf(g, s, i), sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, how: LOOK.own, age: 0, command: c, form: i, parent: formationParent(g, f, i) });
+          parts.push({ r: r.id, o, arm, total: peopleOf(g, s, i), sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, how: LOOK.own, age: 0, command: c, form: i, parent: formationParent(g, f, i), active: 0 });
         }
         continue;
       }
@@ -159,7 +165,10 @@ export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array
         const c = command();
         if (offscreen && c < 0) continue;
         const [ax, ay] = anchors[arm]?.[r.id] ?? [x, y];
-        parts.push({ r: r.id, o, arm, total, sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, how: look.how, age: s.day - look.day, command: c, form: -1, parent: '' });
+        // What a watched district shows of how its forces stand: the people of its formations on an active posture. Unwatched, none.
+        let active = 0;
+        if (live) for (const i of formsAt.get(r.id * O + o) ?? []) if (f.arm[i] === ARM_FORCE[arm] && f.posture[i] === 1) active += peopleOf(g, s, i);
+        parts.push({ r: r.id, o, arm, total, sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, how: look.how, age: s.day - look.day, command: c, form: -1, parent: '', active: live ? active : -Infinity });
       }
     }
   }
@@ -178,7 +187,7 @@ export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array
       }
     }
     if (!near) {
-      near = { group: { owner: p.o, arm: p.arm, regions: [], total: 0, how: LOOK.own, age: 0, x: 0, y: 0, sx: 0, sy: 0, radius: 0, command: p.command, forms: [], name: '', kit: 'tank', echelon: '' }, sx: p.sx, sy: p.sy };
+      near = { group: { owner: p.o, arm: p.arm, regions: [], total: 0, how: LOOK.own, age: 0, x: 0, y: 0, sx: 0, sy: 0, radius: 0, command: p.command, forms: [], name: '', kit: 'tank', echelon: '', posture: null }, sx: p.sx, sy: p.sy, active: 0 };
       list.push(near);
       seeds.set(key, list);
     }
@@ -190,8 +199,12 @@ export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array
     gr.sx += p.sx * p.total;
     gr.sy += p.sy * p.total;
     gr.total += p.total;
+    near.active += p.active;
   }
-  const groups = [...seeds.values()].flat().map((sd) => sd.group);
+  const groups = [...seeds.values()].flat().map((sd) => {
+    sd.group.posture = sd.group.forms.length ? postureOfGroup(w, sd.group) : sd.active * 2 > sd.group.total ? POSTURES[ARM_FORCE[sd.group.arm]][1] : null;
+    return sd.group;
+  });
   // Below the strait view, columns of one owner and arm marching close together share one mark, drawn at the biggest of them.
   const columns: Group[] = [];
   const byTotal = [...moving].sort((a, b) => b.carry[ARM_FORCE[b.arm]] - a.carry[ARM_FORCE[a.arm]]);
@@ -207,8 +220,9 @@ export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array
       if (exact(c.owner)) lead.forms.push(...c.forms);
       continue;
     }
-    columns.push({ owner: c.owner, arm: c.arm, regions: [c.here], total, how: seen[c.here] as Look, age: 0, x: 0, y: 0, sx, sy, radius: 0, moving: c, command: -1, forms: exact(c.owner) ? [...c.forms] : [], name: '', kit: 'tank', echelon: '' });
+    columns.push({ owner: c.owner, arm: c.arm, regions: [c.here], total, how: seen[c.here] as Look, age: 0, x: 0, y: 0, sx, sy, radius: 0, moving: c, command: -1, forms: exact(c.owner) ? [...c.forms] : [], name: '', kit: 'tank', echelon: '', posture: null });
   }
+  for (const gr of columns) if (gr.forms.length) gr.posture = postureOfGroup(w, gr);
   for (const gr of columns) {
     gr.sx *= gr.total;
     gr.sy *= gr.total;
@@ -353,8 +367,7 @@ export function drawBadges(ctx: CanvasRenderingContext2D, world: World, groups: 
     ctx.fillStyle = ink;
     ctx.fill(kitPath(gr.moving?.afloat ? 'amphib' : gr.kit));
     ctx.restore();
-    const posture = postureOfGroup(world, gr);
-    if (posture) drawPosture(ctx, posture, postureMark(gr), own ? INK.ink : ink);
+    if (gr.posture) drawPosture(ctx, gr.posture, postureMark(gr), own ? INK.ink : ink, own);
     if (gr.echelon) {
       ctx.font = `600 ${Math.round(8 * s)}px ${SANS}`;
       ctx.fillStyle = own ? INK.ink : ink;
@@ -380,20 +393,23 @@ export function postureMark(gr: Group): { x: number; y: number; r: number } {
   return { x: gr.sx + TOKEN_W * s / 2, y: gr.sy - TOKEN_H * s / 2, r: 4.6 * s };
 }
 
-/** A posture's mark: the default ones (hold, port, defend) a quiet open disc, the active ones a solid disc in ink. */
-function drawPosture(ctx: CanvasRenderingContext2D, posture: PostureName, at: { x: number; y: number; r: number }, ink: string) {
-  const active = POSTURES.some((row) => row[1] === posture), { x, y, r } = at;
+/**
+ * A posture's mark: the default ones (hold, port, defend) a quiet open disc, the active ones a solid
+ * disc in ink. Another nation's is quieter still: an open disc in its ink, the glyph alone.
+ */
+function drawPosture(ctx: CanvasRenderingContext2D, posture: PostureName, at: { x: number; y: number; r: number }, ink: string, own: boolean) {
+  const solid = own && POSTURES.some((row) => row[1] === posture), { x, y, r } = at;
   ctx.beginPath();
   ctx.arc(x, y, r, 0, Math.PI * 2);
-  ctx.fillStyle = active ? ink : 'rgba(250,250,247,0.96)';
+  ctx.fillStyle = solid ? ink : 'rgba(250,250,247,0.96)';
   ctx.fill();
   ctx.lineWidth = 0.9;
-  ctx.strokeStyle = active ? ink : INK.ink3;
+  ctx.strokeStyle = solid ? ink : own ? INK.ink3 : ink;
   ctx.stroke();
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(r * 0.55, r * 0.55);
-  ctx.strokeStyle = active ? INK.paper : INK.ink2;
+  ctx.strokeStyle = solid ? INK.paper : own ? INK.ink2 : ink;
   ctx.lineWidth = 0.42;
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';

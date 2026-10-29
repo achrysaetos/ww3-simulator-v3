@@ -1,7 +1,6 @@
-// play=TWN. A rival's panel carries an intelligence line read only from the forces you have seen. At the
-// start China reads the US as fighting for Taiwan in full, so nothing gathers. With the US partnership
-// cut (setup only), China presses its claim and gathers troops at Quanzhou; the line names the place,
-// the forces against what you usually see there and the confidence.
+// play=TWN&seed=10. A seeded crisis, untouched: China presses its claim, gathers at Quanzhou, the United
+// States warns China and surges from its home off the map, China stands down and says why, and the US
+// stands down after it. Taiwan reads it all from China's panel (footing and intelligence) and what is told.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   const openFuzhou = async () => {
@@ -12,15 +11,68 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     await page.waitForTimeout(150);
     return game(() => window.game.panelText());
   };
+  const flat = (x) => x.replace(/\n+/g, ' | ');
+  const until = async (day, seen) => {
+    while (await game(() => window.game.day()) < day) {
+      await game(() => window.game.advance(1));
+      seen.push(...await game(() => window.game.heard()));
+    }
+  };
+  assert.strictEqual(await game(() => window.game.sim.world.state.seed), 10, 'the page runs seed 10');
   let panel = await openFuzhou();
-  log('panel:', panel.replace(/\n+/g, ' | '));
-  assert(/No gathering seen across from your land\./.test(panel), 'deterred China shows no gathering');
-  await game(() => { const g = window.game.sim.world.geo, O = g.owners.length, i = (c) => g.owners.findIndex((o) => o.iso === c);
-    g.partners[i('USA') * O + i('TWN')] = 0; });
-  await game(() => window.game.advance(30));
+  log('day 0:', flat(panel));
+  assert(/No gathering seen across from your land\./.test(panel), 'no gathering at the start');
+  assert(/China is calm toward every nation\./.test(panel), 'China is calm at the start');
+
+  const told = [];
+  await until(118, told);
   panel = await openFuzhou();
-  log('panel:', panel.replace(/\n+/g, ' | '));
-  assert(/[\d.,]+[kM]? troops.* gathered at \S+, across from your \S+, up from the [\d.,]+[kM]? you usually see there/.test(panel), 'the line names the gathering, your ground across from it and the count it rose from');
-  assert(/seen today/.test(panel) && /Confidence high\./.test(panel), 'a fresh watched look gives high confidence');
-  await shot('intel-aim');
+  log('day 118:', flat(panel));
+  assert(/[\d.,]+[kM]? troops.* gathered at Quanzhou, across from your \S+, up from the [\d.,]+[kM]? you usually see there/.test(panel), 'the intelligence line names the gathering at Quanzhou');
+  assert(/China presses its claim on you: its constitution claims your land\./.test(panel), 'the footing line says China presses its claim, and why');
+  await shot('intel-gathering');
+
+  let warned = '';
+  while (!warned && await game(() => window.game.day()) < 135) {
+    await game(() => window.game.advance(1));
+    const now = await game(() => window.game.heard());
+    told.push(...now);
+    warned = now.find((x) => /^United States warns China: it has seen /.test(x)) ?? '';
+  }
+  log('warning:', warned, 'on day', await game(() => window.game.day()));
+  assert(/across from your \S+, up from the [\d.,]+[kM]? it usually sees there\.$/.test(warned), 'the US warning names the gathering across from Taiwan and the count it rose from');
+  await shot('us-warns');
+
+  await page.click('#panel button.close');
+  await game(() => window.game.zoomToPoint(138, 30, 40));
+  await page.click('#bar button[data-speed="1"]');
+  await page.waitForTimeout(1500);
+  await page.click('#bar button[data-speed="0"]');
+  const us = await game(() => window.game.convoys().filter((c) => c.owner === 'USA'));
+  log('US on the move:', JSON.stringify(us.map((c) => [c.arm, c.here, c.next])));
+  assert(us.some((c) => c.arm === 'fleet') && us.some((c) => c.arm === 'air'), 'the United States surges fleets and wings from its home');
+  await shot('us-surge');
+
+  let down = '';
+  while (!down && await game(() => window.game.day()) < 170) {
+    await game(() => window.game.advance(1));
+    const now = await game(() => window.game.heard());
+    told.push(...now);
+    down = now.find((x) => /^China stands down /.test(x)) ?? '';
+  }
+  log('stand-down:', down, 'on day', await game(() => window.game.day()));
+  assert(/^China stands down its forces at Quanzhou: United States would fight (in full|with air strikes from its bases), so the sea and air near your land would not be its own\.$/.test(down), 'China says where it stands down and why');
+  await game(() => window.game.zoomTo('Quanzhou', 120));
+  await page.waitForTimeout(300);
+  await shot('china-stands-down');
+
+  await until(170, told);
+  const news = [...new Set(told)].filter((x) => /warns|watching|stands down|enters the war|is at war/.test(x));
+  log('the crisis as told:', news);
+  assert(news.includes('United States stands down toward China.'), 'the US stands down once China has gone home');
+  panel = await openFuzhou();
+  log('day 170:', flat(panel));
+  assert(/No gathering seen across from your land\./.test(panel) && /China is calm toward every nation\./.test(panel), 'calm again');
+  assert(!news.concat(panel).some((x) => /\b(should|consider|recommend|must)\b/i.test(x)), 'nothing suggests what to do');
+  await shot('calm-again');
 };

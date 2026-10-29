@@ -6,7 +6,7 @@ A deep nation's government can change hands. Japan, South Korea and Taiwan hold 
 
 - **Next election row.** Your own region's panel shows `Next election <date>` for a nation that holds elections.
 - **Turned public line.** While the public (or the generals) are turned against the government, the `Your nation` section says how many more days it can last.
-- **Toasts.** Every election, loss, postponement and fall raises a toast. Those about your nation, and an enemy's government losing or falling, slow the clock to a day a second.
+- **Chronicle.** Every election, loss, postponement and fall writes a chronicle line. Those about your nation, and an enemy's government losing or falling, slow the clock to a day a second.
 - **New government's offer.** A fallen government's successor offers peace to every enemy the next day.
 
 ## How to get to it (user POV)
@@ -19,12 +19,12 @@ Preconditions:
 
 - `doctor.sh` passes.
 
-- **Election held.** Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/politics.cjs`. It plays Japan, clicks Tokyo and checks `Next election 20 Jul 2025`, fast-forwards 201 days with `advance`, checks the toast `Your government won the election.`, and checks the panel now reads `Next election 20 Jul 2028`.
-- **Proof.** The run's screenshots `before` and `after`, and the panel text and toasts in `log.txt`.
+- **Election held.** Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/politics.cjs`. It plays Japan, clicks Tokyo and checks `Next election 20 Jul 2025`, fast-forwards 201 days with `advance`, checks the line `Your government won the election.`, and checks the panel now reads `Next election 20 Jul 2028`.
+- **Proof.** The run's screenshots `before` and `after`, and the panel text and chronicle lines in `log.txt`.
 
 ## Gotchas
 
 - A fall needs months of a miserable public, which takes a long war or a long blockade. The engine tests drive it with a raised `collapseLine`; the browser recipe does not.
-- The toasts list keeps only the latest few. Read them straight after `advance`.
-- Other toasts: `<nation> held its election; the government stays.`, `<nation>'s government lost the election.`, `<nation>'s election is put off while enemies hold its land.`, `<nation>'s government fell: its people turned against it.`, `<nation>'s generals removed the government over a war its people no longer back.` At war, a loss or fall adds `The new government offers peace to its enemies.` (`every enemy` for yours).
+- The chronicle keeps every line; read `game.chronicle()` after `advance`.
+- Other lines: `<nation> held its election; the government stays.`, `<nation>'s government lost the election.`, `<nation>'s election is put off while enemies hold its land.`, `<nation>'s government fell: its people turned against it.`, `<nation>'s generals removed the government over a war its people no longer back.` At war, a loss or fall adds `The new government offers peace to its enemies.` (`every enemy` for yours).
 - The panel rows show only on the player's own regions.

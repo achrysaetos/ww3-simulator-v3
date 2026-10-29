@@ -1,6 +1,6 @@
 // Run the clock, pause (which autosaves), reload, press Continue and find the same date, the same
 // Shanghai panel and why-chain and the same engine numbers. Then save to a file, start a new game,
-// open the file, and check a save from another build is refused with a toast.
+// open the file, and check a save from another build is refused, the help card saying why.
 const assert = require('assert');
 const path = require('path');
 module.exports = async ({ page, game, shot, log, mouse }) => {
@@ -67,9 +67,9 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await page.waitForFunction((d) => window.game.day() === d, later.day);
   const opened = await read();
   assert.strictEqual(opened.print, later.print, 'opening the file restores the saved state');
-  const toast = await page.locator('#toasts').innerText();
-  log('toast:', toast);
-  assert(toast.includes(`Continued from ${later.date}`), 'a toast says where the game continues from');
+  const told = await game(() => window.game.heard().join('\n'));
+  log('told:', told);
+  assert(told.includes(`Continued from ${later.date}`), 'a line says where the game continues from');
   await shot('opened');
 
   await game(() => {
@@ -79,8 +79,8 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await page.reload();
   await waitBoot();
   assert(!(await page.locator('#help-continue').isVisible()), 'a save from another build is not offered');
-  const refused = await page.locator('#toasts').innerText();
-  log('refusal toast:', refused);
-  assert(/not continued.*another version/.test(refused), 'a toast says why the last game cannot be continued');
+  const refused = await page.locator('#help-note').innerText();
+  log('refusal on the help card:', refused);
+  assert(/not continued.*another version/.test(refused), 'the help card says why the last game cannot be continued');
   await shot('refused');
 };

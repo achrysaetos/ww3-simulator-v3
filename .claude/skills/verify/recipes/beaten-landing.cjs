@@ -1,12 +1,12 @@
 // play=CHN. Taiwan's Kinmen garrison is reinforced to about 29k (planted through the hook). Drag the
 // Quanzhou army onto Jinhu: the battle card's Pull back says it re-embarks onto the ships off the
 // beach; pressing it sails the troops home to Quanzhou with nobody left at sea. Then Kinmen is
-// reinforced again and a second landing breaks: a toast says who went aboard to sail home and the
+// reinforced again and a second landing breaks: a line says who went aboard to sail home and the
 // order ends beaten off the beach. A third landing's ships are sent home once it is ashore: beaten,
-// its troops surrender, and a toast names them.
+// its troops surrender, and a line names them.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log }) => {
-  const toasts = async () => (await page.locator('#toasts').innerText()).split('\n').filter(Boolean);
+  const told = () => game(() => window.game.heard());
   const truth = (name) => game((n) => window.game.truth(n, 'CHN', 0), name);
   const stranded = () => game(() => {
     const g = window.game.sim.world.geo, f = window.game.sim.world.state.forms;
@@ -32,7 +32,7 @@ module.exports = async ({ page, game, shot, log }) => {
     log(`${label} tag:`, await game(() => window.game.tag()));
     await page.mouse.up();
     if (await page.locator('#ring').isVisible()) await page.locator('#ring button.danger').click();
-    log('toast:', (await toasts()).pop());
+    log('told:', (await told()).pop());
   };
 
   await game(() => window.game.plant('Jinhu', 'TWN', 0, 20000));
@@ -51,9 +51,9 @@ module.exports = async ({ page, game, shot, log }) => {
   const before = { jinhu: await truth('Jinhu'), quanzhou: await truth('Quanzhou') };
   await pull.click();
   await page.waitForTimeout(150);
-  const said = (await toasts()).pop();
-  log('toast:', said);
-  assert(/^Re-embarking at Jinhu onto .+, home to Quanzhou\.$/.test(said), 'the toast says who carries them and where');
+  const said = (await told()).pop();
+  log('told:', said);
+  assert(/^Re-embarking at Jinhu onto .+, home to Quanzhou\.$/.test(said), 'what is told says who carries them and where');
   for (let d = 0; d < 3 && (await truth('Jinhu')) > 0; d++) {
     await game(() => window.game.advance(1));
     assert.strictEqual(await stranded(), 0, 'nobody stands at sea without a fleet');
@@ -65,21 +65,18 @@ module.exports = async ({ page, game, shot, log }) => {
   await page.waitForTimeout(200);
   await shot('home-after-pull-back');
 
-  // At most four toasts show at once, so every one is caught as it is added.
-  await game(() => {
-    window.toastsSeen = [];
-    new MutationObserver((ms) => { for (const m of ms) for (const n of m.addedNodes) window.toastsSeen.push(n.textContent); }).observe(document.getElementById('toasts'), { childList: true });
-  });
+  // Everything told from here on: what the drops did and the chronicle's lines.
+  let mark = (await told()).length;
   await game(() => window.game.plant('Jinhu', 'TWN', 0, 40000));
   await land('second-landing');
   let seen = [];
   for (let d = 0; d < 10 && !seen.some((t) => /beaten off the beach/.test(t)); d++) {
     await game(() => window.game.advance(1));
     assert.strictEqual(await stranded(), 0, 'nobody stands at sea without a fleet');
-    seen = await game(() => window.toastsSeen);
+    seen = (await told()).slice(mark);
   }
-  log('toasts:', seen.join(' || '));
-  assert(seen.some((t) => /^Beaten at Jinhu, [\d.,]+k? of your troops went aboard .+ to sail home\.$/.test(t)), 'a toast says who went aboard');
+  log('told:', seen.join(' || '));
+  assert(seen.some((t) => /^Beaten at Jinhu, [\d.,]+k? of your troops went aboard .+ to sail home\.$/.test(t)), 'a line says who went aboard');
   assert(seen.some((t) => /^The order to take Jinhu ended: beaten off the beach at Jinhu\.$/.test(t)), 'the order ends, beaten off the beach');
   await shot('beaten-off');
 
@@ -89,7 +86,7 @@ module.exports = async ({ page, game, shot, log }) => {
   const home = await game(() => { const sim = window.game.sim, it = sim.intents.filter((i) => i.origin === 'posture' && i.carry[0] > 0).pop(); return sim.world.geo.regions[it.path[it.path.length - 1]].name; });
   for (let d = 0; d < 8 && ((await homeward()) > 0 || (await truth(home)) < 1000); d++) await game(() => window.game.advance(1));
   log(`evacuees home at ${home}:`, Math.round(await truth(home)), 'day', await game(() => window.game.day()));
-  await game(() => { window.toastsSeen = []; });
+  mark = (await told()).length;
   await land('third-landing', home);
   for (let d = 0; d < 4 && (await truth('Jinhu')) < 1; d++) await game(() => window.game.advance(1));
   const zones = await game(() => {
@@ -102,9 +99,9 @@ module.exports = async ({ page, game, shot, log }) => {
   for (let d = 0; d < 10 && !seen.some((t) => /surrendered/.test(t)); d++) {
     await game(() => window.game.advance(1));
     assert.strictEqual(await stranded(), 0, 'nobody stands at sea without a fleet');
-    seen = await game(() => window.toastsSeen);
+    seen = (await told()).slice(mark);
   }
-  log('toasts:', seen.join(' || '));
-  assert(seen.some((t) => /^Your .+ surrendered at Jinhu: [\d.,]+k? taken prisoner by Taiwan, their kit abandoned\.$/.test(t)), 'a toast names who surrendered');
+  log('told:', seen.join(' || '));
+  assert(seen.some((t) => /^Your .+ surrendered at Jinhu: [\d.,]+k? taken prisoner by Taiwan, their kit abandoned\.$/.test(t)), 'a line names who surrendered');
   await shot('surrendered');
 };

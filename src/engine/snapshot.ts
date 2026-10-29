@@ -46,6 +46,7 @@ import { beliefTables, seedOf } from './beliefs';
 import { BANS, LEDGER, favourSeed } from './statecraft';
 import { GOOD_DEFS, buildGoods, type RawGoods } from './goods';
 import { START_READINESS, createFormations, peopleOf, seedFormations, type OrbatRow, type RawOrbat } from './formations';
+import { createChronicle } from './chronicle';
 
 interface RawRegion {
   id: number; name: string; province: string; owner: string; kind: RegionKind;
@@ -324,6 +325,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
     ledger: new Float64Array(O * LEDGER),
     forms: createFormations(),
     battles: [],
+    chronicle: createChronicle(),
   };
   const a = state.amount;
   for (const r of raw.regions) {

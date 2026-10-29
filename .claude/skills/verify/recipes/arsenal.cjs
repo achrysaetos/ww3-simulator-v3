@@ -29,8 +29,8 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await shot('makes-tanks');
   await game(() => window.game.advance(31));
   await page.waitForTimeout(200);
-  const toasts = await page.locator('#toasts').innerText();
-  log('toasts:', toasts.replace(/\n+/g, ' | '));
-  assert(/This month your arms works made [\d,.k]+ tanks \(Type 99A\)/.test(toasts), 'the month tells how many tanks were made, by name');
+  const told = await game(() => window.game.heard().join('\n'));
+  log('told:', told.replace(/\n+/g, ' | '));
+  assert(/This month your arms works made [\d,.k]+ tanks \(Type 99A\)/.test(told), 'the month tells how many tanks were made, by name');
   await shot('delivered');
 };

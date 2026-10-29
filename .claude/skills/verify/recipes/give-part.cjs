@@ -31,9 +31,9 @@ module.exports = async ({ page, game, shot, log }) => {
   assert(/war with Taiwan/.test(buttons[1]), 'the act of war comes second');
   await shot('ring');
   await page.locator('#ring button').first().click();
-  const toast = (await page.locator('#toasts').innerText()).split('\n').pop();
-  log('toast:', toast);
-  assert(/^Sending a gift to Kaohsiung: Taiwan takes them on arrival\./.test(toast), 'the gift is confirmed');
+  const confirm = (await game(() => window.game.heard().join('\n'))).split('\n').pop();
+  log('said:', confirm);
+  assert(/^Sending a gift to Kaohsiung: Taiwan takes them on arrival\./.test(confirm), 'the gift is confirmed');
   const sent = await game(() => window.game.sim.intents.filter((i) => i.verb === 'give' && i.status === 'moving').reduce((t, i) => t + i.carry[1], 0));
   log('ships sent', sent, 'of', navy);
   assert(Math.abs(sent - 0.3 * navy) < 1, '30% of the fleet sails');
@@ -43,8 +43,8 @@ module.exports = async ({ page, game, shot, log }) => {
     const live = await game(() => window.game.sim.intents.filter((i) => i.verb === 'give' && i.status === 'moving').length);
     if (!live) break;
   }
-  const told = (await page.locator('#toasts').innerText()).split('\n').filter((t) => t === 'The gift reached Kaohsiung.').length;
-  log('gift orders', orders, 'arrival toasts showing', told);
+  const told = (await game(() => window.game.heard().join('\n'))).split('\n').filter((t) => t === 'The gift reached Kaohsiung.').length;
+  log('gift orders', orders, 'arrivals told', told);
   assert(orders > 1, 'the badge sent one order from each of its regions');
   assert.strictEqual(told, 1, 'the arrival is told once');
   await shot('arrived');

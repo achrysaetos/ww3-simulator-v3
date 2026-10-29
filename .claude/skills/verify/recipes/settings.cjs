@@ -30,7 +30,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert.strictEqual(milDuring, 'Military budget ×2.0', 'the budget label follows the thumb');
   assert.strictEqual(await label(1), 'Military budget ×2.0', 'the budget label stays');
   const rate = await game(() => window.game.sim.world.state.setting[window.game.sim.player * 4]);
-  log('tax setting', rate, 'toasts:', (await page.locator('#toasts').innerText()).replace(/\n/g, ' | '));
+  log('tax setting', rate, 'told:', (await game(() => window.game.heard().join('\n'))).replace(/\n/g, ' | '));
   assert(Math.abs(rate - 0.23) < 0.005, 'the world taxes at the new rate');
   assert(/relief/i.test(await label(2)), 'setting 2 is relief, not a reserve');
   await shot('sliders');

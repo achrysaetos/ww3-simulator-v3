@@ -23,6 +23,7 @@
 import type { Picture } from './knowledge';
 import type { FormationDef, Formations } from './formations';
 import type { Battle } from './battles';
+import type { Chronicle } from './chronicle';
 
 export const KIND = {
   young: 0, working: 1, old: 2, backing: 3,
@@ -406,6 +407,8 @@ export interface State {
   readonly forms: Formations;
   /** Every battle fought, oldest first (battles.ts). */
   readonly battles: Battle[];
+  /** What the player's nation has been told, a line a moment (chronicle.ts). */
+  readonly chronicle: Chronicle;
   /** Per owner: what its will aims at (aims.ts AIM, 0 for none), and the region it aims at, -1 for none. */
   readonly aim: Int8Array;
   readonly aimAt: Int32Array;
@@ -512,6 +515,7 @@ export function cloneState(s: State): State {
     ledger: s.ledger.slice(),
     forms: Object.fromEntries(Object.entries(s.forms).map(([k, v]) => [k, v.slice()])) as unknown as Formations,
     battles: s.battles.map((b) => ({ ...b, forms: b.forms.slice(), log: b.log.slice(), beats: b.beats.slice(), outnumbered: [...b.outnumbered] as [number, number] })),
+    chronicle: { lines: s.chronicle.lines.slice(), made: s.chronicle.made.slice() },
   };
 }
 

@@ -13,7 +13,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     return { war: s.stance[c * O + t] === 1, chinaOffers: !!s.offers[c * O + t], taiwanOffers: !!s.offers[t * O + c] }; });
   assert((await stance()).war, 'the take started a war');
   await game(() => window.game.advance(60));
-  log('after 60 days', await stance(), 'toasts:', (await page.locator('#toasts').innerText()).replace(/\n/g, ' | '));
+  log('after 60 days', await stance(), 'told:', (await game(() => window.game.heard().join('\n'))).replace(/\n/g, ' | '));
   await mouse.click(await game(() => window.game.groundPoint('Kaohsiung')));
   const panel = await game(() => window.game.panelText());
   log('panel:', panel.replace(/\n/g, ' | '));
@@ -22,7 +22,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const before = await stance();
   await page.locator('#panel button[data-peace]').click();
   const after = await stance();
-  log('after clicking', after, 'toast:', (await page.locator('#toasts').innerText()).split('\n').pop());
+  log('after clicking', after, 'told:', (await game(() => window.game.heard().join('\n'))).split('\n').pop());
   if (before.taiwanOffers) assert(!after.war, 'accepting Taiwan\'s offer ends the war');
   else assert(after.chinaOffers, 'offering records China\'s offer');
   await shot('after-peace-click');

@@ -27,11 +27,12 @@ This directory is the maintained source for verifying what a player can do on th
 - [Region panel and why-chains](./region-panel.md) covers clicking a region, the details shown under fog, following a row's why-chain, and the tax and budget sliders.
 - [Places, rail and shipping](./places.md) covers the real sites drawn by zoom, their panels, rail, and merchant ships on the engine's lanes.
 - [The aim](./aim.md) covers dragging the flag to set an aim to take or protect a district, the obstacle strip, the target's mark and dropping the aim.
-- [The arsenal](./arsenal.md) covers kit named by type on an army's card, the arms works line that sets what war money makes, and the monthly delivery toast.
-- [Battles](./battles.md) covers the battle card under the aim strip (place, day, troops, strength bar, odds, last moment), Commit reserve and Pull back, the slowed clock, moment toasts, and a formation's days in battle and history lines.
-- [Supply](./supply.md) covers the card line saying where a force draws food and fuel and how many days that place holds, the cut-off card, red supply lines to a starved front, and the out-of-supply toast.
+- [The arsenal](./arsenal.md) covers kit named by type on an army's card, the arms works line that sets what war money makes, and the monthly delivery line.
+- [Battles](./battles.md) covers the battle card under the aim strip (place, day, troops, strength bar, odds, last moment), Commit reserve and Pull back, the slowed clock, moment lines in the chronicle, and a formation's days in battle and history lines.
+- [Supply](./supply.md) covers the card line saying where a force draws food and fuel and how many days that place holds, the cut-off card, red supply lines to a starved front, and the out-of-supply line.
 - [Opinion](./opinion.md) covers the `N% back you` line in the clock strip, voices in a district's panel, and the relief slider and crackdown button.
-- [Intelligence](./intel.md) covers the intelligence line in a foreign nation's panel, AI aims at peace, their buildup and the rare war of choice.
+- [The chronicle](./chronicle.md) covers the margin's headline and lines: every moment the player's nation knows, momentous ones inked in while the clock slows, each line's why-chain, and what an act did held on the drag tag.
+- [Intelligence](./intel.md) covers the intelligence and footing lines in a foreign nation's panel, the warning, stand-down and entry chronicle lines, AI aims at peace, their buildup and the rare war of choice.
 - [Weather at sea](./weather.md) covers the wind streaks, typhoon curls and fog drawn on the water from the season table, and the strait clearing in its crossing windows.
 - [Formations](./formations.md) covers named formations drawn as framed kit tokens with their names, the formation card, and dragging one formation.
 - [Commands and zoom](./commands.md) covers forces drawn one mark per real command zoomed out, garrisons behind the lines in between, and every formation at the strait view.
@@ -39,9 +40,10 @@ This directory is the maintained source for verifying what a player can do on th
 - [Postures](./postures.md) covers each token's posture mark, switching it with one click, and the counter-attacks, patrols and support strikes postures give at war.
 - [Fronts](./fronts.md) covers ground held by degrees: a front drawn inside a district as far as a side has pushed across it, the ground behind it hatched, and the line moving day by day.
 - [Screens and unrest](./occupation.md) covers the screen a move leaves on held ground next to the enemy, and resistance under an occupier: the unrest line, the garrison it bleeds and the ground that goes back when nobody holds it.
-- [Flows](./flows.md) covers cargo particles on the sea lanes, supply particles to the fronts, and a blockade stopping traffic.
+- [Flows](./flows.md) covers supply particles to the fronts and a blockade stopping the merchant ships on the lanes.
+- [The calm screen](./calm.md) covers the label budget and which formations are named, no lane web until a port is selected, and land carrying only its holder's tint.
 - [People dots](./people-dots.md) covers the dots that show where civilians live, and how they thin out where people die, flee or are called up.
-- [Drag orders](./drag-order.md) covers dragging forces to move or take, the verb ring for momentous takes, toasts, and the order playing out.
+- [Drag orders](./drag-order.md) covers dragging forces to move or take, the verb ring for momentous takes, chronicle lines, and the order playing out.
 - [Clock](./clock.md) covers the speed buttons, the space key and pausing.
 - [Season](./season.md) covers the season at sea beside the date: heavy seas, typhoons, summer rains or a crossing window.
 - [Blockade](./blockade.md) covers dragging a fleet onto a foreign coast and the closing of its sea lanes.
@@ -56,4 +58,4 @@ This directory is the maintained source for verifying what a player can do on th
 - [Saved games](./save.md) covers the autosave, continuing from the help card, saving and opening a file, and refusing a save from another build.
 - [Nation picker](./nation-picker.md) covers switching which nation you play, or watching with no fog.
 - [Help card](./help.md) covers the card that opens every page and the ways to close it.
-- [Building](./build.md) covers the district panel's `Build` line, pressing or dragging a chip onto your ground, sites rising on the map, their panels and why-chains, and the finishing toast.
+- [Building](./build.md) covers the district panel's `Build` line, pressing or dragging a chip onto your ground, sites rising on the map, their panels and why-chains, and the finishing line.

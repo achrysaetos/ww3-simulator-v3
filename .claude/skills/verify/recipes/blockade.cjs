@@ -26,7 +26,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
       if (port === 'Eastern Theatre') await shot('ring');
       await page.locator('#ring button.danger').click();
     }
-    log(port, 'toast:', (await page.locator('#toasts').innerText()).split('\n').pop());
+    log(port, 'told:', (await game(() => window.game.heard().join('\n'))).split('\n').pop());
   }
   const fleets = await game(() => window.game.sim.intents.filter((i) => i.status === 'moving').map((i) => i.carry[1]));
   log('fleet groups sailing', fleets.length, 'ships', Math.round(fleets.reduce((a, b) => a + b, 0)));

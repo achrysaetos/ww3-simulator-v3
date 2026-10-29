@@ -14,12 +14,12 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     await mouse.click(await game(() => window.game.groundPoint('Taipei')));
     return game(() => window.game.panelText());
   };
-  /** Fast-forwards five days at a time until a toast matches, and returns every toast seen. */
+  /** Fast-forwards five days at a time until a line matches, and returns every line told. */
   const until = async (re, days) => {
     let seen = '';
     for (let d = 0; d < days && !re.test(seen); d += 5) {
       await game(() => window.game.advance(5));
-      seen += (await page.locator('#toasts').innerText()) + '\n';
+      seen += (await game(() => window.game.heard().join('\n'))) + '\n';
     }
     return seen;
   };
@@ -62,11 +62,11 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('fleets sent to the seas around Taiwan:', sailed);
   assert(sailed > 3, 'China\'s fleets sail for the seas around Taiwan');
   const protests = await until(/Protests and strikes spread in Taiwan/, 250);
-  log('day', await game(() => window.game.day()), 'toasts:', [...new Set(protests.split('\n'))].join(' | '));
-  assert(/Protests and strikes spread in Taiwan: only \d+% back the government\./.test(protests), 'protests raise a toast once backing falls below a quarter');
+  log('day', await game(() => window.game.day()), 'told:', [...new Set(protests.split('\n'))].join(' | '));
+  assert(/Protests and strikes spread in Taiwan: only \d+% back the government\./.test(protests), 'protests raise a line once backing falls below a quarter');
 
   await page.selectOption('#who', { label: 'Play Taiwan' });
-  // The toast reads the nation's share; Taipei's own row can sit a point above it for a few days.
+  // What is told reads the nation's share; Taipei's own row can sit a point above it for a few days.
   let angry = await openTaipei();
   for (let i = 0; i < 6 && !/(^|\n)(1\d|2[0-4]|\d)% back the government/.test(angry); i++) {
     await game(() => window.game.advance(5));
@@ -85,7 +85,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
 
   await page.selectOption('#who', { label: 'Play China' });
   const fell = await until(/Taiwan's government fell/, 250);
-  log('day', await game(() => window.game.day()), 'toasts:', [...new Set(fell.split('\n'))].join(' | '));
+  log('day', await game(() => window.game.day()), 'told:', [...new Set(fell.split('\n'))].join(' | '));
   assert(/Taiwan's government fell: its people turned against it\. The new government offers peace to its enemies\./.test(fell), 'the government falls and its successor offers peace');
   const offer = await game(() => { const s = window.game.sim, g = s.world.geo, O = g.owners.length, t = g.owners.findIndex((o) => o.iso === 'TWN'); return s.world.state.offers[t * O + s.player]; });
   log('Taiwan offers China peace:', offer);
