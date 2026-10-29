@@ -2,7 +2,7 @@ import { type Params } from '../rules';
 import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, FORM, KIND, MAX_FORMATIONS, PRESSED, PRESSED_KINDS, buildCell, cell, depthKm, formCell, peopleIn, seatHolder, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
 import { KIT } from '../kit';
 import { beatenOffText, hopCapacity, legCapacity, loadOf, moveDay, screenFor, seaLegOf, stallText, stopOf, type Intent, type Walker } from '../orders';
-import { DEAD, NAMING, TALLY, TALLY_KINDS, aircraftLossTerms, detach, aircraftCarried, forceTotal, forcesAt, formationName, formsAt, fullMissiles, holds, isSalvo, kitAt, kitOf, lossTerms, peopleOf, splitOff, whiteHulls, type Formations, type Relocations, type Tally } from '../formations';
+import { DEAD, NAMING, TALLY, TALLY_KINDS, aircraftLossTerms, detach, aircraftCarried, forceTotal, forcesAt, formationName, formsAt, fullMissiles, holds, isSalvo, kitAt, kitOf, lossTerms, peopleOf, splitOff, surrenderTerms, whiteHulls, type Formations, type Relocations, type Tally } from '../formations';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport, Word } from '../report';
 import { condition, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
@@ -290,7 +290,7 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
         let room = out ? out.room : 0, gone = 0, lifted = 0, prisoners = 0;
         for (const i of forms) {
           const p = peopleOf(g, s, i), berths = s.forms.arm[i] === FORCE.ships ? 0 : p * (1 - retreatLoss);
-          if (out && berths <= room) { room -= berths; lifted += berths; away.push(i); gone += p; } else { given.push(i); prisoners += p; }
+          if (out && berths <= room) { room -= berths; lifted += berths; away.push(i); gone += p; } else given.push(i);
         }
         // The formations go whole, under their own names, abandoning kit at the rate they lose people;
         // a surrender gives everything up.
@@ -306,8 +306,7 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
           if (out!.fleet >= 0 && lifted >= DEAD) report.evacuations.push({ region: r, zone: out!.to, owner: o, fleet: out!.fleet, forms: away.filter((i) => s.forms.arm[i] !== FORCE.ships), people: lifted });
         }
         if (given.length) {
-          rx.begin(LAW.battle, r, 1, limit);
-          lossTerms(g, s, given, 1, true, rx);
+          prisoners = surrenderTerms(g, s, given, r, limit, rx);
           if (prisoners >= DEAD) report.surrenders.push({ region: r, owner: o, by: worstEnemy, prisoners, names: given.map((i) => formationName(g, s.forms, i)) });
         }
         lost[lost.length - 1] = retreatLoss * gone + prisoners;

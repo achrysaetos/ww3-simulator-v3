@@ -1,9 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createSim } from '../src/engine/sim';
-import { FORCE, MAX_FORMATIONS, STANCE } from '../src/engine/world';
+import { FORCE, MAX_FORMATIONS } from '../src/engine/world';
 import { formationName, formationsAt, peopleOf } from '../src/engine/formations';
 import { stallText } from '../src/engine/orders';
-import { tellDay } from '../src/engine/chronicle';
 import { raw, sites } from '../tools/data';
 import { recount, setForce } from '../tools/setup';
 import { pencilOf } from '../src/ui/pencil';
@@ -79,29 +78,4 @@ describe('the pencil', () => {
     const marks = gatherMarks(w.sim, w.seen, w.memory).filter((m) => m.region === w.jinhu && (m.kind === 'stamp' || m.kind === 'order'));
     expect(marks.map((m) => [m.kind, m.text.split('\n')[0]])).toEqual([['order', `Taken ${shortDate(w.memory.ended.get(order.id)!.day)}`]]);
   }, 120_000);
-});
-
-describe('the chronicle', () => {
-  // Catches the same surrender told again each day as its stragglers give up, and a later surrender there left untold.
-  it('tells a surrender at a place once, not again for those who give up there the day after', () => {
-    const sim = createSim(raw, sites, { habits: false });
-    const g = sim.world.geo, s = sim.world.state;
-    const iso = (c: string) => g.owners.findIndex((o) => o.iso === c);
-    const chn = iso('CHN'), twn = iso('TWN'), O = g.owners.length;
-    sim.player = twn;
-    s.stance[chn * O + twn] = s.stance[twn * O + chn] = STANCE.war;
-    const kinmen = raw.orbat.rows.find((x) => x.name === 'Kinmen Defense Command')!.region;
-    setForce(sim, kinmen, chn, FORCE.troops, 40_000);
-    const told = () => s.chronicle.lines.filter((l) => / surrendered at /.test(l.text)).length;
-    let gave = null as null | { region: number; owner: number; by: number; prisoners: number; names: string[] };
-    for (let d = 0; d < 30 && !gave; d++) gave = sim.advance(1)[0].surrenders.find((e) => e.owner === twn) ?? null;
-    expect(gave, 'Kinmen\'s garrison gives up').not.toBeNull();
-    expect(told()).toBe(1);
-    sim.advance(1);
-    tellDay(sim.world, sim.tally, sim.params, sim.causes, sim.intents, { ...sim.report(), surrenders: [{ ...gave!, prisoners: 676 }] }, twn, null, new Set());
-    expect(told(), 'the stragglers a day later make no second line').toBe(1);
-    sim.advance(9);
-    tellDay(sim.world, sim.tally, sim.params, sim.causes, sim.intents, { ...sim.report(), surrenders: [{ ...gave!, prisoners: 3000 }] }, twn, null, new Set());
-    expect(told(), 'a surrender there ten days on is told').toBe(2);
-  }, 60_000);
 });

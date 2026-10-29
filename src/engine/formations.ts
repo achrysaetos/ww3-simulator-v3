@@ -351,6 +351,26 @@ export function lossTerms(g: Geography, s: State, forms: readonly number[], perU
 }
 
 /**
+ * A surrender: everything the formations hold that the day's earlier draws (deserters, planes shot
+ * down) left, each cell its own reaction, so that no cell of one formation rations the others and
+ * nobody is left to give up again the next day. Returns the people given up.
+ */
+export function surrenderTerms(g: Geography, s: State, forms: readonly number[], site: number, limit: number, rx: Reactions): number {
+  let people = 0;
+  for (const i of forms) {
+    const c = formCell(g, i, 0);
+    for (let k = 0; k < FORM_KINDS; k++) {
+      const x = unasked(s.amount, rx, c + k);
+      if (x <= 0) continue;
+      rx.begin(LAW.battle, site, 1, limit);
+      rx.term(c + k, -x);
+      if (k === FORM.people) people += x;
+    }
+  }
+  return people;
+}
+
+/**
  * Aircraft lost: terms taking `lost[n]` of forms[n]'s aircraft for each unit of the reaction's rate,
  * and `crew` people with each one. A plane shot down takes its aircrew; one caught on the ground takes none.
  */

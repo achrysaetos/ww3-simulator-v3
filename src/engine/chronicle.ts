@@ -176,8 +176,6 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
   }
   for (const e of rep.surrenders) {
     if (p >= 0 && e.owner !== p && e.by !== p) continue;
-    // Stragglers giving up the day after their side surrendered at the same place are not told again.
-    if (s.battles.some((b) => b.region === e.region && b.beats.some((x) => x.kind === 'surrender' && b.sides[x.side] === e.owner && x.day === today - 1))) continue;
     write(s, `${e.owner === p ? 'Your' : owns(g.owners[e.owner].name)} ${names(e.names)} surrendered at ${g.regions[e.region].name}: ${fmt(e.prisoners)} taken prisoner by ${e.by === p ? 'your forces' : g.owners[e.by].name}, their kit abandoned.`, false, e.region);
   }
   for (const e of rep.evacuations) {
