@@ -176,6 +176,8 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
   }
   for (const e of rep.surrenders) {
     if (p >= 0 && e.owner !== p && e.by !== p) continue;
+    // Stragglers who give up at the same place in the days after are not told again.
+    if (s.battles.some((b) => b.region === e.region && b.beats.some((x) => x.kind === 'surrender' && b.sides[x.side] === e.owner && x.day < today && today - x.day <= SURRENDER_TOLD_DAYS))) continue;
     write(s, `${e.owner === p ? 'Your' : owns(g.owners[e.owner].name)} ${names(e.names)} surrendered at ${g.regions[e.region].name}: ${fmt(e.prisoners)} taken prisoner by ${e.by === p ? 'your forces' : g.owners[e.by].name}, their kit abandoned.`, false, e.region);
   }
   for (const e of rep.evacuations) {
@@ -201,6 +203,8 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
 
 /** Share of the aircraft a raid flew in a day whose loss is told. A guess. */
 const RAID_LOSS_TOLD = 0.03;
+/** guess: days after a side surrendered at a place in which more of it giving up there makes no new line. */
+const SURRENDER_TOLD_DAYS = 30;
 
 /**
  * The day's raids the player flew or suffered, by target: a heavy day's losses, split between fighters

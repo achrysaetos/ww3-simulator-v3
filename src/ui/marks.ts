@@ -3,17 +3,19 @@
 // nation's ink: a city gone dark, a queue under a hungry city, a crowd where protests run, the
 // resisters in an occupied city, smoke over a struck site, craters on a struck air base until it is
 // repaired, a stamp where a battle ended that shrinks
-// to a scar, and at most two voices where people's minds moved most this month. Each is read from
+// to a scar, a stamp where one of the player's orders ended, and at most two voices where people's minds moved most this month. Each is read from
 // what the player's nation knows on the day, so nothing is drawn that it could not see.
 
 import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';
 import type { Battle } from '../engine/battles';
+import type { Intent } from '../engine/orders';
 import { LAW } from '../engine/reactions';
 import { STRIKE_SEEN_DAYS, lastLook, siteSeen } from '../engine/knowledge';
 import { standing } from '../engine/sites';
 import { friendly, isOccupied, unrestIn } from '../engine/laws/shared';
 import { KIND, shareOf, siteCell, type Geography } from '../engine/world';
+import { TOKEN_H, TOKEN_W, type Group } from './badges';
 import { project } from './shapes';
 import { said, speaker } from './voices';
 import { SANS, SERIF, fmt, type Box } from './paint';
@@ -36,9 +38,11 @@ const MAX_VOICES = 2;
 const THEATRE_K = 45, STRAIT_K = 100, WORDS_K = 250;
 
 const GRAPHITE = '#59616a';
+/** The ink stamps are set in: graphite, never a nation's. */
+export const STAMP_INK = GRAPHITE;
 const OCHRE = '#b3762c';
 
-export type MarkKind = 'stamp' | 'scar' | 'plume' | 'crater' | 'blackout' | 'queue' | 'crowd' | 'resisters' | 'voice';
+export type MarkKind = 'stamp' | 'order' | 'scar' | 'plume' | 'crater' | 'blackout' | 'queue' | 'crowd' | 'resisters' | 'voice';
 
 /** One mark, as the day's facts give it: where it is true and what it says. */
 export interface Mark {
@@ -62,6 +66,24 @@ export interface Placed extends Mark {
   readonly y: number;
 }
 
+/**
+ * How one of the player's orders ended, as its stamp says it, or null for a plain move that got where it
+ * was sent (its token standing there says so). A beaten landing is stamped at its beach.
+ */
+export function orderEnd(it: Intent, day: number): { readonly region: number; readonly text: string } | null {
+  const to = it.path[it.path.length - 1], when = shortDate(day), cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+  if (it.status === 'arrived') {
+    if (it.verb === 'move' && it.beach < 0) return null;
+    const head = it.verb === 'take' ? 'Taken' : it.verb === 'give' ? 'Handed over' : it.beach === to ? 'Ashore' : 'Arrived';
+    const late = /^(\d+) days late/.exec(it.reason);
+    return { region: to, text: `${head} ${when}${late ? `\n${late[1]} days late` : ''}` };
+  }
+  const beaten = /^beaten (off|back)/.exec(it.reason);
+  if (beaten) return { region: beaten[1] === 'off' && it.beach >= 0 ? it.beach : it.path[Math.min(it.at, it.path.length - 1)], text: `${cap(beaten[0])} ${when}` };
+  const why = it.reason.split(':')[0];
+  return { region: it.path[Math.min(it.at, it.path.length - 1)], text: `${it.status === 'cancelled' ? 'Called off' : 'Ended'} ${when}${why ? `\n${why}` : ''}` };
+}
+
 /** A battle's stamp on `day`: full words for STAMP_FULL_DAYS after it ended, then a scar for good. */
 export function stampOf(g: Geography, b: Battle, day: number): { readonly scar: boolean; readonly words: string } {
   const gave = b.beats.find((x) => x.kind === 'surrender'), got = gave && b.beats.some((x) => x.kind === 'rout' && x.side === gave.side);
@@ -70,7 +92,7 @@ export function stampOf(g: Geography, b: Battle, day: number): { readonly scar: 
   return { scar: day - b.ended > STAMP_FULL_DAYS, words: `${what} ${shortDate(b.ended)}\n${lost}` };
 }
 
-const shortDate = (day: number) => new Date(Date.UTC(2025, 0, 1 + day)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+export const shortDate = (day: number) => new Date(Date.UTC(2025, 0, 1 + day)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 /**
  * What the map keeps between days: the day each site was last struck where the player's nation saw it,
@@ -78,11 +100,16 @@ const shortDate = (day: number) => new Date(Date.UTC(2025, 0, 1 + day)).toLocale
  */
 export class Memory {
   readonly struck = new Map<number, number>();
+  /** The player's orders that ended since the game was opened, by intent id: where and how, stamped on the day. */
+  readonly ended = new Map<number, { readonly region: number; readonly day: number; readonly text: string }>();
+  /** Orders given before the game was opened end unstamped: the day they ended is not kept. */
+  private readonly firstIntent: number;
   private shares: { readonly day: number; readonly backing: Float32Array; readonly war: Float32Array }[] = [];
 
   /** After an opened game: a site whose condition last moved by a strike was struck that day. */
   constructor(sim: Sim) {
     const g = sim.world.geo;
+    this.firstIntent = sim.intents.reduce((a, it) => Math.max(a, it.id + 1), 0);
     for (const id of standing(g, sim.world.state, 'all')) {
       const c = siteCell(g, id);
       if (sim.causes.law[c] === LAW.strike) this.struck.set(id, sim.causes.day[c]);
@@ -95,6 +122,12 @@ export class Memory {
       if (x.site < 0 || !x.hit) continue;
       if (p < 0 || x.owner === p || s.holder[x.to] === p || g.sites[x.site].operator === p || seen[x.to]) this.struck.set(x.site, s.day - 1);
     }
+    for (const it of sim.intents) {
+      if (it.id < this.firstIntent || this.ended.has(it.id) || it.owner !== p || it.origin !== 'will' || it.verb === 'fly' || it.status === 'moving' || it.status === 'flying') continue;
+      const end = orderEnd(it, s.day);
+      this.ended.set(it.id, end ? { ...end, day: s.day } : { region: -1, day: s.day, text: '' });
+    }
+    for (const [id, e] of this.ended) if (s.day - e.day > STAMP_FULL_DAYS && !sim.intents.some((it) => it.id === id)) this.ended.delete(id);
     const R = g.regions.length, backing = new Float32Array(R), war = new Float32Array(R);
     for (let r = 0; r < R; r++) {
       if (g.homeOwner[r] < 0 || g.regions[r].kind !== 'land') continue;
@@ -129,6 +162,11 @@ export function gatherMarks(sim: Sim, seen: Uint8Array, memory: Memory): Mark[] 
   for (const b of lastBattle.values()) {
     const st = stampOf(g, b, day);
     mark(st.scar ? 'scar' : 'stamp', b.region, st.words, -1, b.ended, b.outcome === 'taken' && isCapital(b.region));
+  }
+  // An order that ended in a battle is told by the battle's stamp, with its losses.
+  for (const e of memory.ended.values()) {
+    const b = lastBattle.get(e.region);
+    if (e.region >= 0 && day - e.day <= STAMP_FULL_DAYS && !(b && Math.abs(b.ended - e.day) <= 1)) mark('order', e.region, e.text, -1, e.day);
   }
 
   // Air bases carry the air war's own marks: craters that stay until the runways are repaired.
@@ -194,7 +232,7 @@ export function placeMarks(g: Geography, marks: readonly Mark[], k: number, city
     if (k < THEATRE_K && !m.wide) continue;
     if (k < STRAIT_K && (m.kind === 'scar' || m.kind === 'voice')) continue;
     const at = m.site >= 0 ? project(g.sites[m.site].lon, g.sites[m.site].lat)
-      : m.kind === 'stamp' || m.kind === 'scar' ? centre[m.region] : cityAt(m.region) ?? (m.kind === 'voice' || m.kind === 'resisters' ? centre[m.region] : null);
+      : m.kind === 'stamp' || m.kind === 'order' || m.kind === 'scar' ? centre[m.region] : cityAt(m.region) ?? (m.kind === 'voice' || m.kind === 'resisters' ? centre[m.region] : null);
     if (at) out.push({ ...m, x: at[0], y: at[1] });
   }
   return out;
@@ -202,7 +240,7 @@ export function placeMarks(g: Geography, marks: readonly Mark[], k: number, city
 
 export interface View { readonly k: number; readonly tx: number; readonly ty: number }
 
-/** City marks, stamps, scars and smoke, under the formations; returns the screen boxes of the words drawn. */
+/** City marks, scars and smoke, under the formations; returns the screen boxes of the words drawn. Stamps are set over the tokens by layoutWords. */
 export function drawUnder(ctx: CanvasRenderingContext2D, marks: readonly Placed[], v: View, radius: (r: number) => number, t: number): Box[] {
   const boxes: Box[] = [];
   ctx.save();
@@ -257,9 +295,6 @@ export function drawUnder(ctx: CanvasRenderingContext2D, marks: readonly Placed[
         ctx.lineTo(x - 4.5, y - 22);
         ctx.stroke();
         ctx.globalAlpha = 1;
-        break;
-      case 'stamp':
-        boxes.push(stamp(ctx, m.text, x, y - 38, m.region));
         break;
       case 'plume':
         plume(ctx, x, y, v.k, t, m.site);
@@ -344,33 +379,104 @@ function note(ctx: CanvasRenderingContext2D, text: string, x: number, y: number,
   return { x0: x, y0: y - 7, x1: x + wide, y1: y + 7 };
 }
 
-/** A rubber stamp: two ruled frames round spaced capitals and a line of losses, set a little askew. */
-function stamp(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, seed: number): Box {
-  const [head, foot] = text.split('\n');
-  const title = head.toUpperCase().split('').join(' ');
+/** Words set over the tokens: a rubber stamp above its place, or a pencilled note beside it. */
+export interface Words {
+  readonly kind: 'stamp' | 'note';
+  readonly text: string;
+  /** The screen point of its place. */
+  readonly x: number;
+  readonly y: number;
+  readonly seed: number;
+  readonly ink: string;
+}
+export interface Laid extends Words { readonly box: Box }
+
+/** Pixels above its place a stamp is set, clear of the token standing there, and the steps it moves further up when that is taken. */
+const STAMP_UP = 38, STAMP_STEP = 14;
+/** Pixels a pencilled note runs before it turns a line. */
+const NOTE_W = 190;
+const STAMP_HEAD = `600 10px ${SANS}`, STAMP_FOOT = `400 9.5px ${SANS}`, NOTE = `italic 400 12px ${SERIF}`;
+
+/** A token's frame on the screen, with its size mark above it. */
+export const tokenBox = (gr: Group): Box => {
+  const w = gr.radius * 2, h = (w * TOKEN_H) / TOKEN_W;
+  return { x0: gr.sx - w / 2, y0: gr.sy - h / 2 - 9, x1: gr.sx + w / 2, y1: gr.sy + h / 2 };
+};
+const overlaps = (a: Box, b: Box) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1;
+
+/** Where each stamp and note goes: the first of a few spots near its place that no token and no earlier words cover. */
+export function layoutWords(ctx: CanvasRenderingContext2D, words: readonly Words[], avoid: readonly Box[]): Laid[] {
+  const out: Laid[] = [], taken = [...avoid];
+  for (const word of words) {
+    let w = word, lines = w.text.split('\n'), tries: Box[];
+    if (w.kind === 'stamp') {
+      ctx.font = STAMP_HEAD;
+      const tw = ctx.measureText(spaced(lines[0])).width;
+      ctx.font = STAMP_FOOT;
+      const fw = lines[1] ? ctx.measureText(lines[1]).width : 0, bw = Math.max(tw, fw) + 14, bh = lines[1] ? 28 : 18;
+      tries = [0, 1, 2, 3].map((n) => ({ x0: w.x - bw / 2, y0: w.y - STAMP_UP - n * STAMP_STEP - bh / 2, x1: w.x + bw / 2, y1: w.y - STAMP_UP - n * STAMP_STEP + bh / 2 }));
+    } else {
+      ctx.font = NOTE;
+      lines = wrap(ctx, w.text, NOTE_W);
+      w = { ...w, text: lines.join('\n') };
+      const lw = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 8, lh = lines.length * 14 + 4;
+      tries = [{ x0: w.x + 10, y0: w.y - lh / 2, x1: w.x + 10 + lw, y1: w.y + lh / 2 }, { x0: w.x - 10 - lw, y0: w.y - lh / 2, x1: w.x - 10, y1: w.y + lh / 2 }, { x0: w.x - lw / 2, y0: w.y + 12, x1: w.x + lw / 2, y1: w.y + 12 + lh }];
+    }
+    const box = tries.find((b) => !taken.some((t) => overlaps(b, t))) ?? tries[0];
+    taken.push(box);
+    out.push({ ...w, box });
+  }
+  return out;
+}
+
+/** The stamps and notes, over the tokens, each where layoutWords set it. */
+export function drawWords(ctx: CanvasRenderingContext2D, laid: readonly Laid[]) {
   ctx.save();
-  ctx.translate(x, y);
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  for (const w of laid) {
+    if (w.kind === 'stamp') stamp(ctx, w);
+    else pencilNote(ctx, w);
+  }
+  ctx.restore();
+}
+
+const spaced = (t: string) => t.toUpperCase().split('').join(' ');
+
+/** A rubber stamp: two ruled frames round spaced capitals and a line under them, set a little askew. */
+function stamp(ctx: CanvasRenderingContext2D, { text, box, seed, ink }: Laid) {
+  const [head, foot] = text.split('\n');
+  const w = box.x1 - box.x0, h = box.y1 - box.y0;
+  ctx.save();
+  ctx.translate((box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2);
   ctx.rotate(-0.09 + ((seed * 37) % 7) * 0.012);
-  ctx.font = `600 10px ${SANS}`;
-  const tw = ctx.measureText(title).width;
-  ctx.font = `400 9.5px ${SANS}`;
-  const fw = ctx.measureText(foot).width, w = Math.max(tw, fw) + 14, h = 28;
-  ctx.fillStyle = 'rgba(245,246,244,0.78)';
+  ctx.fillStyle = 'rgba(245,246,244,0.84)';
   ctx.fillRect(-w / 2, -h / 2, w, h);
-  ctx.strokeStyle = GRAPHITE;
+  ctx.strokeStyle = ink;
   ctx.lineWidth = 1.2;
   ctx.strokeRect(-w / 2, -h / 2, w, h);
   ctx.lineWidth = 0.5;
   ctx.strokeRect(-w / 2 + 2, -h / 2 + 2, w - 4, h - 4);
-  ctx.fillStyle = GRAPHITE;
+  ctx.fillStyle = ink;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.font = `600 10px ${SANS}`;
-  ctx.fillText(title, 0, -5);
-  ctx.font = `400 9.5px ${SANS}`;
-  ctx.fillText(foot, 0, 7);
+  ctx.font = STAMP_HEAD;
+  ctx.fillText(spaced(head), 0, foot ? -5 : 0.5);
+  if (foot) {
+    ctx.font = STAMP_FOOT;
+    ctx.fillText(foot, 0, 7);
+  }
   ctx.restore();
-  return { x0: x - w / 2, y0: y - h / 2, x1: x + w / 2, y1: y + h / 2 };
+}
+
+/** Pencilled words beside a place, on a little paper so they read over the map. */
+function pencilNote(ctx: CanvasRenderingContext2D, { text, box, ink }: Laid) {
+  ctx.fillStyle = 'rgba(245,246,244,0.82)';
+  ctx.fillRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+  ctx.font = NOTE;
+  ctx.fillStyle = ink;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  text.split('\n').forEach((l, i) => ctx.fillText(l, box.x0 + 4, box.y0 + 3 + i * 14));
 }
 
 /** Smoke from a struck site, drifting north-east, with the ember at its foot. */

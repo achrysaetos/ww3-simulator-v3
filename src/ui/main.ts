@@ -33,7 +33,7 @@ import { POSTURES, POSTURE_SAYS, homePort } from '../engine/postures';
 import { buildDots, drawDots, type Dots } from './dots';
 import { drawBrackets, pressureBrackets, type Bracket } from './brackets';
 import { cordons, drawCordons, type Cordon } from './cordon';
-import { COAST, INK, NEUTRAL, OWNER_COLOURS, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, drawOrders, namedGroups, AIM_NAMES_KM, LABEL_BUDGET, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
+import { COAST, INK, NEUTRAL, OWNER_COLOURS, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, namedGroups, AIM_NAMES_KM, LABEL_BUDGET, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
 import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, flagSvg, chip, dateOf, handHtml, handOf, lanesAt, nationHtml, offersHtml, panelHtml, placeHtml, seasonOf, settingLabel, shortDate, unitHtml, whyHtml, type Hand, type UnitPick } from './panel';
 import { BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
 import { GOOD_DEFS } from '../engine/goods';
@@ -47,7 +47,8 @@ import { drawWeather } from './weather';
 import { drawRaidMarks, drawRaids, gatherRaids, markBox, markRaids, orbitAt, type Raid, type RaidMark } from './raids';
 import { downloadSave, pickSave, readAutosave, writeAutosave } from './saves';
 import { drawSky, skyHeld, type SkyHeld } from './sky';
-import { Memory, drawUnder, drawVoices, gatherMarks, layoutVoices, placeMarks, type Mark, type Placed } from './marks';
+import { Memory, drawUnder, drawVoices, drawWords, gatherMarks, layoutVoices, layoutWords, placeMarks, tokenBox, STAMP_INK, type Laid, type Mark, type Placed } from './marks';
+import { PENCIL_WORDS_K, drawRoutes, pencilOf, pencilStroke, type Pencil } from './pencil';
 
 /** Kilometres per world unit: the projection keeps a degree of latitude as one unit. */
 const KM_PER_UNIT = 111;
@@ -117,13 +118,13 @@ class Game {
   private readonly wash = [document.createElement('canvas'), document.createElement('canvas')] as const;
   /** Seconds of motion: ships sail and columns march with the clock, a little faster as it runs faster, and stand still while it is paused. */
   private t = 0;
-  /** Real seconds, for what answers the pointer (the drag line) whatever the clock does. */
-  private real = 0;
   private trips!: Trips;
   private flashes!: Flashes;
   private memory!: Memory;
   private dayMarks: { key: string; marks: Mark[] } = { key: '', marks: [] };
   private marksDrawn: Placed[] = [];
+  private pencilDrawn: Pencil = { routes: [], written: [] };
+  private wordsDrawn: Laid[] = [];
   private fronts!: Fronts;
   private flows!: Flows;
   private frontsDrawn: ReturnType<Fronts['draw']> = { fronts: 0, contested: [], pushes: [] };
@@ -862,7 +863,6 @@ class Game {
     const dt = Math.min(0.25, (now - this.last) / 1000);
     this.last = now;
     this.t += dt * motionRate(this.speed);
-    this.real += dt;
     if (this.speed > 0) {
       // Days run one at a time while they fit the frame's budget, so a slow day lowers the clock's
       // pace instead of the frame rate. Days left over wait for the next frame, a quarter second at most.
@@ -1140,7 +1140,8 @@ class Game {
     this.flows.draw(ctx, this.t, this.k, { x0, y0, x1, y1 });
     ({ sailing: this.shipsDrawn, waiting: this.shipsWaiting } = drawShipping(ctx, this.shipping, this.flows.sailing, this.flows.block, this.t, px, { x0, y0, x1, y1 }, lit));
     const lanes = drawWar(ctx, this.sim, rep, this.seen, this.shipping, this.flows.block, px);
-    const orders = drawOrders(ctx, this.sim, this.shapes.centre, px, this.t, new Map(this.convoys.map((c) => [c.id, [c.x, c.y] as const])));
+    this.pencilDrawn = pencilOf(this.sim, this.shapes.centre, new Map(this.convoys.map((c) => [c.id, [c.x, c.y] as const])));
+    const orders = drawRoutes(ctx, this.pencilDrawn, this.shapes.centre, px);
     const building = (p: Place) => p.siteId >= 0 && workSeen(w, this.sim.player, p.siteId) < DONE;
     // Cities lie under the tokens; ports, plants and bases sit on top of them, so a base under its own
     // air wing still shows and can be pressed.
@@ -1154,6 +1155,13 @@ class Game {
     this.marksDrawn = placeMarks(g, this.dayMarks.marks, this.k, (r) => { const c = cities.get(r); return c ? [c.x, c.y] : null; }, this.shapes.centre);
     const marked = drawUnder(ctx, this.marksDrawn, view, (r) => cities.get(r)?.radius ?? 3, this.t);
     const voices = layoutVoices(ctx, this.marksDrawn, view, mapRight());
+    const screen = ([x, y]: readonly [number, number]) => [x * this.k + this.tx, y * this.k + this.ty] as const;
+    const stamped = this.marksDrawn.filter((m) => m.kind === 'stamp' || m.kind === 'order').map((m) => ({ kind: 'stamp' as const, text: m.text, x: m.x * this.k + this.tx, y: m.y * this.k + this.ty, seed: m.region, ink: STAMP_INK }));
+    const pencilled = this.k < PENCIL_WORDS_K ? [] : this.pencilDrawn.written.map((w) => {
+      const [x, y] = screen(this.shapes.centre[w.region]);
+      return { kind: w.kind === 'arrival' ? 'stamp' as const : 'note' as const, text: w.text, x, y, seed: w.region, ink: w.kind === 'arrival' ? INK.ink3 : STAMP_INK };
+    });
+    this.wordsDrawn = layoutWords(ctx, [...stamped, ...pencilled], this.groups.map(tokenBox));
     // A raid's arcs show for its selected target, or for a selected formation it flies from or strikes.
     const sel = this.selected, raids = gatherRaids(this.sim, this.seen, this.shapes.centre);
     const picked = (r: Raid) => r.target === sel || (!!u && (u.regions.includes(r.target) || (u.arm === 'air' && r.byOwner.has(u.owner) && u.regions.some((x) => r.from.has(x)))));
@@ -1164,10 +1172,11 @@ class Game {
     this.raidMarks = markRaids(raids, this.k, picked);
     const hovered = this.pointer && !this.drag ? this.groupAt(...this.pointer) : null;
     const named = namedGroups(this.groups, { player: this.sim.player, k: this.k, aim: this.aimPoint(), selected: selGroup ?? null, hovered, fighting: this.fighting() });
-    this.named = drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, named, hovered, this.shown, [...marked, ...voices.map((v) => v.box), ...this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty))], (b) => this.mission(b));
+    this.named = drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, named, hovered, this.shown, [...marked, ...this.wordsDrawn.map((w) => w.box), ...voices.map((v) => v.box), ...this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty))], (b) => this.mission(b));
     drawBadges(ctx, w, this.groups, px, selGroup);
     drawPlaces(ctx, standing.filter((p) => p.kind !== 'city'), px, condition, pl?.kind === 'city' ? null : pl);
     drawRaidMarks(ctx, this.raidMarks);
+    drawWords(ctx, this.wordsDrawn);
     drawVoices(ctx, voices);
     if (this.drag?.from && this.drag.moved) {
       const { x: fx, y: fy } = this.drag.from;
@@ -1186,16 +1195,7 @@ class Game {
         ctx.lineWidth = 2 * px;
         ctx.stroke(this.shapes.paths[this.hover]);
       }
-      ctx.strokeStyle = '#1d2933';
-      ctx.setLineDash([6 * px, 4 * px]);
-      ctx.lineDashOffset = -this.real * 30 * px;
-      ctx.lineWidth = 2.5 * px;
-      ctx.beginPath();
-      ctx.moveTo(fx, fy);
-      ctx.lineTo(hx, hy);
-      ctx.stroke();
-      ctx.setLineDash([]);
-      ctx.lineDashOffset = 0;
+      pencilStroke(ctx, [[fx, fy], [hx, hy]], px * 1.4);
       const key = `${this.hover}|${site?.siteId ?? -1}|${this.drag.share}|${this.sim.world.state.day}|${this.drag.from.regions.join()}`;
       if (key !== this.tag.key) this.tag = { key, drop: this.dropAt(this.drag.from, this.hover, site, this.drag.share) };
       const drop = this.tag.drop;
@@ -1654,6 +1654,12 @@ class Game {
       weather: () => this.weatherDrawn,
       /** Raid marks as last drawn: each target's screen point, the strike orders and planes it bundles, its targets, and whether it is selected. */
       raids: () => this.raidMarks.map((m) => ({ x: m.x * this.k + this.tx, y: m.y * this.k + this.ty, wings: m.wings, planes: Math.round(m.planes), targets: m.targets.map((r) => g.regions[r].name), lit: m.lit, lost: Math.round(m.lost) })),
+      /** The pencil as last drawn: the player's live roads, the words it writes (arrivals and stalls, by place), and every stamp and note set over the tokens with its screen box. */
+      pencil: () => ({
+        routes: this.pencilDrawn.routes.map((r) => ({ intent: r.intent, to: g.regions[r.to].name, posture: r.posture, beach: !!r.beach, points: r.pts.length })),
+        written: this.pencilDrawn.written.map((x) => ({ kind: x.kind, region: g.regions[x.region].name, text: x.text })),
+        words: this.wordsDrawn.map((x) => ({ kind: x.kind, text: x.text, box: x.box })),
+      }),
       /** Marks as last drawn (marks.ts), with each shown site's damage or works: kind, place, words, the day it happened, screen point. */
       marks: () => {
         const at = (x: number, y: number) => ({ x: x * this.k + this.tx, y: y * this.k + this.ty });
