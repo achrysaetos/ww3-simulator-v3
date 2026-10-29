@@ -20,7 +20,7 @@ import { battlesOf, liveBattles, reservesFor, sideOf, strengths, type Battle, ty
 import { wayOut } from '../engine/laws/contest';
 import { foodNeed, fuelNeed, sourceOf } from '../engine/laws/supply';
 import { voicesHtml } from './voices';
-import { friendly } from '../engine/laws/shared';
+import { friendly, unrestIn } from '../engine/laws/shared';
 import { obstacles, type Aim, type AimVerb } from '../engine/aims';
 import { TALLY, formsAt, forcesAt, formationName, formationParent, heldBy, kitAt, kitKind, kitOf, peopleOf, type TallyKind } from '../engine/formations';
 import type { Place } from './places';
@@ -65,6 +65,7 @@ export function panelHtml(sim: Sim, r: number, whyFor: number, header?: string):
       const ages = [KIND.young, KIND.working, KIND.old].map((k) => fmt(s.amount[cell(r, k)]));
       rows.push({ label: 'Children, working age, elderly', value: ages.join(' · '), cell: cell(r, KIND.old) });
       rows.push(...beliefRows(sim, r));
+      rows.push(...unrestRows(sim, r));
       rows.push(...goodsRows(sim, r));
       const cap = s.amount[cell(r, KIND.capacity)];
       const out = cap > 0 ? rep.output[r] / cap : 0;
@@ -286,6 +287,15 @@ function beliefRows(sim: Sim, r: number): { label: string; value: string; cell: 
   ];
   if (s.holder[r] !== home || POLLS[g.owners[home].iso]?.loyalty.label === 'sourced') rows.push({ label: `${pct(loyal)} see themselves as ${people}`, value: trend(sim, r, KIND.loyalty), cell: cell(r, KIND.loyalty), cls: '', why: why(KIND.loyalty) });
   return rows;
+}
+
+/** Under an occupier: who resists, and whether the garrison holds them down. The forces row's why-chain says what the resistance costs it. */
+function unrestRows(sim: Sim, r: number): Row[] {
+  const s = sim.world.state, u = unrestIn(sim.world.geo, s, sim.params, r);
+  if (!u) return [];
+  const whose = s.holder[r] === sim.player ? 'your garrison' : 'the garrison';
+  const hold = u.short > 0 ? `is short of the ${fmt(u.needed)} it needs` : 'holds them down';
+  return [{ label: 'Unrest', value: `${fmt(u.resisters)} resisters; ${whose} of ${fmt(u.garrison)} ${hold}`, cls: u.short > 0.5 ? 'bad' : u.short > 0 ? 'warn' : '' }];
 }
 
 /** Which way a belief is moving, in a word: by more than about half a point a month, or steady. */

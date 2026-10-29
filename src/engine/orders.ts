@@ -278,7 +278,7 @@ export function plan(w: World, P: Params, intents: readonly Intent[], owner: num
   return {
     from, path, beach: leg ? path[leg.land] : -1, lift, berths,
     liftPerDay: leg ? legCapacity(g, s, P, path, leg, berths, s.day).lift : 0,
-    screens: screens(g, s, P, owner, from, carry[FORCE.troops]), arrival,
+    screens: screens(g, s, P, intents, owner, from, carry[FORCE.troops]), arrival,
   };
 }
 
@@ -301,11 +301,11 @@ function noLift(g: Geography, s: State, owner: number, from: number): string {
   return `no ships at ${g.regions[from].name} to carry them${afloat ? '; your fleets are at sea' : ''}`;
 }
 
-/** The screen the move would leave in the district it sets out from, if it needs one. */
-function screens(g: Geography, s: State, P: Params, owner: number, from: number, sent: number): Plan['screens'] {
-  const f = s.forms, O = g.owners.length;
+/** The screen the move would leave in the district it sets out from, if it needs one, with what other orders take from there gone too. */
+function screens(g: Geography, s: State, P: Params, intents: readonly Intent[], owner: number, from: number, sent: number): Plan['screens'] {
+  const f = s.forms, O = g.owners.length, busy = busySlots(intents, owner);
   let here = 0;
-  for (let i = 0; i < MAX_FORMATIONS; i++) if (f.alive[i] && f.region[i] === from && f.arm[i] === FORCE.troops && friendly(s, O, owner, f.owner[i])) here += peopleOf(g, s, i);
+  for (let i = 0; i < MAX_FORMATIONS; i++) if (f.alive[i] && f.region[i] === from && f.arm[i] === FORCE.troops && friendly(s, O, owner, f.owner[i]) && !busy.has(i)) here += peopleOf(g, s, i);
   const people = screenFor(g, s, P, owner, from, here - sent, sent);
   return people > 0 ? [{ region: from, people }] : [];
 }
