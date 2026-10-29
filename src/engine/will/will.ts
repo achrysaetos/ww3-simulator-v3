@@ -13,9 +13,10 @@ import { distanceKm, linkBetween } from '../laws/shared';
 import type { Params } from '../rules';
 import type { DayReport, Word } from '../report';
 import type { Arm, Intent, Order } from '../orders';
-import { COMMIT, FOOTING, FORCE, KIND, SETTING, SETTINGS, STANCE, commitment, debtYears, type Footing, type State, type World } from '../world';
+import { COMMIT, FOOTING, FORCE, KIND, MAX_FORMATIONS, SETTING, SETTINGS, STANCE, commitment, debtYears, type Footing, type State, type World } from '../world';
+import { POSTURES, postureOf, type PostureName } from '../postures';
 import { read, type Reading, type RivalSeen } from './read';
-import { CONSENT_WAR, opening, stake, type Opening } from './stakes';
+import { CONSENT_WAR, THEATRE_KM, opening, stake, theatre, type Opening } from './stakes';
 
 const pick = (rd: Reading, r: number, arm: Arm, share = 1) => pickForms(rd.w, rd.intents, rd.o, r, arm, share);
 
@@ -347,4 +348,64 @@ export function sayFootings(w: World, t: Tally, yesterday: DayReport, intents: r
       words.push({ owner: o, toward: b, footing, why: s.why[i], seen: footing === FOOTING.calm ? null : rd.gathering(b, footing === FOOTING.watchful ? 'watch' : 'gather') });
     }
   }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Postures: an AI nation's formations take up what its footing and its wars call for where they
+// stand (will.md 4.9), by the same posture order the player gives. The postures then act as they do
+// for the player's formations (postures.ts standing).
+
+/** Per arm (FORCE order), the posture each situation calls for. A limited war is air strikes and nothing more. */
+const STAND = {
+  calm: ['hold', 'port', 'defend'],
+  threat: ['counter', 'patrol', 'defend'],
+  limited: ['hold', 'port', 'support'],
+  war: ['counter', 'patrol', 'support'],
+} as const satisfies Record<string, readonly [PostureName, PostureName, PostureName]>;
+
+/** Where a situation holds: within `km` of any of `near`, and inside `bound` when the nation fights there only for its treaty. */
+interface Ground { readonly row: keyof typeof STAND; readonly near: readonly number[]; readonly km: number; readonly bound: Uint8Array | null }
+
+/**
+ * The posture orders that bring o's formations to what each one's place calls for: at war, in the
+ * theatre of the war (within reach of the land the enemy holds or the places it fights for), counter,
+ * patrol and support, or for a limited war support alone; near land of its side where it has seen a
+ * rival gather, counter and patrol; elsewhere hold, port and defend.
+ */
+export function stand(rd: Reading): Order[] {
+  const { w, o, P } = rd, g = w.geo, s = w.state, f = s.forms, O = g.owners.length;
+  const grounds: Ground[] = [];
+  for (let b = 0; b < O; b++) {
+    const i = o * O + b;
+    if (b === o) continue;
+    if (s.stance[i] === STANCE.war) {
+      const near = stake(rd, o, b).reasons.map((x) => x.place);
+      for (let r = 0; r < g.regions.length; r++) if (s.holder[r] === b && g.regions[r].kind === 'land') near.push(r);
+      const bound = theatre(rd, b), full = s.commit[i] === COMMIT.full;
+      grounds.push({ row: 'limited', near, km: P.airRangeKm, bound });
+      if (full) grounds.push({ row: 'war', near, km: THEATRE_KM, bound });
+    } else if (s.footing[i] !== FOOTING.calm) {
+      const seen = rd.gathering(b, 'still');
+      if (seen) grounds.push({ row: 'threat', near: [seen.at], km: THEATRE_KM, bound: null });
+    }
+  }
+  const wants = new Map<number, readonly PostureName[]>();
+  const want = (r: number) => {
+    let out = wants.get(r);
+    if (out) return out;
+    const rows = grounds.filter((x) => (!x.bound || x.bound[r]) && x.near.some((v) => distanceKm(g, r, v) <= x.km)).map((x) => STAND[x.row]);
+    out = POSTURES.map((two, arm) => (rows.some((row) => row[arm] === two[1]) ? two[1] : two[0]));
+    wants.set(r, out);
+    return out;
+  };
+  const changes = new Map<PostureName, FormRef[]>();
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    if (!f.alive[i] || f.owner[i] !== o) continue;
+    const to = want(f.region[i])[f.arm[i]];
+    if (to === postureOf(f, i)) continue;
+    const list = changes.get(to) ?? [];
+    list.push({ slot: i, gen: f.gen[i] });
+    changes.set(to, list);
+  }
+  return [...changes].map(([posture, forms]) => ({ owner: o, origin: 'habit', act: { verb: 'posture', forms, posture } }));
 }

@@ -6,7 +6,6 @@ import { SCENARIOS } from '../tools/scenario';
 import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
 import { forces } from '../tools/setup';
-import { warPostures } from './war-postures';
 
 function game(player = 'CHN') {
   const sim = createSim(raw, sites);
@@ -116,7 +115,6 @@ describe('Japan decides whether US bases on its soil may be used', () => {
   it('lets them be used once the US fights in full near its shores, and is then a belligerent; Korea, out of range, stays out', () => {
     const { sim, stance, commit, until } = game();
     SCENARIOS['invade-taiwan'].setup(sim);
-    warPostures(sim, 'TWN', 'USA');
     expect(until(() => commit('USA', 'CHN') === COMMIT.full, 30)).toBeGreaterThan(0);
     expect(stance('JPN', 'CHN')).toBe(STANCE.peace);
     expect(until(() => stance('JPN', 'CHN') === STANCE.war, 8)).toBeGreaterThan(0);

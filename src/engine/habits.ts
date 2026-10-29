@@ -34,7 +34,7 @@ import { plan } from './plans';
 import { RESERVE } from './goods';
 import { RAID_DAYS, read, type Reading } from './will/read';
 import { BLOCKADE_SHUT, SUE_FORCES, forcesLost, invades, seen, siege, stake, theatre } from './will/stakes';
-import { ATTACK_ODDS, REVIEW_DAYS, press, react } from './will/will';
+import { ATTACK_ODDS, REVIEW_DAYS, press, react, stand } from './will/will';
 import { COMMIT, FORCE, KIND, ROUNDS, STANCE, type Commit, type Geography, type State, type World, peopleIn } from './world';
 
 /** What a habit order sends: the formations making up `share` of an arm's forces at a place that are not already on the way. */
@@ -88,7 +88,7 @@ export function decide(w: World, t: Tally, intents: readonly Intent[], report: D
     const suing = s.fellDay[o] >= 0;
     const rd = read(w, t, o, report, intents, P);
     if (o !== player) orders.push(...declareAim(rd), ...(press(rd)?.orders ?? []));
-    if (o !== player) orders.push(...sanctions(w, o), ...counterMeasures(w, o), ...(suing ? [] : [...enterWars(rd), ...react(rd)]), ...plan(w, o, report, P));
+    if (o !== player) orders.push(...sanctions(w, o), ...counterMeasures(w, o), ...(suing ? [] : [...enterWars(rd), ...react(rd)]), ...stand(rd), ...plan(w, o, report, P));
     if (!atWarWithAnyone(s, O, o)) {
       if (o !== player) orders.push(...aid(rd).slice(0, MAX_ORDERS));
       continue;

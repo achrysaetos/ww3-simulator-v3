@@ -3,7 +3,6 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { createSim, cloneState, type Sim } from '../src/engine/sim';
 import { decide } from '../src/engine/habits';
 import { standing } from '../src/engine/postures';
-import { warPostures } from './war-postures';
 import { read } from '../src/engine/will/read';
 import { sayReasons, stake } from '../src/engine/will/stakes';
 import { COOL_DAYS, REVIEW_DAYS, WHY, level, press, type Press } from '../src/engine/will/will';
@@ -114,7 +113,6 @@ describe('the will', () => {
   for (const [name, start] of Object.entries(WARS)) {
     it(`decides, and its postures act, from what it has seen (${name})`, () => {
       const sim = start();
-      warPostures(sim, ...sim.world.geo.owners.map((x) => x.iso));
       sim.advance(DAYS);
       const g = sim.world.geo, O = g.owners.length;
       const orders = (w: World, t: Tally, intents: Intent[]) => [
