@@ -12,7 +12,7 @@ import { createSim, type Opened, type Sim } from '../engine/sim';
 import { allSites, type RawWorld } from '../engine/snapshot';
 import type { RawGoods } from '../engine/goods';
 import type { RawOrbat } from '../engine/formations';
-import { BUILD, BUILDS, COMMIT, EQUIP_KINDS, FORCE, FORM, KIND, SETTING, SETTINGS, STANCE, formCell, gdp0, type BuildKind, type EquipKind, type SiteBuildKind, type World } from '../engine/world';
+import { BUILD, BUILDS, EQUIP_KINDS, FORCE, FORM, KIND, SETTING, SETTINGS, STANCE, formCell, gdp0, type BuildKind, type EquipKind, type SiteBuildKind, type World } from '../engine/world';
 import { national } from '../engine/beliefs';
 import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, lastLook, sight, siteSeen, workSeen } from '../engine/knowledge';
 import { DONE, progress } from '../engine/sites';
@@ -31,6 +31,7 @@ import { POSTURES, POSTURE_SAYS, homePort } from '../engine/postures';
 import { buildDots, drawDots, type Dots } from './dots';
 import { COAST, INK, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, drawOrders, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
 import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, beatText, deliveredText, flagSvg, chip, dateOf, lanesAt, panelHtml, placeHtml, seasonOf, settingLabel, unitHtml, worksAdd, type UnitPick } from './panel';
+import { atWarWords, sayWord } from './said';
 import { BANS, BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
 import { GOOD_DEFS } from '../engine/goods';
 import { INFRA_R, buildPlaces, builtPlace, byShowing, placesShown, type Place } from './places';
@@ -68,7 +69,7 @@ async function boot() {
   const raw: RawWorld = { ...world, goods, orbat };
   const params = new URLSearchParams(location.search);
   const playAs = params.get('play') ?? 'CHN';
-  const sim = createSim(raw, listed);
+  const sim = createSim(raw, listed, { seed: Number(params.get('seed') ?? 1) });
   // The map draws every site the engine knows, LNG terminals from goods.json among them.
   const sites = allSites(listed, goods);
   sim.player = sim.world.geo.owners.findIndex((o) => o.iso === playAs);
@@ -90,7 +91,7 @@ const minZoom = () => {
   const [x0, y0] = project(...RELIEF_NW), [x1, y1] = project(...RELIEF_SE);
   return Math.max(innerWidth / (x1 - x0), innerHeight / (y1 - y0));
 };
-const NO_GROUP: Group = { owner: -1, arm: 'army', regions: [], total: 0, how: LOOK.own, age: 0, x: 0, y: 0, sx: 0, sy: 0, radius: 0, command: -1, forms: [], name: '', kit: 'tank', echelon: '' };
+const NO_GROUP: Group = { owner: -1, arm: 'army', regions: [], total: 0, how: LOOK.own, age: 0, x: 0, y: 0, sx: 0, sy: 0, radius: 0, command: -1, forms: [], name: '', kit: 'tank', echelon: '', posture: null };
 
 class Game {
   private readonly canvas = document.getElementById('map') as HTMLCanvasElement;
@@ -179,8 +180,6 @@ class Game {
   private offersSeen = new Uint8Array(0);
   /** The player's stance toward each nation, and whether each trades with the player, as last told. */
   private stanceSeen = new Int8Array(0);
-  /** How far each nation at war with the player has committed to it, as last told. */
-  private commitSeen = new Int8Array(0);
   private cutSeen = new Uint8Array(0);
   /** Bans other nations hold on the player's, as last told (owner x BANS). */
   private bansSeen = new Uint8Array(0);
@@ -418,7 +417,7 @@ class Game {
     const s = this.sim.world.state, g = this.sim.world.geo, p = this.sim.player, O = g.owners.length;
     const target = 'to' in act ? s.holder[act.to] : 'coast' in act ? s.holder[act.coast] : -1;
     for (let b = 0; b < O; b++) {
-      if (b !== target && this.stanceSeen[b] !== STANCE.war && s.stance[p * O + b] === STANCE.war) this.toast(`${g.owners[b].name} is at war with you too.`);
+      if (b !== target && this.stanceSeen[b] !== STANCE.war && s.stance[p * O + b] === STANCE.war) this.toast(`${g.owners[b].name} is at war with you too.`, 'war');
     }
     this.syncRelations();
     return res;
@@ -427,7 +426,6 @@ class Game {
   private syncRelations() {
     const s = this.sim.world.state, p = this.sim.player, O = this.sim.world.geo.owners.length;
     this.stanceSeen = p < 0 ? new Int8Array(0) : s.stance.slice(p * O, p * O + O);
-    this.commitSeen = p < 0 ? new Int8Array(0) : Int8Array.from({ length: O }, (_, b) => s.commit[b * O + p]);
     this.cutSeen = p < 0 ? new Uint8Array(0) : Uint8Array.from({ length: O }, (_, b) => s.embargo[b * O + p]);
     this.bansSeen = p < 0 ? new Uint8Array(0) : Uint8Array.from({ length: O * BANS }, (_, i) => s.ban[banAt(O, Math.floor(i / BANS), p, i % BANS)]);
     this.offersSeen = p < 0 ? new Uint8Array(0) : Uint8Array.from({ length: O }, (_, b) => s.offers[b * O + p]);
@@ -501,7 +499,7 @@ class Game {
     if (!arm) return null;
     const [x, y] = place ? [place.x, place.y] : this.shapes.centre[r];
     const forms = formationsAt(this.sim.world.state.forms, r, p, [ARM_FORCE[arm]]);
-    return { owner: p, arm, regions: [r], total: forcesAt(t, O, r, p, ARM_FORCE[arm]), how: LOOK.own, age: 0, x, y, sx: px, sy: py, radius: 0, command: -1, forms, name: '', kit: 'tank', echelon: '' };
+    return { owner: p, arm, regions: [r], total: forcesAt(t, O, r, p, ARM_FORCE[arm]), how: LOOK.own, age: 0, x, y, sx: px, sy: py, radius: 0, command: -1, forms, name: '', kit: 'tank', echelon: '', posture: null };
   }
 
   /** The player's token whose posture mark is under the pointer. */
@@ -780,17 +778,19 @@ class Game {
   }
 
   /**
-   * The last four toasts show for 7 seconds. What the player's own orders did ('order') outlasts the
-   * world's news ('event'): a crowd of news pushes out older news first.
+   * The last four toasts show for 7 seconds. A crowd pushes out the oldest of the least weighty first:
+   * the world's news ('event'), then what the player's own orders did ('order'), and last a nation
+   * going to war or peace with the player or entering a war ('war'), so a day of battle reports never
+   * hides who has just come in against you.
    */
-  private toast(text: string, kind: 'order' | 'event' = 'event') {
+  private toast(text: string, kind: 'event' | 'order' | 'war' = 'event') {
     const box = document.getElementById('toasts')!;
     const t = document.createElement('div');
     t.className = 'toast';
     t.dataset.kind = kind;
     t.textContent = text;
     box.appendChild(t);
-    while (box.children.length > 4) (box.querySelector('[data-kind="event"]') ?? box.firstChild!).remove();
+    while (box.children.length > 4) (box.querySelector('[data-kind="event"]') ?? box.querySelector('[data-kind="order"]') ?? box.firstChild!).remove();
     setTimeout(() => t.remove(), 7000);
   }
 
@@ -843,17 +843,11 @@ class Game {
           if (this.speed > 1) this.setSpeed(1);
         }
         const name = g.owners[b].name, stance = s.stance[p * O + b], cut = s.embargo[b * O + p];
-        const commit = s.commit[b * O + p];
         if (b !== p && stance !== this.stanceSeen[b]) {
-          // A nation that entered a war already under way started neither side of it.
+          // A nation that entered a war already under way started neither side of it; its own words say so, with its reasons.
           const entered = !s.started[b * O + p] && !s.started[p * O + b];
-          if (stance === STANCE.war && entered) this.toast(`${name} enters the war against you${commit === COMMIT.limited ? ', with air strikes from its bases' : ''}.`);
-          else if (stance === STANCE.war) this.toast(`${name} is at war with you.`);
-          else if (stance === STANCE.ally && this.stanceSeen[b] === STANCE.peace) this.toast(`${name} enters the war beside you, as your ally.`);
-          else if (this.stanceSeen[b] === STANCE.war) this.toast(`Peace with ${name}.`);
-          if (this.speed > 1) this.setSpeed(1);
-        } else if (b !== p && stance === STANCE.war && commit > this.commitSeen[b]) {
-          this.toast(`${name} now fights you in full.`);
+          if (stance === STANCE.war && !entered) this.toast(atWarWords(g, b, p), 'war');
+          else if (this.stanceSeen[b] === STANCE.war && stance !== STANCE.war) this.toast(`Peace with ${name}.`, 'war');
           if (this.speed > 1) this.setSpeed(1);
         }
         if (b !== p && cut !== this.cutSeen[b]) {
@@ -869,6 +863,13 @@ class Game {
         }
       }
       this.syncRelations();
+    }
+    for (const word of rep.words) {
+      const text = sayWord(g, s, word, p);
+      if (!text) continue;
+      const toYou = word.toward === p || (word.kind === 'enter' && word.beside === p);
+      this.toast(text, word.kind === 'enter' || toYou ? 'war' : 'event');
+      if (toYou && this.speed > 1) this.setSpeed(1);
     }
     if (p >= 0) {
       // Troops cut off out of battle are told once, when the food and fuel stop getting through; a battle's own beat tells it there.
@@ -1491,7 +1492,7 @@ class Game {
         const r = byName(from), forms = formationsAt(this.sim.world.state.forms, r, this.sim.player, ARM_KINDS[arm]);
         this.send(verb, { ...NO_GROUP, owner: this.sim.player, forms }, [r], byName(to), arm);
       },
-      badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, age: gr.age, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1, command: gr.command >= 0 ? this.commands.name[gr.command] : '', name: gr.name, forms: gr.forms.length, posture: postureOfGroup(this.sim.world, gr), mark: gr.forms.length ? [postureMark(gr).x, postureMark(gr).y] : null })),
+      badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, age: gr.age, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1, command: gr.command >= 0 ? this.commands.name[gr.command] : '', name: gr.name, forms: gr.forms.length, posture: gr.posture, mark: gr.posture ? [postureMark(gr).x, postureMark(gr).y] : null })),
       /** The real number of a nation's forces of one kind in a region (0 troops, 1 ships, 2 planes), to check what the player is shown against. */
       truth: (name: string, iso: string, kind = 0) => forcesAt(this.sim.tally, g.owners.length, byName(name), g.owners.findIndex((o) => o.iso === iso), kind as TallyKind),
       /** Setup for a recipe, never a player's path: puts a nation's forces of one kind in a region, as if they had marched there unseen. */

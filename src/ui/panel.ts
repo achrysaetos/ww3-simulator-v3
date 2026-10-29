@@ -9,7 +9,11 @@ import {
 import { POLLS, nationalShares, seedOf } from '../engine/beliefs';
 import { GOOD_DEFS } from '../engine/goods';
 import { EQUIP_LIST } from '../engine/kit';
-import { LOOK, believed, lastLook, rivalSeen, siteSeen, workSeen, type Look } from '../engine/knowledge';
+import { LOOK, believed, gathering, lastLook, rivalSeen, siteSeen, workSeen, type Look } from '../engine/knowledge';
+import { level } from '../engine/will/will';
+import { read } from '../engine/will/read';
+import { sayReasons, stake } from '../engine/will/stakes';
+import { forcesWords, sawWords } from './said';
 import { BUILD_STYLE, drawGlyph, PLACE_STYLE, type Glyph } from './icons';
 import { ARM_FORCE, type BadgeArm } from './badges';
 import { POSTURES, POSTURE_SAYS } from '../engine/postures';
@@ -32,6 +36,11 @@ import { buildRefusal, stallText } from '../engine/orders';
 import { reservistsLeft } from '../engine/laws/convert';
 import { seaState, seasonWord } from '../engine/season';
 import { BOYCOTT, LEDGER, STATECRAFT, bans, favourSource, sells } from '../engine/statecraft';
+
+/** Where the nation stands toward the others, under its stance: the face of its will. */
+function footingLine(sim: Sim, b: number): string {
+  return `<p class="intel"><span>Footing</span>${standingLines(sim, b).join(' ')}</p>`;
+}
 
 /** How the player's nation came to know something and how long ago, as a phrase: 'seen 3 days ago by patrols and radar'. */
 export function seenWhen(how: Look, age: number): string {
@@ -226,21 +235,48 @@ function diplomacy(sim: Sim, b: number): string {
     const theyStopped = (s.embargo[b * O + p] === 1 ? ` ${name} no longer trades with you.` : '') + banWords(sim, b, p) + banWords(sim, p, b);
     const weStopped = s.embargo[p * O + b] === 1;
     const button = `<button class="act" data-trade="${b}" data-open="${weStopped ? 1 : 0}">${weStopped ? 'Resume trade' : 'Stop trading'} with ${name}</button>`;
-    return `<div class="sub" style="margin-top:10px">${standing}${theyStopped}</div><p class="note">${favourWords(sim, b)}</p>${intelLine(sim, b)}${button}`;
+    return `<div class="sub" style="margin-top:10px">${standing}${theyStopped}</div><p class="note">${favourWords(sim, b)}</p>${footingLine(sim, b)}${intelLine(sim, b)}${button}`;
   }
   const theyOffer = s.offers[b * O + p] === 1, weOffer = s.offers[p * O + b] === 1;
   const line = theyOffer ? `${name} offers peace on current lines.` : weOffer ? `You have offered ${name} peace on current lines.` : `You are at war with ${name}.`;
   const button = weOffer ? '' : `<button class="act" data-peace="${b}">${theyOffer ? 'Accept peace' : 'Offer peace on current lines'}</button>`;
-  return `<div class="sub bad" style="margin-top:10px">${line}</div>${intelLine(sim, b)}${button}`;
+  return `<div class="sub bad" style="margin-top:10px">${line}</div>${footingLine(sim, b)}${intelLine(sim, b)}${button}`;
 }
 
 /** What the player's nation reads of another gathering forces across from its land, with how sure it can be. */
 function intelLine(sim: Sim, b: number): string {
   const g = sim.world.geo, seen = rivalSeen(sim.world, sim.tally, sim.player, b);
   if (!seen) return `<p class="intel"><span>Intelligence</span>No gathering seen across from your land.</p>`;
-  const forces = [seen.troops >= 1 ? `${fmt(seen.troops)} troops` : '', seen.sailors >= 1 ? `${fmt(seen.sailors)} sailors on warships` : ''].filter(Boolean).join(' and ');
+  const forces = forcesWords(seen);
   const when = seen.age <= 1 ? 'seen today' : `last seen ${seen.age} days ago`;
   return `<p class="intel"><span>Intelligence</span>${forces} gathered at ${g.regions[seen.from].name}, across from your ${g.regions[seen.at].name}, up from the ${fmt(seen.before)} you usually see there; ${when}. Confidence ${seen.confidence}.</p>`;
+}
+
+/**
+ * Where nation b stands toward each nation it is not calm toward, one sentence each, with why: the
+ * gathering behind a footing, as b has said it, the claim it presses once the player can see its
+ * forces gather, and the reasons it fights a war. A nation calm toward everyone says so.
+ */
+function standingLines(sim: Sim, b: number): string[] {
+  const w = sim.world, g = w.geo, s = w.state, O = g.owners.length, p = sim.player;
+  const name = (x: number) => (x === p ? 'you' : g.owners[x].name);
+  const who = g.owners[b].name, out: string[] = [];
+  for (let x = 0; x < O; x++) {
+    if (x === b || s.stance[b * O + x] === STANCE.ally) continue;
+    let lv = level(s, O, b, x);
+    if (lv === 'pressing' && p >= 0 && !gathering(w, sim.tally, p, b, 'watch')) lv = (['calm', 'watchful', 'ready'] as const)[s.footing[b * O + x]];
+    if (lv === 'calm') continue;
+    if (lv === 'limited' || lv === 'full') {
+      const reasons = stake(read(w, sim.tally, b, sim.report(), sim.intents, sim.params), b, x).reasons;
+      out.push(`${who} is at war with ${name(x)}, ${lv === 'full' ? 'in full' : 'with air strikes from its bases'}${reasons.length ? `: ${sayReasons(g, x, reasons)}` : ''}.`);
+    } else if (lv === 'pressing') {
+      out.push(`${who} presses its claim on ${name(x)}: its constitution claims ${x === p ? 'your' : `${g.owners[x].name}'s`} land.`);
+    } else {
+      const seen = gathering(w, sim.tally, b, x, 'still'), since = dateOf(s.footingDay[b * O + x]);
+      out.push(`${who} has been ${lv} toward ${name(x)} since ${since}${seen ? `: ${sawWords(g, p, b, seen)}` : ''}.`);
+    }
+  }
+  return out.length ? out : [`${who} is calm toward every nation.`];
 }
 
 /** One nation's bans on another, as a sentence; '' when there are none. */

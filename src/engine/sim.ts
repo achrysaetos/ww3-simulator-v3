@@ -5,7 +5,7 @@ import { BANS } from './statecraft';
 import { defaultParams, type Params } from './rules';
 import { parseWorld, type RawSites, type RawWorld } from './snapshot';
 import { createCauses, type Causes } from './reactions';
-import type { DayReport } from './report';
+import type { DayReport, Word } from './report';
 import { createScratch, step, type StepScratch } from './step';
 import { fillStores } from './laws/supply';
 import { MAX_FORMATIONS, pickForms, tallyOf, type Tally } from './formations';
@@ -16,7 +16,7 @@ import { watch } from './knowledge';
 import { distanceKm } from './laws/shared';
 import { kmToPoint } from './sites';
 import { openSave, writeSave, type SaveFile, type SimParts } from './save';
-import { BUILD_KINDS, COMMIT, EQUIP_KINDS, FOOTING, SETTINGS, cellCount, cloneState, fingerprint, type World } from './world';
+import { BUILD_KINDS, COMMIT, EQUIP_KINDS, FOOTING, SETTINGS, STANCE, cellCount, cloneState, fingerprint, type World } from './world';
 
 export interface Sim {
   readonly world: World;
@@ -80,13 +80,22 @@ export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {})
     advance(days) {
       const out: DayReport[] = [];
       for (let d = 0; d < days; d++) {
+        const entered: Word[] = [];
         if (habits) {
-          for (const order of decide(world, scratch.tally, intents, scratch.report, params, sim.player)) issue(world, scratch.tally, params, intents, order, nextId);
+          for (const order of decide(world, scratch.tally, intents, scratch.report, params, sim.player)) {
+            const act = order.act, O = world.geo.owners.length;
+            const joined = act.verb === 'enter' && world.state.stance[order.owner * O + act.against] !== STANCE.war;
+            if (issue(world, scratch.tally, params, intents, order, nextId).ok && act.verb === 'enter') {
+              entered.push({ kind: 'enter', owner: order.owner, toward: act.against, level: act.level, beside: act.beside ?? -1, joined, reasons: act.reasons });
+            }
+          }
         }
         for (let o = 0; o < world.geo.owners.length; o++) {
           for (const order of standing(world, scratch.tally, params, intents, scratch.report, o)) issue(world, scratch.tally, params, intents, order, nextId);
         }
-        out.push(step(world, intents, params, causes, scratch, sim.player));
+        const report = step(world, intents, params, causes, scratch, sim.player);
+        report.words.push(...entered);
+        out.push(report);
         // Keep the intent list short: finished intents older than a month are dropped.
         for (let i = intents.length - 1; i >= 0; i--) {
           const it = intents[i];

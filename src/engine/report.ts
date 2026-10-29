@@ -1,6 +1,7 @@
-import { EQUIP_KINDS, GOOD, GOODS, type BuildKind, type Footing, type Geography } from './world';
+import { EQUIP_KINDS, GOOD, GOODS, type BuildKind, type Commit, type Footing, type Geography } from './world';
 import type { Intent, IntentStatus } from './orders';
 import type { RivalSeen } from './knowledge';
+import type { Reason } from './will/stakes';
 
 /** What the day produced, per region and per owner, for the map and the harness. */
 export interface DayReport {
@@ -48,21 +49,18 @@ export interface DayReport {
   readonly builders: Float64Array;
   /** Construction finished today, or stopped because the region changed hands. */
   readonly builds: BuildEvent[];
-  /** What nations said in public today: each warning and stand-down that changed a footing. */
+  /** What nations said in public today: each change of footing, and each war entered or widened with its reasons. */
   readonly words: Word[];
 }
 
 /**
- * A nation's public words on its footing toward another: a warning that names the gathering it saw
- * (will/will.ts WHY says why), or, at calm, a stand-down.
+ * A nation's public words toward another: on its footing, a warning that names the gathering it saw
+ * (will/will.ts WHY says why) or, at calm, a stand-down; on entering a war against it, or fighting it
+ * further, the reasons the enter order named (will/stakes.ts), beside the nation they were for or -1.
  */
-export interface Word {
-  readonly owner: number;
-  readonly toward: number;
-  readonly footing: Footing;
-  readonly why: number;
-  readonly seen: RivalSeen | null;
-}
+export type Word = FootingWord | EnterWord;
+export interface FootingWord { readonly kind: 'footing'; readonly owner: number; readonly toward: number; readonly footing: Footing; readonly why: number; readonly seen: RivalSeen | null }
+export interface EnterWord { readonly kind: 'enter'; readonly owner: number; readonly toward: number; readonly level: Exclude<Commit, 0>; readonly beside: number; readonly joined: boolean; readonly reasons: readonly Reason[] }
 
 /** A building that finished, or stopped when its region passed to another holder. */
 export interface BuildEvent {

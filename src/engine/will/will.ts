@@ -372,7 +372,7 @@ export function sayFootings(w: World, t: Tally, yesterday: DayReport, intents: r
       if (s.footingDay[i] !== s.day) continue;
       const footing = s.footing[i] as Footing;
       rd ??= read(w, t, o, yesterday, intents, P);
-      words.push({ owner: o, toward: b, footing, why: s.why[i], seen: footing === FOOTING.calm ? null : rd.gathering(b, footing === FOOTING.watchful ? 'watch' : 'gather') });
+      words.push({ kind: 'footing', owner: o, toward: b, footing, why: s.why[i], seen: footing === FOOTING.calm ? null : rd.gathering(b, footing === FOOTING.watchful ? 'watch' : 'gather') });
     }
   }
 }
