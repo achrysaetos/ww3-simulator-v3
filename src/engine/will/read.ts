@@ -8,7 +8,7 @@
 // famine and blackouts; the day's battles, which both sides see and report. Each is a guess about what
 // a government can know.
 
-import { believed, gathering, raidsSeen, siteSeen, strikeUnseen, workSeen, type Raid, type Rise, type RivalSeen } from '../knowledge';
+import { LOOK, believed, gathering, lastLook, raidsSeen, siteSeen, strikeUnseen, workSeen, type Raid, type Rise, type RivalSeen } from '../knowledge';
 
 export type { Raid, Rise, RivalSeen };
 import { TALLY, berthsAt, forcesAt, type TallyKind, type Tally } from '../formations';
@@ -36,6 +36,8 @@ export interface Reading {
   readonly intents: readonly Intent[];
   /** Raids o saw on its, its allies' or its partners' ground, forces or bases within RAID_DAYS. */
   readonly raids: readonly Raid[];
+  /** Whether o has ever looked at region r: where it has not, every foreign force there reads as none. */
+  looked(r: number): boolean;
   /** What o believes b has in region r: exact for itself, its allies and on its own ground; otherwise as last seen. */
   forces(b: number, r: number, k: TallyKind): number;
   /** o's own forces in region r, exactly. */
@@ -87,6 +89,7 @@ export function read(w: World, t: Tally, o: number, report: DayReport, intents: 
     w, o, P, report,
     intents: intents.filter((it) => it.owner === o),
     raids: raidsSeen(w, o, RAID_DAYS),
+    looked: (r) => lastLook(w, o, r).how !== LOOK.none,
     forces,
     own: (r, k) => forcesAt(t, O, r, o, k),
     lift: (r, to) => liftPerDay(P, berthsAt(w.geo, w.state, t, o, r), P.seaDetour * distanceKm(w.geo, r, to), 1),
