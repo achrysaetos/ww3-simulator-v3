@@ -35,7 +35,7 @@ import { buildDots, drawDots, type Dots } from './dots';
 import { buildUrban, cityShare, drawUrban, type Urban } from './city';
 import { drawBrackets, footingWords, intelBrackets, type Bracket, type FootingWord } from './brackets';
 import { cordons, drawCordons, type Cordon } from './cordon';
-import { COAST, INK, NEUTRAL, OWNER_COLOURS, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, formationNote, namedGroups, type NoteDrawn, AIM_NAMES_KM, LABEL_BUDGET, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
+import { COAST, INK, NEUTRAL, OWNER_COLOURS, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, formationNote, namedGroups, type Box, type NoteDrawn, AIM_NAMES_KM, LABEL_BUDGET, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
 import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, cardBattle, flagSvg, dateOf, handHtml, handOf, lanesAt, nationHtml, offersHtml, panelHtml, placeHtml, placeLine, seasonOf, settingLabel, shortDate, unitHtml, whyHtml, type Hand, type HandDrag, type PlaceNews, type UnitPick } from './panel';
 import { BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
 import { GOOD_DEFS } from '../engine/goods';
@@ -49,7 +49,7 @@ import { drawWeather } from './weather';
 import { drawRaidMarks, drawRaids, gatherRaids, markBox, markRaids, orbitAt, type Raid, type RaidMark } from './raids';
 import { downloadSave, pickSave, readAutosave, writeAutosave } from './saves';
 import { drawSky, skyHeld, type SkyHeld } from './sky';
-import { Memory, drawUnder, drawVoices, drawWords, gatherMarks, layoutVoices, layoutWords, markWords, placeMarks, tokenBox, type Laid, type Mark, type Placed } from './marks';
+import { Memory, drawUnder, drawVoices, drawWords, gatherMarks, layoutVoices, layoutWords, markWords, placeMarks, tokenBox, type Laid, type Mark, type Placed, type Voice } from './marks';
 import { PENCIL_WORDS_K, drawRoutes, pencilOf, pencilStroke, type Pencil } from './pencil';
 import { drawLens, inLens, lensFor, lensTarget, type Lens } from './lens';
 
@@ -132,6 +132,7 @@ class Game {
   private marksDrawn: Placed[] = [];
   private pencilDrawn: Pencil = { routes: [], written: [] };
   private wordsDrawn: Laid[] = [];
+  private voicesDrawn: Voice[] = [];
   private fronts!: Fronts;
   private flows!: Flows;
   private frontsDrawn: ReturnType<Fronts['draw']> = { fronts: 0, contested: [], pushes: [] };
@@ -589,12 +590,31 @@ class Game {
     return -1;
   }
 
-  /** A click picks, in order, a token's posture mark, a raid mark or orbit, a formation, a real place, or the district under the pointer. */
+  /** The chronicle line told of the mark whose words or voice are under the pointer: of its place, nearest the day it happened. */
+  private markLineAt(px: number, py: number): Line | null {
+    const inside = (b: Box) => px >= b.x0 && px <= b.x1 && py >= b.y0 && py <= b.y1;
+    const word = this.wordsDrawn.find((w) => w.day !== undefined && inside(w.box));
+    const voice = word ? undefined : this.voicesDrawn.find((v) => inside(v.box));
+    const region = word ? word.seed : voice ? voice.region : -1, day = word?.day ?? voice?.day ?? 0;
+    let best: Line | null = null;
+    for (const l of this.sim.world.state.chronicle.lines) if (l.at === region && (!best || Math.abs(l.day - day) <= Math.abs(best.day - day))) best = l;
+    return best;
+  }
+
+  /** A click picks, in order, a token's posture mark, a raid mark or orbit, a mark's words (opening its chronicle line), a formation, a real place, or the district under the pointer. */
   private pickAt(px: number, py: number) {
     const marked = this.postureAt(px, py);
     if (marked) return this.switchPosture(marked);
     const flown = this.missionAt(px, py);
     if (flown >= 0) return this.select(flown);
+    const told = this.markLineAt(px, py);
+    if (told) {
+      const lines = this.sim.world.state.chronicle.lines;
+      this.openLine = told;
+      this.allLines ||= lines.indexOf(told) < lines.length - CHRONICLE_LINES;
+      this.renderChronicle();
+      return this.select(told.at);
+    }
     // A port, plant or base's mark is drawn over the tokens and wins; inside a token's frame the token
     // wins over a city beneath it; then whatever is near.
     const works = this.placeAt(px, py, 1);
@@ -1260,8 +1280,8 @@ class Game {
     const view = { k: this.k, tx: this.tx, ty: this.ty }, cities = this.citiesShown();
     this.marksDrawn = placeMarks(g, this.marksToday(), this.k, (r) => { const c = cities.get(r); return c ? [c.x, c.y] : null; }, this.shapes.centre);
     const marked = drawUnder(ctx, this.marksDrawn, view, (r) => cities.get(r)?.radius ?? 3, this.t);
-    const voices = layoutVoices(ctx, this.marksDrawn, view, mapRight());
-    const stamped = this.marksDrawn.filter((m) => m.kind === 'stamp' || m.kind === 'order').map((m) => ({ kind: 'stamp' as const, text: m.text, x: m.x * this.k + this.tx, y: m.y * this.k + this.ty, seed: m.region }));
+    const voices = this.voicesDrawn = layoutVoices(ctx, this.marksDrawn, view, mapRight());
+    const stamped = this.marksDrawn.filter((m) => m.kind === 'stamp' || m.kind === 'order').map((m) => ({ kind: 'stamp' as const, text: m.text, x: m.x * this.k + this.tx, y: m.y * this.k + this.ty, seed: m.region, day: m.day }));
     const pencilled = this.k < PENCIL_WORDS_K ? [] : this.pencilDrawn.written.map((w) => {
       const [x, y] = this.shapes.centre[w.region];
       return { kind: w.kind, text: w.text, x: x * this.k + this.tx, y: y * this.k + this.ty, seed: w.region };

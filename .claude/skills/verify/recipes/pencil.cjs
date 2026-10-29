@@ -82,6 +82,15 @@ module.exports = async ({ page, game, shot, log }) => {
   log('stamps laid:', JSON.stringify(laid.map((w) => [w.text.split('\n')[0], w.box])));
   assert(laid.length > 0 && laid.every((w) => !tokens.some((t) => overlaps(t, w.box))), 'every stamp sits clear of the tokens');
   await shot('ended');
+  const stamp = laid.find((w) => w.text.startsWith(head));
+  await page.mouse.click((stamp.box.x0 + stamp.box.x1) / 2, (stamp.box.y0 + stamp.box.y1) / 2);
+  await page.waitForTimeout(150);
+  const opened = page.locator('#chronicle .open');
+  const openText = (await opened.count()) ? await opened.first().innerText() : '';
+  log('clicking the stamp opens:', openText);
+  assert(/Jinhu/.test(openText), 'clicking the stamp opens the chronicle line told of Jinhu');
+  assert(/Jinhu/.test(await game(() => window.game.panelText())), 'and the margin shows Jinhu');
+  await shot('stamp-opens-line');
 
   await game(() => window.game.zoomToPoint(117.6, 26.3, 260));
   await page.mouse.move(5, 895);
