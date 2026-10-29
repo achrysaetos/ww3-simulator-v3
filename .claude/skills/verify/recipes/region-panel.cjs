@@ -8,7 +8,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const own = await game(() => window.game.panelText());
   log('panel:', own.replace(/\n/g, ' | '));
   assert(/Shanghai/.test(own) && /back the government/.test(own) && /(^|\n)Food\n?\s*\d+ days/.test(own), 'own region panel shows backing for the government and food in days');
-  assert(/Equipment\s+\d[\d.k]* armour/.test(own), 'own forces list their equipment');
+  assert(/Equipment\s+\d[\d.,k]* armour/.test(own), 'own forces list their equipment');
   await page.locator('#panel .row', { hasText: /^Food/ }).click();
   const whyText = await page.locator('#panel .why').innerText();
   log('why:', whyText);

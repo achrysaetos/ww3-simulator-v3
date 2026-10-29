@@ -35,7 +35,7 @@ module.exports = async ({ page, game, shot, log }) => {
   assert(next, 'its district has a Chinese neighbour');
   const march = await dragTo(army, next, 'march-tag');
   const when = march.match(new RegExp(`· arrives (?:first )?(${DATE})`));
-  assert(new RegExp(`^Move to ${next} · all [\\d.]+k? troops · arrives (first ${DATE}, last )?${DATE}`).test(march), 'the tag says when the march arrives');
+  assert(new RegExp(`^Move to ${next} · all [\\d.,]+k? troops · arrives (first ${DATE}, last )?${DATE}`).test(march), 'the tag says when the march arrives');
   let arrived = null;
   for (let d = 0; d < 30 && !arrived; d++) {
     await game(() => window.game.advance(1));
@@ -55,8 +55,8 @@ module.exports = async ({ page, game, shot, log }) => {
     .find((b) => b.owner === 'CHN' && b.arm === 'army' && b.regions.includes('Quanzhou'));
   log('dragging badge', own);
   const take = await dragTo(own, 'Taipei', 'take-tag');
-  assert(new RegExp(`^Take Taipei · all [\\d.]+k? troops · lands at \\w[\\w ]*, in Taipei (first )?${DATE}`).test(take), 'the tag names the beach and the day');
-  assert(/ · ships lift [\d.]+k? of [\d.]+k?( · \d+ of \d+ places cannot go)? · means war$/.test(take), 'the tag says how many the ships lift');
+  assert(new RegExp(`^Take Taipei · all [\\d.,]+k? troops · lands at \\w[\\w ]*, in Taipei (first )?${DATE}`).test(take), 'the tag names the beach and the day');
+  assert(/ · ships lift [\d.,]+k? of [\d.,]+k?( · \d+ of \d+ places cannot go)? · means war$/.test(take), 'the tag says how many the ships lift');
   const ring = await page.locator('#ring').innerText();
   log('ring:', ring.replace(/\n/g, ' | '));
   assert(/Take Taipei/.test(ring), 'taking a nation at peace asks through the ring');

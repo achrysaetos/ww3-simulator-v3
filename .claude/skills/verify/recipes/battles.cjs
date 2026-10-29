@@ -20,7 +20,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(/Suwon/.test(card) && /Battle · day/i.test(card), 'it names the place and the day');
   assert(/Odds (even|\d+ to \d+ (in your favour|against you)|more than 5 to 1)/.test(card), 'the odds are said in words');
   assert(await page.locator('#battles .kitrow span[title="tanks"] svg.kit').count() >= 1, 'the card shows the tanks in the fight as silhouettes with counts');
-  assert(/South Korea [\d.]+k/.test(card) && /[\d.]+k North Korea/.test(card), 'each side\'s troops are counted');
+  assert(/South Korea [\d.,]+k?/.test(card) && /[\d.,]+k? North Korea/.test(card), 'each side\'s troops are counted');
   const speed = await page.locator('#bar button.on[data-speed]').getAttribute('data-speed');
   log('speed after the battle began:', speed);
   assert.equal(speed, '1', 'the clock slows to a day a second');

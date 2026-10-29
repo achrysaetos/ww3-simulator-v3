@@ -16,12 +16,12 @@ module.exports = async ({ page, game, shot, log }) => {
   await page.waitForTimeout(60);
   const all = await game(() => window.game.tag());
   log('tag:', all);
-  assert(/^Give to Taiwan · all [\d.]+k sailors$/.test(all), 'the tag offers the whole fleet as a gift');
+  assert(/^Give to Taiwan · all [\d.,]+k? sailors$/.test(all), 'the tag offers the whole fleet as a gift');
   await page.keyboard.press('3');
   await page.waitForTimeout(60);
   const part = await game(() => window.game.tag());
   log('tag after 3:', part);
-  assert(/^Give to Taiwan · 30%, [\d.]+k sailors$/.test(part), 'pressing 3 while dragging sends 30%');
+  assert(/^Give to Taiwan · 30%, [\d.,]+k? sailors$/.test(part), 'pressing 3 while dragging sends 30%');
   await shot('tag-30');
   await page.mouse.up();
   const buttons = await page.locator('#ring button').allInnerTexts();

@@ -282,6 +282,9 @@ class Game {
 
   private wire() {
     addEventListener('resize', () => this.fit());
+    // The bar wraps to more lines on some fonts and widths; the panel starts below it.
+    const bar = document.getElementById('bar')!;
+    new ResizeObserver(() => document.documentElement.style.setProperty('--bar-h', `${bar.offsetHeight}px`)).observe(bar);
     const c = this.canvas;
     c.addEventListener('wheel', (e) => {
       e.preventDefault();

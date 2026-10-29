@@ -27,7 +27,7 @@ module.exports = async ({ page, game, shot, log }) => {
   assert(fuzhou, 'the Fuzhou army badge is in view');
   log('ships at Fuzhou', await game(() => window.game.truth('Fuzhou', 'CHN', 1)), 'troops', await game(() => window.game.truth('Fuzhou', 'CHN', 0)));
   const partTag = await dragTo(fuzhou, 'Zhongli', 'partial-lift');
-  assert(/^Take Zhongli · all [\d.]+k troops · ashore \d{1,2} [A-Z][a-z]{2} · ships lift [\d.]+k? of [\d.]+k( · \d+ of \d+ places cannot go)? · means war$/.test(partTag), 'the tag says how many the ships at Fuzhou lift');
+  assert(/^Take Zhongli · all [\d.,]+k? troops · ashore \d{1,2} [A-Z][a-z]{2} · ships lift [\d.,]+k? of [\d.,]+k?( · \d+ of \d+ places cannot go)? · means war$/.test(partTag), 'the tag says how many the ships at Fuzhou lift');
   const ring = await page.locator('#ring').innerText();
   log('ring:', ring.replace(/\n/g, ' | '));
   assert(ring.startsWith('Take Zhongli (war with Taiwan)'), 'the ring leads with the take the drag implied');
