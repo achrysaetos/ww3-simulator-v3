@@ -243,9 +243,10 @@ const PLAN_DAYS = 730;
 /**
  * How these formations would go to `to`, or why they cannot. It reads only the owner's own
  * formations, the map, the ports and the seasons, never the enemy, so the player and every AI nation
- * see the same plan before they commit. Refs to formations that are gone are passed over.
+ * see the same plan before they commit. Refs to formations that are gone are passed over. Ships in
+ * `taken` are spoken for, as by the plan of another place's troops in the same drag.
  */
-export function plan(w: World, P: Params, intents: readonly Intent[], owner: number, forms: readonly FormRef[], to: number): Plan | { readonly refusal: string } {
+export function plan(w: World, P: Params, intents: readonly Intent[], owner: number, forms: readonly FormRef[], to: number, taken: ReadonlySet<number> = new Set()): Plan | { readonly refusal: string } {
   const g = w.geo, s = w.state, f = s.forms;
   const live = forms.filter((r) => f.alive[r.slot] && f.gen[r.slot] === r.gen && f.owner[r.slot] === owner);
   if (!live.length) return { refusal: 'no forces there to send' };
@@ -264,6 +265,7 @@ export function plan(w: World, P: Params, intents: readonly Intent[], owner: num
     // The port's idle fleets carry them; from a beach on enemy ground, the fleets standing off it.
     // The ships of an order carrying these troops are theirs to sail on.
     const named = new Set(live.map((r) => r.slot)), busy = busySlots(intents.filter((it) => !it.forms.some((i) => named.has(i))), owner);
+    for (const i of taken) busy.add(i);
     const idle = (at: number, taken = false) => {
       const out: FormRef[] = [];
       for (let i = 0; i < MAX_FORMATIONS; i++) {

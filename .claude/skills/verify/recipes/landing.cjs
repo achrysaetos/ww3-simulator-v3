@@ -1,8 +1,9 @@
 // play=CHN. Drag the Quanzhou army onto Jinhu (Kinmen): the tag gives the first and last wave's days
 // and what the ships there land a day; once ordered, the waiting army's card says it waits on lift,
 // and the waves come ashore on different days. Then drag the Quanzhou, Shanghai and Guangzhou fleets
-// to blockade Kaohsiung, and on 11 April drag the Fuzhou army onto Taichung: the tag says no ships are
-// there to carry it, and letting go orders nothing.
+// to blockade Kaohsiung, and on 11 April drag the Fuzhou army, which has no ships, onto Taichung: the tag
+// says it sails from Quanzhou, where ships wait, and letting go sets it marching there. The Putian army
+// dragged after it is told those ships carry another order, and letting go orders nothing.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log }) => {
   const badgeOf = async (arm, region) => (await game(() => window.game.badges())).find((b) => b.owner === 'CHN' && b.arm === arm && b.regions.includes(region) && b.moving < 0);
@@ -28,7 +29,7 @@ module.exports = async ({ page, game, shot, log }) => {
   assert(quanzhou, 'the Quanzhou army badge is in view');
   const DATE = '\\d{1,2} [A-Z][a-z]{2}';
   const waveTag = await dragTo(quanzhou, 'Jinhu', 'waves-tag');
-  const waves = waveTag.match(new RegExp(`^Take Jinhu · all [\\d.,]+k? troops · ashore first (${DATE}), last (${DATE})(, the \\w+ sets? the pace)? · [\\d.,]+k? berths land [\\d.,]+k? a day( · \\d+ of \\d+ places cannot go)? · means war$`));
+  const waves = waveTag.match(new RegExp(`^Take Jinhu · all [\\d.,]+k? troops · ashore first (${DATE}), last (${DATE})(, the \\w+ sets? the pace)? · (sails from \\w+, )?[\\d.,]+k? berths land [\\d.,]+k? a day( · \\d+ of \\d+ places cannot go)? · means war$`));
   assert(waves && waves[1] !== waves[2], 'the tag gives a first and a later last wave, and what the ships land a day');
   await page.locator('#ring button.danger').click();
   const taking = (await told()).pop();
@@ -77,12 +78,23 @@ module.exports = async ({ page, game, shot, log }) => {
   assert.strictEqual(await page.locator('#date').innerText(), '11 Apr 2025', 'the drag happens on 11 April 2025');
   await game(() => window.game.zoomTo('Fuzhou', 300));
   await page.waitForTimeout(150);
-  const army = (await game(() => window.game.badges())).find((b) => b.owner === 'CHN' && b.arm === 'army' && b.regions.length === 1 && b.regions[0] === 'Fuzhou' && b.moving < 0);
+  const armyAt = async (place) => (await game(() => window.game.badges())).find((b) => b.owner === 'CHN' && b.arm === 'army' && b.regions.length === 1 && b.regions[0] === place && b.moving < 0);
+  const army = await armyAt('Fuzhou');
   assert(army, 'the Fuzhou army badge is in view');
   log('ships at Fuzhou', await game(() => window.game.truth('Fuzhou', 'CHN', 1)), 'troops', await game(() => window.game.truth('Fuzhou', 'CHN', 0)));
+  const marchTag = await dragTo(army, 'Taichung', 'march-to-ships');
+  assert(/ · sails from Quanzhou, [\d.,]+k? berths land [\d.,]+k? a day$/.test(marchTag), 'with no ships at Fuzhou, the tag says the army sails from Quanzhou, where ships wait');
+  log('told:', (await told()).pop());
+  const marching = await game(() => window.game.sim.intents.filter((i) => i.status === 'moving' && i.verb === 'take' && i.beach >= 0).map((i) => window.game.sim.world.geo.regions[i.path[0]].name));
+  assert(marching.includes('Fuzhou'), 'the take from Fuzhou is under way');
+
+  await game(() => window.game.zoomTo('Putian', 300));
+  await page.waitForTimeout(150);
+  const second = await armyAt('Putian');
+  assert(second, 'the Putian army badge is in view');
   const intentsBefore = await game(() => window.game.sim.intents.length);
-  const tag = await dragTo(army, 'Taichung', 'no-ships');
-  assert(/^No ships at Fuzhou to carry them(; your fleets are at sea)?$/.test(tag), 'before letting go, the tag says nobody can carry the army');
+  const tag = await dragTo(second, 'Taichung', 'no-ships');
+  assert(/^No ships at Putian to carry them; those at Quanzhou carry another order$/.test(tag), 'before letting go, the tag says the only ships in reach carry another order');
   assert(!(await page.locator('#ring').isVisible()), 'letting go opens no ring');
   const refused = (await told()).pop();
   log('told:', refused);
