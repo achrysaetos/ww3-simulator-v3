@@ -10,7 +10,7 @@
 // press drags on, and then lets a year pass before it presses again. No dice: runs differ by what the
 // world does to polls and forces.
 
-import { NAMING, TALLY, peopleOf, pickForms, whiteHulls, type FormRef, type Tally } from '../formations';
+import { NAMING, TALLY, aircraftCarried, holds, peopleOf, pickForms, whiteHulls, type FormRef, type Tally } from '../formations';
 import { STREAM, noise } from '../noise';
 import { AIM, LANDING_KM, claims, type AimVerb } from '../aims';
 import { seedOf } from '../beliefs';
@@ -20,11 +20,11 @@ import { ENERGY } from '../goods';
 import type { Params } from '../rules';
 import type { DayReport, StandDown, Word } from '../report';
 import type { Arm, Intent, Order } from '../orders';
-import { COMMIT, FOOTING, FOOTING_NAMES, FORCE, GOODS, KIND, MAX_FORMATIONS, SETTING, SETTINGS, STANCE, commitment, debtYears, peopleIn, type Commit, type Footing, type State, type World } from '../world';
-import { POSTURES, postureOf, type PostureName } from '../postures';
+import { COMMIT, FOOTING, FOOTING_NAMES, FORCE, FORM, GOODS, KIND, MAX_FORMATIONS, SETTING, SETTINGS, STANCE, commitment, debtYears, peopleIn, type Commit, type Footing, type State, type World } from '../world';
+import { POSTURES, canFlyFrom, postureOf, type PostureName } from '../postures';
 import { RAID_DAYS, read, type Reading, type RivalSeen } from './read';
 import { BLOCKADE_SHUT, CONSENT_WAR, SUE_FORCES, THEATRE_KM, forcesLost, opening, seen, siege, stake, theatre, type Opening } from './stakes';
-import { ATTACK_ODDS, aimAgainst, campaign, offCoast } from './campaign';
+import { ATTACK_ODDS, aimAgainst, campaign, offCoast, salvos, seaOff } from './campaign';
 import { build } from './build';
 
 const pick = (rd: Reading, r: number, arm: Arm, share = 1) => pickForms(rd.w, rd.intents, rd.o, r, arm, share);
@@ -197,8 +197,8 @@ function atWarWithAnyone(s: State, O: number, o: number): boolean {
 
 // ---------------------------------------------------------------------------------------------
 // Pressure: a nation standing at pressure toward another keeps its coast guard on patrol in that
-// nation's waters (designs/ladder.md 2.1). The patrol is an ordinary move; the presence law makes it
-// bite. Aircraft over the same waters wait for cover missions (designs/air.md A3).
+// nation's waters (designs/ladder.md 2.1). The patrol is an ordinary move, and its aircraft an
+// ordinary cover mission over the same waters; the presence law makes both bite.
 
 /** Coast guard hulls in one patrol: Taiwan's coast guard drove four Chinese coast guard ships out of Kinmen's waters (sourced, RFA, 24 March 2025). */
 const PATROL_HULLS = 4;
@@ -210,6 +210,11 @@ const PATROL_HULLS = 4;
  * claim on the rival (guess).
  */
 const PATROLS = { standing: 1, pressing: 2 } as const;
+/**
+ * Aircraft a day over each zone a patrol keeps: Taiwan's defence ministry counted 3,070 PLA aircraft in
+ * its air defence zone in 2024, about 8.4 a day (sourced, Taiwan National Security Bureau, January 2025).
+ */
+const AIR_PATROL = 8.4;
 
 /**
  * Orders that bring o's coast guard patrols in each nation's waters to what its footing calls for: at
@@ -254,8 +259,39 @@ function patrol(rd: Reading): Order[] {
       const home = commands.find((j) => f.nameOf[j] === f.nameOf[i]);
       if (home !== undefined) orders.push(move([{ slot: i, gen: f.gen[i] }], f.region[home]));
     }
+    orders.push(...airPatrol(rd, want, waters));
   }
   return orders;
+}
+
+/**
+ * Over each zone its patrols keep in b's waters, AIR_PATROL aircraft of its nearest wing in reach fly a
+ * cover mission; a mission over a zone no longer kept comes home.
+ */
+function airPatrol(rd: Reading, want: readonly number[], waters: readonly number[]): Order[] {
+  const { w, o, P } = rd, g = w.geo, s = w.state, f = s.forms, out: Order[] = [];
+  const kept = new Set<number>(), flying = new Set<number>();
+  for (const it of rd.intents) {
+    if (it.verb !== 'fly' || it.status !== 'flying') continue;
+    for (const i of it.forms) flying.add(i);
+    if (it.origin !== 'habit' || !waters.includes(it.path[1])) continue;
+    if (want.includes(it.path[1]) && !kept.has(it.path[1])) kept.add(it.path[1]);
+    else out.push({ owner: o, origin: 'habit', act: { verb: 'hold', forms: it.forms.map((i) => ({ slot: i, gen: f.gen[i] })) } });
+  }
+  for (const z of want) {
+    if (kept.has(z)) continue;
+    let wing = -1;
+    for (let i = 0; i < MAX_FORMATIONS; i++) {
+      if (!f.alive[i] || f.owner[i] !== o || f.arm[i] !== FORCE.planes || flying.has(i) || !canFlyFrom(g, s, o, f.region[i])) continue;
+      if (holds(g, s, i, FORM.aircraft) < AIR_PATROL || distanceKm(g, f.region[i], z) > P.airRangeKm) continue;
+      if (wing < 0 || distanceKm(g, f.region[i], z) < distanceKm(g, f.region[wing], z)) wing = i;
+    }
+    if (wing < 0) continue;
+    flying.add(wing);
+    const people = (AIR_PATROL / holds(g, s, wing, FORM.aircraft)) * peopleOf(g, s, wing);
+    out.push({ owner: o, origin: 'habit', act: { verb: 'fly', forms: [{ slot: wing, gen: f.gen[wing], people }], to: z } });
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -571,7 +607,7 @@ export function stand(rd: Reading): Order[] {
       grounds.push({ row: 'limited', near, km: P.airRangeKm, bound });
       if (full) grounds.push({ row: 'war', near, km: THEATRE_KM, bound });
     } else if (s.footing[i] !== FOOTING.calm) {
-      const seen = rd.gathering(b, 'still');
+      const seen = rd.gathering(b);
       if (seen) grounds.push({ row: 'threat', near: [seen.at], km: THEATRE_KM, bound: null });
     }
   }
@@ -593,7 +629,70 @@ export function stand(rd: Reading): Order[] {
     list.push({ slot: i, gen: f.gen[i] });
     changes.set(to, list);
   }
-  return [...changes].map(([posture, forms]) => ({ owner: o, origin: 'habit', act: { verb: 'posture', forms, posture } }));
+  const out: Order[] = [...changes].map(([posture, forms]) => ({ owner: o, origin: 'habit', act: { verb: 'posture', forms, posture } }));
+  // Patrols flown at peace come home once a war begins: the wings are wanted for it.
+  for (const it of rd.intents) {
+    if (it.verb === 'fly' && it.status === 'flying' && it.origin === 'habit' && s.warStart[o] >= 0 && it.issuedDay < s.warStart[o]) {
+      out.push({ owner: o, origin: 'habit', act: { verb: 'hold', forms: it.forms.map((i) => ({ slot: i, gen: f.gen[i] })) } });
+    }
+  }
+  return out.concat(coverCoast(rd));
+}
+
+/** guess: share of each wing in reach that covers a threatened coast; the rest stays over its base. */
+const COVER_SHARE = 0.5;
+
+/**
+ * At war, where o sees an enemy gather across the sea from land of its side (its own, an ally's or a
+ * partner's: knowledge.ts gathering), its wings in reach that fly no mission send COVER_SHARE of their
+ * aircraft to cover the sea the crossing starts on (the zones off the gathering that touch the
+ * threatened land; else those off that land), each base onto the zone with the least sent so far
+ * where its side would hold at least half the sky with them, as seen; it brings them home from a sky
+ * it sees lost. A nation in a limited war covers too: it is air war.
+ */
+function coverCoast(rd: Reading): Order[] {
+  const { w, o, P } = rd, g = w.geo, s = w.state, O = g.owners.length, out: Order[] = [];
+  const zones = new Set<number>();
+  for (let b = 0; b < O; b++) {
+    if (s.stance[o * O + b] !== STANCE.war) continue;
+    const seen = rd.gathering(b);
+    if (!seen || overland(w, seen.from)) continue;
+    const between = seaOff(g, seen.from).filter((z) => offCoast(g, s, z, (x) => x === seen.for));
+    for (const z of between.length ? between : seaOff(g, seen.at)) zones.add(z);
+  }
+  if (!zones.size) return out;
+  const flying = new Set<number>(), sent = new Map([...zones].map((z) => [z, 0]));
+  for (const it of rd.intents) {
+    if (it.verb !== 'fly' || it.status !== 'flying') continue;
+    flying.add(it.path[0]);
+    if (!sent.has(it.path[1])) continue;
+    sent.set(it.path[1], sent.get(it.path[1])! + aircraftCarried(g, s, it));
+    // A sky it sees lost is not fed more aircraft: the wings covering it come home.
+    if (it.origin === 'habit' && rd.sky(it.path[1]) < 1 / 2) out.push({ owner: o, origin: 'habit', act: { verb: 'hold', forms: it.forms.map((i) => ({ slot: i, gen: s.forms.gen[i] })) } });
+  }
+  for (let r = 0; r < g.regions.length; r++) {
+    const planes = rd.own(r, TALLY.aircraft);
+    if (planes < 1 || flying.has(r) || !canFlyFrom(g, s, o, r)) continue;
+    const extra = COVER_SHARE * planes * g.quality[o];
+    const reach = [...zones].filter((z) => distanceKm(g, r, z) <= P.airRangeKm && rd.sky(z, extra) >= 1 / 2);
+    if (!reach.length) continue;
+    const z = reach.reduce((a, c) => (sent.get(c)! < sent.get(a)! ? c : a));
+    const forms = pickForms(w, rd.intents, o, r, 'air', COVER_SHARE);
+    if (!forms.length) continue;
+    out.push({ owner: o, origin: 'habit', act: { verb: 'fly', forms, to: z } });
+    sent.set(z, sent.get(z)! + COVER_SHARE * planes);
+  }
+  return out;
+}
+
+/** Whether land joins r to land of another holder: a gathering there can march, and needs no cover of the sea. */
+function overland(w: World, r: number): boolean {
+  const g = w.geo, s = w.state;
+  for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
+    const l = g.links[g.adjLink[k]], n = l.a === r ? l.b : l.a;
+    if (l.kind === 'land' && s.holder[n] !== s.holder[r]) return true;
+  }
+  return false;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -622,6 +721,7 @@ const AGENDA: Readonly<Record<string, AgendaRow>> = {
   build: { at: 'any', suing: true, act: (rd) => build(rd) },
   aid: { at: 'peace', suing: true, act: (rd) => aid(rd).slice(0, MAX_ORDERS) },
   peace: { at: 'war', suing: true, act: (rd, suing) => peace(rd, suing) },
+  salvos: { at: 'war', suing: false, act: (rd) => salvos(rd) },
   campaign: { at: 'war', suing: false, act: (rd) => campaign(rd).slice(0, MAX_ORDERS) },
 };
 
@@ -640,7 +740,11 @@ export function decide(w: World, t: Tally, intents: readonly Intent[], report: D
     if (o === player) continue;
     const war = atWarWithAnyone(s, O, o);
     if ((s.day + o) % REVIEW_DAYS !== 0) {
-      if (war) orders.push(...stand(read(w, t, o, report, intents, P)));
+      if (!war) continue;
+      const rd = read(w, t, o, report, intents, P);
+      orders.push(...stand(rd));
+      // A war begun yesterday opens with the nation's salvo today, not at its next review.
+      if (s.day === s.warStart[o] + 1 && s.fellDay[o] < 0) orders.push(...salvos(rd));
       continue;
     }
     const rd = read(w, t, o, report, intents, P), suing = s.fellDay[o] >= 0;

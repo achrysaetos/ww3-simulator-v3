@@ -2,7 +2,7 @@ import { type Params } from '../rules';
 import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, FORM, KIND, MAX_FORMATIONS, PRESSED, PRESSED_KINDS, buildCell, cell, depthKm, formCell, peopleIn, seatHolder, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
 import { KIT } from '../kit';
 import { beatenOffText, hopCapacity, legCapacity, loadOf, moveDay, screenFor, seaLegOf, stallText, stopOf, type Intent, type Walker } from '../orders';
-import { DEAD, NAMING, TALLY, TALLY_KINDS, aircraftLossTerms, detach, aircraftCarried, forceTotal, forcesAt, formationName, formsAt, fullMissiles, holds, isSalvo, kitAt, kitOf, lossTerms, peopleOf, splitOff, surrenderTerms, whiteHulls, type Formations, type Relocations, type Tally } from '../formations';
+import { DEAD, NAMING, TALLY, TALLY_KINDS, aircraftLossTerms, detach, aircraftCarried, forceTotal, forcesAt, formationName, formsAt, holds, isSalvo, salvoRounds, kitAt, kitOf, lossTerms, peopleOf, splitOff, surrenderTerms, whiteHulls, type Formations, type Relocations, type Tally } from '../formations';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport, Word } from '../report';
 import { condition, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
@@ -404,6 +404,7 @@ export function airLaws(g: Geography, s: State, t: Tally, P: Params, intents: In
     const planes = salvo ? 0 : aircraftCarried(g, s, it);
     if (!salvo && planes <= 0) { it.status = 'impossible'; it.reason = 'no planes left at the base'; continue; }
     if (salvo && !it.forms.length) { it.status = 'impossible'; it.reason = 'no rocket forces left there'; continue; }
+    if (salvo && it.forms.every((i) => holds(g, s, i, FORM.missiles) < 1)) { it.status = 'impossible'; it.reason = 'its missiles are spent'; continue; }
     const km = aim >= 0 ? kmToPoint(g, base, g.sites[aim].lon, g.sites[aim].lat) : distanceKm(g, base, target);
     if (km > P.airRangeKm) { it.status = 'impossible'; it.reason = 'the target is out of range'; continue; }
     const holder = s.holder[target];
@@ -413,10 +414,12 @@ export function airLaws(g: Geography, s: State, t: Tally, P: Params, intents: In
     const strikes = salvo || aim >= 0 || strikesAt(w, t, o, target);
     // A wing flies as many sorties as its region's air bases can launch; a rocket force fires its launchers' day.
     if (salvo) {
-      const rounds = P.salvoShare * Math.min(1, it.carry[FORCE.planes] / it.forms.reduce((a, i) => a + peopleOf(g, s, i), 0)) * fullMissiles(s, it.forms);
+      const rounds = salvoRounds(g, s, P.salvoShare, it);
       raids.push({ it, base, target, km, strikes, salvo, planes: 0, sortie: rounds / P.missilesPerSortie, weight: 0, byFighters: 0, byLaunchers: 0 });
       continue;
     }
+    // A patrol flown at peace meets no one in the air: presence reckons it (presenceLaws), the sky does not.
+    if (!inNationAtWar(s, O, o)) continue;
     const sortie = planes * g.quality[o] * t.readiness[base * O + o] * (1 - P.sortieBase * (1 - regionShare(g, s, base, 'airbase')));
     raids.push({ it, base, target, km, strikes, salvo, planes, sortie, weight: sortie * (1 - (P.stationFalloff * km) / P.airRangeKm), byFighters: 0, byLaunchers: 0 });
   }
@@ -775,7 +778,8 @@ export function controlLaws(g: Geography, s: State, t: Tally, P: Params, intents
     push[row + by] = Math.min(depth, Math.max(0, held + rate));
     if (push[row + by] < depth) continue;
     push.fill(0, row, row + O);
-    const order = intents.find((it) => it.owner === by && it.path.includes(r))?.id ?? -1;
+    // Ground is taken by troops: a mission flown over it took none.
+    const order = intents.find((it) => it.owner === by && it.verb !== 'fly' && it.path.includes(r))?.id ?? -1;
     changeHands(s, O, r, h, by);
     report.captures.push({ region: r, from: h, to: by, order });
   }
@@ -816,24 +820,32 @@ export function meeters(g: Geography, s: State, P: Params, b: number, z: number)
 }
 
 /**
- * Presence: forces of a nation at peace in another nation's waters (shared.ts intrudes), weighed as sea
- * control weighs them. Where the nation whose waters they are meets them, with wings on defend within
+ * Presence: forces of a nation at peace in another nation's waters (shared.ts intrudes), and its
+ * aircraft flying missions over them, weighed as sea control weighs them. Where the nation whose waters they are meets them, with wings on defend within
  * meetKm or fleets on patrol in the zone or next to it, it pays meetUsd per 1,000 weight met, and the
  * formations that meet them tire: each one's load is the intruding weight it met over the weight meeting
  * it, summed over zones, which readinessDrift reads. Unmet presence costs nothing. Each day is added to
  * the week's sums in State.pressed. Returns the loads, or null on a day with no presence.
  */
-export function presenceLaws(g: Geography, s: State, t: Tally, P: Params, report: DayReport, rx: Reactions): Float64Array | null {
+export function presenceLaws(g: Geography, s: State, t: Tally, P: Params, intents: readonly Intent[], report: DayReport, rx: Reactions): Float64Array | null {
   const O = g.owners.length, coasts = coastsOf(g);
+  // Aircraft flying a mission over a zone are there as much as a carrier's standing in it.
+  const flown = new Map<number, number>();
+  for (const it of intents) {
+    if (it.verb !== 'fly' || it.status !== 'flying' || isSalvo(s, it) || !coasts[it.path[1]].length) continue;
+    const k = it.path[1] * O + it.owner;
+    flown.set(k, (flown.get(k) ?? 0) + aircraftCarried(g, s, it));
+  }
   let load: Float64Array | null = null;
   for (let z = 0; z < g.regions.length; z++) {
     if (!coasts[z].length) continue;
     for (let x = 0; x < O; x++) {
-      const c = (z * O + x) * TALLY_KINDS, weight = t.amount[c + TALLY.sailors] + (0.25 * P.planeWeight * t.amount[c + TALLY.aircraft]) / P.shipWeight;
+      const c = (z * O + x) * TALLY_KINDS, over = flown.get(z * O + x) ?? 0;
+      const weight = t.amount[c + TALLY.sailors] + (0.25 * P.planeWeight * (t.amount[c + TALLY.aircraft] + over)) / P.shipWeight;
       if (weight <= 0) continue;
       for (const b of coasts[z]) {
         if (!intrudes(g, s, x, b, z)) continue;
-        let aircraft = 0, ships = 0;
+        let aircraft = over, ships = 0;
         for (const i of formsAt(t, O, z, x)) {
           aircraft += holds(g, s, i, FORM.aircraft);
           ships += holds(g, s, i, FORM.warships) + whiteHulls(g, s, i);

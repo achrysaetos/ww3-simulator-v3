@@ -6,6 +6,8 @@ import { seaStateIn } from '../src/engine/season';
 import { raw, sites } from '../tools/data';
 import { forces } from '../tools/setup';
 import { TALLY, forcesAt } from '../src/engine/formations';
+import { read } from '../src/engine/will/read';
+import { campaign, seaOff } from '../src/engine/will/campaign';
 
 function game() {
   const sim = createSim(raw, sites);
@@ -77,4 +79,46 @@ describe('a nation fighting for land its constitution claims', () => {
     expect(firstLanding).toBeGreaterThan(blockaded);
     expect(taken).toBeGreaterThanOrEqual(firstLanding);
   }, 120_000);
+});
+
+// Catches a landing that sails into the enemy's sky: China's ships must wait for its own cover of the seas off the beach.
+describe('a landing under the sky', () => {
+  it('does not sail while Taiwan holds the sky off the beach as China sees it, sends its wings to cover it, and sails once its own holds it 2 to 1', () => {
+    const war = () => {
+      const x = game();
+      x.strikeThenWatch('TWN', 'Quanzhou');
+      return x;
+    };
+    const first = war();
+    const island = new Set([first.r('Taipei')]);
+    for (const x of island) for (const l of first.g.links) if (l.kind === 'land' && (l.a === x || l.b === x)) island.add(l.a === x ? l.b : l.a);
+    let sail = null as null | { day: number; beach: number };
+    for (let d = 1; d <= 160 && !sail; d++) {
+      first.sim.advance(1);
+      const it = first.sim.intents.find((i) => i.owner === first.o('CHN') && i.verb === 'take' && i.origin === 'habit' && island.has(i.beach));
+      if (it) sail = { day: it.issuedDay, beach: it.beach };
+    }
+    expect(sail, 'China lands on Taiwan in its first spring').not.toBeNull();
+    const { sim, g, s, O, o } = war(), chn = o('CHN'), twn = o('TWN');
+    while (s.day < sail!.day) sim.advance(1);
+    const rep = sim.report(), off = seaOff(g, sail!.beach);
+    const review = (holder: number) => {
+      for (const z of off) {
+        rep.skyLead[z] = holder;
+        rep.skyShare[z] = 0.9;
+        rep.skyAir[z * O + chn] = holder === chn ? 900 : 100;
+        rep.skyAir[z * O + twn] = holder === chn ? 100 : 900;
+      }
+      const orders = campaign(read(sim.world, sim.tally, chn, rep, sim.intents, sim.params));
+      return {
+        sails: orders.some((x) => x.act.verb === 'take' && x.act.to === sail!.beach),
+        covers: orders.filter((x) => x.act.verb === 'fly' && off.includes(x.act.to)).length,
+      };
+    };
+    const flying = sim.intents.filter((i) => i.owner === chn && i.verb === 'fly' && i.status === 'flying' && off.includes(i.path[1])).length;
+    const theirs = review(twn), ours = review(chn);
+    expect(theirs.sails, 'China sails under Taiwan\'s sky').toBe(false);
+    expect(theirs.covers + flying, 'China\'s wings sent to cover the seas off the beach, or covering them already').toBeGreaterThan(0);
+    expect(ours.sails, 'China sails under its own sky, held 9 to 1').toBe(true);
+  }, 240_000);
 });

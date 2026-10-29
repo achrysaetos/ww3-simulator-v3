@@ -129,6 +129,12 @@ export const isSalvo = (s: State, it: Intent) => it.forms.length > 0 && s.forms.
 /** The missiles these formations hold at establishment: a rocket force's salvo is a share of it. */
 export const fullMissiles = (s: State, forms: readonly number[]) => forms.reduce((a, i) => a + s.forms.kitFull[i * FORM_KINDS + FORM.missiles], 0);
 
+/** The missiles a rocket force's salvo fires a day: `salvoShare` of the full magazine of the share of its people it was given. */
+export function salvoRounds(g: Geography, s: State, salvoShare: number, it: Intent): number {
+  const people = it.forms.reduce((a, i) => a + peopleOf(g, s, i), 0);
+  return people > 0 ? salvoShare * Math.min(1, it.carry[FORCE.planes] / people) * fullMissiles(s, it.forms) : 0;
+}
+
 /**
  * A rocket force: an army formation built to fight with its missiles more than with guns and armour (a
  * missile brigade, a coastal battery). It fires salvos of its own, by the same order a wing flies.

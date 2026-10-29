@@ -8,19 +8,19 @@
 // attack such land next to them (postures.ts), and the campaign gathers troops beside it and attacks
 // from there. Everything is read from the nation's picture (read.ts) and given as ordinary orders.
 
-import { TALLY, holds, pickForms, aircraftCarried, strikeMissiles, type TallyKind } from '../formations';
+import { TALLY, holds, pickForms, aircraftCarried, firesSalvos, isSalvo, salvoRounds, strikeMissiles, type FormRef, type TallyKind } from '../formations';
 import { seaStateIn } from '../season';
 import { LANDING_KM, LANDING_SEASON, claims } from '../aims';
 import { kmToPoint } from '../sites';
 import { Force, canFlyFrom, inStrength, seenAt } from '../postures';
 import { distanceKm, fightingWeight, linkBetween } from '../laws/shared';
 import type { Params } from '../rules';
-import { hopCapacity, plan, type Arm, type Order } from '../orders';
+import { hopCapacity, plan, type Arm, type Intent, type Order } from '../orders';
 import { pushRate } from '../laws/contest';
 import { RESERVE } from '../goods';
 import type { Reading } from './read';
 import { invades, siege, stake, theatre, BLOCKADE_SHUT } from './stakes';
-import { COMMIT, FORCE, FORM, ROUNDS, STANCE, depthKm, type Geography, type SiteKind, type State, type World } from '../world';
+import { COMMIT, FORCE, FORM, FORM_KINDS, MAX_FORMATIONS, ROUNDS, STANCE, depthKm, type Geography, type SiteKind, type State, type World } from '../world';
 /** What a habit order sends: the formations making up `share` of an arm's forces at a place that are not already on the way. */
 const pick = (rd: Reading, r: number, arm: Arm, share = 1) => pickForms(rd.w, rd.intents, rd.o, r, arm, share);
 /** The fleets that fight for the sea: ferries and other fleets with no warships stay in port as lift. */
@@ -44,6 +44,10 @@ const BLOCKADE_ODDS = 2;
 const LANDING_DAYS = 4;
 /** Days over which a nation spreads the munitions it holds above its reserve on a strike campaign. A guess. */
 const PACE_DAYS = 90;
+/** Days from the start of its war in which a nation spends at once what it holds above its reserve: the opening salvo. A guess, one review. */
+const OPENING_DAYS = 7;
+/** Share of an air base it must see still standing for its rocket forces to fire on it. A guess. */
+const WRECKED = 0.25;
 
 /** One nation's picture of the war at one review: what it sees and how strong each side looks. */
 class View {
@@ -62,7 +66,7 @@ class View {
   readonly committed = new Set<number>();
   /** Strength already on its way to each region under a habit order. */
   readonly incoming = new Map<number, number>();
-  /** Bases its wings are striking from. */
+  /** Bases its wings are flying from. */
   readonly striking = new Set<number>();
   /** The nations it is at war with. */
   readonly enemyOwners: number[] = [];
@@ -97,7 +101,7 @@ class View {
       }
     }
     for (const it of rd.intents) {
-      if (it.status === 'flying') this.striking.add(it.path[0]);
+      if (it.status === 'flying' && !isSalvo(this.s, it)) this.striking.add(it.path[0]);
       if (it.status !== 'moving') continue;
       if (it.verb === 'take') this.landing = true;
       if (it.verb === 'move' && it.carry[FORCE.ships] > 0 && this.g.regions[it.path[it.path.length - 1]].kind === 'sea') this.sailing = true;
@@ -438,6 +442,12 @@ function land(v: View, e: number, out: Order[]) {
   const staging = ports.reduce((a, r) => (v.own(r, TALLY.troops) > v.own(a, TALLY.troops) ? r : a));
   const sources = ports.filter((r) => ashore(r, seas) > 0);
   if (seas >= LANDING_SEASON && !v.incoming.has(staging) && sources.reduce((a, r) => a + ashore(r, seas), 0) >= need) {
+    // The ships sail under its own sky: until it holds the air over every sea off the beach, as seen, its wings in reach cover them.
+    const off = seaOff(g, beach);
+    if (off.some((z) => v.rd.sky(z) < v.P.skyHold)) {
+      cover(v, off, out);
+      return;
+    }
     for (const r of sources) {
       out.push({ owner: v.owner, origin: 'habit', act: { verb: 'take', forms: pick(v.rd, r, 'landing', 1), to: beach } });
       v.committed.add(r);
@@ -447,6 +457,41 @@ function land(v: View, e: number, out: Order[]) {
   }
   gather(v, staging, Math.max(need, v.rd.lift(staging, beach) * LANDING_SEASON * LANDING_DAYS), out);
   gatherLift(v, staging, out);
+}
+
+/** The sea zones a region touches. */
+export function seaOff(g: Geography, r: number): number[] {
+  const out: number[] = [];
+  for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
+    const l = g.links[g.adjLink[k]], z = l.a === r ? l.b : l.a;
+    if (g.regions[z].kind === 'sea') out.push(z);
+  }
+  return out;
+}
+
+/**
+ * Its wings within reach of the zones cover them, idle ones and those covering empty seas elsewhere,
+ * each base onto the zone in reach with the least of its aircraft sent so far: the drag a player makes
+ * of each wing onto the strait.
+ */
+function cover(v: View, zones: readonly number[], out: Order[]) {
+  const { g, s, P } = v, o = v.owner, sent = new Map(zones.map((z) => [z, 0])), striking = new Set<number>();
+  for (const it of v.rd.intents) {
+    if (it.verb !== 'fly' || it.status !== 'flying' || isSalvo(s, it)) continue;
+    if (sent.has(it.path[1])) sent.set(it.path[1], sent.get(it.path[1])! + aircraftCarried(g, s, it));
+    // Wings covering other seas are called to the beach's; wings striking keep striking.
+    if (sent.has(it.path[1]) || it.site >= 0 || g.regions[it.path[1]].kind !== 'sea' || v.enemies[it.path[1]] > 0) striking.add(it.path[0]);
+  }
+  for (let r = 0; r < g.regions.length; r++) {
+    const planes = v.own(r, TALLY.aircraft);
+    if (planes * P.planeWeight < MIN_SEND || striking.has(r) || v.busy.has(r) || !canFlyFrom(g, s, o, r)) continue;
+    const reach = zones.filter((z) => distanceKm(g, r, z) <= P.airRangeKm);
+    if (!reach.length) continue;
+    const z = reach.reduce((a, b) => (sent.get(b)! < sent.get(a)! ? b : a));
+    out.push({ owner: o, origin: 'habit', act: { verb: 'fly', forms: pick(v.rd, r, 'air'), to: z } });
+    sent.set(z, sent.get(z)! + planes);
+    v.striking.add(r);
+  }
 }
 
 /** The land e holds joined to `at` over land: the island or country a landing there fights on. */
@@ -537,18 +582,67 @@ function strikeBases(v: View, e: number, kinds: readonly SiteKind[], out: Order[
  * none back.
  */
 function munitionsSpare(v: View): number {
-  const { g, s, P, rd } = v, o = v.owner, O = g.owners.length;
+  const { g, s, rd } = v, o = v.owner, O = g.owners.length;
   if (!g.goods.armed[o]) return Infinity;
   let decisive = rd.intents.some((it) => it.verb === 'take' && it.status === 'moving');
   for (let e = 0; e < O && !decisive; e++) decisive = s.stance[o * O + e] === STANCE.war && invades(rd, e, o) >= 0;
   const missiles = strikeMissiles(g, s, o), floor = decisive ? 0 : RESERVE.value * missiles.full;
   let spare = g.goods.munitionsMade[o] * g.goods.roundsPerUsd[o * ROUNDS.length + 1] + Math.max(0, missiles.held - floor) / PACE_DAYS;
-  for (const it of rd.intents) {
-    if (it.verb !== 'fly' || it.status !== 'flying') continue;
-    const r = it.path[0];
-    spare -= P.missilesPerSortie * aircraftCarried(g, s, it) * g.quality[o] * rd.readiness(r);
-  }
+  for (const it of rd.intents) if (it.verb === 'fly' && it.status === 'flying') spare -= firing(v, it);
   return spare;
+}
+
+/** Missiles a live mission fires a day: a wing's per striking aircraft, a salvo's share of its magazine while the magazine lasts. */
+function firing(v: View, it: Intent): number {
+  const { g, s, P, rd } = v;
+  if (!isSalvo(s, it)) return P.missilesPerSortie * aircraftCarried(g, s, it) * g.quality[v.owner] * rd.readiness(it.path[0]);
+  return Math.min(salvoRounds(g, s, P.salvoShare, it), it.forms.reduce((a, i) => a + holds(g, s, i, FORM.missiles), 0));
+}
+
+/**
+ * Its rocket forces fire on the enemy's air bases in reach that it sees standing (and, to make an enemy
+ * pay, its naval bases): the biggest first, as many brigades on each as it has runways' worth of size,
+ * each brigade from where it stands. A brigade whose base it sees wrecked fires on the next. In the war's
+ * first OPENING_DAYS it spends at once what it holds above its reserve, so the war opens with the
+ * enemy's runways cratered; after that a salvo is paced with the strikes, out of what it can spare a day.
+ */
+export function salvos(rd: Reading): Order[] {
+  const v = new View(rd), { g, s, P } = v, o = v.owner, O = g.owners.length, f = s.forms, out: Order[] = [];
+  const kinds = new Map<number, readonly SiteKind[]>();
+  for (let e = 0; e < O; e++) {
+    if (s.stance[o * O + e] !== STANCE.war || s.commit[o * O + e] !== COMMIT.full) continue;
+    const aim = aimAgainst(v.w, o, e);
+    if (aim !== 'defend') kinds.set(e, aim === 'punish' ? ['airbase', 'navalbase'] : ['airbase']);
+  }
+  if (!kinds.size) return out;
+  const up = (site: number) => v.rd.siteSeen(site) > WRECKED && v.rd.workSeen(site) > 0;
+  const on = new Map<number, number>(), firingAt = new Set<number>();
+  for (const it of rd.intents) {
+    if (it.verb !== 'fly' || it.status !== 'flying' || !isSalvo(s, it)) continue;
+    if (it.site >= 0 && up(it.site)) {
+      on.set(it.site, (on.get(it.site) ?? 0) + it.forms.length);
+      for (const i of it.forms) firingAt.add(i);
+    }
+  }
+  const targets = g.sites.filter((x) => x.size > 0 && kinds.get(s.holder[x.region])?.includes(x.kind) && up(x.id))
+    .sort((a, b) => b.size * v.rd.siteSeen(b.id) - a.size * v.rd.siteSeen(a.id) || a.id - b.id);
+  const opening = s.warStart[o] >= 0 && s.day - s.warStart[o] <= OPENING_DAYS;
+  const missiles = strikeMissiles(g, s, o);
+  let spare = opening ? (g.goods.armed[o] ? missiles.held - RESERVE.value * missiles.full : Infinity) : munitionsSpare(v);
+  for (let i = 0; i < MAX_FORMATIONS && targets.length && spare > 0; i++) {
+    if (!f.alive[i] || f.owner[i] !== o || !firesSalvos(s, i) || firingAt.has(i) || s.holder[f.region[i]] !== o || v.busy.has(f.region[i])) continue;
+    const held = holds(g, s, i, FORM.missiles), r = f.region[i];
+    const use = opening ? held : Math.min(held, P.salvoShare * f.kitFull[i * FORM_KINDS + FORM.missiles]);
+    if (held < 1 || use > spare) continue;
+    const k = targets.findIndex((x) => kmToPoint(g, r, x.lon, x.lat) <= P.airRangeKm);
+    if (k < 0) continue;
+    const site = targets[k], ref: FormRef = { slot: i, gen: f.gen[i] };
+    out.push({ owner: o, origin: 'habit', act: { verb: 'fly', forms: [ref], to: site.region, site: site.id } });
+    spare -= use;
+    on.set(site.id, (on.get(site.id) ?? 0) + 1);
+    if (on.get(site.id)! >= site.size) targets.splice(k, 1);
+  }
+  return out;
 }
 
 /** Sea zones touching land a nation holds. */

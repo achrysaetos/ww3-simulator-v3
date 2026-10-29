@@ -245,6 +245,8 @@ function tellRaids(w: World, rep: DayReport, p: number) {
 function tellSky(w: World, t: Tally, P: Params, intents: readonly Intent[], rep: DayReport, p: number) {
   const g = w.geo, s = w.state, O = g.owners.length, hold = w.state.chronicle, won = new Map<number, number[]>();
   const skyHold = P.skyHold;
+  // At peace nobody holds a sky: patrols flown over another's waters fight no one.
+  if (!s.stance.subarray(p * O, p * O + O).includes(STANCE.war)) return;
   for (let r = 0; r < g.regions.length; r++) {
     if (g.regions[r].kind !== 'sea' || (rep.skyLead[r] < 0 && hold.sky[r] < 0 && hold.skyNext[r] < 0)) continue;
     let h = -1;
@@ -396,7 +398,7 @@ function pressureWords(g: Geography, w: PressureWord, p: number): string | null 
   if (p >= 0 && p !== w.owner && p !== w.toward) return null;
   const day = (n: number) => Math.round(n / 7), they = owns(g.owners[w.owner].name), there = owns(g.owners[w.toward].name);
   const forces = `${count(day(w.ships), 'ship')} and ${count(day(w.aircraft), 'aircraft')} a day`;
-  const share = w.met >= w.aircraft + w.ships ? 'all' : w.met > 0 ? `${Math.round((100 * w.met) / (w.aircraft + w.ships))}%` : 'none';
+  const met = w.met / (w.aircraft + w.ships), share = met >= 0.995 ? 'all' : w.met > 0 ? `${Math.round(100 * met)}%` : 'none';
   if (p === w.owner) return `${g.owners[w.toward].name} met ${share} of your forces in its waters this week: ${forces}.`;
   const cost = `${share} of them, at a cost of US$${fmt(w.usd)}`;
   if (p === w.toward) return `${they} forces in your waters this week: ${forces}. You met ${cost}.`;

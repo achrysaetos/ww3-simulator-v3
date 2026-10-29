@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createSim } from '../src/engine/sim';
-import { FORCE, FORM, MAX_FORMATIONS, STANCE, formCell, siteCell } from '../src/engine/world';
+import { COMMIT, FORCE, FORM, MAX_FORMATIONS, STANCE, formCell, siteCell } from '../src/engine/world';
 import { TALLY, firesSalvos, formationName, formationsAt, heldBy } from '../src/engine/formations';
 import { condition, restOf } from '../src/engine/sites';
 import { distanceKm } from '../src/engine/laws/shared';
@@ -158,7 +158,8 @@ describe('the air war', () => {
   // Catches a wrecked runway that still launches every sortie, or one that grounds the wing outright.
   it('lets a wing at a base wrecked to 40% put 40% of its aircraft over its target', () => {
     const over = (share: number) => {
-      const { sim, g, s, O, chn, id } = game();
+      const { sim, g, s, O, chn, twn, id } = game();
+      s.stance[chn * O + twn] = s.stance[twn * O + chn] = STANCE.war;
       const zone = id('Taiwan Strait off Magong');
       const base = g.regions.filter((r) => s.holder[r.id] === chn && forces(sim, r.id, chn, TALLY.aircraft) > 0 && distanceKm(g, r.id, zone) <= 400 && restOf(g, r.id, 'airbase') === 0 && g.sites.some((x) => x.region === r.id && x.kind === 'airbase'))
         .sort((a, b) => forces(sim, b.id, chn, TALLY.aircraft) - forces(sim, a.id, chn, TALLY.aircraft))[0].id;
@@ -198,6 +199,26 @@ describe('the air war', () => {
     expect(hit.planes).toBeLessThan(still.planes - 1);
     expect(hit.caught).toBeCloseTo(still.planes - hit.planes, 0);
   }, 60_000);
+
+  // Catches an air war off by several times: CSIS's base case (The First Battle of the Next War, January 2023) has
+  // China lose about 155 aircraft in the war's first weeks, and the US and Japan hundreds, mostly on the ground.
+  it('loses between 50 and 1,000 Chinese aircraft in the first month of invade-taiwan, its will flying the air war, the US in full', () => {
+    const sim = createSim(raw, sites, {}), g = sim.world.geo, s = sim.world.state, O = g.owners.length;
+    const chn = g.owners.findIndex((x) => x.iso === 'CHN'), usa = g.owners.findIndex((x) => x.iso === 'USA');
+    sim.player = chn;
+    SCENARIOS['invade-taiwan'].setup(sim);
+    sim.player = -1;
+    const before = heldBy(g, s, chn, FORM.aircraft);
+    let full = false;
+    for (let d = 1; d <= 30; d++) {
+      sim.advance(1);
+      full ||= s.commit[usa * O + chn] === COMMIT.full;
+    }
+    expect(full, 'the US fights in full').toBe(true);
+    const lost = before - heldBy(g, s, chn, FORM.aircraft);
+    expect(lost).toBeGreaterThan(50);
+    expect(lost).toBeLessThan(1000);
+  }, 120_000);
 
   // Catches cover that does not reach the crossing: the same landing must do worse under the enemy's sky.
   it('lets the sky decide the crossing: fewer troops get ashore under Taiwan\'s cover of the sea off the beach than under China\'s', () => {
