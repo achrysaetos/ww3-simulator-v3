@@ -389,7 +389,7 @@ export interface Naming {
 
 /**
  * The formations to name, most wanted first: the hovered token, the selected one, those at the aim,
- * those in battle, the player's own within reach of the aim, then the player's own by size while it
+ * those in battle and the player's battalions forming, the player's own within reach of the aim, then the player's own by size while it
  * has no aim. Foreign sightings are named only by those ranks or close in. A token left out keeps
  * its name on hover.
  */
@@ -400,7 +400,7 @@ export function namedGroups(groups: readonly Group[], n: Naming): Group[] {
     b === n.hovered ? 0
       : b === n.selected ? 1
         : n.aim && b.regions.includes(n.aim.at) ? 2
-          : b.regions.some((r) => n.fighting.has(r)) ? 3
+          : b.regions.some((r) => n.fighting.has(r)) || (own(b) && b.forming) ? 3
             : own(b) && n.aim && near(b) <= n.aim.reach ? 4
               : own(b) && (!n.aim || n.k > ALL_NAMES_K) ? 5
                 : n.k > ALL_NAMES_K ? 6 : Infinity;

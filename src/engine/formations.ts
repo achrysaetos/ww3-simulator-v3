@@ -156,7 +156,7 @@ export const peopleOf = (g: Geography, s: State, i: number) => s.amount[formCell
 
 /** The coast guard hulls a formation sails, at its row's people per hull; 0 for a formation that is not white-hulled. */
 export function whiteHulls(g: Geography, s: State, i: number): number {
-  const f = s.forms, def = f.naming[i] === NAMING.garrison ? undefined : g.formations[f.nameOf[i]];
+  const f = s.forms, def = byPlace(f, i) ? undefined : g.formations[f.nameOf[i]];
   return def?.perHull ? peopleOf(g, s, i) / def.perHull : 0;
 }
 export const kitOf = (g: Geography, s: State, i: number, e: EquipKind) => s.amount[formCell(g, i, kitForm(e))];
@@ -182,8 +182,17 @@ export interface FormationDef {
 /** guess: readiness of the snapshot's forces, trained and at peace. */
 export const START_READINESS = 0.8;
 
-/** How a formation got its name: from the snapshot, split off one, raised in a region, or left behind by one to screen held ground. */
-export const NAMING = { def: 0, detachment: 1, garrison: 2, screen: 3 } as const;
+/**
+ * How a formation got its name: from the snapshot, split off one, gathered in a region as its garrison,
+ * left behind by one to screen held ground, or raised from a town's reservists by order (a battalion).
+ */
+export const NAMING = { def: 0, detachment: 1, garrison: 2, screen: 3, raised: 4 } as const;
+
+/** Whether formation i is named for a place (nameOf a region) rather than for a snapshot formation (nameOf a def). */
+export const byPlace = (f: Formations, i: number) => f.naming[i] === NAMING.garrison || f.naming[i] === NAMING.raised;
+
+/** guess: people in a battalion raised from reservists, the size a raise order calls up (a light infantry battalion of 500 to 800). */
+export const BATTALION = 600;
 
 export interface Formations {
   readonly alive: Uint8Array;
@@ -196,7 +205,7 @@ export interface Formations {
   /** Its arm: troops, ships or planes (FORCE). */
   readonly arm: Uint8Array;
   readonly naming: Uint8Array;
-  /** For NAMING.def, detachment and screen: the def index; for garrison: the region it was raised in. */
+  /** For NAMING.def, detachment and screen: the def index; for garrison and raised: the region it was raised in. */
   readonly nameOf: Int32Array;
   /** People at establishment, which recruits and reservists top it up toward. */
   readonly full: Float64Array;
@@ -215,6 +224,8 @@ export interface Formations {
   readonly posture: Uint8Array;
   /** People it has lost to the enemy (battles, strikes, the air fight; prisoners among them), and those of its detachments that rejoined it. */
   readonly lost: Float64Array;
+  /** For a battalion being raised, the day its reservists have all reported (it takes in its establishment until then); 0 otherwise. */
+  readonly forming: Int32Array;
 }
 
 export function createFormations(): Formations {
@@ -222,7 +233,7 @@ export function createFormations(): Formations {
   return {
     alive: new Uint8Array(M), gen: new Uint32Array(M), born: new Int32Array(M), owner: new Int16Array(M), region: new Int32Array(M), arm: new Uint8Array(M),
     naming: new Uint8Array(M), nameOf: new Int32Array(M), full: new Float64Array(M), kitFull: new Float64Array(M * FORM_KINDS),
-    readiness: new Float64Array(M), seasoned: new Float32Array(M), posture: new Uint8Array(M), hop: new Int32Array(M), km: new Float64Array(M), aboard: new Int32Array(M).fill(-1), lost: new Float64Array(M),
+    readiness: new Float64Array(M), seasoned: new Float32Array(M), posture: new Uint8Array(M), hop: new Int32Array(M), km: new Float64Array(M), aboard: new Int32Array(M).fill(-1), lost: new Float64Array(M), forming: new Int32Array(M),
   };
 }
 
@@ -234,6 +245,7 @@ const ARM_WORD = ['garrison', 'fleet', 'air wing'] as const;
  * for troops gathered on foreign ground "Taichung task force", and at sea "East China Sea fleet off Zhoushan".
  */
 export function formationName(g: Geography, f: Formations, i: number): string {
+  if (f.naming[i] === NAMING.raised) return `${g.regions[f.nameOf[i]].name} Reserve Battalion`;
   if (f.naming[i] === NAMING.garrison) {
     const at = g.regions[f.nameOf[i]], word = g.homeOwner[at.id] === f.owner[i] || f.arm[i] !== 0 ? ARM_WORD[f.arm[i]] : 'task force';
     return at.kind === 'sea' ? at.name.replace(at.province, `${at.province} ${word}`) : `${at.name} ${word}`;
@@ -244,9 +256,9 @@ export function formationName(g: Geography, f: Formations, i: number): string {
 
 /**
  * The district a formation is from, where its losses are mourned: its def's home, or for a garrison
- * the place that raised it, if that is its owner's own land. -1 for none.
+ * or a raised battalion the place that raised it, if that is its owner's own land. -1 for none.
  */
-export const homeOf = (g: Geography, f: Formations, i: number) => (f.naming[i] === NAMING.garrison ? homeDistrict(g, f.owner[i], f.nameOf[i]) : g.formations[f.nameOf[i]].home);
+export const homeOf = (g: Geography, f: Formations, i: number) => (byPlace(f, i) ? homeDistrict(g, f.owner[i], f.nameOf[i]) : g.formations[f.nameOf[i]].home);
 
 /** r if it is o's own land, else o's capital, else its home beyond the map's edge, else -1. */
 function homeDistrict(g: Geography, o: number, r: number): number {
@@ -256,7 +268,10 @@ function homeDistrict(g: Geography, o: number, r: number): number {
 }
 
 /** The command a formation belongs to, or ''. */
-export const formationParent = (g: Geography, f: Formations, i: number) => (f.naming[i] === NAMING.garrison ? '' : g.formations[f.nameOf[i]].parent);
+export const formationParent = (g: Geography, f: Formations, i: number) => (byPlace(f, i) ? '' : g.formations[f.nameOf[i]].parent);
+
+/** Whether formation i is a battalion still taking in its reservists today. */
+export const isForming = (s: State, i: number) => s.day < s.forms.forming[i];
 
 /**
  * A free slot for a new formation, with empty cells. A dead slot's cells were emptied by the
@@ -273,7 +288,7 @@ export function addFormation(g: Geography, s: State, owner: number, region: numb
   f.arm[i] = arm;
   f.naming[i] = naming;
   f.nameOf[i] = nameOf;
-  f.full[i] = f.seasoned[i] = f.km[i] = f.hop[i] = f.lost[i] = 0;
+  f.full[i] = f.seasoned[i] = f.km[i] = f.hop[i] = f.lost[i] = f.forming[i] = 0;
   f.aboard[i] = -1;
   f.posture[i] = 0;
   f.readiness[i] = readiness;
@@ -285,7 +300,7 @@ export function addFormation(g: Geography, s: State, owner: number, region: numb
 /** A new formation of i's kind beside it, named for it, holding nothing yet. */
 function sibling(g: Geography, s: State, i: number): number {
   const f = s.forms;
-  const j = addFormation(g, s, f.owner[i], f.region[i], f.arm[i], f.naming[i] === NAMING.garrison ? NAMING.garrison : NAMING.detachment, f.nameOf[i], f.readiness[i]);
+  const j = addFormation(g, s, f.owner[i], f.region[i], f.arm[i], byPlace(f, i) ? f.naming[i] : NAMING.detachment, f.nameOf[i], f.readiness[i]);
   f.seasoned[j] = f.seasoned[i];
   f.posture[j] = f.posture[i];
   return j;
@@ -507,6 +522,7 @@ export function regroupLaws(g: Geography, s: State, busy: ReadonlySet<number>, r
     if (!f.alive[i] || lost.has(i)) continue;
     const p = peopleOf(g, s, i);
     let into = -1;
+    if (isForming(s, i)) continue;
     if (p < DEAD) {
       let most = DEAD;
       for (let j = 0; j < MAX_FORMATIONS; j++) {
@@ -517,7 +533,7 @@ export function regroupLaws(g: Geography, s: State, busy: ReadonlySet<number>, r
     } else if (f.naming[i] !== NAMING.def && !busy.has(i)) {
       for (let j = 0; j < MAX_FORMATIONS && into < 0; j++) {
         if (j === i || !f.alive[j] || busy.has(j) || f.nameOf[j] !== f.nameOf[i] || f.owner[j] !== f.owner[i] || f.region[j] !== f.region[i] || f.arm[j] !== f.arm[i]) continue;
-        const kin = f.naming[i] === NAMING.garrison ? f.naming[j] === NAMING.garrison && j < i : f.naming[j] === NAMING.def || (f.naming[j] === NAMING.detachment && j < i);
+        const kin = byPlace(f, i) ? f.naming[j] === f.naming[i] && j < i && !isForming(s, j) : f.naming[j] === NAMING.def || (f.naming[j] === NAMING.detachment && j < i);
         if (kin && peopleOf(g, s, j) >= DEAD) into = j;
       }
       if (into < 0) continue;
@@ -543,7 +559,7 @@ function fold(g: Geography, s: State, i: number, j: number, rx: Reactions) {
       f.seasoned[j] = (f.seasoned[i] * pi + f.seasoned[j] * pj) / all;
     }
     shareEstablishment(f, i, j, 1);
-    if (f.nameOf[j] === f.nameOf[i] && (f.naming[i] === NAMING.garrison) === (f.naming[j] === NAMING.garrison)) f.lost[j] += f.lost[i];
+    if (f.nameOf[j] === f.nameOf[i] && byPlace(f, i) === byPlace(f, j)) f.lost[j] += f.lost[i];
   }
   rx.begin(LAW.regroup, f.region[i], 1, 0);
   const cj = j >= 0 ? formCell(g, j, 0) : -1;

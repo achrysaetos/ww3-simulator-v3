@@ -14,7 +14,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('why:', whyText);
   assert(whyText.length > 10, 'why-chain opens under the clicked row');
   await shot('why-open');
-  assert(!/Treasury|National debt|Tax rate/.test(own), 'own region panel leaves the treasury and national levers to the nation card');
+  assert(!/Treasury|National debt|Tax\s|Build\b/.test(own), 'own region panel leaves the treasury and national levers to the nation card');
   await page.locator('#hand button.nation').click();
   await page.locator('#panel .row', { hasText: /Treasury|National debt/ }).click();
   const moneyWhy = await page.locator('#panel .why').innerText();

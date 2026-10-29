@@ -3,10 +3,10 @@
 
 import { FADE_DAYS, LOOK, believed, lastLook, type Look } from '../engine/knowledge';
 import { EQUIP, FORCE, STANCE, type Geography, type World } from '../engine/world';
-import { MAX_FORMATIONS, firesSalvos, flies, formationName, formationParent, kitOf as kitHeld, peopleOf, unitCount, type Tally } from '../engine/formations';
+import { MAX_FORMATIONS, firesSalvos, flies, formationName, isForming, formationParent, kitOf as kitHeld, peopleOf, unitCount, type Tally } from '../engine/formations';
 import { POSTURES, type PostureName } from '../engine/postures';
 import { coastsOf } from '../engine/laws/shared';
-import { INK, OWNER_INK, SANS } from './paint';
+import { INK, OWNER_INK, SANS, fmt } from './paint';
 import { kitPath, type Kit } from './kit';
 import type { Convoy } from './motion';
 import type { Commands } from './commands';
@@ -49,7 +49,12 @@ export interface Group {
    * stand on one and the player watches every district it covers today; else null.
    */
   posture: PostureName | null;
+  /** Set for a battalion still taking in its reservists, drawn on its own and always named. */
+  forming?: true;
 }
+
+/** What a battalion called up today, before its first reservists report, weighs in placing its token. */
+const FORMING_WEIGHT = 1e-6;
 
 /** A token's frame in pixels at scale 1; its radius is half its width. */
 export const TOKEN_W = 38;
@@ -149,12 +154,12 @@ export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array
       const command = () => (theatre || (rear[r.id] && s.holder[r.id] === o) ? cmds.of[o * R + r.id] : -1);
       if (known) {
         for (const i of formsAt.get(r.id * O + o) ?? []) {
-          const c = command();
+          const c = isForming(s, i) ? -1 : command();
           if (offscreen && c < 0) continue;
           // A carrier group shows twice: its fleet, and the air wing it flies.
           for (const arm of f.arm[i] === FORCE.ships && flies(s, i) ? (['fleet', 'air'] as const) : [ARMS[f.arm[i]]]) {
             const [ax, ay] = anchors[arm]?.[r.id] ?? [x, y];
-            parts.push({ r: r.id, o, arm, total: unitCount(g, s, i, ARM_FORCE[arm]), sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, how: LOOK.own, age: 0, command: c, form: i, parent: formationParent(g, f, i), active: 0 });
+            parts.push({ r: r.id, o, arm, total: Math.max(unitCount(g, s, i, ARM_FORCE[arm]), isForming(s, i) ? FORMING_WEIGHT : 0), sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, how: LOOK.own, age: 0, command: c, form: i, parent: formationParent(g, f, i), active: 0 });
           }
         }
         continue;
@@ -183,7 +188,7 @@ export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array
   for (const p of parts) {
     // Forces gathered by command share its one mark. Close in, each formation is its own; further out a
     // command's formations gather, and the rest join the nearest seed in reach.
-    const key = p.command >= 0 ? `c${p.command},${p.arm}` : close && p.form >= 0 ? `f${p.form}` : p.parent ? `p${p.o},${p.arm},${p.parent}` : `${p.o},${p.arm}`;
+    const key = p.command >= 0 ? `c${p.command},${p.arm}` : p.form >= 0 && (close || isForming(s, p.form)) ? `f${p.form}` : p.parent ? `p${p.o},${p.arm},${p.parent}` : `${p.o},${p.arm}`;
     const list = seeds.get(key) ?? [];
     let near: Seed | undefined = p.command >= 0 ? list[0] : undefined, best = p.parent ? PARENT_PX : MERGE_PX;
     if (p.command < 0) {
@@ -238,7 +243,8 @@ export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array
   // A column the player ordered always shows while it travels, and so does a foreign force in the player's waters.
   const zoomFactor = v.k < 60 ? 3 : close ? 0.1 : 1, coasts = coastsOf(g);
   const intruding = (gr: Group) => player >= 0 && gr.owner !== player && gr.regions.some((r) => coasts[r].includes(player) && s.pressedDay[r * O + gr.owner] >= s.day - 1);
-  const formations = groups.filter((gr) => gr.total * AS_PEOPLE[gr.arm] >= MIN_SHOWN[gr.arm] * zoomFactor * (gr.moving ? 0.25 : 1) || (gr.moving?.will && gr.owner === player) || intruding(gr));
+  for (const gr of groups) if (gr.forms.length === 1 && isForming(s, gr.forms[0])) gr.forming = true;
+  const formations = groups.filter((gr) => gr.total * AS_PEOPLE[gr.arm] >= MIN_SHOWN[gr.arm] * zoomFactor * (gr.moving ? 0.25 : 1) || (gr.moving?.will && gr.owner === player) || gr.forming || intruding(gr));
   for (const gr of formations) {
     gr.name = groupName(w, gr, cmds);
     gr.kit = kitOf(w, gr);
@@ -275,6 +281,7 @@ function groupName(w: World, gr: Group, cmds: Commands): string {
   if (gr.command >= 0) return cmds.name[gr.command];
   if (!gr.forms.length) return '';
   if (gr.forms.length === 1 && gr.arm === 'air' && f.arm[gr.forms[0]] === FORCE.ships) return wingName(formationName(g, f, gr.forms[0]));
+  if (gr.forming) return `Forming ${fmt(peopleOf(g, w.state, gr.forms[0]))} of ${fmt(f.full[gr.forms[0]])}`;
   if (gr.forms.length === 1) return formationName(g, f, gr.forms[0]);
   const big = [...gr.forms].sort((a, b) => peopleOf(g, w.state, b) - peopleOf(g, w.state, a))[0];
   const parent = formationParent(g, f, big);

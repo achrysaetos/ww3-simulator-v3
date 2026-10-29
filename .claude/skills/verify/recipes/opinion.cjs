@@ -1,6 +1,6 @@
 // play=TWN. The clock strip says how many of your people back you. A district's panel gives voices:
 // what its people would say, each line the biggest pull on their views with its number. Raising the
-// tax brings a voice about the tax; relief and a crackdown, in the nation card, are the nation's levers on opinion.
+// tax brings a voice about the tax; relief steps and a crackdown, in the nation card, are the nation's levers on opinion.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   const backs = () => page.locator('#backs').innerText();
@@ -16,23 +16,27 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   };
   let panel = await openTaipei();
   assert(!/Voices/i.test(panel), 'at peace on the first day, nobody pulls on views: no voices');
-  const nation = async () => { if (!(await page.locator('#panel input[data-setting]').count())) await page.locator('#hand button.nation').click(); };
-  const set = async (k, v) => {
+  const nation = async () => { if (!(await page.locator('#panel .steps').count())) await page.locator('#hand button.nation').click(); };
+  /** Presses step `n` (0 first) of the nation card's row for a setting (0 tax, 1 relief), returning its words. */
+  const step = async (row, n) => {
     await nation();
-    await page.locator(`input[data-setting="${k}"]`).evaluate((el, v) => { el.value = String(v); el.dispatchEvent(new Event('change', { bubbles: true })); }, v);
+    const b = page.locator('#panel .steps').nth(row).locator('button').nth(n);
+    const words = await b.innerText();
+    await b.click();
     await page.waitForTimeout(100);
+    return words;
   };
-  await set(0, 0.4);
+  const top = await step(0, -1);
   await game(() => window.game.advance(20));
   panel = await openTaipei();
   log('panel:', panel.replace(/\n+/g, ' | '));
-  assert(/Voices/i.test(panel) && /They take 40% of everything we make now\./.test(panel), 'a voice names the tax and its rate');
+  assert(/Voices/i.test(panel) && new RegExp(`They take ${top} of everything we make now\\.`).test(panel), `a voice names the tax and its rate (${top})`);
   assert(/(a pensioner|a student|worker|a farmer) in Taipei/.test(panel), 'the speaker is one of the district\'s own people');
   await shot('voices-tax');
   const before = await backs();
-  await set(0, 0.14);
-  await set(2, 0.03);
-  assert(/Relief 3\.0% of output/.test(await page.locator('label:has(input[data-setting="2"]) span').innerText()), 'the relief slider says its share of output');
+  await step(0, 1);
+  assert.strictEqual(await step(1, 3), '3%', 'the top relief step is 3% of output');
+  assert(/Relief 3\.0% of output from now on\./.test(await game(() => window.game.heard().pop())), 'the relief step is told');
   await page.locator('button[data-crackdown]').click();
   await page.waitForTimeout(100);
   assert.equal(await game(() => window.game.sim.world.state.setting[window.game.sim.player * 4 + 3]), 1, 'the crackdown is on');

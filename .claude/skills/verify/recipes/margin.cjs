@@ -2,7 +2,7 @@
 // nothing in the DOM sits over the map but the drag tag (drawn on the canvas) and the ring. The clock
 // strip names the next calm crossing window; the aim block reads "No aim" beside the flag and fills
 // after a flag drag; the hand counts the treasury, reservists, missiles and interceptors, and a step
-// of the military budget in the nation card changes the treasury's daily change. With three battles,
+// of the military budget on the treasury row changes the treasury's daily change. With three battles,
 // the margin shows one card and two lines, and a line picks its battle for the card.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
@@ -49,8 +49,8 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await page.locator('#hand button.nation').click();
   await page.waitForTimeout(100);
   const card = await page.locator('#panel').innerText();
-  assert(/Your nation/.test(card) && /Military budget/.test(card) && /Tax rate/.test(card), 'the nation name opens the nation card with the national levers');
-  await page.locator('input[data-setting="1"]').fill('3');
+  assert(/Your nation/.test(card) && /Tax/.test(card) && /Relief/.test(card), 'the nation name opens the nation card with the national levers');
+  await page.locator('#hand .steps button', { hasText: '×3' }).click();
   await game(() => window.game.advance(1));
   await page.waitForTimeout(100);
   const after = await change();
@@ -59,7 +59,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await shot('nation-card');
 
   const district = await game(() => { window.game.select('Fuzhou'); return window.game.panelText(); });
-  assert(!/Tax rate|Military budget|Treasury/.test(district), 'a district card carries no national controls or counts');
+  assert(!/Tax|Budget|Treasury|Build/.test(district), 'a district card carries no national controls, counts or build chips');
   await page.keyboard.press('Escape');
 
   await game(() => {

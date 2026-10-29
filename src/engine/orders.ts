@@ -16,8 +16,9 @@ import { effectivePorts, isBuilt, progress, siteWord, slotOf } from './sites';
 import { believed, believedEnemies, strikeUnseen, strikesAt, watch } from './knowledge';
 import type { Params } from './rules';
 import { BANS, banAt, giveMoney } from './statecraft';
-import { ARM_KINDS, MAX_FORMATIONS, START_READINESS, TALLY, firesSalvos, flies, forcesAt, holds, kitOf, peopleOf, refPeople, type FormRef, type Tally, type TallyKind } from './formations';
+import { ARM_KINDS, MAX_FORMATIONS, NAMING, START_READINESS, TALLY, addFormation, firesSalvos, isForming, flies, forcesAt, holds, kitOf, peopleOf, refPeople, type FormRef, type Tally, type TallyKind } from './formations';
 import { seaStateIn } from './season';
+import { reservistsLeft } from './laws/convert';
 import { POSTURE_SAYS, postureIndex, type PostureName } from './postures';
 import { atWar, distanceKm, friendly, linkBetween } from './laws/shared';
 
@@ -71,6 +72,8 @@ export type Act =
   | { readonly verb: 'enter'; readonly against: number; readonly level: Exclude<Commit, 0>; readonly beside?: number; readonly reasons: readonly Reason[] }
   /** Build something in a region the owner holds, paid from its treasury over the build time (build.ts). */
   | { readonly verb: 'build'; readonly at: number; readonly what: BuildKind }
+  /** Raise a battalion of `people` from the nation's reservists in a town of its own, named for it: they report over raiseDays, each paid from the treasury. */
+  | { readonly verb: 'raise'; readonly at: number; readonly people: number }
   /**
    * Stand at a footing toward a nation at peace with it, for a reason (will/will.ts WHY). A rise is a
    * public warning and a fall a stand-down, both in the day's words (report.words); a claimant whose
@@ -917,6 +920,14 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       const { cost, time } = buildTerms(act.what);
       return { ok: true, note: `${cost} from the treasury over ${time}` };
     }
+    case 'raise': {
+      const why = raiseRefusal(g, s, P, order.owner, act.at, act.people);
+      if (why) return { ok: false, reason: why };
+      const i = addFormation(g, s, order.owner, act.at, FORCE.troops, NAMING.raised, act.at, P.reserveReadiness);
+      s.forms.full[i] = act.people;
+      s.forms.forming[i] = s.day + P.raiseDays;
+      return { ok: true, note: `its reservists report over ${P.raiseDays} days` };
+    }
     case 'ban': {
       const a = order.owner, b = act.with, i = banAt(O, a, b, act.good);
       if (a === b || act.good < 0 || act.good >= BANS) return { ok: false, reason: 'nothing to ban there' };
@@ -1119,6 +1130,17 @@ export function buildRefusal(g: Geography, s: State, owner: number, at: number, 
   if (slot < 0) return what === 'port' ? 'there is no coast here' : what === 'terminal' ? 'no sea lane lands here' : 'nothing of that kind can be built here';
   if (isBuilt(g, s, g.sites[slot])) return `a new ${siteWord(what as SiteBuildKind)} already stands here`;
   if (what === 'terminal' && g.goods.lane0[owner * GOODS + GOOD.gas] <= 0) return 'your nation buys no LNG';
+  return null;
+}
+
+/** Why an owner cannot raise a battalion of `people` here, or null when it can. */
+export function raiseRefusal(g: Geography, s: State, P: Params, owner: number, at: number, people: number): string | null {
+  if (g.regions[at].kind !== 'land' || s.holder[at] !== owner || g.homeOwner[at] !== owner) return 'battalions are raised in your own towns';
+  if (!g.books[owner]) return 'this nation keeps no books to pay for it';
+  const left = reservistsLeft(g, s, P, owner);
+  if (left < people) return left < 1 ? 'no reservists left to call' : `only ${Math.floor(left).toLocaleString('en-US')} reservists left to call`;
+  const f = s.forms;
+  for (let i = 0; i < MAX_FORMATIONS; i++) if (f.alive[i] && f.owner[i] === owner && f.nameOf[i] === at && f.naming[i] === NAMING.raised && isForming(s, i)) return 'a battalion is already forming here';
   return null;
 }
 

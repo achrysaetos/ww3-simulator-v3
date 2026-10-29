@@ -78,13 +78,9 @@
   #panel .row span.faint { color: var(--ink-3); font-weight: 400; }
   #panel .why { margin: 4px 0 8px; padding: 6px 0 6px 12px; border-left: 1.5px solid var(--hair); font-size: 13px; }
   #panel .why p { margin: 2px 0; }
-  #panel input[type=range] { width: 100%; accent-color: var(--ink); }
-  #panel label { display: block; margin-top: 6px; font-size: 13px; color: var(--ink-2); }
   #panel .build { display: flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 13px; color: var(--ink-2); }
   #panel .build span { margin-right: 4px; }
   #panel button.craftchip { border: 0.5px solid var(--ink-3); border-radius: 0; padding: 3px 9px; background: var(--paper); font: 500 12px var(--sans); color: var(--ink); cursor: grab; touch-action: none; }
-  #panel button.buildchip { border: 0; padding: 0; background: none; cursor: grab; touch-action: none; }
-  #panel button.buildchip .chip { width: 26px; height: 26px; }
   body.ordering, body.ordering * { cursor: grabbing !important; }
   #panel button.act { font: 500 13px var(--sans); margin-top: 8px; border: 1px solid var(--ink); color: var(--ink); background: none; border-radius: 0; padding: 5px 12px; cursor: pointer; letter-spacing: 0.04em; }
   #panel button.act:hover { background: var(--ink); color: var(--paper); }
@@ -134,6 +130,16 @@
   #hand .hrow .d { text-align: right; font-size: 11.5px; color: var(--ink-3); }
   #hand .hrow .d.bad { color: var(--bad); }
   #hand .hrow i { grid-column: 1 / -1; text-align: right; font: italic 400 12px var(--serif); color: var(--bad); }
+  #hand .hrow.grip { cursor: grab; touch-action: none; user-select: none; }
+  #hand .hrow.grip:hover { background: rgba(29,41,51,0.04); }
+  #hand .hrow.grip span:first-child { text-decoration: underline dotted var(--ink-4); text-underline-offset: 3px; }
+  .steps { display: flex; align-items: baseline; gap: 4px; margin: 1px 0 4px; font-size: 12px; color: var(--ink-3); }
+  #panel .steps { margin-top: 10px; font-size: 13px; color: var(--ink-2); }
+  .steps span { margin-right: auto; }
+  #panel .steps span { margin-right: 6px; min-width: 44px; }
+  .steps button { border: 0.5px solid var(--ink-4); background: var(--paper); padding: 1px 7px; font: 500 11.5px var(--sans); color: var(--ink-3); cursor: pointer; }
+  .steps button.on { border-color: var(--ink); box-shadow: inset 0 -1.5px 0 var(--ink); color: var(--ink); }
+  .steps i { font: italic 400 11.5px var(--serif); color: var(--ink-3); }
   #offers .offer { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; font: 400 13px/1.35 var(--serif); }
   #offers button, #battles .calls button { font: 500 12px var(--sans); border: 0.5px solid var(--ink-3); background: var(--paper); color: var(--ink); padding: 3px 9px; cursor: pointer; white-space: nowrap; }
   #panel .voice { display: flex; flex-direction: column; gap: 2px; padding: 7px 0; border-bottom: 0.5px solid var(--hair); }
@@ -205,7 +211,7 @@
     <li><b>Drag</b> your forces onto the map. Tanks take ground, ships blockade coasts, jets strike. A tag by the pointer says what letting go will do; while dragging, keys 1 to 9 send that many tenths and 0 sends all. Battles fight themselves; the margin carries a card for one, where you can commit reserves or pull back, and a round lens at the map's bottom-left shows it close in (click it to go there).</li>
     <li><b>Drag your flag</b> (beside <i>No aim</i> in the margin) onto a district to aim at it: onto another nation's ground to take it, onto your own to protect it. The margin then shows what stands in the way, as your nation has seen it.</li>
     <li><b>Click</b> a city, port, plant, base or formation to see what it is and what it can do; the map shows its reach.</li>
-    <li><b>Build</b> on your own land: press a chip on the Build line of a district's panel, or drag it onto another of your districts.</li>
+    <li><b>Spend from your hand</b> in the margin: drag the treasury onto another nation to give it money, or onto your own district to build there (keys 1 to 7 pick a power plant, refinery, LNG terminal, port, air base, factory or arms works); drag your reservists onto one of your towns to raise a battalion there. The budget is the row of steps under the treasury.</li>
     <li><b>Click</b> another nation's land to trade with it, stop trading, make peace on current lines, or read what its forces seem gathered for.</li>
     <li><b>Nuclear powers</b> can threaten: drag the warheads chip in your nation card onto a rival. A threat bites through people's will; no bomb ever falls.</li>
     <li><b>Space</b> runs and pauses the clock.</li>

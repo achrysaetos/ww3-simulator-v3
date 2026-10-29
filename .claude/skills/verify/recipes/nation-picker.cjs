@@ -9,14 +9,14 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('as Taiwan:', asTaiwan.replace(/\n/g, ' | '));
   assert(/back the government/.test(asTaiwan), 'Taiwan sees Taipei in full');
   await page.locator('#hand button.nation').click();
-  assert(/Taiwan\s+Your nation/.test(await game(() => window.game.panelText())) && /Tax rate/.test(await game(() => window.game.panelText())), 'its nation card holds the national levers');
+  assert(/Taiwan\s+Your nation/.test(await game(() => window.game.panelText())) && /Tax\s/.test(await game(() => window.game.panelText())), 'its nation card holds the national levers');
   await shot('taiwan');
 
   await page.selectOption('#who', { label: 'Watch the world' });
   await mouse.click(await game(() => window.game.groundPoint('Taipei')));
   const watching = await game(() => window.game.panelText());
   log('watching:', watching.replace(/\n/g, ' | '));
-  assert(/back the government/.test(watching) && !/Tax rate/.test(watching) && !/at peace with/.test(watching), 'watching shows full detail with no controls or diplomacy');
+  assert(/back the government/.test(watching) && !/Tax\s/.test(watching) && !/at peace with/.test(watching), 'watching shows full detail with no controls or diplomacy');
   assert(await page.locator('#hand').isHidden() && await page.locator('#aim').isHidden(), 'watching has no hand and no aim');
   await game(() => window.game.zoomTo('Taipei', 45));
   const before = await game(() => window.game.sim.intents.length);

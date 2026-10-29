@@ -84,8 +84,9 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/surge.cjs` asserts Russia's forces at home are drawn at the map's north-west edge and the United States' fleets and wings at the east edge, named "off the map"; then lands on Taiwan, asserts China sees the fleets and wings set out from home along their routes, and that US planes at Naha rise once the wings land.
 - `recipes/sea-names.cjs` plants China's and Taiwan's fleets in the zone off Hualien and asserts the battle card, the zone's panel and the fleet there all read the zone's name in words ("Philippine Sea fleet off Hualien City"), with no coordinate.
 - `recipes/give-part.cjs` (run with `play=KOR`)
-- `recipes/statecraft.cjs` (run with `play=KOR`) drags the gift chip onto Fukuoka and the chips chip onto Qingdao, builds a factory at Busan, fast-forwards, and asserts Japan's warmer view, China's boycott and colder view in its panel, the factory's opening line and row, the month in the nation section and the factory in the output why-chain.
-- `recipes/settings.cjs`
+- `recipes/statecraft.cjs` (run with `play=KOR`) drags the hand's treasury onto Fukuoka and the chips chip onto Qingdao, drags the treasury onto Busan with key 6 for a factory, fast-forwards, and asserts Japan's warmer view, China's boycott and colder view in its panel, the factory's opening line and row, the month in the nation section and the factory in the output why-chain.
+- `recipes/settings.cjs` presses the 25% tax step and the ×2 budget step and reads the marks, the told lines and the tax's why-chain.
+- `recipes/hand.cjs` spends the hand by drag: the treasury onto Fukuoka (a gift, the treasury falls at once) and onto Quanzhou with key 6 (a factory), the reservists onto Taichung (refused) and Quanzhou (`Forming 0 of 600`, then `Forming 200 of 600` ten days on with the hand's reservists 200 lower, the card, then the Quanzhou Reserve Battalion standing after 30 days), and the ×3 budget step spending faster; no slider or build chip is left.
 - `recipes/give.cjs`
 - `recipes/politics.cjs`
 - `recipes/beliefs.cjs`

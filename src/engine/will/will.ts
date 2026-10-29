@@ -10,7 +10,7 @@
 // press drags on, and then lets a year pass before it presses again. No dice: runs differ by what the
 // world does to polls and forces.
 
-import { NAMING, TALLY, aircraftCarried, flies, holds, isSalvo, peopleOf, pickForms, whiteHulls, type FormRef, type Tally } from '../formations';
+import { BATTALION, NAMING, TALLY, aircraftCarried, byPlace, flies, holds, isSalvo, peopleOf, pickForms, whiteHulls, type FormRef, type Tally } from '../formations';
 import { STREAM, noise } from '../noise';
 import { AIM, LANDING_KM, claims, type AimVerb } from '../aims';
 import { seedOf } from '../beliefs';
@@ -20,7 +20,7 @@ import { turnedBack } from '../laws/sea';
 import { ENERGY } from '../goods';
 import type { Params } from '../rules';
 import type { DayReport, Step, Word } from '../report';
-import { refuges, restingOf, type Arm, type Intent, type Order } from '../orders';
+import { raiseRefusal, refuges, restingOf, type Arm, type Intent, type Order } from '../orders';
 import { COMMIT, FOOTING, FOOTING_NAMES, FORCE, FORM, GOODS, KIND, MAX_FORMATIONS, SETTING, SETTINGS, STANCE, commitment, debtYears, peopleIn, type Commit, type Footing, type State, type World } from '../world';
 import { POSTURES, canFlyFrom, postureOf, type PostureName } from '../postures';
 import { RAID_DAYS, read, type Reading, type RivalSeen } from './read';
@@ -241,7 +241,7 @@ function homeward(rd: Reading): Order[] {
   const trips = new Map<string, { to: number; forms: FormRef[] }>();
   for (let i = 0; i < f.alive.length; i++) {
     if (!f.alive[i] || f.owner[i] !== o || f.arm[i] !== FORCE.troops || f.naming[i] === NAMING.def || busy.has(i)) continue;
-    const to = f.naming[i] === NAMING.garrison ? f.nameOf[i] : parentAt.get(f.nameOf[i]) ?? -1;
+    const to = byPlace(f, i) ? f.nameOf[i] : parentAt.get(f.nameOf[i]) ?? -1;
     if (to < 0 || to === f.region[i] || s.holder[to] !== o) continue;
     const key = `${f.region[i]}:${to}`;
     const trip = trips.get(key) ?? { to, forms: [] };
@@ -656,6 +656,30 @@ function threaten(rd: Reading): Order[] {
   return out;
 }
 
+/**
+ * A nation at war whose home land enemy troops stand on raises a battalion of its reservists at each
+ * review, as the player does by dragging them onto a town: in the district of its own beside the most
+ * enemy troops it sees on its land, or where they stand if it still holds it.
+ */
+function raise(rd: Reading): Order[] {
+  const { w, o, P } = rd, g = w.geo, s = w.state, O = g.owners.length;
+  let at = -1, most = INVADERS;
+  for (const reg of g.regions) {
+    if (reg.kind !== 'land' || g.homeOwner[reg.id] !== o) continue;
+    let enemy = 0;
+    for (let b = 0; b < O; b++) if (s.stance[o * O + b] === STANCE.war) enemy += rd.forces(b, reg.id, TALLY.troops);
+    if (enemy < most) continue;
+    let town = -1;
+    const near = [reg.id];
+    for (let k = g.adjStart[reg.id]; k < g.adjStart[reg.id + 1]; k++) { const l = g.links[g.adjLink[k]]; near.push(l.a === reg.id ? l.b : l.a); }
+    for (const r of near) if (!raiseRefusal(g, s, P, o, r, BATTALION) && (town < 0 || rd.own(r, TALLY.troops) < rd.own(town, TALLY.troops))) town = r;
+    if (town < 0) continue;
+    most = enemy;
+    at = town;
+  }
+  return at < 0 ? [] : [{ owner: o, origin: 'habit', act: { verb: 'raise', at, people: BATTALION } }];
+}
+
 // ---------------------------------------------------------------------------------------------
 // Postures: an AI nation's formations take up what its footing and its wars call for where they
 // stand (will.md 4.9), by the same posture order the player gives. The postures then act as they do
@@ -807,6 +831,7 @@ const AGENDA: Readonly<Record<string, AgendaRow>> = {
   threaten: { at: 'any', suing: true, act: (rd) => threaten(rd) },
   postures: { at: 'any', suing: true, act: (rd) => stand(rd) },
   build: { at: 'any', suing: true, act: (rd) => build(rd) },
+  raise: { at: 'war', suing: false, act: (rd) => raise(rd) },
   aid: { at: 'peace', suing: true, act: (rd) => aid(rd).slice(0, MAX_ORDERS) },
   peace: { at: 'war', suing: true, act: (rd, suing) => peace(rd, suing) },
   evacuate: { at: 'war', suing: true, act: (rd) => evacuate(rd).slice(0, MAX_ORDERS) },

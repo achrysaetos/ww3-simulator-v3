@@ -21,8 +21,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await page.waitForTimeout(150);
   assert(await page.locator('button.makechip[data-make="0"]').evaluate((el) => el.classList.contains('on')), 'the tank chip is now on');
   assert.equal(await game(() => window.game.sim.world.state.makes[window.game.sim.player]), 0, 'the world makes armour');
-  const input = page.locator('input[data-setting="1"]');
-  await input.evaluate((el) => { el.value = '2'; el.dispatchEvent(new Event('change', { bubbles: true })); });
+  await page.locator('#hand .steps button', { hasText: '×2' }).click();
   await page.waitForTimeout(150);
   await shot('makes-tanks');
   await game(() => window.game.advance(31));

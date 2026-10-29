@@ -1,5 +1,6 @@
-// Playing South Korea in peace: drag the treasury chip onto Fukuoka to give Japan money, drag the
-// chips chip onto Qingdao to stop selling China chips, build a factory at Busan by dragging its chip,
+// Playing South Korea in peace: drag the treasury from the hand onto Fukuoka to give Japan money, drag
+// the chips chip onto Qingdao to stop selling China chips, build a factory at Busan by dragging the
+// treasury there with key 6,
 // then fast-forward and read what each did: Japan's warmer view, China's boycott and colder view,
 // the factory's opening told and row, and the month in the nation card.
 // Run with the query play=KOR.
@@ -12,7 +13,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     const b = await el.boundingBox();
     return [b.x + b.width / 2, b.y + b.height / 2];
   };
-  const drag = async (from, toName, label) => {
+  const drag = async (from, toName, label, key) => {
     await game(() => window.game.zoomToPoint(127, 35.5, 40));
     await page.waitForTimeout(200);
     const to = await game((n) => window.game.groundPoint(n), toName);
@@ -20,6 +21,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     await page.mouse.down();
     await page.mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, { steps: 6 });
     await page.mouse.move(to[0], to[1], { steps: 6 });
+    if (key) { await page.keyboard.press(key); await page.mouse.move(to[0] + 1, to[1]); }
     await page.waitForTimeout(80);
     const tag = await game(() => window.game.tag());
     await shot(label);
@@ -39,11 +41,11 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await openNation();
   const chips = await page.locator('#panel button[data-craft]').allInnerTexts();
   log('statecraft chips:', chips.join(' | '));
-  assert(chips[0].startsWith('$') && chips.includes('Chips') && chips.includes('Their goods'), 'the nation card offers the treasury, chips and a boycott');
+  assert(chips.includes('Chips') && chips.includes('Their goods') && !chips.some((c) => c.startsWith('$')), 'the nation card offers chips and a boycott; the treasury is in the hand');
   await shot('chips');
 
   const jpnBefore = await favour('JPN', 'KOR');
-  const giftTag = await drag(await box('#panel button[data-craft="aid"]'), 'Fukuoka', 'gift-tag');
+  const giftTag = await drag(await box('#hand [data-hand="treasury"]'), 'Fukuoka', 'gift-tag');
   log('tag:', giftTag);
   assert(/^Give Japan \$4\.\dbn from your treasury$/.test(giftTag), 'the tag says the gift before the drop');
   const giftTold = (await told()).pop();
@@ -60,13 +62,9 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('told:', banTold);
   assert.strictEqual(banTold, 'Stop selling China chips: China\'s people will think less of you.', 'what is told says the ban took');
 
-  await openNation();
-  await game(() => window.game.zoomTo('Busan', 120));
-  await page.waitForTimeout(200);
-  await mouse.click(await game(() => window.game.groundPoint('Busan')));
-  await page.waitForTimeout(200);
-  await mouse.click(await box('#panel button[data-build="factory"]'));
-  log('told:', (await told()).pop());
+  const factoryTag = await drag(await box('#hand [data-hand="treasury"]'), 'Busan', 'factory-tag', '6');
+  log('tag:', factoryTag, '| told:', (await told()).pop());
+  assert(/^Build a factory at Busan · /.test(factoryTag), 'key 6 picks a factory on the tag');
 
   // The user path is proven; fast-forward through a review and the months the factory takes.
   for (let i = 0; i < 4; i++) {

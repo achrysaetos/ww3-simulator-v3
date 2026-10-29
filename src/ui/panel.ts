@@ -16,7 +16,7 @@ import { LOOK, believed, gathering, lastLook, rivalSeen, siteSeen, skyPartners, 
 import { read } from '../engine/will/read';
 import { sayReasons, stake } from '../engine/will/stakes';
 import { KIT_WORD, beatText, forcesWords, sawWords, worksAdd } from '../engine/chronicle';
-import { BUILD_STYLE, drawGlyph, PLACE_STYLE, type Glyph } from './icons';
+import { drawGlyph, PLACE_STYLE, type Glyph } from './icons';
 import { ARM_FORCE, type BadgeArm } from './badges';
 import { POSTURES } from '../engine/postures';
 import { kitSvg, type Kit } from './kit';
@@ -29,16 +29,16 @@ import { voicesHtml } from './voices';
 import { levelSeen, lookedWords } from './brackets';
 import { friendly, knowsLosses, unrestIn } from '../engine/laws/shared';
 import { LANDING_SEASON, obstacles, type Aim, type AimVerb } from '../engine/aims';
-import { TALLY, aircraftCarried, formsAt, fullMissiles, isSalvo, forcesAt, formationName, formationParent, heldBy, homeOf, kitAt, kitKind, kitOf, peopleOf, unitCount, type TallyKind } from '../engine/formations';
+import { BATTALION, TALLY, aircraftCarried, isForming, formsAt, fullMissiles, isSalvo, forcesAt, formationName, formationParent, heldBy, homeOf, kitAt, kitKind, kitOf, peopleOf, unitCount, type TallyKind } from '../engine/formations';
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
 import { goodDays, why, whyBelief, whyGood, whyOutput, type WhyStep } from '../engine/why';
 import { DONE, SITE_KINDS, gridShares, powerLoss, nationShares, regionShare, restOf, siteSize } from '../engine/sites';
-import { BUILD_DEFS, aBuild, buildTerms } from '../engine/build';
-import { REST_BACK, buildRefusal, restingOf, stallText } from '../engine/orders';
+import { BUILD_DEFS, aBuild } from '../engine/build';
+import { REST_BACK, restingOf, stallText } from '../engine/orders';
 import { reservistsLeft } from '../engine/laws/convert';
 import { seaState, seasonWord } from '../engine/season';
-import { BOYCOTT, LEDGER, STATECRAFT, bans, favourSource, sells } from '../engine/statecraft';
+import { BOYCOTT, LEDGER, bans, favourSource, sells } from '../engine/statecraft';
 
 /** How the player's nation came to know something and how long ago, as a phrase: 'seen 3 days ago by patrols and radar'. */
 export function seenWhen(how: Look, age: number): string {
@@ -118,8 +118,7 @@ export function panelHtml(sim: Sim, r: number, whyFor: number, header?: string):
   if (!rows.length) html += `<div class="sub">${look.how === LOOK.none ? 'Your nation has no picture of here.' : 'Nothing here.'}</div>`;
   html += missionsHtml(sim, r);
   if (own || look.how !== LOOK.none) html += voicesHtml(sim, r);
-  if (sim.player >= 0 && holder === sim.player) html += buildLine(sim, r);
-  else if (sim.player >= 0 && holder >= 0) html += diplomacy(sim, holder);
+  if (sim.player >= 0 && holder >= 0 && holder !== sim.player) html += diplomacy(sim, holder);
   return html;
 }
 
@@ -194,20 +193,6 @@ function buildRow(sim: Sim, r: number, kind: BuildKind, label: string): Row {
   const s = sim.world.state, c = buildCell(sim.world.geo, r, BUILD_KINDS.indexOf(kind)), done = Math.min(1, s.amount[c]);
   const opens = dateOf(s.day + Math.ceil((1 - done) * BUILD_DEFS[kind].days.value)).replace(/^\d+ /, '');
   return { label, value: `${Math.floor(done * 100)}% · opens about ${opens}`, cell: c };
-}
-
-/**
- * What the player can build in a region it holds, one chip a kind: press one to build here, or drag
- * it onto another district of yours. The page paints each chip's glyph (chip), so this stays plain markup.
- */
-function buildLine(sim: Sim, r: number): string {
-  const g = sim.world.geo, s = sim.world.state, p = sim.player;
-  if (g.regions[r].kind !== 'land' || !g.books[p]) return '';
-  const chips = BUILD_KINDS.filter((k) => !buildRefusal(g, s, p, r, k)).map((k) => {
-    const { cost, time } = buildTerms(k), st = BUILD_STYLE[k];
-    return `<button class="buildchip" data-build="${k}" data-glyph="${st.glyph}" data-colour="${st.colour}" title="${BUILD_DEFS[k].label} · ${cost}, ${time}" aria-label="Build ${aBuild(k)}"></button>`;
-  });
-  return chips.length ? `<div class="build"><span>Build</span>${chips.join('')}</div>` : '';
 }
 
 /** The goods people feel (food, fuel, gas) always; the others only where they run short or dear. */
@@ -430,20 +415,19 @@ export function nationHtml(sim: Sim, whyFor: number): string {
   }];
   const due = s.nextElection[p];
   if (due >= 0) rows.push({ label: 'Next election', value: dateOf(due) });
-  const tax = s.setting[p * SETTINGS + SETTING.taxRate];
-  const mil = s.setting[p * SETTINGS + SETTING.militaryBudget] / (baseMilitary(sim, p) || 1);
-  const relief = s.setting[p * SETTINGS + SETTING.relief], crack = s.setting[p * SETTINGS + SETTING.crackdown] > 0;
+  const crack = s.setting[p * SETTINGS + SETTING.crackdown] > 0;
   return `<button class="close" aria-label="Close">×</button><h2>${g.owners[p].name}</h2><div class="sub">Your nation</div>${rowsHtml(sim, rows, whyFor)}${nationBeliefs(sim)}${nationEconomy(sim)}
-    <label><span>${settingLabel(SETTING.taxRate, tax)}</span><input type="range" min="0.05" max="0.5" step="0.01" value="${tax}" data-setting="${SETTING.taxRate}"></label>
-    <label><span>${settingLabel(SETTING.militaryBudget, mil)}</span><input type="range" min="0.5" max="4" step="0.1" value="${mil}" data-setting="${SETTING.militaryBudget}"></label>${makesLine(sim)}
-    <label><span>${settingLabel(SETTING.relief, relief)}</span><input type="range" min="0" max="0.05" step="0.005" value="${relief}" data-setting="${SETTING.relief}"></label>
+    ${stepsHtml(sim, SETTING.taxRate)}${stepsHtml(sim, SETTING.relief)}${makesLine(sim)}
     <div class="build"><span>Protests</span><button class="makechip${crack ? ' on' : ''}" data-crackdown="${crack ? 0 : 1}" aria-pressed="${crack}" title="${crack ? 'Stop breaking up protests by force' : 'Break up protests and strikes by force'}">${crack ? 'Crackdown on' : 'Let them march'}</button></div>${craftLine(sim)}${warheadLine(sim)}`;
 }
 
-/** What the nation holds that it spends: one row each, read as a count. */
-const HAND: readonly { readonly label: (v: number) => string; readonly money?: true; readonly of: (sim: Sim, o: number) => number | null }[] = [
-  { label: (v) => (v < 0 ? 'National debt' : 'Treasury'), money: true, of: (sim, o) => (sim.world.geo.books[o] ? sim.world.state.amount[cell(seatHolder(sim.world.geo, o), KIND.money)] : null) },
-  { label: () => 'Reservists', of: (sim, o) => (sim.world.geo.owners[o].facts.reservists?.value ? reservistsLeft(sim.world.geo, sim.world.state, sim.params, o) : null) },
+/** A hand row the player drags onto the map: the treasury (a gift, or a building) and the reservists (a battalion). */
+export type HandDrag = 'treasury' | 'reservists';
+
+/** What the nation holds that it spends: one row each, read as a count; a row with `drag` is picked up and spent on the map. */
+const HAND: readonly { readonly label: (v: number) => string; readonly money?: true; readonly drag?: HandDrag; readonly of: (sim: Sim, o: number) => number | null }[] = [
+  { label: (v) => (v < 0 ? 'National debt' : 'Treasury'), money: true, drag: 'treasury', of: (sim, o) => (sim.world.geo.books[o] ? sim.world.state.amount[cell(seatHolder(sim.world.geo, o), KIND.money)] : null) },
+  { label: () => 'Reservists', drag: 'reservists', of: (sim, o) => (sim.world.geo.owners[o].facts.reservists?.value ? reservistsLeft(sim.world.geo, sim.world.state, sim.params, o) : null) },
   { label: () => 'Missiles', of: (sim, o) => (sim.world.geo.goods.armed[o] ? heldBy(sim.world.geo, sim.world.state, o, ROUNDS[1]) : null) },
   { label: () => 'Interceptors', of: (sim, o) => (sim.world.geo.goods.armed[o] ? heldBy(sim.world.geo, sim.world.state, o, ROUNDS[0]) : null) },
 ];
@@ -473,9 +457,37 @@ export function handHtml(sim: Sim, before: Hand | null): string {
       const floor = -sim.params.debtTolerance * gdp0(g, p), days = Math.ceil((v - floor) / -d);
       if (v > floor && days <= 3 * 365) limit = `<i>lenders' limit by ${dateOf(now.day + days)}</i>`;
     }
-    return `<div class="hrow"><span>${h.label(v)}</span><span class="d">${change}</span><b>${money(v)}</b>${limit}</div>`;
+    const grip = h.drag ? ` data-hand="${h.drag}" title="${HAND_TITLE[h.drag]}"` : '';
+    const row = `<div class="hrow${h.drag ? ' grip' : ''}"${grip}><span>${h.label(v)}</span><span class="d">${change}</span><b>${money(v)}</b>${limit}</div>`;
+    return h.money ? row + stepsHtml(sim, SETTING.militaryBudget) : row;
   });
   return `<button class="nation" data-nation title="Open your nation's card">${g.owners[p].name}</button>${rows.join('')}`;
+}
+
+const HAND_TITLE: Record<HandDrag, string> = {
+  treasury: 'Drag onto another nation to give it money, or onto your own district to build there (keys 1 to 7 pick what)',
+  reservists: `Drag onto one of your towns to raise a battalion of ${BATTALION} there`,
+};
+
+/**
+ * A national setting's few steps, the one in force marked: the military budget against its peacetime
+ * size, the tax rate around the nation's usual one, and relief as a share of output.
+ */
+const STEPS: Record<number, { readonly label: string; readonly values: (sim: Sim) => readonly number[]; readonly word: (sim: Sim, v: number) => string }> = {
+  [SETTING.militaryBudget]: { label: 'Budget', values: (sim) => [0.5, 1, 2, 3].map((x) => x * baseMilitary(sim, sim.player)), word: (sim, v) => `×${round1(v / (baseMilitary(sim, sim.player) || 1))}` },
+  [SETTING.taxRate]: { label: 'Tax', values: (sim) => { const t = sim.world.geo.revenueShare[sim.player]; return [t - 0.05, t, t + 0.05, t + 0.1].filter((x) => x > 0.01); }, word: (_, v) => `${Math.round(v * 100)}%` },
+  [SETTING.relief]: { label: 'Relief', values: () => [0, 0.01, 0.02, 0.03], word: (_, v) => (v > 0 ? `${round1(v * 100)}%` : 'none') },
+};
+
+const round1 = (x: number) => String(Math.round(x * 10) / 10);
+
+/** One setting's steps as a row of buttons; each press is a change order at that value. */
+export function stepsHtml(sim: Sim, setting: number): string {
+  const st = STEPS[setting], now = sim.world.state.setting[sim.player * SETTINGS + setting];
+  const values = st.values(sim), near = values.reduce((a, v, i) => (Math.abs(v - now) < Math.abs(values[a] - now) ? i : a), 0);
+  const on = Math.abs(values[near] - now) <= 1e-6 * Math.max(1, Math.abs(now)) ? near : -1;
+  const buttons = values.map((v, i) => `<button class="${i === on ? 'on' : ''}" data-step="${setting}" data-value="${v}" aria-pressed="${i === on}">${st.word(sim, v)}</button>`);
+  return `<div class="steps"><span>${st.label}</span>${buttons.join('')}${on < 0 ? `<i>now ${st.word(sim, now)}</i>` : ''}</div>`;
 }
 
 /** What the last month did to output and the treasury, and what has changed since the start, in plain words. */
@@ -505,22 +517,18 @@ function makesLine(sim: Sim): string {
   return `<div class="build"><span>Arms works make</span>${chips.join('')}</div>`;
 }
 
-/**
- * Statecraft chips: the treasury to drag onto another nation as a gift, and each good the nation
- * sells abroad, or its whole market, to drag onto another nation to withhold or lift.
- */
+/** Statecraft chips: each good the nation sells abroad, or its whole market, to drag onto another nation to withhold or lift. */
 function craftLine(sim: Sim): string {
   const g = sim.world.geo, p = sim.player, O = g.owners.length;
   if (!g.books[p]) return '';
-  const gift = STATECRAFT.giftShare.value * gdp0(g, p);
-  const chips = [`<button class="craftchip" data-craft="aid" title="Drag onto another nation to give it $${fmt(gift)} from your treasury">$${fmt(gift)}</button>`];
+  const chips: string[] = [];
   for (let k = 0; k < GOODS; k++) {
     let sold = 0;
     for (let b = 0; b < O; b++) if (b !== p) sold += sells(g, p, b, k);
     if (sold > 0) chips.push(`<button class="craftchip" data-craft="ban:${k}" title="Drag onto another nation to stop or resume selling it ${GOOD_DEFS[k].name.toLowerCase()}">${GOOD_DEFS[k].name}</button>`);
   }
   chips.push(`<button class="craftchip" data-craft="ban:${BOYCOTT}" title="Drag onto another nation to boycott its goods, or buy them again">Their goods</button>`);
-  return `<div class="build"><span>Give or withhold</span>${chips.join('')}</div>`;
+  return `<div class="build"><span>Withhold</span>${chips.join('')}</div>`;
 }
 
 /** A nuclear power's warheads, to drag onto a rival's land to threaten it, or onto it again to withdraw. */
@@ -778,7 +786,8 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
   const exact = named || mine || s.stance[p * O + u.owner] === STANCE.ally || looks.every((l) => l.how === LOOK.own);
   const how = Math.min(...looks.map((l) => l.how)) as Look, age = s.day - Math.min(...looks.map((l) => l.day));
   const biggest = [...regions].sort((a, b) => at(b) - at(a))[0];
-  const name = u.name || (SERVICE[iso]?.[u.arm] ?? `${g.owners[u.owner].name} ${u.arm}`);
+  const forming = u.forms.length === 1 && isForming(s, u.forms[0]) ? u.forms[0] : -1;
+  const name = forming >= 0 ? formationName(g, f, forming) : u.name || (SERVICE[iso]?.[u.arm] ?? `${g.owners[u.owner].name} ${u.arm}`);
   const parent = u.forms.length === 1 ? formationParent(g, f, u.forms[0]) : '';
   const where = u.command ? (u.command.whole ? u.command.name : `${u.command.name}, behind the lines`) : regions.length > 1 ? `around ${g.regions[biggest].name}` : `at ${g.regions[biggest].name}`;
   const sub = [parent, mine ? where : `${g.owners[u.owner].name}, ${seenWhen(how, age)}`].filter(Boolean).join(' · ');
@@ -788,6 +797,7 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
   if (named && u.arm === 'air') list.push(['people', fmt(u.forms.reduce((a, i) => a + peopleOf(g, s, i), 0))]);
   if (u.forms.length > 1) list.push(['formations', `${u.forms.length}`]);
   else if (regions.length > 1) list.push(['districts', `${regions.length}`]);
+  if (forming >= 0) list.push([`reservists reported, all by ${dateOf(f.forming[forming] - 1)}`, `${fmt(peopleOf(g, s, forming))} of ${fmt(f.full[forming])}`]);
   if (mine) {
     const sup = Math.min(...regions.map((r) => rep.supplied[r * O + u.owner]));
     list.push(['supplied', `${Math.round(sup * 100)}%`, sup < 0.5 ? 'bad' : sup < 0.95 ? 'warn' : 'ok']);
