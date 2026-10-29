@@ -77,7 +77,7 @@ function sweep(seed: number, days: number): Seed {
     aim.set(s.aim); footing.set(s.footing); stance.set(s.stance);
   }
   const escorted = [...escorts.values()].filter((x) => x.size > 0).length;
-  return { seed, presses, quarantines, escorted, wars, rushed, presence, weeks: weeks.size / Math.floor(days / 7), dark, events };
+  return { seed, presses, quarantines, escorted, wars, rushed, presence, weeks: weeks.size / Math.ceil(days / 7), dark, events };
 }
 
 const args = process.argv.slice(2);

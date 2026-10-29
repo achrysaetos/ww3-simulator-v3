@@ -37,7 +37,7 @@ const OPEN_ODDS = 2;
 /** Odds under which a pressing claimant stands down: below OPEN_ODDS, so one reading's wobble does not start and stop a crisis. A guess. */
 const BACKDOWN_ODDS = 1.4;
 /** Odds, under BACKDOWN_ODDS, down to which a deterred claimant quarantines its rival's energy instead of standing down. A guess, tuned by tools/crises.ts (designs/ladder.md 3). */
-const QUARANTINE_ODDS = 1.3;
+const QUARANTINE_ODDS = 1.2;
 /** Share of the rival's energy shipping a quarantine turns back under which, two reviews in, escorts have broken it. A guess. */
 const QUARANTINE_HOLDS = 0.5;
 /** Land odds, as a nation has seen them, at which a claimant starts preparing to take its rival's land. A guess. */
