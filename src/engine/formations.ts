@@ -164,6 +164,8 @@ export interface FormationDef {
   readonly source: string;
   /** People per coast guard hull for a white-hull formation (orbat whiteHulls), 0 for any other. */
   readonly perHull: number;
+  /** Civilian ships its owner requisitions at full war (orbat onlyAtWar): where they lie, their crews and troop berths. Not seeded at peace. */
+  readonly atWar?: { readonly region: number; readonly people: number; readonly lift: number };
 }
 
 /** guess: readiness of the snapshot's forces, trained and at peace. */
@@ -592,7 +594,7 @@ export interface OrbatRow {
   readonly magazine: { readonly interceptors: number; readonly missiles: number };
   readonly label: Label;
   readonly source: string;
-  /** Civilian hulls requisitioned only at war: not seeded until the lift that would use them is modelled. */
+  /** Civilian hulls requisitioned only at war (laws/convert requisition): not seeded at peace. */
   readonly onlyAtWar?: boolean;
   /** Coast guard hulls: a white-hull formation, which patrols other nations' waters at peace. */
   readonly whiteHulls?: number;
@@ -622,6 +624,11 @@ export function seedFormations(g: Geography, s: State, orbat: RawOrbat, ownerInd
     ROW_KINDS.forEach((k, n) => { a[formCell(g, i, (FORM.armour + n) as FormKind)] = row.kit[k] ?? 0; });
     a[formCell(g, i, FORM.interceptors)] = row.magazine.interceptors;
     a[formCell(g, i, FORM.missiles)] = row.magazine.missiles;
+  }
+  for (const row of orbat.rows) {
+    const o = ownerIndex.get(row.owner);
+    if (o === undefined || !row.onlyAtWar) continue;
+    defs.push({ name: row.name, parent: row.parent, owner: o, arm: ARM_OF[row.arm], label: row.label, source: row.source, perHull: 0, atWar: { region: row.region, people: row.people, lift: row.kit.lift ?? 0 } });
   }
   const O = g.owners.length, N = ROUNDS.length, gd = g.goods;
   for (let o = 0; o < O; o++) {

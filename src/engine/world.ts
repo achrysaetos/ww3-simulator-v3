@@ -409,6 +409,8 @@ export interface State {
   readonly sown: Float64Array;
   /** Per owner: the day its government last fell, while the crisis that brought it down lasts; -1 otherwise. */
   readonly fellDay: Int32Array;
+  /** Per owner: the day it requisitioned its civilian ships for war (FormationDef atWar), -1 if never. */
+  readonly requisitioned: Int32Array;
   /** owners x owners: the share of the row nation's people favourable to the column nation (statecraft.ts). */
   readonly favour: Float64Array;
   /** owners x owners x BANS: 1 where the row nation bans its exports of a good to the column nation; the last is a boycott of all it buys from it. */
@@ -533,6 +535,7 @@ export function cloneState(s: State): State {
     building: s.building.slice(),
     sown: s.sown.slice(),
     fellDay: s.fellDay.slice(),
+    requisitioned: s.requisitioned.slice(),
     favour: s.favour.slice(),
     ban: s.ban.slice(),
     works: s.works.slice(),
