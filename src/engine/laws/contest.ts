@@ -7,7 +7,7 @@ import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport, Word } from '../report';
 import { condition, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
 import { postureOf } from '../postures';
-import { atWar, coastsOf, intrudes, linkBetween, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, fleetsAt, friendly, inNationAtWar, strengthOf } from './shared';
+import { atWar, coastsOf, intrudes, linkBetween, skyNeighbours, skyReaches, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, fleetsAt, friendly, inNationAtWar, strengthOf } from './shared';
 import { carryBeliefs } from '../beliefs';
 import { strikesAt } from '../knowledge';
 
@@ -461,10 +461,10 @@ export function airLaws(g: Geography, s: State, t: Tally, P: Params, intents: In
       }
     };
     cover(r, 1);
-    neighbours(g, r, (v) => cover(v, 0.5));
+    skyNeighbours(g, r, (v) => cover(v, 0.5));
     // A mission is over its target; a cover also reaches half of each neighbour's sky, as a wing at home does.
     for (const x of raids) {
-      const wt = x.target === r ? 1 : !x.strikes && linkBetween(g, x.target, r) >= 0 ? 0.5 : 0;
+      const wt = x.target === r ? 1 : !x.strikes && skyReaches(g, x.target, r) ? 0.5 : 0;
       if (wt <= 0) continue;
       const o = x.it.owner;
       air[r * O + o] += wt * x.weight;
@@ -487,7 +487,7 @@ export function airLaws(g: Geography, s: State, t: Tally, P: Params, intents: In
         const batteries: number[] = [];
         const add = (x: number) => { for (const i of formsAt(t, O, x, d)) if (kitOf(g, s, i, EQUIP.airDefence) > 0) batteries.push(i); };
         add(r);
-        neighbours(g, r, add);
+        skyNeighbours(g, r, add);
         sam[r * O + d] = kit * fire(g, s, d, batteries, FORM.interceptors, (P.interceptorsPerSortie * incoming * kit) / side, packLimit(LIMIT.enemy, enemy), rx);
       }
       fight(g, s, P, sky, r, contributors, exposed, rx);
@@ -602,14 +602,6 @@ export function strikeLaws(g: Geography, s: State, t: Tally, P: Params, sky: Sky
       }
     }
     record(hit);
-  }
-}
-
-/** Calls `f` with each region linked to r, homes off the map aside. */
-function neighbours(g: Geography, r: number, f: (v: number) => void) {
-  for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
-    const l = g.links[g.adjLink[k]], v = l.a === r ? l.b : l.a;
-    if (g.regions[v].kind !== 'home') f(v);
   }
 }
 

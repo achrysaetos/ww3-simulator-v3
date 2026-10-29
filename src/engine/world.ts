@@ -327,6 +327,9 @@ export interface Geography {
   /** Land neighbours per region (CSR over link ids), for movement and flow. */
   readonly adjStart: Int32Array;
   readonly adjLink: Int32Array;
+  /** Per region, the regions whose sky reaches its own (CSR over region ids): linked ones, and for an island the land across a short crossing. */
+  readonly skyStart: Int32Array;
+  readonly skyNear: Int32Array;
   /** Goods: who makes, uses and trades what, and where it lands (goods.ts). */
   readonly goods: GoodsGeo;
   /** Per owner: the tax share and baseline daily spending. */

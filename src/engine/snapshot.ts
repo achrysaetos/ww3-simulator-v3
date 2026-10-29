@@ -260,6 +260,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
   for (const r of raw.regions) if (r.kind === 'land' && homeOwner[r.id] >= 0) books[homeOwner[r.id]] = 1;
 
   const adjacency = buildAdjacency(R, links);
+  const sky = buildSkyNear(regions, links, adjacency);
   // Gas lands at LNG terminals and crude at refineries, so their regions get import lanes too.
   const entries = raw.goods.places.filter((p) => p.role === 'lngTerminal' || p.role === 'refinery');
   const lanes = buildLanes(raw, regions, links, ownerIndex, books, entries);
@@ -285,7 +286,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
   const allied = new Int8Array(O * O);
   for (const t of ties) if (t.kind === 'ally') allied[t.i * O + t.j] = allied[t.j * O + t.i] = STANCE.ally;
   const geo: Geography = {
-    date: raw.date, regions, links, lanes, sites, siteStart, rest, slots, owners, books, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
+    date: raw.date, regions, links, lanes, sites, siteStart, rest, slots, owners, books, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link, skyStart: sky.start, skyNear: sky.near,
     goods: goods.geo, revenueShare, spend0, outputTrend, savings, birthRate, deathRate, exportShare, quality, electionTerm, capital,
     beliefSeed: beliefs.seed, pressFreedom: beliefs.press, favourSeed: favourSeed(owners.map((o) => o.iso), allied),
     formations: [],
@@ -460,6 +461,39 @@ function buildAdjacency(R: number, links: readonly Link[]) {
     link[fill[l.b]++] = id;
   });
   return { start, link };
+}
+
+/** guess: an island's sky takes in the land across the water from it whose centre lies this close; Kinmen lies 2 to 10 km off Xiamen, its district's centre 57 km from Quanzhou's, and the Taiwan Strait is 130 to 180 km wide. */
+const SKY_ACROSS_KM = 100;
+
+/**
+ * Per region, the regions whose sky reaches its own (CSR over region ids): every region linked to it,
+ * homes off the map aside, and for an island, land with no land border, the land across a sea zone it
+ * touches within SKY_ACROSS_KM, both ways. So Kinmen sits under the mainland's fighters and launchers.
+ */
+function buildSkyNear(regions: readonly Region[], links: readonly Link[], adj: { start: Int32Array; link: Int32Array }) {
+  const R = regions.length, near: Set<number>[] = Array.from({ length: R }, () => new Set());
+  const other = (k: number, r: number) => (links[adj.link[k]].a === r ? links[adj.link[k]].b : links[adj.link[k]].a);
+  for (let r = 0; r < R; r++) for (let k = adj.start[r]; k < adj.start[r + 1]; k++) if (regions[other(k, r)].kind !== 'home') near[r].add(other(k, r));
+  for (let r = 0; r < R; r++) {
+    if (regions[r].kind !== 'land') continue;
+    let island = true;
+    for (let k = adj.start[r]; k < adj.start[r + 1]; k++) if (links[adj.link[k]].kind === 'land') island = false;
+    if (!island) continue;
+    for (let k = adj.start[r]; k < adj.start[r + 1]; k++) {
+      const z = other(k, r);
+      if (regions[z].kind !== 'sea') continue;
+      for (let j = adj.start[z]; j < adj.start[z + 1]; j++) {
+        const v = other(j, z);
+        if (v === r || regions[v].kind !== 'land' || distanceKm(regions[r], regions[v]) >= SKY_ACROSS_KM) continue;
+        near[r].add(v);
+        near[v].add(r);
+      }
+    }
+  }
+  const start = new Int32Array(R + 1);
+  for (let r = 0; r < R; r++) start[r + 1] = start[r] + near[r].size;
+  return { start, near: Int32Array.from(near.flatMap((x) => [...x].sort((a, b) => a - b))) };
 }
 
 /**
