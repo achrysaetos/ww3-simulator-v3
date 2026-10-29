@@ -566,11 +566,8 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       const zones = blockadeZones(g, s, act.coast, target);
       const sent: Intent[] = [];
       let reason = zones.length ? 'no forces there to send' : 'no sea the fleet can reach along that coast';
-      // Only warships blockade: ferries and other hulls with no warships stay where they are, as lift.
-      const ships = act.forms.filter((r) => s.forms.alive[r.slot] && holds(g, s, r.slot, FORM.warships) > 0);
-      if (act.forms.length && !ships.length) return { ok: false, reason: 'no warships there to blockade with' };
       // Each zone gets an equal part of every fleet sent.
-      const part = zones.length > 1 ? ships.map((r): FormRef => ({ slot: r.slot, gen: r.gen, people: refPeople(g, s, r) / zones.length })) : ships;
+      const part = zones.length > 1 ? act.forms.map((r): FormRef => ({ slot: r.slot, gen: r.gen, people: refPeople(g, s, r) / zones.length })) : act.forms;
       for (const z of zones) {
         const res = issue(w, t, P, intents, { owner: order.owner, origin: order.origin, act: { verb: 'move', forms: part, to: z } }, nextId);
         if (res.ok && res.intent) sent.push(res.intent); else if (!res.ok) reason = res.reason;
