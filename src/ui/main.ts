@@ -48,7 +48,7 @@ import { drawWeather } from './weather';
 import { drawRaidMarks, drawRaids, gatherRaids, markBox, markRaids, orbitAt, type Raid, type RaidMark } from './raids';
 import { downloadSave, pickSave, readAutosave, writeAutosave } from './saves';
 import { drawSky, skyHeld, type SkyHeld } from './sky';
-import { Memory, drawUnder, drawVoices, drawWords, gatherMarks, layoutVoices, layoutWords, placeMarks, tokenBox, type Laid, type Mark, type Placed } from './marks';
+import { Memory, drawUnder, drawVoices, drawWords, gatherMarks, layoutVoices, layoutWords, markWords, placeMarks, tokenBox, type Laid, type Mark, type Placed } from './marks';
 import { PENCIL_WORDS_K, drawRoutes, pencilOf, pencilStroke, type Pencil } from './pencil';
 
 /** Kilometres per world unit: the projection keeps a degree of latitude as one unit. */
@@ -1179,7 +1179,7 @@ class Game {
       const [x, y] = this.shapes.centre[w.region];
       return { kind: w.kind, text: w.text, x: x * this.k + this.tx, y: y * this.k + this.ty, seed: w.region };
     });
-    this.wordsDrawn = layoutWords(ctx, [...stamped, ...pencilled], this.groups.map(tokenBox));
+    this.wordsDrawn = layoutWords(ctx, [...stamped, ...pencilled, ...markWords(this.marksDrawn, view)], this.groups.map(tokenBox));
     // A raid's arcs show for its selected target, or for a selected formation it flies from or strikes.
     const sel = this.selected, raids = gatherRaids(this.sim, this.seen, this.shapes.centre);
     const picked = (r: Raid) => r.target === sel || (!!u && (u.regions.includes(r.target) || (u.arm === 'air' && r.byOwner.has(u.owner) && u.regions.some((x) => r.from.has(x)))));

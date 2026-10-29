@@ -268,7 +268,7 @@ export function placeMarks(g: Geography, marks: readonly Mark[], k: number, city
     if (k < THEATRE_K && !m.wide) continue;
     if (k < STRAIT_K && (m.kind === 'scar' || m.kind === 'voice' || m.kind === 'flight')) continue;
     const at = m.site >= 0 ? project(g.sites[m.site].lon, g.sites[m.site].lat)
-      : m.kind === 'stamp' || m.kind === 'order' || m.kind === 'scar' ? centre[m.region] : cityAt(m.region) ?? (m.kind === 'voice' || m.kind === 'resisters' ? centre[m.region] : null);
+      : m.kind === 'stamp' || m.kind === 'order' || m.kind === 'scar' ? centre[m.region] : cityAt(m.region) ?? (m.kind === 'voice' || m.kind === 'resisters' || m.kind === 'mourning' ? centre[m.region] : null);
     if (!at) continue;
     const end = m.to !== undefined ? cityAt(m.to) ?? centre[m.to] : null;
     out.push(end ? { ...m, x: at[0], y: at[1], ex: end[0], ey: end[1] } : { ...m, x: at[0], y: at[1] });
@@ -280,22 +280,17 @@ export interface View { readonly k: number; readonly tx: number; readonly ty: nu
 
 /** City marks, scars and smoke, under the formations; returns the screen boxes of the words drawn. Stamps are set over the tokens by layoutWords. */
 export function drawUnder(ctx: CanvasRenderingContext2D, marks: readonly Placed[], v: View, radius: (r: number) => number, t: number): Box[] {
-  const boxes: Box[] = [], told = new Set<number>();
+  const boxes: Box[] = [];
   ctx.save();
   ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
   for (const m of marks) {
     const x = m.x * v.k + v.tx, y = m.y * v.k + v.ty, rad = radius(m.region);
     switch (m.kind) {
       case 'mourning':
-        ribbon(ctx, x - rad - 7, y - 1);
-        if (v.k >= STRAIT_K) boxes.push(note(ctx, m.text, x + rad + 4, y - 10, INK_DARK));
+        if (v.k < STRAIT_K) ribbon(ctx, x - rad - 7, y - 1);
         break;
       case 'flight':
         walk(ctx, x, y, m.ex! * v.k + v.tx, m.ey! * v.k + v.ty, t, m.region * 7 + (m.to ?? 0));
-        if (!told.has(m.region)) {
-          told.add(m.region);
-          boxes.push(note(ctx, m.text, x + rad + 4, y + 10, GRAPHITE));
-        }
         break;
       case 'blackout':
         ctx.fillStyle = 'rgba(29,41,51,0.16)';
@@ -418,13 +413,13 @@ function ribbon(ctx: CanvasRenderingContext2D, x: number, y: number) {
 function walk(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, t: number, seed: number) {
   const len = Math.hypot(x1 - x0, y1 - y0);
   if (len < 4) return;
-  const nx = -(y1 - y0) / len, ny = (x1 - x0) / len, n = Math.min(16, Math.max(5, Math.round(len / 9)));
-  ctx.fillStyle = 'rgba(72,88,102,0.75)';
+  const nx = -(y1 - y0) / len, ny = (x1 - x0) / len, n = Math.min(28, Math.max(6, Math.round(len / 6)));
+  ctx.fillStyle = INK_DARK;
   for (let i = 0; i < n; i++) {
     const u = (i / n + t * 0.08 + (seed % 13) * 0.07) % 1, side = Math.sin(i * 2.3 + seed) * 2.2;
-    ctx.globalAlpha = Math.min(1, u * 5, (1 - u) * 5);
+    ctx.globalAlpha = 0.7 * Math.min(1, u * 5, (1 - u) * 5);
     ctx.beginPath();
-    ctx.arc(x0 + (x1 - x0) * u + nx * side, y0 + (y1 - y0) * u + ny * side, 1.5, 0, Math.PI * 2);
+    ctx.arc(x0 + (x1 - x0) * u + nx * side, y0 + (y1 - y0) * u + ny * side, 1.7, 0, Math.PI * 2);
     ctx.fill();
   }
   ctx.globalAlpha = 1;
@@ -462,7 +457,7 @@ function note(ctx: CanvasRenderingContext2D, text: string, x: number, y: number,
  * arrival pencilled in a ruled box above where it was sent, or the stall words beside a knot where troops wait.
  */
 export interface Words {
-  readonly kind: 'stamp' | 'arrival' | 'knot';
+  readonly kind: 'stamp' | 'arrival' | 'knot' | 'note' | 'mourning';
   readonly text: string;
   /** The screen point of its place. */
   readonly x: number;
@@ -489,7 +484,7 @@ export function layoutWords(ctx: CanvasRenderingContext2D, words: readonly Words
   const out: Laid[] = [], taken = [...avoid];
   for (const word of words) {
     let w = word, lines = w.text.split('\n'), tries: Box[];
-    if (w.kind !== 'knot') {
+    if (w.kind === 'stamp' || w.kind === 'arrival') {
       ctx.font = STAMP_HEAD;
       const tw = ctx.measureText(spaced(lines[0])).width;
       ctx.font = STAMP_FOOT;
@@ -497,10 +492,11 @@ export function layoutWords(ctx: CanvasRenderingContext2D, words: readonly Words
       tries = [0, 1, 2, 3].map((n) => ({ x0: w.x - bw / 2, y0: w.y - STAMP_UP - n * STAMP_STEP - bh / 2, x1: w.x + bw / 2, y1: w.y - STAMP_UP - n * STAMP_STEP + bh / 2 }));
     } else {
       ctx.font = NOTE;
-      lines = wrap(ctx, w.text, NOTE_W);
+      lines = w.kind === 'knot' ? wrap(ctx, w.text, NOTE_W) : [w.text];
       w = { ...w, text: lines.join('\n') };
-      const lw = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 8, lh = lines.length * 14 + 4;
+      const lw = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 8 + (w.kind === 'mourning' ? RIBBON_W : 0), lh = lines.length * 14 + 4;
       tries = [{ x0: w.x + 10, y0: w.y - lh / 2, x1: w.x + 10 + lw, y1: w.y + lh / 2 }, { x0: w.x - 10 - lw, y0: w.y - lh / 2, x1: w.x - 10, y1: w.y + lh / 2 }, { x0: w.x - lw / 2, y0: w.y + 12, x1: w.x + lw / 2, y1: w.y + 12 + lh }];
+      if (w.kind !== 'knot') tries.push({ x0: w.x - lw / 2, y0: w.y - 12 - lh, x1: w.x + lw / 2, y1: w.y - 12 }, { x0: w.x + 10, y0: w.y + 10, x1: w.x + 10 + lw, y1: w.y + 10 + lh }, { x0: w.x - 10 - lw, y0: w.y + 10, x1: w.x - 10, y1: w.y + 10 + lh }, { x0: w.x - lw / 2, y0: w.y + 26 + lh, x1: w.x + lw / 2, y1: w.y + 26 + 2 * lh });
     }
     const box = tries.find((b) => !taken.some((t) => overlaps(b, t))) ?? tries[0];
     taken.push(box);
@@ -515,6 +511,7 @@ export function drawWords(ctx: CanvasRenderingContext2D, laid: readonly Laid[]) 
   ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
   for (const w of laid) {
     if (w.kind === 'knot') knotNote(ctx, w);
+    else if (w.kind === 'note' || w.kind === 'mourning') plainNote(ctx, w);
     else stamp(ctx, w);
   }
   ctx.restore();
@@ -550,6 +547,36 @@ function stamp(ctx: CanvasRenderingContext2D, { kind, text, box, seed }: Laid) {
   }
   ctx.restore();
 }
+
+/**
+ * The words of the strait view's marks, to be set beside their places over the tokens: a home
+ * district's mourning and, once for each district people leave, how many go a day.
+ */
+export function markWords(marks: readonly Placed[], v: View): Words[] {
+  if (v.k < STRAIT_K) return [];
+  const out: Words[] = [], told = new Set<number>();
+  for (const m of marks) {
+    if (m.kind === 'flight' && told.has(m.region)) continue;
+    if (m.kind === 'flight') told.add(m.region);
+    if (m.kind === 'mourning' || m.kind === 'flight') out.push({ kind: m.kind === 'mourning' ? 'mourning' : 'note', text: m.text, x: m.x * v.k + v.tx, y: m.y * v.k + v.ty, seed: m.region });
+  }
+  return out;
+}
+
+/** A mark's words on a little paper beside its place; a mourning tally carries its ribbon at the head. */
+function plainNote(ctx: CanvasRenderingContext2D, { kind, text, box }: Laid) {
+  ctx.fillStyle = 'rgba(245,246,244,0.82)';
+  ctx.fillRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+  const indent = kind === 'mourning' ? RIBBON_W : 0;
+  if (indent) ribbon(ctx, box.x0 + 7, (box.y0 + box.y1) / 2);
+  ctx.font = NOTE;
+  ctx.fillStyle = INK_DARK;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  text.split('\n').forEach((l, i) => ctx.fillText(l, box.x0 + 4 + indent, box.y0 + 3 + i * 14));
+}
+/** Room a ribbon takes at the head of a note, in pixels. */
+const RIBBON_W = 11;
 
 /** The stall words in pencil beside the place, on a little paper, a loop drawn at their head where the road knots. */
 function knotNote(ctx: CanvasRenderingContext2D, { text, box, x, y }: Laid) {
