@@ -567,19 +567,28 @@ export interface RivalSeen {
  */
 export const RISE = { gather: [1.5, 5000], watch: [1.25, 2000], still: [1.1, 2000] } as const;
 export type Rise = keyof typeof RISE;
+/**
+ * guess: beyond sight of the shore, troops cross only on ships, so forces gathered there threaten a
+ * landing only with a fleet: at least a landing group's crews, about 20,000 sailors. A garrison grown
+ * on an island across the strait is no gathering against the far shore.
+ */
+const FLEET_MIN = 20_000;
 /** guess: looks this fresh, by patrol, radar or better, make a nation sure; up to a month, fairly sure. */
 const SURE_DAYS = 7, FAIR_DAYS = 30;
 
-/** Per nation, its rivals' land within LANDING_KM of its home land, each with its nearest home region: static, so kept per map. */
-const across = new WeakMap<Geography, Map<number, readonly (readonly [number, number])[]>>();
+/**
+ * Per nation, its rivals' land within LANDING_KM of its home land, each with its nearest home region and
+ * whether it lies beyond sight of that shore (SHORE_KM): static, so kept per map.
+ */
+const across = new WeakMap<Geography, Map<number, readonly (readonly [number, number, boolean])[]>>();
 
-function acrossFrom(g: Geography, of: number): readonly (readonly [number, number])[] {
+function acrossFrom(g: Geography, of: number): readonly (readonly [number, number, boolean])[] {
   let byNation = across.get(g);
   if (!byNation) across.set(g, (byNation = new Map()));
   let out = byNation.get(of);
   if (out) return out;
   const home = g.regions.filter((x) => x.kind === 'land' && g.homeOwner[x.id] === of).map((x) => x.id);
-  const list: (readonly [number, number])[] = [];
+  const list: (readonly [number, number, boolean])[] = [];
   for (const x of g.regions) {
     if (x.kind !== 'land' || g.homeOwner[x.id] === of) continue;
     let near = -1, km = LANDING_KM;
@@ -587,7 +596,7 @@ function acrossFrom(g: Geography, of: number): readonly (readonly [number, numbe
       const d = distanceKm(g, x.id, h);
       if (d <= km) { km = d; near = h; }
     }
-    if (near >= 0) list.push([x.id, near]);
+    if (near >= 0) list.push([x.id, near, km > SHORE_KM]);
   }
   byNation.set(of, (out = list));
   return out;
@@ -596,16 +605,19 @@ function acrossFrom(g: Geography, of: number): readonly (readonly [number, numbe
 /**
  * What `watcher` reads of rival o gathering against the land of `of` (its own unless it names another):
  * of o's land within a landing's reach of it, the region where the troops and sailors the watcher has
- * seen most exceed the normal it measures them against (Picture.base), by at least `rise` (RISE). Null
- * when it has seen none. It reads what it has seen, never o's intent.
+ * seen most exceed the normal it measures them against (Picture.base), by at least `rise` (RISE), and
+ * beyond sight of the shore only with a fleet (FLEET_MIN). Except to keep watching what it already
+ * watches (rise 'still'), it must also outnumber those standing on the threatened land opposite: more
+ * troops facing a strong garrison are a stand-off, not a threat. Null when it has seen none. It reads what it has seen, never o's intent.
  */
 export function rivalSeen(w: World, t: Tally, watcher: number, o: number, of = watcher, rise: Rise = 'gather'): RivalSeen | null {
   const s = w.state, R = w.geo.regions.length, pic = s.picture, [times, least] = RISE[rise];
   let best: RivalSeen | null = null, most = 0;
-  for (const [r, at] of acrossFrom(w.geo, of)) {
+  for (const [r, at, far] of acrossFrom(w.geo, of)) {
     const before = pic.base[watcher * R + r];
     if (s.holder[r] !== o || before < 0) continue;
     const troops = believed(w, t, watcher, r, o, TALLY.troops), sailors = believed(w, t, watcher, r, o, TALLY.sailors);
+    if ((far && sailors < FLEET_MIN) || (rise !== 'still' && troops + sailors < defending(w, t, watcher, of, at))) continue;
     const more = troops + sailors - before;
     if (more < least || troops + sailors < times * before || more <= most) continue;
     const look = lastLook(w, watcher, r), age = s.day - look.day;
@@ -613,6 +625,14 @@ export function rivalSeen(w: World, t: Tally, watcher: number, o: number, of = w
     best = { from: r, at, for: of, troops, sailors, before, age, confidence: age <= SURE_DAYS && look.how >= LOOK.watched ? 'high' : age <= FAIR_DAYS ? 'moderate' : 'low' };
   }
   return best;
+}
+
+/** The troops and sailors of `of` and its allies at r, as the watcher knows them. */
+function defending(w: World, t: Tally, watcher: number, of: number, r: number): number {
+  const s = w.state, O = w.geo.owners.length;
+  let x = 0;
+  for (let v = 0; v < O; v++) if (v === of || s.stance[of * O + v] === STANCE.ally) x += believed(w, t, watcher, r, v, TALLY.troops) + believed(w, t, watcher, r, v, TALLY.sailors);
+  return x;
 }
 
 /** The largest gathering of o's that a watcher keeping its picture has seen against its own land, an ally's or a partner's (rivalSeen). */

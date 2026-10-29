@@ -51,7 +51,7 @@ export class Game {
     for (const r of this.g.regions) if (r.kind === 'land' && this.g.homeOwner[r.id] === o && this.s.holder[r.id] === o) { const pp = peopleIn(this.s, r.id); p += pp; m += shareOf(this.sim.world.state, r.id, KIND.backing) * pp; }
     return p ? m / p : 0;
   }
-  output(o: number) { const rep = this.reports.at(-1)!; let x = 0; for (const r of this.g.regions) if (this.g.homeOwner[r.id] === o) x += rep.output[r.id]; return x; }
+  output(o: number, at = this.reports.length - 1) { const rep = this.reports[at]; let x = 0; for (const r of this.g.regions) if (this.g.homeOwner[r.id] === o) x += rep.output[r.id]; return x; }
   money(o: number) { return this.s.amount[cell(seatHolder(this.g, o), KIND.money)]; }
   atWar(a: number, b: number) { return this.s.stance[a * this.g.owners.length + b] === STANCE.war; }
   km(a: number, b: number) {
@@ -304,12 +304,21 @@ const PERSONAS: Record<string, Persona> = {
       const personnel = () => g.forces(me, FORCE.troops) + g.forces(me, FORCE.ships) + g.forces(me, FORCE.planes);
       const p0 = personnel(), budget = g.s.setting[me * SETTINGS + SETTING.militaryBudget];
       g.order({ verb: 'change', setting: SETTING.militaryBudget, value: 20 * budget });
-      const m0 = g.backing(me);
-      g.step(365);
-      const growth = personnel() / p0, output = g.output(me) / untouched(365).output(me);
+      const m0 = g.backing(me), chn = g.o('CHN');
+      // China answers a buildup it sees, and may come to war; the call-up's cost is read while the peace lasts.
+      let days = 0, growth = 1, output = 1;
+      while (g.day < 365) {
+        g.step(1);
+        if (g.atWar(me, chn)) break;
+        days = g.day;
+        growth = personnel() / p0;
+        output = g.output(me) / untouched(365).output(me, g.reports.length - 1);
+      }
+      g.step(365 - g.day);
       return {
         game: g,
-        facts: [`forces ${k(p0)} -> ${k(personnel())} (x${growth.toFixed(1)}), output ${pct(output)} of an untouched year, treasury ${k(g.money(me))} US$, backing ${m0.toFixed(2)} -> ${g.backing(me).toFixed(2)}`],
+        facts: [`forces ${k(p0)} -> ${k(personnel())} (x${growth.toFixed(1)}), output ${pct(output)} of an untouched ${days} days, treasury ${k(g.money(me))} US$, backing ${m0.toFixed(2)} -> ${g.backing(me).toFixed(2)}`,
+          `China's footing toward Taiwan ${g.s.footing[chn * g.g.owners.length + me]}; war with China ${days < 365 ? `after day ${days}` : 'none'}`],
         bands: [
           band('Standing forces, all services, grow at most 4x in a year of peace (US Army 1940-41 grew about 6x from a tiny base under a draft; Israel\'s 2023 call-up nearly tripled its forces in days)', growth <= 4, `x${growth.toFixed(1)}`),
           band('Calling up workers costs output: 1 to 10% below an untouched year (Israel\'s 2023 call-up of some 3% of its people cut output about 5% in a quarter)', output < 0.99 && output > 0.9, pct(output)),
