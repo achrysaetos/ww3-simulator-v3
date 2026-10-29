@@ -224,21 +224,27 @@ function crisis(seed: number, days = 730) {
   const g = sim.world.geo, s = sim.world.state, O = g.owners.length, o = (iso: string) => g.owners.findIndex((x) => x.iso === iso);
   const chn = o('CHN'), twn = o('TWN');
   const presses: { day: number; p: Press }[] = [];
+  const downs: { day: number; p: Press; calm: number }[] = [];
   let aimed = -1, seen = -1, war = -1;
   for (let d = 0; d < days && war < 0; d++) {
     if ((s.day + chn) % REVIEW_DAYS === 0) {
       const p = press(read(sim.world, sim.tally, chn, sim.report(), sim.intents, sim.params));
       if (p) presses.push({ day: s.day, p });
+      if (p && STOOD_DOWN.includes(p.why)) downs.push({ day: s.day, p, calm: -1 });
     }
     sim.advance(1);
+    const down = downs[downs.length - 1];
+    if (down && down.calm < 0 && level(s, O, twn, chn) === 'calm') down.calm = s.day;
     if (aimOf(sim.world, chn)?.verb === 'take') {
       if (aimed < 0) aimed = s.day;
       if (seen < 0 && rivalSeen(sim.world, sim.tally, twn, chn)) seen = s.day;
     } else aimed = seen = -1;
     if (s.stance[chn * O + twn] === STANCE.war && s.started[chn * O + twn]) war = s.day;
   }
-  return { sim, presses, aimed, seen, war };
+  return { sim, presses, downs, aimed, seen, war, days };
 }
+
+const STOOD_DOWN: readonly Press['why'][] = ['deterred', 'window', 'home'];
 
 describe('wars of choice', () => {
   it('are rare, have a motive and an opening, and come after a buildup the rival sees', () => {
@@ -259,6 +265,14 @@ describe('wars of choice', () => {
       expect(r.war - r.seen, `seed ${r.seed}: days Taiwan saw it coming`).toBeGreaterThanOrEqual(30);
     }
     expect(runs.filter((r) => r.war >= 0).length, 'seeds with a war').toBeLessThanOrEqual(runs.length / 2);
+    const downs = runs.flatMap((r) => r.downs.map((x) => ({ seed: r.seed, end: r.days, ...x })));
+    expect(downs.length, 'presses China stood down').toBeGreaterThan(0);
+    for (const x of downs) {
+      expect(x.p.orders.filter((y) => y.act.verb === 'move').length, `seed ${x.seed} day ${x.day}: gathered troops sent home`).toBeGreaterThan(0);
+      if (x.day + COOL_DAYS + REVIEW_DAYS > x.end) continue;
+      expect(x.calm, `seed ${x.seed}: Taiwan calm again after the stand-down on day ${x.day}`).toBeGreaterThan(0);
+      expect(x.calm - x.day, `seed ${x.seed}: days until Taiwan is calm`).toBeLessThanOrEqual(COOL_DAYS + REVIEW_DAYS);
+    }
     const first = pressed[0], again = crisis(first.seed, first.presses[0].day + 30);
     const twice = crisis(first.seed, first.presses[0].day + 30);
     expect(again.sim.fingerprint()).toBe(twice.sim.fingerprint());

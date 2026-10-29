@@ -8,9 +8,9 @@
 // famine and blackouts; the day's battles, which both sides see and report. Each is a guess about what
 // a government can know.
 
-import { believed, gathering, raidsSeen, siteSeen, strikeUnseen, workSeen, type Raid, type RivalSeen } from '../knowledge';
+import { believed, gathering, raidsSeen, siteSeen, strikeUnseen, workSeen, type Raid, type Rise, type RivalSeen } from '../knowledge';
 
-export type { Raid, RivalSeen };
+export type { Raid, Rise, RivalSeen };
 import { TALLY, forcesAt, type TallyKind, type Tally } from '../formations';
 import { obstacles, type Aim, type Obstacle } from '../aims';
 import { findSafePath, type Arm, type Intent } from '../orders';
@@ -56,8 +56,8 @@ export interface Reading {
   reserves(r: number): number[];
   /** What stands in the way of an aim, as o has seen it. */
   obstacles(aim: Aim): Obstacle[];
-  /** The largest gathering of b's forces o has seen against its own land, an ally's or a partner's; with `alert`, a smaller rise. */
-  gathering(b: number, alert?: boolean): RivalSeen | null;
+  /** The largest gathering of b's forces o has seen against its own land, an ally's or a partner's, by at least `rise`. */
+  gathering(b: number, rise?: Rise): RivalSeen | null;
 }
 
 export function read(w: World, t: Tally, o: number, report: DayReport, intents: readonly Intent[], P: Params): Reading {
@@ -94,6 +94,6 @@ export function read(w: World, t: Tally, o: number, report: DayReport, intents: 
     reserves: (r) => neighbours(r).filter((v) => g.regions[v].kind === 'land' && s.holder[v] === o && forcesAt(t, O, v, o, TALLY.troops) >= 1 &&
       !enemyThere(v) && !neighbours(v).some((u) => u !== r && hostile(u))),
     obstacles: (aim) => obstacles(w, t, P, o, aim),
-    gathering: (b, alert) => gathering(w, t, o, b, alert),
+    gathering: (b, rise) => gathering(w, t, o, b, rise),
   };
 }

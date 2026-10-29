@@ -328,15 +328,15 @@ function firstLook(pic: Picture, k: number) {
   pic.base[k] = seenThere(pic, k);
 }
 
-/** guess: days over which what a nation sees on a rival's land becomes the normal it measures a gathering against, while it is calm toward that rival: half a year. */
+/** guess: days over which what a nation sees on a rival's land becomes the normal it measures a gathering against, while it is not ready toward that rival: half a year. */
 const BASE_DAYS = 180;
 
-/** A watcher calm toward a region's holder takes what it sees there, a little each day, as the new normal: a slow change settles in, a sudden gathering stands out. */
+/** A watcher not ready toward a region's holder takes what it sees there, a little each day, as the new normal: a slow change settles in, a sudden gathering stands out. */
 function settle(g: Geography, s: State, o: number) {
   const pic = s.picture, R = g.regions.length, O = g.owners.length;
   for (let r = 0; r < R; r++) {
     const k = o * R + r, h = s.holder[r];
-    if (pic.base[k] < 0 || h < 0 || h === o || s.footing[o * O + h] !== FOOTING.calm) continue;
+    if (pic.base[k] < 0 || h < 0 || h === o || s.footing[o * O + h] === FOOTING.ready) continue;
     pic.base[k] += (seenThere(pic, k) - pic.base[k]) / BASE_DAYS;
   }
 }
@@ -559,10 +559,14 @@ export interface RivalSeen {
   readonly confidence: Confidence;
 }
 
-/** guess: a count half again what the first close look found, and at least a brigade larger, is a gathering, not a garrison's ebb and flow or a count's error. */
-const GATHER_RISE = 1.5, GATHER_MIN = 5000;
-/** guess: a quarter more, and at least a battalion or two, is enough to watch (design will.md 4.6, the smallest group worth sending). */
-const ALERT_RISE = 1.25, ALERT_MIN = 2000;
+/**
+ * How large a rise over the normal counts, as times the normal and at least so many troops and sailors
+ * more. guess: half again and a brigade is a gathering, not a garrison's ebb and flow or a count's
+ * error; a quarter and a battalion or two is enough to watch; a tenth keeps a nation watching what it
+ * already watches (design will.md 4.6).
+ */
+export const RISE = { gather: [1.5, 5000], watch: [1.25, 2000], still: [1.1, 2000] } as const;
+export type Rise = keyof typeof RISE;
 /** guess: looks this fresh, by patrol, radar or better, make a nation sure; up to a month, fairly sure. */
 const SURE_DAYS = 7, FAIR_DAYS = 30;
 
@@ -592,34 +596,33 @@ function acrossFrom(g: Geography, of: number): readonly (readonly [number, numbe
 /**
  * What `watcher` reads of rival o gathering against the land of `of` (its own unless it names another):
  * of o's land within a landing's reach of it, the region where the troops and sailors the watcher has
- * seen most exceed what its first close look there counted. With `alert`, a smaller rise counts: enough
- * to watch, not yet a gathering. Null when it has seen none. It reads what it has seen, never o's intent.
+ * seen most exceed the normal it measures them against (Picture.base), by at least `rise` (RISE). Null
+ * when it has seen none. It reads what it has seen, never o's intent.
  */
-export function rivalSeen(w: World, t: Tally, watcher: number, o: number, of = watcher, alert = false): RivalSeen | null {
-  const s = w.state, R = w.geo.regions.length, pic = s.picture;
-  const times = alert ? ALERT_RISE : GATHER_RISE, least = alert ? ALERT_MIN : GATHER_MIN;
+export function rivalSeen(w: World, t: Tally, watcher: number, o: number, of = watcher, rise: Rise = 'gather'): RivalSeen | null {
+  const s = w.state, R = w.geo.regions.length, pic = s.picture, [times, least] = RISE[rise];
   let best: RivalSeen | null = null, most = 0;
   for (const [r, at] of acrossFrom(w.geo, of)) {
     const before = pic.base[watcher * R + r];
     if (s.holder[r] !== o || before < 0) continue;
     const troops = believed(w, t, watcher, r, o, TALLY.troops), sailors = believed(w, t, watcher, r, o, TALLY.sailors);
-    const rise = troops + sailors - before;
-    if (rise < least || troops + sailors < times * before || rise <= most) continue;
+    const more = troops + sailors - before;
+    if (more < least || troops + sailors < times * before || more <= most) continue;
     const look = lastLook(w, watcher, r), age = s.day - look.day;
-    most = rise;
+    most = more;
     best = { from: r, at, for: of, troops, sailors, before, age, confidence: age <= SURE_DAYS && look.how >= LOOK.watched ? 'high' : age <= FAIR_DAYS ? 'moderate' : 'low' };
   }
   return best;
 }
 
 /** The largest gathering of o's that a watcher keeping its picture has seen against its own land, an ally's or a partner's (rivalSeen). */
-export function gathering(w: World, t: Tally, watcher: number, o: number, alert = false): RivalSeen | null {
+export function gathering(w: World, t: Tally, watcher: number, o: number, rise: Rise = 'gather'): RivalSeen | null {
   const g = w.geo, s = w.state, O = g.owners.length;
   if (!s.picture.watching[watcher]) return null;
   let best: RivalSeen | null = null;
   for (let v = 0; v < O; v++) {
     if (v === o || (v !== watcher && s.stance[watcher * O + v] !== STANCE.ally && !g.partners[watcher * O + v])) continue;
-    const x = rivalSeen(w, t, watcher, o, v, alert);
+    const x = rivalSeen(w, t, watcher, o, v, rise);
     if (x && (!best || x.troops + x.sailors - x.before > best.troops + best.sailors - best.before)) best = x;
   }
   return best;

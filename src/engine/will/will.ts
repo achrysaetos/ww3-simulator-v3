@@ -89,7 +89,7 @@ function pressing(rd: Reading): Press | null {
   const from = staging(rd, at);
   if (from < 0) return null;
   if (held <= REVIEW_DAYS) {
-    return step('gather', rd.reserves(from).map((r) => ({ owner: o, origin: 'habit', act: { verb: 'move', forms: halves(rd, r), to: from } })));
+    return step('gather', rd.reserves(from).map((r) => ({ owner: o, origin: 'habit', act: { verb: 'move', forms: parts(rd, r, BUILDUP_SHARE), to: from } })));
   }
   if (held < PREP_DAYS || op.odds < OPEN_ODDS || odds(rd, at) < ATTACK_ODDS) return null;
   for (const x of rd.obstacles({ verb: 'take', at })) {
@@ -147,12 +147,12 @@ function staging(rd: Reading, at: number): number {
   return from;
 }
 
-/** BUILDUP_SHARE of each of o's army formations at r not already on the way: each part is a detachment that knows the formation it came from. */
-function halves(rd: Reading, r: number): FormRef[] {
+/** `share` of each of o's army formations at r not already on the way: each part is a detachment that knows the formation it came from. */
+function parts(rd: Reading, r: number, share: number): FormRef[] {
   const { w, o } = rd, f = w.state.forms, busy = new Set(rd.intents.filter((it) => it.status === 'moving').flatMap((it) => it.forms));
   const out: FormRef[] = [];
   for (let i = 0; i < f.alive.length; i++) {
-    if (f.alive[i] && f.owner[i] === o && f.region[i] === r && f.arm[i] === FORCE.troops && !busy.has(i)) out.push({ slot: i, gen: f.gen[i], people: BUILDUP_SHARE * peopleOf(w.geo, w.state, i) });
+    if (f.alive[i] && f.owner[i] === o && f.region[i] === r && f.arm[i] === FORCE.troops && !busy.has(i)) out.push({ slot: i, gen: f.gen[i], people: share * peopleOf(w.geo, w.state, i) });
   }
   return out;
 }
@@ -222,32 +222,52 @@ export function level(s: State, O: number, o: number, b: number): Level {
 export function react(rd: Reading): Order[] {
   const { w, o } = rd, s = w.state, O = w.geo.owners.length;
   const out: Order[] = [];
-  let ready = false;
+  let ready = false, tense = false, eased = false;
   for (let b = 0; b < O; b++) {
     const i = o * O + b;
     if (b === o || s.stance[i] !== STANCE.peace || sameCamp(rd, b)) continue;
-    // A rival standing ready toward o is answering what it saw o gather: its forces are its answer, not a threat.
-    const answering = s.footing[b * O + o] !== FOOTING.calm;
-    const seen = answering ? null : rd.gathering(b);
-    const want: Footing = seen ? FOOTING.ready : !answering && rd.gathering(b, true) ? FOOTING.watchful : FOOTING.calm;
+    // Once above calm, a footing holds while a smaller rise is still there: one count's wobble does not stand it down.
     let now = s.footing[i] as Footing;
+    const answer = answering(rd, b), seen = answer ? null : rd.gathering(b);
+    const want: Footing = seen ? FOOTING.ready : answer ? FOOTING.calm
+      : rd.gathering(b, now === FOOTING.calm ? 'watch' : 'still') ? Math.max(now, FOOTING.watchful) as Footing : FOOTING.calm;
     if (want > now || (want < now && s.day - s.footingDay[i] >= COOL_DAYS)) {
       out.push({ owner: o, origin: 'habit', act: { verb: 'footing', toward: b, footing: want, why: want === FOOTING.calm ? WHY.none : WHY.buildup } });
+      eased ||= want === FOOTING.calm;
       now = want;
     }
+    tense ||= now !== FOOTING.calm;
     if (now !== FOOTING.ready) continue;
     ready = true;
     if (seen) out.push(...(hasHome(rd) ? reinforce(rd, seen) : surge(rd, b, seen)));
   }
+  // Calm again toward everyone, and pressing nothing, it sends the troops it moved home.
+  if (eased && !tense && s.aim[o] === AIM.none) out.push(...homeward(rd));
   return [...out, ...budget(rd, ready)];
 }
 
+/**
+ * Whether b's forces near o are an answer to o: b stands above calm toward o or a friend of o, or
+ * stood down from it within COOL_DAYS and is sending its forces home. Footings are public: their
+ * warnings and budgets are.
+ */
+function answering(rd: Reading, b: number): boolean {
+  const { w, o } = rd, s = w.state, O = w.geo.owners.length;
+  for (let x = 0; x < O; x++) {
+    if (x !== o && !friends(rd, o, x)) continue;
+    const i = b * O + x;
+    if (s.footing[i] !== FOOTING.calm || (s.footingDay[i] >= 0 && s.day - s.footingDay[i] < COOL_DAYS)) return true;
+  }
+  return false;
+}
+
+const friends = (rd: Reading, x: number, y: number) => rd.w.state.stance[x * rd.w.geo.owners.length + y] === STANCE.ally || rd.w.geo.partners[x * rd.w.geo.owners.length + y] === 1;
+
 /** Whether b is o's ally or partner, or theirs: a nation does not read its friends' friends' forces as a threat. */
 function sameCamp(rd: Reading, b: number): boolean {
-  const { w, o } = rd, g = w.geo, s = w.state, O = g.owners.length;
-  const friends = (x: number, y: number) => s.stance[x * O + y] === STANCE.ally || g.partners[x * O + y] === 1;
-  if (friends(o, b)) return true;
-  for (let v = 0; v < O; v++) if (v !== o && v !== b && friends(o, v) && friends(v, b)) return true;
+  const { o } = rd, O = rd.w.geo.owners.length;
+  if (friends(rd, o, b)) return true;
+  for (let v = 0; v < O; v++) if (v !== o && v !== b && friends(rd, o, v) && friends(rd, v, b)) return true;
   return false;
 }
 
@@ -271,7 +291,7 @@ function reinforce(rd: Reading, seen: RivalSeen): Order[] {
     if (rd.own(to, TALLY.troops) >= seen.troops) return [];
     const from = mine.filter((r) => km(r) > km(to) && rd.own(r, TALLY.troops) * SEND_SHARE >= MIN_SEND)
       .sort((a, b) => distanceKm(g, a, to) - distanceKm(g, b, to)).find((r) => rd.safePath(r, to, 'army'));
-    if (from !== undefined) return [{ owner: o, origin: 'habit', act: { verb: 'move', forms: pick(rd, from, 'army', SEND_SHARE), to } }];
+    if (from !== undefined) return [{ owner: o, origin: 'habit', act: { verb: 'move', forms: parts(rd, from, SEND_SHARE), to } }];
   }
   return [];
 }
@@ -325,7 +345,7 @@ export function sayFootings(w: World, t: Tally, yesterday: DayReport, intents: r
       if (s.footingDay[i] !== s.day) continue;
       const footing = s.footing[i] as Footing;
       rd ??= read(w, t, o, yesterday, intents, P);
-      words.push({ owner: o, toward: b, footing, why: s.why[i], seen: footing === FOOTING.calm ? null : rd.gathering(b, footing === FOOTING.watchful) });
+      words.push({ owner: o, toward: b, footing, why: s.why[i], seen: footing === FOOTING.calm ? null : rd.gathering(b, footing === FOOTING.watchful ? 'watch' : 'gather') });
     }
   }
 }
