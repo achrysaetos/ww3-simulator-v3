@@ -1,6 +1,6 @@
 // play=TWN. The clock strip says how many of your people back you. A district's panel gives voices:
 // what its people would say, each line the biggest pull on their views with its number. Raising the
-// tax brings a voice about the tax; relief and a crackdown are the nation's levers on opinion.
+// tax brings a voice about the tax; relief and a crackdown, in the nation card, are the nation's levers on opinion.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   const backs = () => page.locator('#backs').innerText();
@@ -16,7 +16,9 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   };
   let panel = await openTaipei();
   assert(!/Voices/i.test(panel), 'at peace on the first day, nobody pulls on views: no voices');
+  const nation = async () => { if (!(await page.locator('#panel input[data-setting]').count())) await page.locator('#hand button.nation').click(); };
   const set = async (k, v) => {
+    await nation();
     await page.locator(`input[data-setting="${k}"]`).evaluate((el, v) => { el.value = String(v); el.dispatchEvent(new Event('change', { bubbles: true })); }, v);
     await page.waitForTimeout(100);
   };

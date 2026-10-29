@@ -78,7 +78,7 @@ export function tellTies(w: World, p: number, before: Ties | null, words: readon
   for (let b = 0; b < O; b++) {
     if (b === p) continue;
     const name = g.owners[b].name;
-    if (s.offers[b * O + p] === 1 && !before.offers[b]) write(s, `${name} offers peace on current lines. Click any of its regions to answer.`, true, capital(b));
+    if (s.offers[b * O + p] === 1 && !before.offers[b]) write(s, `${name} offers peace on current lines.`, true, capital(b));
     const stance = s.stance[p * O + b];
     if (stance !== before.stance[b]) {
       if (stance === STANCE.war) {
@@ -129,7 +129,7 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
     }
     for (const b of s.battles) {
       if (b.ended !== today || b.outcome !== 'held' || sideOf(s, O, b, p) !== 1) continue;
-      write(s, `Held ${g.regions[b.region].name}: ${g.owners[b.sides[0]].name}'s attack was beaten off after ${b.ended - b.started} days.`, false, b.region);
+      write(s, `Held ${g.regions[b.region].name}: ${owns(g.owners[b.sides[0]].name)} attack was beaten off after ${b.ended - b.started} days.`, false, b.region);
     }
   }
   for (const it of rep.ended) {
@@ -148,11 +148,11 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
     const backing = () => `${Math.round(national(g, s, ev.owner, KIND.backing) * 100)}%`;
     const text = {
       held: mine ? 'Your government won the election.' : `${name} held its election; the government stays.`,
-      lost: `${mine ? 'Your' : `${name}'s`} government lost the election.${after}`,
-      postponed: `${mine ? 'Your' : `${name}'s`} election is put off while enemies hold ${mine ? 'your' : 'its'} land.`,
-      toppled: `${mine ? 'Your' : `${name}'s`} government fell: ${mine ? 'your' : 'its'} people turned against it.${after}`,
-      coup: `${mine ? 'Your' : `${name}'s`} generals removed the government over a war ${mine ? 'your' : 'its'} people no longer back.${after}`,
-      capital: `${mine ? 'Your' : `${name}'s`} capital has fallen. The nation is shaken.`,
+      lost: `${mine ? 'Your' : owns(name)} government lost the election.${after}`,
+      postponed: `${mine ? 'Your' : owns(name)} election is put off while enemies hold ${mine ? 'your' : 'its'} land.`,
+      toppled: `${mine ? 'Your' : owns(name)} government fell: ${mine ? 'your' : 'its'} people turned against it.${after}`,
+      coup: `${mine ? 'Your' : owns(name)} generals removed the government over a war ${mine ? 'your' : 'its'} people no longer back.${after}`,
+      capital: `${mine ? 'Your' : owns(name)} capital has fallen. The nation is shaken.`,
       protests: `Protests and strikes spread in ${mine ? 'your nation' : name}: only ${backing()} back the government.`,
       calm: `Protests die down in ${mine ? 'your nation' : name}: ${backing()} back the government again.`,
     }[ev.kind];
@@ -168,7 +168,7 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
   }
   for (const e of rep.surrenders) {
     if (p >= 0 && e.owner !== p && e.by !== p) continue;
-    write(s, `${e.owner === p ? 'Your' : `${g.owners[e.owner].name}'s`} ${names(e.names)} surrendered at ${g.regions[e.region].name}: ${fmt(e.prisoners)} taken prisoner by ${e.by === p ? 'your forces' : g.owners[e.by].name}, their kit abandoned.`, false, e.region);
+    write(s, `${e.owner === p ? 'Your' : owns(g.owners[e.owner].name)} ${names(e.names)} surrendered at ${g.regions[e.region].name}: ${fmt(e.prisoners)} taken prisoner by ${e.by === p ? 'your forces' : g.owners[e.by].name}, their kit abandoned.`, false, e.region);
   }
   for (const e of rep.evacuations) {
     if (p >= 0 && e.owner !== p) continue;
@@ -204,10 +204,10 @@ function lead(g: Geography, s: State, b: Battle, p: number): [number, number] {
 /** A battle joined: where, and who came at whom, ashore from the sea when the attackers' order lands them there. */
 function battleWords(w: World, intents: readonly Intent[], b: Battle, p: number): string {
   const g = w.geo, place = g.regions[b.region].name, [a, d] = b.sides;
-  const whose = (o: number) => (o === p ? 'your' : `${g.owners[o].name}'s`);
-  if (g.regions[b.region].kind === 'sea') return `Battle at sea in ${place}: ${whose(a)} fleet engages ${d === p ? 'yours' : `${g.owners[d].name}'s`}.`;
+  const whose = (o: number) => (o === p ? 'your' : owns(g.owners[o].name));
+  if (g.regions[b.region].kind === 'sea') return `Battle at sea in ${place}: ${whose(a)} fleet engages ${d === p ? 'yours' : owns(g.owners[d].name)}.`;
   const ashore = intents.some((it) => it.owner === a && it.beach === b.region);
-  return `Battle at ${place}: ${whose(a)} troops ${ashore ? 'come ashore against' : 'attack'} ${d === p ? 'yours' : `${g.owners[d].name}'s`}.`;
+  return `Battle at ${place}: ${whose(a)} troops ${ashore ? 'come ashore against' : 'attack'} ${d === p ? 'yours' : owns(g.owners[d].name)}.`;
 }
 
 /** A formation named by slot and generation, with its nation unless it is the player's, if it still lives; else the side's nation. */
@@ -215,7 +215,7 @@ function beatWho(w: World, p: number, b: Battle, beat: Beat): string {
   const g = w.geo, f = w.state.forms, [i, gen] = beat.form;
   const nation = g.owners[b.sides[beat.side]].name;
   if (i < 0 || !f.alive[i] || f.gen[i] !== gen) return nation;
-  return f.owner[i] === p ? formationName(g, f, i) : `${g.owners[f.owner[i]].name}'s ${formationName(g, f, i)}`;
+  return f.owner[i] === p ? formationName(g, f, i) : `${owns(g.owners[f.owner[i]].name)} ${formationName(g, f, i)}`;
 }
 
 /** A moment of a battle in one plain line. */
@@ -266,7 +266,7 @@ function concerns(g: Geography, s: State, p: number, x: number): boolean {
 /** A gathering as the nation that saw it says it: where, across from whose land, and against what it usually sees. */
 export function sawWords(g: Geography, p: number, speaker: number, seen: RivalSeen): string {
   const land = g.regions[seen.at].name;
-  const whose = seen.for === p ? `your ${land}` : seen.for === speaker ? `its ${land}` : `${g.owners[seen.for].name}'s ${land}`;
+  const whose = seen.for === p ? `your ${land}` : seen.for === speaker ? `its ${land}` : `${owns(g.owners[seen.for].name)} ${land}`;
   return `it has seen ${forcesWords(seen)} gather at ${g.regions[seen.from].name}, across from ${whose}, up from the ${fmt(seen.before)} it usually sees there`;
 }
 
@@ -311,6 +311,8 @@ function standDownWords(g: Geography, w: StandDownWord, p: number): string {
   return `${who} ${where}: ${why}.`;
 }
 
+/** A name's possessive: Taiwan's, the United States'. */
+const owns = (name: string) => (name.endsWith('s') ? `${name}'` : `${name}'s`);
 const list = (xs: readonly string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 const names = (all: readonly string[]) => { const xs = [...new Set(all)]; return xs.length > 3 ? `${xs.slice(0, 3).join(', ')} and ${xs.length - 3} more` : xs.join(' and '); };
 

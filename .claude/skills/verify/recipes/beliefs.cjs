@@ -14,6 +14,11 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     await mouse.click(await game(() => window.game.groundPoint('Taipei')));
     return game(() => window.game.panelText());
   };
+  const nationCard = async () => {
+    await page.click('#bar button[data-speed="0"]');
+    await page.locator('#hand button.nation').click();
+    return game(() => window.game.panelText());
+  };
   /** Fast-forwards five days at a time until a line matches, and returns every line told. */
   const until = async (re, days) => {
     let seen = '';
@@ -36,13 +41,13 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const backing = near(/(\d+)% back the government/, 48, 'Taipei\'s panel gives backing for the government from the TPOF poll');
   const war = near(/(\d+)% would back a war to defend Taiwan/, 68, 'at peace it gives the share who would back a war to defend Taiwan');
   near(/(\d+)% see themselves as Taiwanese, not Chinese/, 62, 'Taiwan\'s identity share shows, where polls find a rival identity');
-  assert(/\d+% of your people back the government; \d+% would back a war to defend the nation\./.test(before), 'the nation section sums up the people in one sentence');
   log('start:', backing, war);
   await page.locator('#panel .row', { hasText: 'back the government' }).click();
   const whyPoll = await page.locator('#panel .why').innerText();
   log('why:', whyPoll);
   assert(/Taiwanese Public Opinion Foundation/.test(whyPoll), 'the why-chain names the poll the share starts from');
   await shot('peace');
+  assert(/\d+% of your people back the government; \d+% would back a war to defend the nation\./.test(await nationCard()), 'the nation card sums up the people in one sentence');
 
   await page.selectOption('#who', { label: 'Play China' });
   // The full blockade of tools/scenario.ts 'blockade-taiwan': war, then every fleet of China's eastern
@@ -73,7 +78,8 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     angry = await openTaipei();
   }
   log('panel:', angry.replace(/\n/g, ' | '));
-  assert(/Protests and strikes are costing output\./.test(angry), 'the nation section says what the protests cost');
+  assert(/Protests and strikes are costing output\./.test(await nationCard()), 'the nation card says what the protests cost');
+  angry = await openTaipei();
   assert(/back the government\s+falling/.test(angry), 'the row says which way backing is going');
   const cls = await page.locator('#panel .row', { hasText: 'back the government' }).locator('span').last().getAttribute('class');
   assert(cls === 'bad', 'backing below the protest line is marked red');

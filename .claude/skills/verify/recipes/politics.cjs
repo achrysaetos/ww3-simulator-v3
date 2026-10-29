@@ -1,13 +1,11 @@
-// Play Japan: its panel shows the July 2025 election; fast-forward past it and read what is told and the next date.
+// Play Japan: its nation card shows the July 2025 election; fast-forward past it and read what is told and the next date.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   await page.selectOption('#who', { label: 'Play Japan' });
-  await game(() => window.game.zoomTo('Tokyo', 45));
-  await page.waitForTimeout(100);
-  await mouse.click(await game(() => window.game.groundPoint('Tokyo')));
+  await page.locator('#hand button.nation').click();
   const before = await game(() => window.game.panelText());
   log('panel:', before.replace(/\n/g, ' | '));
-  assert(/Next election\s+20 Jul 2025/.test(before), 'Japan\'s panel shows its next election');
+  assert(/Next election\s+20 Jul 2025/.test(before), 'Japan\'s nation card shows its next election');
   await shot('before');
   await game(() => window.game.advance(201));
   const told = await game(() => window.game.heard().join('\n'));

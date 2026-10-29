@@ -1,7 +1,7 @@
 // Playing South Korea in peace: drag the treasury chip onto Fukuoka to give Japan money, drag the
 // chips chip onto Qingdao to stop selling China chips, build a factory at Busan by dragging its chip,
 // then fast-forward and read what each did: Japan's warmer view, China's boycott and colder view,
-// the factory's opening told and row, and the month in the nation section.
+// the factory's opening told and row, and the month in the nation card.
 // Run with the query play=KOR.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
@@ -27,21 +27,19 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     await page.waitForTimeout(80);
     return tag;
   };
-  const openSeoul = async () => {
-    await game(() => window.game.zoomTo('Seoul', 160));
-    await page.waitForTimeout(200);
-    await mouse.click(await game(() => window.game.groundPoint('Seoul')));
-    await page.waitForTimeout(200);
+  const openNation = async () => {
+    if (!/Your nation/.test(await game(() => window.game.panelText()))) await page.locator('#hand button.nation').click();
+    await page.waitForTimeout(100);
   };
   const favour = (v, a) => game(([v, a]) => {
     const g = window.game.sim.world.geo, s = window.game.sim.world.state, i = (x) => g.owners.findIndex((o) => o.iso === x);
     return s.favour[i(v) * g.owners.length + i(a)];
   }, [v, a]);
 
-  await openSeoul();
+  await openNation();
   const chips = await page.locator('#panel button[data-craft]').allInnerTexts();
   log('statecraft chips:', chips.join(' | '));
-  assert(chips[0].startsWith('$') && chips.includes('Chips') && chips.includes('Their goods'), 'Seoul\'s panel offers the treasury, chips and a boycott');
+  assert(chips[0].startsWith('$') && chips.includes('Chips') && chips.includes('Their goods'), 'the nation card offers the treasury, chips and a boycott');
   await shot('chips');
 
   const jpnBefore = await favour('JPN', 'KOR');
@@ -54,7 +52,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const jpnAfter = await favour('JPN', 'KOR');
   assert(jpnAfter - jpnBefore > 0.02, 'the engine warmed Japan toward Korea');
 
-  await openSeoul();
+  await openNation();
   const banTag = await drag(await box('#panel button[data-craft="ban:5"]'), 'Qingdao', 'ban-tag');
   log('tag:', banTag);
   assert.strictEqual(banTag, 'Stop selling China chips', 'the tag names the ban');
@@ -62,7 +60,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('told:', banTold);
   assert.strictEqual(banTold, 'Stop selling China chips: China\'s people will think less of you.', 'what is told says the ban took');
 
-  await openSeoul();
+  await openNation();
   await game(() => window.game.zoomTo('Busan', 120));
   await page.waitForTimeout(200);
   await mouse.click(await game(() => window.game.groundPoint('Busan')));
@@ -101,12 +99,14 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const busan = await game(() => window.game.panelText());
   log('Busan panel:', busan.replace(/\n/g, ' | '));
   assert(/Opened here: factory\s*\n?\s*\+\$[\d.]+m output a year/.test(busan), 'Busan shows the factory it opened and what it adds');
-  assert(/Output is \$[\d.]+bn a year, (up|down) [\d.]+% since the start, [\d.-]+% a year; (up|down) [\d.]+% over the last month\./.test(busan), 'the nation section says what the months did to output');
-  assert(/The treasury (gained|lost) \$[\d.]+(bn|m)? last month/.test(busan), 'the nation section says what last month did to the treasury');
   await page.locator('#panel .row', { hasText: 'Output' }).first().click();
   await page.waitForTimeout(150);
   const chain = await page.locator('#panel .why').first().innerText();
   log('why:', chain.replace(/\n/g, ' | '));
   assert(/The new factory opened here adds \$0\.\d\dbn of output a year/.test(chain), 'the output why-chain names the factory');
   await shot('busan-panel');
+  await openNation();
+  const nation = await game(() => window.game.panelText());
+  assert(/Output is \$[\d.]+bn a year, (up|down) [\d.]+% since the start, [\d.-]+% a year; (up|down) [\d.]+% over the last month\./.test(nation), 'the nation card says what the months did to output');
+  assert(/The treasury (gained|lost) \$[\d.]+(bn|m)? last month/.test(nation), 'the nation card says what last month did to the treasury');
 };

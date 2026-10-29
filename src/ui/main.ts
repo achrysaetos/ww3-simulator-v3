@@ -31,7 +31,7 @@ import { ARMS, ARM_FORCE, THEATRE_K, TOKEN_H, TOKEN_W, anchorsFor, drawBadges, e
 import { POSTURES, POSTURE_SAYS, homePort } from '../engine/postures';
 import { buildDots, drawDots, type Dots } from './dots';
 import { COAST, INK, NEUTRAL, OWNER_COLOURS, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, drawOrders, namedGroups, AIM_NAMES_KM, LABEL_BUDGET, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
-import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, flagSvg, chip, dateOf, lanesAt, panelHtml, placeHtml, seasonOf, settingLabel, unitHtml, whyHtml, type UnitPick } from './panel';
+import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, flagSvg, chip, dateOf, handHtml, handOf, lanesAt, nationHtml, offersHtml, panelHtml, placeHtml, seasonOf, settingLabel, shortDate, unitHtml, whyHtml, type Hand, type UnitPick } from './panel';
 import { BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
 import { GOOD_DEFS } from '../engine/goods';
 import { INFRA_R, buildPlaces, builtPlace, byShowing, placesShown, type Place } from './places';
@@ -84,7 +84,6 @@ async function boot() {
 }
 
 /** A chronicle line's date: day and month. */
-const shortDate = (day: number) => new Date(Date.UTC(2025, 0, 1 + day)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 /** Months since the start of year 0, so that a change of month is a change of this number. */
 function monthOf(day: number): number {
@@ -141,8 +140,15 @@ class Game {
   private shown: Place[] = [];
   private pickPlace: Place | null = null;
   private pickUnit: UnitPick | null = null;
+  private pickNation = false;
   private aimShown = '';
   private battlesShown = '';
+  private handShown = '';
+  private offersShown = '';
+  /** The hand as it stood before the last day ran, for its daily change. */
+  private handBefore: Hand | null = null;
+  /** The battle the player last picked for the margin's one battle card, or -1 for the largest. */
+  private battlePick = -1;
   /** Hill shading and sea depth from ETOPO1, multiplied over the map (data-build/scripts/relief.py). */
   private readonly relief = new Image();
   private readonly anchors: Anchors;
@@ -240,9 +246,9 @@ class Game {
     // East Asia, about 100E to 146E and 18N to 48N, is the yardstick for zoom; the view opens on the strait.
     const [ex0, ey0] = project(100, 48), [ex1, ey1] = project(146, 18);
     this.fitK = Math.min(w / (ex1 - ex0), h / (ey1 - ey0));
-    const [x0, y0] = project(116.4, 28.4), [x1, y1] = project(122.6, 21.8);
-    this.k = Math.min(w / (x1 - x0), h / (y1 - y0));
-    this.tx = (w - (x1 - x0) * this.k) / 2 - x0 * this.k;
+    const [x0, y0] = project(116.4, 28.4), [x1, y1] = project(122.6, 21.8), open = mapRight();
+    this.k = Math.min(open / (x1 - x0), h / (y1 - y0));
+    this.tx = (open - (x1 - x0) * this.k) / 2 - x0 * this.k;
     this.ty = (h - (y1 - y0) * this.k) / 2 - y0 * this.k;
     this.dirty = true;
   }
@@ -296,9 +302,6 @@ class Game {
   private wire() {
     addEventListener('resize', () => this.fit());
     addEventListener('pointerup', (e) => { this.point = { x: e.clientX, y: e.clientY }; }, true);
-    // The bar wraps to more lines on some fonts and widths; the panel starts below it.
-    const bar = document.getElementById('bar')!;
-    new ResizeObserver(() => document.documentElement.style.setProperty('--bar-h', `${bar.offsetHeight}px`)).observe(bar);
     const c = this.canvas;
     c.addEventListener('wheel', (e) => {
       e.preventDefault();
@@ -394,6 +397,9 @@ class Game {
       told.made.fill(0);
       this.lastLine = undefined;
       this.openLine = null;
+      this.handBefore = null;
+      this.battlePick = -1;
+      this.pickNation = false;
       this.seen = sight(this.sim.world, this.sim.tally, this.sim.player);
       this.dirty = true;
       this.renderPanel();
@@ -437,13 +443,6 @@ class Game {
   private setSpeed(days: number) {
     if (days === 0 && this.speed > 0) writeAutosave(this.sim.save());
     this.speed = days;
-    const flag = document.getElementById('flag')!;
-    flag.addEventListener('pointerdown', (e) => {
-      if (this.sim.player < 0) return;
-      e.preventDefault();
-      this.buildDrag = { what: 'aim', from: -1, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, moved: false };
-      document.body.classList.add('ordering');
-    });
     for (const b of document.querySelectorAll<HTMLButtonElement>('#bar button[data-speed]')) {
       b.classList.toggle('on', Number(b.dataset.speed) === days);
     }
@@ -463,6 +462,8 @@ class Game {
     const lines = this.sim.world.state.chronicle.lines;
     this.lastLine = lines[lines.length - 1];
     this.openLine = null;
+    this.handBefore = null;
+    this.battlePick = -1;
     this.dirty = true;
   }
 
@@ -791,7 +792,7 @@ class Game {
       while (this.carry >= 1 && this.speed === speed && (ran === 0 || performance.now() - t0 < SIM_BUDGET_MS)) {
         this.carry -= 1;
         ran++;
-        for (const rep of this.sim.advance(1)) this.notice(rep);
+        this.advanceDay();
       }
       if (this.speed !== speed) this.carry %= 1;
       if (ran > 0) {
@@ -808,6 +809,11 @@ class Game {
     if (this.work.push(performance.now() - t0) > 2000) this.work.shift();
     requestAnimationFrame(this.frame);
   };
+
+  private advanceDay() {
+    this.handBefore = this.sim.player >= 0 ? handOf(this.sim) : null;
+    for (const rep of this.sim.advance(1)) this.notice(rep);
+  }
 
   /** The day's flashes and fronts; new chronicle lines are heard, and a momentous one slows the clock to a day a second. */
   private notice(rep: DayReport) {
@@ -837,11 +843,14 @@ class Game {
     const season = seasonOf(this.sim.world.state.day, g.owners[this.sim.player]?.iso ?? ''), seasonEl = document.getElementById('season')!;
     seasonEl.textContent = season.text;
     seasonEl.title = season.title;
+    document.getElementById('window')!.textContent = season.window;
     const backs = document.getElementById('backs')!, p = this.sim.player;
     const share = p >= 0 ? national(g, s, p, KIND.backing) : 0;
     backs.textContent = p >= 0 ? `${Math.round(share * 100)}% back you` : '';
     backs.className = p >= 0 && share < this.sim.params.protestLine ? 'bad' : '';
     this.renderAim();
+    this.renderHand();
+    this.renderOffers();
     this.renderBattles();
     this.renderChronicle();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -1179,6 +1188,7 @@ class Game {
     this.selected = r;
     this.pickPlace = null;
     this.pickUnit = null;
+    this.pickNation = false;
     this.whyFor = -1;
     this.renderPanel();
     this.dirty = true;
@@ -1196,11 +1206,10 @@ class Game {
     this.renderPanel();
   }
 
-  /** The strip along the top: the player's aim and what stands in its way; and the flag in its nation's ink. */
-  /** The player's battles under the aim strip, with the two calls a commander makes during one. */
+  /** The player's battles in the margin: one card with the two calls a commander makes during one, the rest a line each. */
   private renderBattles() {
     const el = document.getElementById('battles')!;
-    const html = this.sim.player >= 0 ? battlesHtml(this.sim) : '';
+    const html = this.sim.player >= 0 ? battlesHtml(this.sim, this.battlePick) : '';
     if (html === this.battlesShown) return;
     this.battlesShown = html;
     el.hidden = !html;
@@ -1208,6 +1217,7 @@ class Game {
     const g = this.sim.world.geo, s = this.sim.world.state, p = this.sim.player;
     const battle = (id: string | undefined) => s.battles.find((b) => b.id === Number(id))!;
     for (const b of el.querySelectorAll<HTMLButtonElement>('button[data-zoom]')) b.addEventListener('click', () => this.centreOn(Number(b.dataset.zoom)));
+    for (const b of el.querySelectorAll<HTMLButtonElement>('button[data-pick]')) b.addEventListener('click', () => { this.battlePick = Number(b.dataset.pick); this.renderBattles(); });
     for (const b of el.querySelectorAll<HTMLButtonElement>('button[data-commit]')) b.addEventListener('click', () => {
       const r = battle(b.dataset.commit).region, from = reservesFor(g, s, this.sim.tally, p, r);
       const verb = s.holder[r] === p ? 'move' : 'take';
@@ -1237,10 +1247,10 @@ class Game {
     this.dirty = true;
   }
 
-  /** Keeps the mapped world, the relief's extent, covering the screen, so no edge of it shows. */
+  /** Keeps the mapped world, the relief's extent, covering the open map, so no edge of it shows and its east edge can be brought out from under the margin. */
   private bound() {
     const [x0, y0] = project(...RELIEF_NW), [x1, y1] = project(...RELIEF_SE);
-    this.tx = Math.min(-x0 * this.k, Math.max(innerWidth - x1 * this.k, this.tx));
+    this.tx = Math.min(-x0 * this.k, Math.max(mapRight() - x1 * this.k, this.tx));
     this.ty = Math.min(-y0 * this.k, Math.max(innerHeight - y1 * this.k, this.ty));
   }
 
@@ -1280,26 +1290,63 @@ class Game {
     el.querySelector('.more')?.addEventListener('click', () => { this.allLines = !this.allLines; this.renderChronicle(); });
   }
 
+  /** The aim block at the margin's top: the flag in its nation's ink beside the aim and what stands in its way, or "No aim". */
   private renderAim() {
     const el = document.getElementById('aim')!, p = this.sim.player, g = this.sim.world.geo;
-    document.getElementById('flag')!.innerHTML = p < 0 ? '' : flagSvg(OWNER_INK[g.owners[p].iso] ?? '#485866');
     const aim = p >= 0 ? aimOf(this.sim.world, p) : null;
-    const html = aim ? aimHtml(this.sim, aim) : '';
+    const html = p < 0 ? '' : aim ? aimHtml(this.sim, aim) : '<span class="none">No aim</span>';
     if (html === this.aimShown) return;
     this.aimShown = html;
-    el.hidden = !aim;
+    el.hidden = p < 0;
+    document.getElementById('flag')!.innerHTML = p < 0 ? '' : flagSvg(OWNER_INK[g.owners[p].iso] ?? '#485866');
+    const body = document.getElementById('aim-body')!;
+    body.innerHTML = html;
+    body.querySelector('.close')?.addEventListener('click', () => { this.will({ verb: 'aim', aim: null, at: -1 }); this.dirty = true; });
+  }
+
+  /** What the nation holds, with the day's change; its name opens the nation card. */
+  private renderHand() {
+    const el = document.getElementById('hand')!;
+    const html = this.sim.player >= 0 ? handHtml(this.sim, this.handBefore) : '';
+    if (html === this.handShown) return;
+    this.handShown = html;
+    el.hidden = !html;
     el.innerHTML = html;
-    el.querySelector('.close')?.addEventListener('click', () => { this.will({ verb: 'aim', aim: null, at: -1 }); this.dirty = true; });
+    el.querySelector('[data-nation]')?.addEventListener('click', () => {
+      const open = !this.pickNation;
+      this.select(-1);
+      this.pickNation = open;
+      this.renderPanel();
+    });
+  }
+
+  /** Peace offered to the player, answered here. */
+  private renderOffers() {
+    const el = document.getElementById('offers')!;
+    const html = this.sim.player >= 0 ? offersHtml(this.sim) : '';
+    if (html === this.offersShown) return;
+    this.offersShown = html;
+    el.hidden = !html;
+    el.innerHTML = html;
+    for (const b of el.querySelectorAll<HTMLButtonElement>('button[data-peace]')) b.addEventListener('click', () => this.makePeace(Number(b.dataset.peace)));
+  }
+
+  private makePeace(b: number) {
+    const res = this.will({ verb: 'peace', with: b });
+    this.say(res.ok ? `${capitalise(res.note)}.` : `Cannot make peace: ${res.reason}.`);
+    this.renderPanel();
+    this.dirty = true;
   }
 
   private renderPanel() {
     const panel = document.getElementById('panel')!;
-    const r = this.selected, u = this.pickUnit;
-    if (r < 0 && !u) { panel.style.display = 'none'; return; }
-    panel.innerHTML = u ? unitHtml(this.sim, u, OWNER_INK[this.sim.world.geo.owners[u.owner].iso] ?? '#6b7280')
+    const r = this.selected, u = this.pickUnit, shown = !panel.hidden;
+    if (r < 0 && !u && !(this.pickNation && this.sim.player >= 0)) { panel.hidden = true; return; }
+    panel.innerHTML = this.pickNation ? nationHtml(this.sim, this.whyFor) : u ? unitHtml(this.sim, u, OWNER_INK[this.sim.world.geo.owners[u.owner].iso] ?? '#6b7280')
       : this.pickPlace ? placeHtml(this.sim, this.pickPlace, this.sites.sources[this.pickPlace.site.src], lanesAt(this.sim.world.geo, this.pickPlace.site), this.whyFor)
         : panelHtml(this.sim, r, this.whyFor);
-    panel.style.display = 'block';
+    panel.hidden = false;
+    if (!shown) panel.scrollIntoView({ block: 'nearest' });
     panel.querySelector('.close')!.addEventListener('click', () => this.select(-1));
     for (const el of panel.querySelectorAll<HTMLElement>('.row[data-cell]')) {
       const c = el.dataset.cell;
@@ -1316,13 +1363,7 @@ class Game {
         this.selectUnit({ owner: f.owner[i], arm: ARMS[f.arm[i]], regions: [f.region[i]], forms: [i], name: formationName(g, f, i), kit: one?.kit ?? u!.kit, echelon: echelonOf(ARMS[f.arm[i]], formationName(g, f, i), peopleOf(g, this.sim.world.state, i)) });
       });
     }
-    panel.querySelector<HTMLButtonElement>('button[data-peace]')?.addEventListener('click', (e) => {
-      const b = Number((e.currentTarget as HTMLButtonElement).dataset.peace);
-      const res = this.will({ verb: 'peace', with: b });
-      this.say(res.ok ? `${capitalise(res.note)}.` : `Cannot make peace: ${res.reason}.`);
-      this.renderPanel();
-      this.dirty = true;
-    });
+    panel.querySelector<HTMLButtonElement>('button[data-peace]')?.addEventListener('click', (e) => this.makePeace(Number((e.currentTarget as HTMLButtonElement).dataset.peace)));
     panel.querySelector<HTMLButtonElement>('button[data-trade]')?.addEventListener('click', (e) => {
       const el = e.currentTarget as HTMLButtonElement, b = Number(el.dataset.trade), open = el.dataset.open === '1';
       const res = this.will({ verb: 'trade', with: b, open });
@@ -1407,7 +1448,7 @@ class Game {
         const [x, y] = project(lon, lat);
         k = Math.max(k, minZoom());
         this.k = k;
-        this.tx = innerWidth / 2 - x * k;
+        this.tx = mapRight() / 2 - x * k;
         this.ty = innerHeight / 2 - y * k;
         this.bound();
         this.dirty = true;
@@ -1428,7 +1469,7 @@ class Game {
       /** The drag tag's box as last drawn, `{ x, y, w, h, lines }` in screen pixels, and the map's right edge, or null when no tag shows. */
       tagBox: () => (this.tagDrawn && ((this.drag?.from && this.drag.moved) || this.buildDrag?.moved) ? { ...this.tagDrawn, right: mapRight() } : null),
       setSpeed: (d: number) => this.setSpeed(d),
-      advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.advanced(); this.seen = sight(this.sim.world, this.sim.tally, this.sim.player); this.dirty = true; this.renderPanel(); },
+      advance: (days: number) => { for (let d = 0; d < days; d++) this.advanceDay(); this.advanced(); this.seen = sight(this.sim.world, this.sim.tally, this.sim.player); this.dirty = true; this.renderPanel(); },
       order: (verb: 'move' | 'take' | 'give', from: string, to: string, arm: Arm = 'all') => {
         const r = byName(from), forms = formationsAt(this.sim.world.state.forms, r, this.sim.player, ARM_KINDS[arm]);
         this.send(verb, { ...NO_GROUP, owner: this.sim.player, forms }, [r], byName(to), arm);
@@ -1505,7 +1546,7 @@ class Game {
         const [x, y] = this.shapes.centre[byName(name)];
         k = Math.max(k, minZoom());
         this.k = k;
-        this.tx = innerWidth / 2 - x * k;
+        this.tx = mapRight() / 2 - x * k;
         this.ty = innerHeight / 2 - y * k;
         this.bound();
         this.dirty = true;

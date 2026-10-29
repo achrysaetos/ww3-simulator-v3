@@ -1,5 +1,5 @@
 // play=CHN. An army's card names the kit it fields by type (Type 99A tanks, PCH-191 guns). In the
-// nation's panel the arms works line sets what war money makes: press the tank and, with the
+// nation card the arms works line sets what war money makes: press the tank and, with the
 // military budget raised, the first of the month tells how many tanks were made, by name.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
@@ -13,9 +13,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(/Type 99A|Type 96B|PCH-191|PLZ-05|HQ-9/.test(card), 'the card names the kit by type');
   await shot('kit-names');
 
-  await game(() => window.game.zoomTo('Beijing', 45));
-  await page.waitForTimeout(150);
-  await mouse.click(await game(() => window.game.groundPoint('Beijing')));
+  await page.locator('#hand button.nation').click();
   await page.waitForTimeout(150);
   assert.equal(await page.locator('button.makechip[data-make]').count(), 4, 'most needed and one chip per kind');
   assert(await page.locator('button.makechip[data-make="-1"]').evaluate((el) => el.classList.contains('on')), 'the works start on most needed');

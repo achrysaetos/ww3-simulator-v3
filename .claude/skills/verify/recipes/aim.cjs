@@ -1,11 +1,11 @@
-// Drag your flag onto another nation's district to aim to take it: the strip at the top names the aim
-// and what stands in the way, as your nation has seen it, and keeps counting as days pass. Onto your
-// own district it is an aim to protect it. The strip's close button drops the aim.
+// Drag your flag onto another nation's district to aim to take it: the aim block at the top of the
+// margin names the aim and what stands in the way, as your nation has seen it, and keeps counting as
+// days pass. Onto your own district it is an aim to protect it. The block's close button drops the aim.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   await game(() => window.game.zoomToPoint(120.6, 24.6, 150));
   await page.waitForTimeout(200);
-  assert(await page.locator('#aim').isHidden(), 'no aim at the start');
+  assert.strictEqual((await page.locator('#aim-body').innerText()).trim(), 'No aim', 'no aim at the start');
   const flag = await page.locator('#flag').boundingBox();
   const taipei = await game(() => window.game.groundPoint('Taipei'));
   await mouse.drag([flag.x + flag.width / 2, flag.y + flag.height / 2], taipei);
@@ -26,7 +26,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(d1 === d0 - 10 || d0 <= 10, 'the window counts down as days pass');
   await page.locator('#aim .close').click();
   await page.waitForTimeout(100);
-  assert(await page.locator('#aim').isHidden(), 'the close button drops the aim');
+  assert.strictEqual((await page.locator('#aim-body').innerText()).trim(), 'No aim', 'the close button drops the aim');
   const fuzhou = await game(() => window.game.groundPoint('Fuzhou'));
   await mouse.drag([flag.x + flag.width / 2, flag.y + flag.height / 2], fuzhou);
   await page.waitForTimeout(200);
