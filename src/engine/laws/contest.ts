@@ -141,7 +141,12 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
       if (counts && (lead < 0 || m.hop > walkers[lead].hop)) lead = k;
     });
     if (lead >= 0) { it.at = walkers[lead].hop; it.progressKm = walkers[lead].km; }
-    if (!done) continue;
+    if (!done) {
+      // Nobody waits for the tail: a wave that has got where it was sent is free for its next order. A
+      // take keeps its waves until the place falls, and a landing its fleets until the last wave is ashore.
+      if (it.verb !== 'take') it.forms = slots.filter((i, k) => !(walkers[k].hop >= stopOf(walkers[k], path, leg) && !walkers[k].aboard && !(leg && f.arm[i] === FORCE.ships)));
+      continue;
+    }
     // A take is done once the place is held by its side, and over if nobody there is its enemy any more.
     const h = s.holder[to];
     if (it.verb !== 'take' || (h >= 0 && friendly(s, O, it.owner, h))) {
