@@ -142,6 +142,8 @@ interface Scratch {
   readonly shores: Int32Array;
   /** The homes off the map, which every nation watches. */
   readonly homes: Int32Array;
+  /** Per adjacency entry (Geography.adjLink): the region across the link, or -1 for a home, which looks do not spread into. Fixed by the map. */
+  readonly across: Int32Array;
 }
 const scratches = new WeakMap<Geography, Scratch>();
 let stampNext = 1;
@@ -155,10 +157,22 @@ function scratchOf(g: Geography): Scratch {
       eyeStart: new Int32Array(O + 1), eyes: new Int32Array(R * (O + 1)), fill: new Int32Array(O), marked: new Int32Array(R),
       totals: new Float64Array(SLOTS), sb: siteBase(g), fresh: new Uint8Array(O), ...shoresOf(g),
       homes: Int32Array.from(g.regions.filter((r) => r.kind === 'home').map((r) => r.id)),
+      across: acrossOf(g),
     };
     scratches.set(g, sc);
   }
   return sc;
+}
+
+function acrossOf(g: Geography): Int32Array {
+  const out = new Int32Array(g.adjLink.length);
+  for (let r = 0; r < g.regions.length; r++) {
+    for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
+      const l = g.links[g.adjLink[k]], v = l.a === r ? l.b : l.a;
+      out[k] = g.regions[v].kind === 'home' ? -1 : v;
+    }
+  }
+  return out;
 }
 
 /** For each land region, the land on the far side of the sea zones its coast touches, within SHORE_KM. */
@@ -240,8 +254,8 @@ function spread(g: Geography, sc: Scratch, stamp: number, r: number, reach: numb
   sc.reach[r] = reach;
   if (reach <= 0) return n;
   for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
-    const l = g.links[g.adjLink[k]], v = l.a === r ? l.b : l.a;
-    if (g.regions[v].kind !== 'home') n = spread(g, sc, stamp, v, reach - 1, n);
+    const v = sc.across[k];
+    if (v >= 0) n = spread(g, sc, stamp, v, reach - 1, n);
   }
   return n;
 }

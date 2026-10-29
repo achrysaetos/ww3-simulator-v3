@@ -167,7 +167,7 @@ function evacuations(w: World, intents: readonly Intent[], report: DayReport, o:
   const aboard = new Map<number, number[]>();
   for (let i = 0; i < MAX_FORMATIONS; i++) {
     const k = f.aboard[i];
-    if (!f.alive[i] || f.owner[i] !== o || k < 0 || carried.has(i) || g.regions[f.region[i]].kind !== 'sea') continue;
+    if (k < 0 || !f.alive[i] || f.owner[i] !== o || carried.has(i) || g.regions[f.region[i]].kind !== 'sea') continue;
     aboard.set(k, [...(aboard.get(k) ?? []), i]);
   }
   const last = new Map<number, Intent>();

@@ -78,6 +78,8 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
       if (power < worst) { worst = power; limit = report.gridWhy[r]; }
     }
     for (let k = 0; k < G; k++) {
+      // A shortage costs at most the good's dependence, so a good that cannot bind is skipped.
+      if (1 - DEPENDENCE[k] >= supply) continue;
       // A good dearer than normal is used as if that much shorter: firms buy normal / price of it.
       const met = prev.met[r * G + k], bought = gd.price0[k] / prev.price[r * G + k];
       const f = 1 - shortageLoss(DEPENDENCE[k], Math.min(met, bought));
