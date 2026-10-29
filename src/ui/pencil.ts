@@ -38,12 +38,13 @@ const POSTURE_INK = 0.45;
 
 const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
-/** The arrival as the plan gave it when the order was made: the first wave's day, and the last's when later. */
-function arrivalWords(g: Geography, its: readonly Intent[]): string {
+/** The arrival as the plan gave it when the order was made: the first wave's day, the last's when later, and how late the last now is. */
+function arrivalWords(g: Geography, its: readonly Intent[], today: number): string {
   const first = Math.min(...its.map((it) => it.eta.first)), last = Math.max(...its.map((it) => it.eta.last));
   const to = its[0].path[its[0].path.length - 1], beach = its.find((it) => it.beach >= 0)?.beach ?? -1;
   const head = `${beach === to ? 'Ashore' : 'Arrives'} ${shortDate(first)}`;
-  const foot = [beach >= 0 && beach !== to ? `lands at ${g.regions[beach].name}` : '', last > first ? `last wave ${shortDate(last)}` : ''].filter(Boolean).join(', ');
+  const late = today - last;
+  const foot = [beach >= 0 && beach !== to ? `lands at ${g.regions[beach].name}` : '', last > first ? `last wave ${shortDate(last)}` : '', late > 0 ? `${late} ${late === 1 ? 'day' : 'days'} late` : ''].filter(Boolean).join(', ');
   return foot ? `${head}\n${foot}` : head;
 }
 
@@ -75,7 +76,7 @@ export function pencilOf(sim: Sim, centre: readonly (readonly [number, number])[
       if (!written.some((x) => x.kind === 'knot' && x.text === text)) written.push({ kind: 'knot', region: it.stall.region, text });
     }
   }
-  for (const [to, its] of sentTo) written.push({ kind: 'arrival', region: to, text: arrivalWords(g, its) });
+  for (const [to, its] of sentTo) written.push({ kind: 'arrival', region: to, text: arrivalWords(g, its, sim.world.state.day) });
   return { routes, written };
 }
 
