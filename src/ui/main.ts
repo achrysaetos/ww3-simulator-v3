@@ -871,7 +871,7 @@ class Game {
       this.syncRelations();
     }
     for (const word of rep.words) {
-      const text = sayWord(g, s, word, p);
+      const text = sayWord(this.sim.world, this.sim.tally, word, p);
       if (!text) continue;
       const toYou = word.toward === p || (word.kind === 'enter' && word.beside === p);
       this.toast(text, word.kind === 'enter' || toYou ? 'war' : 'event');

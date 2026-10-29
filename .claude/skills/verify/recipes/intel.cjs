@@ -1,6 +1,6 @@
 // play=TWN&seed=10. A seeded crisis, untouched: China presses its claim, gathers at Quanzhou, the United
-// States warns China and surges from its home off the map, China stands down and the US stands down
-// after it. Taiwan reads it all from China's panel (footing and intelligence) and the toasts.
+// States warns China and surges from its home off the map, China stands down and says why, and the US
+// stands down after it. Taiwan reads it all from China's panel (footing and intelligence) and the toasts.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   const openFuzhou = async () => {
@@ -52,6 +52,19 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('US on the move:', JSON.stringify(us.map((c) => [c.arm, c.here, c.next])));
   assert(us.some((c) => c.arm === 'fleet') && us.some((c) => c.arm === 'air'), 'the United States surges fleets and wings from its home');
   await shot('us-surge');
+
+  let down = '';
+  while (!down && await game(() => window.game.day()) < 170) {
+    await game(() => window.game.advance(1));
+    const now = await page.locator('#toasts .toast').allInnerTexts();
+    told.push(...now);
+    down = now.find((x) => /^China stands down /.test(x)) ?? '';
+  }
+  log('stand-down:', down, 'on day', await game(() => window.game.day()));
+  assert(/^China stands down its forces at Quanzhou: United States would fight (in full|with air strikes from its bases), so the sea and air near your land would not be its own\.$/.test(down), 'China says where it stands down and why');
+  await game(() => window.game.zoomTo('Quanzhou', 120));
+  await page.waitForTimeout(300);
+  await shot('china-stands-down');
 
   await until(170, told);
   const news = [...new Set(told)].filter((x) => /warns|watching|stands down|enters the war|is at war/.test(x));

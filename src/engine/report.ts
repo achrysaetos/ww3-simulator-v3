@@ -49,7 +49,7 @@ export interface DayReport {
   readonly builders: Float64Array;
   /** Construction finished today, or stopped because the region changed hands. */
   readonly builds: BuildEvent[];
-  /** What nations said in public today: each change of footing, and each war entered or widened with its reasons. */
+  /** What nations said in public today: each change of footing, each claim stood down from with its reason, and each war entered or widened with its reasons. */
   readonly words: Word[];
 }
 
@@ -58,8 +58,15 @@ export interface DayReport {
  * (will/will.ts WHY says why) or, at calm, a stand-down; on entering a war against it, or fighting it
  * further, the reasons the enter order named (will/stakes.ts), beside the nation they were for or -1.
  */
-export type Word = FootingWord | EnterWord;
+export type Word = FootingWord | EnterWord | StandDownWord;
 export interface FootingWord { readonly kind: 'footing'; readonly owner: number; readonly toward: number; readonly footing: Footing; readonly why: number; readonly seen: RivalSeen | null }
+/**
+ * Why a claimant stood down from pressing its claim on `toward` at `at`, and where it had gathered
+ * (`from`, or -1): the opening closed (`backers` are the nations it reads as fighting for `toward`, at
+ * their level), it pressed `days` without the moment to strike, or its people stopped backing a war.
+ */
+export interface StandDown { readonly why: 'deterred' | 'window' | 'home'; readonly toward: number; readonly at: number; readonly from: number; readonly days: number; readonly backers: readonly { readonly b: number; readonly level: Exclude<Commit, 0> }[] }
+export interface StandDownWord extends StandDown { readonly kind: 'standdown'; readonly owner: number }
 export interface EnterWord { readonly kind: 'enter'; readonly owner: number; readonly toward: number; readonly level: Exclude<Commit, 0>; readonly beside: number; readonly joined: boolean; readonly reasons: readonly Reason[] }
 
 /** A building that finished, or stopped when its region passed to another holder. */

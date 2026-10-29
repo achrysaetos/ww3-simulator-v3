@@ -23,7 +23,8 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await game(() => window.game.advance(2));
   await game(() => window.game.zoomTo('Taichung', 300));
   await page.waitForTimeout(300);
-  const landed = (await game(() => window.game.badges())).filter((b) => b.owner === 'CHN' && b.arm === 'army' && b.regions.includes('Taichung')).sort((a, b) => b.total - a.total)[0];
+  const landedToken = async () => (await game(() => window.game.badges())).filter((b) => b.owner === 'CHN' && b.arm === 'army' && b.regions.includes('Taichung')).sort((a, b) => b.total - a.total)[0];
+  const landed = await landedToken();
   assert(landed, 'the landed force has a token');
   await page.mouse.click(landed.x, landed.y);
   await page.waitForTimeout(200);
@@ -33,7 +34,11 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const days = (t) => Number(/Carries (\d+) days of food/.exec(t)?.[1] ?? -1);
   assert(days(away) > 0, 'landed, it still carries its stores');
   await game(() => window.game.advance(9));
-  await page.mouse.click(landed.x, landed.y);
+  await page.waitForTimeout(300);
+  const still = await landedToken();
+  assert(still, 'the landed force still has a token nine days on');
+  log('token moved from', [landed.x, landed.y], 'to', [still.x, still.y]);
+  await page.mouse.click(still.x, still.y);
   await page.waitForTimeout(200);
   const later = await game(() => window.game.panelText());
   log('card after 9 more days:', later.replace(/\n+/g, ' | '));
