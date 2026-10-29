@@ -5,7 +5,8 @@
 // it stood that day.
 // The lines say what is true and never what to do.
 
-import type { DayReport, StandDownWord, Word } from './report';
+import type { DayReport, PressureWord, StandDownWord, Word } from './report';
+import { coastsOf } from './laws/shared';
 import type { Intent } from './orders';
 import type { Params } from './rules';
 import type { Causes } from './reactions';
@@ -117,8 +118,8 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
   for (const word of rep.words) {
     const text = sayWord(w, t, word, p);
     if (!text) continue;
-    const toYou = word.toward === p || (word.kind === 'enter' && word.beside === p);
-    write(s, text, toYou, word.kind === 'footing' && word.seen ? word.seen.from : word.kind === 'standdown' ? word.from : g.capital[word.owner]);
+    const toYou = word.kind !== 'pressure' && (word.toward === p || (word.kind === 'enter' && word.beside === p));
+    write(s, text, toYou, word.kind === 'footing' && word.seen ? word.seen.from : word.kind === 'standdown' ? word.from : word.kind === 'pressure' ? pressedZone(g, s, word.owner, word.toward) : g.capital[word.owner]);
   }
   if (p >= 0) {
     const fresh = [...cutOff(w, t, rep, p)].filter((r) => !short.has(r));
@@ -314,15 +315,43 @@ export function sayWord(world: World, t: Tally, w: Word, p: number): string | nu
   }
   if (w.kind === 'footing') {
     if (!concerns(g, s, p, w.owner) && !concerns(g, s, p, w.toward)) return null;
-    if (!w.seen) return `${who} stands down toward ${name(w.toward)}.`;
+    if (w.footing === FOOTING.calm) return `${who} stands down toward ${name(w.toward)}.`;
+    const theirs = w.toward === p ? 'your' : owns(g.owners[w.toward].name);
+    if (w.footing === FOOTING.pressure) return `${who} presses ${name(w.toward)}: its coast guard and aircraft patrol ${theirs} waters.`;
+    if (!w.seen) return `${who} is watching ${name(w.toward)}: ${theirs} forces are in ${w.owner === p ? 'your' : 'its'} waters.`;
     return `${who} ${w.footing === FOOTING.ready ? 'warns' : 'is watching'} ${name(w.toward)}: ${sawWords(g, p, w.owner, w.seen)}.`;
   }
+  if (w.kind === 'pressure') return pressureWords(g, w, p);
   if (!concerns(g, s, p, w.owner) && !concerns(g, s, p, w.toward) && !concerns(g, s, p, w.beside)) return null;
   const why = w.reasons.length ? `: ${sayReasons(g, w.toward, w.reasons)}` : '';
   const how = w.level === COMMIT.limited ? ', with air strikes from its bases' : '';
   if (!w.joined) return `${who} now fights ${name(w.toward)} in full${why}.`;
   if (w.beside === p) return `${who} enters the war beside you against ${g.owners[w.toward].name}${how}${why}.`;
   return `${who} enters the war against ${name(w.toward)}${w.beside >= 0 && w.toward !== p ? `, beside ${g.owners[w.beside].name}` : ''}${how}${why}.`;
+}
+
+/**
+ * A week of a nation's forces in another's waters, as the nation whose waters they are counted it: told
+ * to that nation and to the one whose forces they were, each in its own words, and to a watcher.
+ */
+function pressureWords(g: Geography, w: PressureWord, p: number): string | null {
+  if (p >= 0 && p !== w.owner && p !== w.toward) return null;
+  const day = (n: number) => Math.round(n / 7), they = owns(g.owners[w.owner].name), there = owns(g.owners[w.toward].name);
+  const forces = `${count(day(w.ships), 'ship')} and ${count(day(w.aircraft), 'aircraft')} a day`;
+  const share = w.met >= w.aircraft + w.ships ? 'all' : w.met > 0 ? `${Math.round((100 * w.met) / (w.aircraft + w.ships))}%` : 'none';
+  if (p === w.owner) return `${g.owners[w.toward].name} met ${share} of your forces in its waters this week: ${forces}.`;
+  const cost = `${share} of them, at a cost of US$${fmt(w.usd)}`;
+  if (p === w.toward) return `${they} forces in your waters this week: ${forces}. You met ${cost}.`;
+  return `${they} forces in ${there} waters this week: ${forces}. ${g.owners[w.toward].name} met ${cost}.`;
+}
+
+const count = (n: number, what: string) => (n === 0 ? `no ${what === 'ship' ? 'ships' : what}` : `${n} ${what === 'ship' && n !== 1 ? 'ships' : what}`);
+
+/** A sea zone of b's waters where x's forces stood this week, for the line's place; b's capital if none. */
+function pressedZone(g: Geography, s: State, x: number, b: number): number {
+  const O = g.owners.length, coasts = coastsOf(g);
+  for (let z = 0; z < g.regions.length; z++) if (coasts[z].includes(b) && s.pressedDay[z * O + x] >= s.day - 7) return z;
+  return g.capital[b];
 }
 
 /** A war begun on the player by a nation, not entered: its constitution's claim when it has one. */

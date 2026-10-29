@@ -5,6 +5,7 @@ import { FADE_DAYS, LOOK, believed, lastLook, type Look } from '../engine/knowle
 import { EQUIP, FORCE, STANCE, type Geography, type World } from '../engine/world';
 import { MAX_FORMATIONS, formationName, formationParent, kitOf as kitHeld, peopleOf, unitCount, type Tally } from '../engine/formations';
 import { POSTURES, type PostureName } from '../engine/postures';
+import { coastsOf } from '../engine/laws/shared';
 import { INK, OWNER_INK, SANS } from './paint';
 import { kitPath, type Kit } from './kit';
 import type { Convoy } from './motion';
@@ -231,9 +232,10 @@ export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array
   }
   groups.push(...columns);
   // Only formations that matter at this zoom are drawn; small garrisons stay in their district's panel.
-  // A column the player ordered always shows while it travels.
-  const zoomFactor = v.k < 60 ? 3 : close ? 0.1 : 1;
-  const formations = groups.filter((gr) => gr.total * AS_PEOPLE[gr.arm] >= MIN_SHOWN[gr.arm] * zoomFactor * (gr.moving ? 0.25 : 1) || (gr.moving?.will && gr.owner === player));
+  // A column the player ordered always shows while it travels, and so does a foreign force in the player's waters.
+  const zoomFactor = v.k < 60 ? 3 : close ? 0.1 : 1, coasts = coastsOf(g);
+  const intruding = (gr: Group) => player >= 0 && gr.owner !== player && gr.regions.some((r) => coasts[r].includes(player) && s.pressedDay[r * O + gr.owner] >= s.day - 1);
+  const formations = groups.filter((gr) => gr.total * AS_PEOPLE[gr.arm] >= MIN_SHOWN[gr.arm] * zoomFactor * (gr.moving ? 0.25 : 1) || (gr.moving?.will && gr.owner === player) || intruding(gr));
   for (const gr of formations) {
     gr.name = groupName(w, gr, cmds);
     gr.kit = kitOf(w, gr);

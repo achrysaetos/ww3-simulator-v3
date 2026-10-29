@@ -309,6 +309,9 @@ function explain(w: World, t: Tally, P: Params, report: DayReport, intents: read
     case LIMIT.stock:
       steps.push({ text: `${g.owners[lim.index].name} is buying abroad to cover what it does not make and to keep its stocks full.` });
       break;
+    case LIMIT.presence:
+      steps.push({ text: `Forces of ${g.owners[lim.index].name} stood in its waters, and its wings and patrols met them at US$${(P.meetUsd / 1000).toFixed(0)}k a day per 1,000 sailors or 2,000 airmen (guess).` });
+      break;
     case LIMIT.ban: {
       const o = Math.floor(lim.index / GOODS), k = lim.index % GOODS, O = g.owners.length;
       const by = g.owners.filter((a) => s.ban[banAt(O, a.id, o, k)]).map((a) => a.name);

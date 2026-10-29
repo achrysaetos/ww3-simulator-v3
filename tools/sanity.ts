@@ -19,6 +19,7 @@ import {  } from '../src/engine/kit';
 import { national } from '../src/engine/beliefs';
 import { LOOK, believed, lastLook, sight } from '../src/engine/knowledge';
 import { bans } from '../src/engine/statecraft';
+import { WHY } from '../src/engine/will/will';
 import { raw, sites } from './data';
 import { clearForces, forces, setForce, setKit, setReadiness } from './setup';
 import { TALLY, type TallyKind } from '../src/engine/formations';
@@ -230,8 +231,9 @@ function stalledFront(): Check[] {
     if (game.rep.captures.length) lastMoved = game.day;
     if (!game.s.stance.some((x) => x === STANCE.war)) peace = game.day;
   }
-  return [check('A front that stands still ends in peace: the war ends within two years, weeks after the last region changed hands (Korea 1951)',
-    started && peace > 0 && peace - lastMoved >= 14, `peace ${day(peace)}, last capture day ${lastMoved}`)];
+  const O = game.g.owners.length, prk = game.o('PRK'), sued = [game.s.why[kor * O + prk], game.s.why[prk * O + kor]].some((x) => x === WHY.suing || x === WHY.fallen);
+  return [check('A front that stands still ends in peace: the war ends within two years, weeks after the last region changed hands (Korea 1951), or at once when a side sues',
+    started && peace > 0 && (sued || peace - lastMoved >= 14), `peace ${day(peace)}, last capture day ${lastMoved}${sued ? ', a side sued' : ''}`)];
 }
 
 /** Twins where only knowledge differs: a fleet sails on after Taiwan's last look, or stays; Japan with and without the US as an ally. */

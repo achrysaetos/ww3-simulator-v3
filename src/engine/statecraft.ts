@@ -5,7 +5,7 @@
 // same rule the player uses. Every coefficient here is labelled.
 
 import {
-  GOOD, GOODS, KIND, STANCE, cell, gdp0, seatHolder, type Fact, type Geography, type State, type World,
+  FOOTING, GOOD, GOODS, KIND, STANCE, cell, gdp0, seatHolder, type Fact, type Geography, type State, type World,
 } from './world';
 import type { Order } from './orders';
 import type { Params } from './rules';
@@ -55,6 +55,8 @@ export const STATECRAFT = {
   banHit: { value: 0.7, unit: 'share', label: 'sourced', source: `${RECALL} Gallup Korea: about 41% of South Koreans viewed Japan favourably in 2018 and 12% in July 2019, weeks after Japan restricted three chemicals for chipmakers` } as Fact,
   /** Share of favour a full stop to trade takes. */
   cutHit: { value: 0.8, unit: 'share', label: 'guess', source: 'a full stop to trade is felt more than one good withheld' } as Fact,
+  /** Share of favour a nation's grey-zone pressure takes from its target's people while it stands at pressure; the target's allies and partners take half. */
+  pressHit: { value: 0.3, unit: 'share', label: 'guess', source: 'patrols in a nation\'s waters are felt less than goods withheld (banHit 0.7); a rung seeded at the start is already in the polls the favour starts from' } as Fact,
   /** Share of favour a war between them takes. */
   warHit: { value: 0.9, unit: 'share', label: 'guess', source: 'publics at war view the enemy favourably in single digits' } as Fact,
   /** Days over which a grievance pulls favour down, while the cause lasts. */
@@ -122,7 +124,20 @@ export function favourTarget(g: Geography, s: State, P: Params, v: number, a: nu
   if (s.stance[v * O + a] === STANCE.war) keep *= 1 - STATECRAFT.warHit.value;
   if (s.embargo[a * O + v]) keep *= 1 - STATECRAFT.cutHit.value;
   if (bans(g, s, a, v).length) keep *= 1 - STATECRAFT.banHit.value;
+  keep *= 1 - STATECRAFT.pressHit.value * pressing(g, s, a, v);
   return { target: seed * keep + P.wander * wander(s.seed, v, a, STREAM.favour, s.day, P.wanderDays), grievance: keep < 1 };
+}
+
+/**
+ * How far a's pressure weighs on v's people: 1 while a stands at pressure toward v, a half while it
+ * presses v's ally or partner, 0 otherwise. A rung a held from the first day is already in the polls.
+ */
+function pressing(g: Geography, s: State, a: number, v: number): number {
+  const O = g.owners.length;
+  const on = (b: number) => s.footing[a * O + b] === FOOTING.pressure && g.floor[a * O + b] !== FOOTING.pressure;
+  if (on(v)) return 1;
+  for (let b = 0; b < O; b++) if (b !== v && b !== a && (s.stance[v * O + b] === STANCE.ally || g.partners[v * O + b]) && on(b)) return 0.5;
+  return 0;
 }
 
 /** Each day favour moves toward its target: quickly under a grievance, slowly back otherwise. */

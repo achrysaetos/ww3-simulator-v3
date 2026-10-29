@@ -8,7 +8,7 @@ import { AIM, aimRefusal, type AimVerb } from './aims';
 import { sayReasons, type Reason } from './will/stakes';
 import type { StandDown } from './report';
 import {
-  BUILD, BUILDS, COMMIT, EQUIP_KINDS, EQUIP_NAMES, FORCE, FORM, GOOD, GOODS, SITE_BUILDS, STANCE, SETTINGS, depthKm,
+  BUILD, BUILDS, COMMIT, EQUIP_KINDS, FOOTING, EQUIP_NAMES, FORCE, FORM, GOOD, GOODS, SITE_BUILDS, STANCE, SETTINGS, depthKm,
   type BuildKind, type Commit, type EquipKind, type Footing, type Geography, type SiteBuildKind, type State, type World,
 } from './world';
 import { buildTerms } from './build';
@@ -841,7 +841,7 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       s.footing[i] = act.footing;
       s.why[i] = act.why;
       s.footingDay[i] = s.day;
-      return { ok: true, note: rise ? `warns ${g.owners[act.toward].name}` : `stands down toward ${g.owners[act.toward].name}` };
+      return { ok: true, note: act.footing === FOOTING.pressure ? `presses ${g.owners[act.toward].name}` : rise ? `warns ${g.owners[act.toward].name}` : `stands down toward ${g.owners[act.toward].name}` };
     }
     case 'produce': {
       const kind = act.kind;

@@ -22,7 +22,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   let panel = await openFuzhou();
   log('day 0:', flat(panel));
   assert(/No gathering seen across from your land\./.test(panel), 'no gathering at the start');
-  assert(/China is calm toward every nation\./.test(panel), 'China is calm at the start');
+  assert(/FOOTING\s+China presses you: none of its forces in your waters last week\.\s+INTELLIGENCE/i.test(panel), 'at the start China stands only at its floor, pressure on Taiwan');
 
   const told = [];
   await until(118, told);
@@ -72,7 +72,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(news.includes('United States stands down toward China.'), 'the US stands down once China has gone home');
   panel = await openFuzhou();
   log('day 170:', flat(panel));
-  assert(/No gathering seen across from your land\./.test(panel) && /China is calm toward every nation\./.test(panel), 'calm again');
+  assert(/No gathering seen across from your land\./.test(panel) && /FOOTING\s+China presses you: [^.]+\.\s+INTELLIGENCE/i.test(panel), 'back to its floor');
   assert(!news.concat(panel).some((x) => /\b(should|consider|recommend|must)\b/i.test(x)), 'nothing suggests what to do');
   await shot('calm-again');
 };

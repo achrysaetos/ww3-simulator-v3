@@ -1,12 +1,13 @@
 import { type Params } from '../rules';
-import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, FORM, KIND, MAX_FORMATIONS, buildCell, cell, depthKm, formCell, peopleIn, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
+import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, FORM, KIND, MAX_FORMATIONS, PRESSED, PRESSED_KINDS, buildCell, cell, depthKm, formCell, peopleIn, seatHolder, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
 import { KIT } from '../kit';
 import { beatenOffText, hopCapacity, legCapacity, loadOf, moveDay, screenFor, seaLegOf, stallText, stopOf, type Intent, type Walker } from '../orders';
-import { DEAD, NAMING, TALLY, TALLY_KINDS, aircraftLossTerms, detach, aircraftCarried, forceTotal, forcesAt, formationName, formsAt, holds, kitAt, kitOf, lossTerms, peopleOf, splitOff, type Formations, type Relocations, type Tally } from '../formations';
+import { DEAD, NAMING, TALLY, TALLY_KINDS, aircraftLossTerms, detach, aircraftCarried, forceTotal, forcesAt, formationName, formsAt, holds, kitAt, kitOf, lossTerms, peopleOf, splitOff, whiteHulls, type Formations, type Relocations, type Tally } from '../formations';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
-import type { DayReport } from '../report';
+import type { DayReport, Word } from '../report';
 import { condition, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
-import { atWar, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, fleetsAt, friendly, inNationAtWar, strengthOf } from './shared';
+import { postureOf } from '../postures';
+import { atWar, coastsOf, intrudes, linkBetween, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, fleetsAt, friendly, inNationAtWar, strengthOf } from './shared';
 import { carryBeliefs } from '../beliefs';
 import { believedEnemies } from '../knowledge';
 
@@ -751,11 +752,90 @@ function changeHands(s: State, O: number, r: number, from: number, to: number) {
   if (from >= 0) s.front[from * O + to] = s.front[to * O + from] = s.day;
 }
 
+/** The weight a formation brings to waters it stands in or watches: its sailors, and half its airmen, as sea control weighs them. */
+const seaWeight = (g: Geography, s: State, i: number) => (s.forms.arm[i] === FORCE.ships ? 1 : s.forms.arm[i] === FORCE.planes ? 0.5 : 0) * peopleOf(g, s, i);
+
+/** b's formations that meet foreign forces in sea zone z: its wings on defend within meetKm and its fleets on patrol in z or next to it. */
+export function meeters(g: Geography, s: State, P: Params, b: number, z: number): number[] {
+  const f = s.forms, out: number[] = [];
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    if (!f.alive[i] || f.owner[i] !== b) continue;
+    const posture = postureOf(f, i), r = f.region[i];
+    if (posture === 'defend' && distanceKm(g, r, z) <= P.meetKm) out.push(i);
+    else if (posture === 'patrol' && (r === z || linkBetween(g, r, z) >= 0)) out.push(i);
+  }
+  return out;
+}
+
+/**
+ * Presence: forces of a nation at peace in another nation's waters (shared.ts intrudes), weighed as sea
+ * control weighs them. Where the nation whose waters they are meets them, with wings on defend within
+ * meetKm or fleets on patrol in the zone or next to it, it pays meetUsd per 1,000 weight met, and the
+ * formations that meet them tire: each one's load is the intruding weight it met over the weight meeting
+ * it, summed over zones, which readinessDrift reads. Unmet presence costs nothing. Each day is added to
+ * the week's sums in State.pressed. Returns the loads, or null on a day with no presence.
+ */
+export function presenceLaws(g: Geography, s: State, t: Tally, P: Params, report: DayReport, rx: Reactions): Float64Array | null {
+  const O = g.owners.length, coasts = coastsOf(g);
+  let load: Float64Array | null = null;
+  for (let z = 0; z < g.regions.length; z++) {
+    if (!coasts[z].length) continue;
+    for (let x = 0; x < O; x++) {
+      const c = (z * O + x) * TALLY_KINDS, weight = t.amount[c + TALLY.sailors] + (0.25 * P.planeWeight * t.amount[c + TALLY.aircraft]) / P.shipWeight;
+      if (weight <= 0) continue;
+      for (const b of coasts[z]) {
+        if (!intrudes(g, s, x, b, z)) continue;
+        let aircraft = 0, ships = 0;
+        for (const i of formsAt(t, O, z, x)) {
+          aircraft += holds(g, s, i, FORM.aircraft);
+          ships += holds(g, s, i, FORM.warships) + whiteHulls(g, s, i);
+        }
+        const meet = meeters(g, s, P, b, z), against = meet.reduce((a, i) => a + seaWeight(g, s, i), 0);
+        const met = against > 0, usd = met ? (P.meetUsd * weight) / 1000 : 0;
+        if (met) {
+          load ??= new Float64Array(MAX_FORMATIONS);
+          for (const i of meet) load[i] += weight / against;
+          rx.begin(LAW.presence, z, usd, packLimit(LIMIT.presence, x));
+          rx.term(cell(seatHolder(g, b), KIND.money), -1);
+        }
+        report.presence.push({ zone: z, by: x, on: b, weight, aircraft, ships, met, usd });
+        const k = (x * O + b) * 2 * PRESSED_KINDS, w = s.pressed;
+        w[k + PRESSED.aircraft] += aircraft;
+        w[k + PRESSED.ships] += ships;
+        if (met) w[k + PRESSED.met] += aircraft + ships;
+        w[k + PRESSED.usd] += usd;
+        s.pressedDay[z * O + x] = s.day;
+      }
+    }
+  }
+  return load;
+}
+
+/**
+ * Each 7th day, what each nation's forces did in another's waters over the week, said as the nation
+ * whose waters they are counted it; the week's sums become last week's. Coast radar and patrols watch
+ * a nation's own waters live, so its count is the truth (knowledge.ts REACH).
+ */
+export function sayPressure(g: Geography, s: State, words: Word[]) {
+  if (s.day === 0 || s.day % 7 !== 0) return;
+  const O = g.owners.length, w = s.pressed;
+  for (let x = 0; x < O; x++) for (let b = 0; b < O; b++) {
+    const k = (x * O + b) * 2 * PRESSED_KINDS;
+    w.copyWithin(k + PRESSED_KINDS, k, k + PRESSED_KINDS);
+    w.fill(0, k, k + PRESSED_KINDS);
+    const last = k + PRESSED_KINDS;
+    if (w[last + PRESSED.aircraft] + w[last + PRESSED.ships] > 0) {
+      words.push({ kind: 'pressure', owner: x, toward: b, aircraft: w[last + PRESSED.aircraft], ships: w[last + PRESSED.ships], met: w[last + PRESSED.met], usd: w[last + PRESSED.usd] });
+    }
+  }
+}
+
 /**
  * Each formation's readiness settles toward how well it was supplied today. Fleets settle lower as
- * their nation's naval bases are wrecked.
+ * their nation's naval bases are wrecked, and formations meeting foreign forces in their nation's
+ * waters lower by their load of them (presenceLaws).
  */
-export function readinessDrift(g: Geography, s: State, P: Params, supplied: Float64Array) {
+export function readinessDrift(g: Geography, s: State, P: Params, supplied: Float64Array, load: Float64Array | null) {
   const O = g.owners.length, f = s.forms;
   const bases = new Float64Array(O), unused = new Int32Array(O);
   nationShares(g, s, 'navalbase', bases, unused);
@@ -764,6 +844,7 @@ export function readinessDrift(g: Geography, s: State, P: Params, supplied: Floa
     const o = f.owner[i];
     let target = 0.9 * supplied[f.region[i] * O + o];
     if (f.arm[i] === FORCE.ships) target *= 1 - P.navalBaseNeed * (1 - bases[o]);
+    if (load) target *= 1 - P.meetWear * Math.min(1, load[i]);
     f.readiness[i] += (target - f.readiness[i]) / P.readinessTauDays;
   }
 }

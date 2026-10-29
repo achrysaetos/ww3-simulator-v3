@@ -4,7 +4,7 @@
 
 import type { Sim } from '../engine/sim';
 import {
-  BUILDS, BUILD_KINDS, EQUIP, EQUIP_NAMES, FORM, GOOD, GOODS, KIND, ROUNDS, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, formCell, gdp0, goodKind, kitForm, seatHolder,
+  BUILDS, BUILD_KINDS, EQUIP, EQUIP_NAMES, FOOTING_NAMES, FORM, GOOD, GOODS, KIND, PRESSED, PRESSED_KINDS, ROUNDS, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, formCell, gdp0, goodKind, kitForm, seatHolder,
   shareOf, peopleIn, siteCell, type Belief, type BuildKind, type EquipKind, type FormKind, type Geography, type SiteBuildKind,
 } from '../engine/world';
 import { POLLS, nationalShares, seedOf } from '../engine/beliefs';
@@ -22,7 +22,7 @@ import { kitSvg, type Kit } from './kit';
 import { OWNER_INK, fmt } from './paint';
 import { typesOf } from '../engine/arsenal';
 import { battlesOf, liveBattles, reservesFor, sideOf, strengths, type Battle } from '../engine/battles';
-import { wayOut } from '../engine/laws/contest';
+import { meeters, wayOut } from '../engine/laws/contest';
 import { foodNeed, fuelNeed, sourceOf } from '../engine/laws/supply';
 import { voicesHtml } from './voices';
 import { friendly, unrestIn } from '../engine/laws/shared';
@@ -248,8 +248,12 @@ function standingLines(sim: Sim, b: number): string[] {
   for (let x = 0; x < O; x++) {
     if (x === b || s.stance[b * O + x] === STANCE.ally) continue;
     let lv = level(s, O, b, x);
-    if (lv === 'pressing' && p >= 0 && !gathering(w, sim.tally, p, b, 'watch')) lv = (['calm', 'watchful', 'ready'] as const)[s.footing[b * O + x]];
+    if (lv === 'pressing' && p >= 0 && !gathering(w, sim.tally, p, b, 'watch')) lv = FOOTING_NAMES[s.footing[b * O + x]];
     if (lv === 'calm') continue;
+    if (lv === 'pressure') {
+      out.push(pressureLine(sim, b, x));
+      continue;
+    }
     if (lv === 'limited' || lv === 'full') {
       const reasons = stake(read(w, sim.tally, b, sim.report(), sim.intents, sim.params), b, x).reasons;
       out.push(`${who} is at war with ${name(x)}, ${lv === 'full' ? 'in full' : 'with air strikes from its bases'}${reasons.length ? `: ${sayReasons(g, x, reasons)}` : ''}.`);
@@ -261,6 +265,15 @@ function standingLines(sim: Sim, b: number): string[] {
     }
   }
   return out.length ? out : [`${who} is calm toward every nation.`];
+}
+
+/** A nation's pressure on another, with last week's count of its forces in that nation's waters as the nation whose waters they are reported it. */
+function pressureLine(sim: Sim, b: number, x: number): string {
+  const g = sim.world.geo, s = sim.world.state, O = g.owners.length, p = sim.player;
+  const at = (b * O + x) * 2 * PRESSED_KINDS + PRESSED_KINDS, ships = Math.round(s.pressed[at + PRESSED.ships] / 7), aircraft = Math.round(s.pressed[at + PRESSED.aircraft] / 7);
+  const whose = x === p ? 'your' : `${g.owners[x].name}'s`;
+  const week = ships + aircraft > 0 ? `${ships} ships and ${aircraft} aircraft a day in ${whose} waters last week, as ${x === p ? 'you' : g.owners[x].name} reported` : `none of its forces in ${whose} waters last week`;
+  return `${g.owners[b].name} presses ${x === p ? 'you' : g.owners[x].name}: ${week}.`;
 }
 
 /** One nation's bans on another, as a sentence; '' when there are none. */
@@ -711,6 +724,11 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
   if (mine) {
     const sup = Math.min(...regions.map((r) => rep.supplied[r * O + u.owner]));
     list.push(['supplied', `${Math.round(sup * 100)}%`, sup < 0.5 ? 'bad' : sup < 0.95 ? 'warn' : 'ok']);
+    const meeting = named ? meetingWho(sim, u.owner, u.forms) : [];
+    if (meeting.length) {
+      const ready = u.forms.reduce((a, i) => a + f.readiness[i] * peopleOf(g, s, i), 0) / Math.max(1, strength);
+      list.push([`ready, meeting ${meeting.map((x) => `${g.owners[x].name}'s patrols`).join(' and ')}`, `${Math.round(ready * 100)}%`, 'warn']);
+    }
   }
   const by = [0, 0];
   for (const i of u.forms) by[f.posture[i]] += peopleOf(g, s, i);
@@ -737,6 +755,13 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
       + (rows.length > LISTED ? `<div class="row"><span class="faint">and ${rows.length - LISTED} more</span><span></span></div>` : '');
   }
   return card + facts(list) + stores + kit + parts;
+}
+
+/** The nations whose forces in o's waters today any of these formations meet. */
+function meetingWho(sim: Sim, o: number, forms: readonly number[]): number[] {
+  const { geo: g, state: s } = sim.world, out = new Set<number>();
+  for (const x of sim.report().presence) if (x.on === o && x.met && meeters(g, s, sim.params, o, x.zone).some((i) => forms.includes(i))) out.add(x.by);
+  return [...out];
 }
 
 /** Where its order has the formation, in a line: aboard which fleet, and what holds its troops up today. */

@@ -18,6 +18,8 @@ import {
   SETTING,
   SETTINGS,
   SITE_BUILDS,
+  FOOTING,
+  PRESSED_KINDS,
   STANCE,
   cell,
   cellCount,
@@ -287,6 +289,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
     goods: goods.geo, revenueShare, spend0, outputTrend, savings, birthRate, deathRate, exportShare, quality, electionTerm, capital,
     beliefSeed: beliefs.seed, pressFreedom: beliefs.press, favourSeed: favourSeed(owners.map((o) => o.iso), allied),
     formations: [],
+    floor: ladderFloor(owners.map((o) => o.iso)),
   };
 
   const state: State = {
@@ -305,6 +308,8 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
     footing: new Int8Array(O * O),
     footingDay: new Int32Array(O * O).fill(-1),
     why: new Int8Array(O * O),
+    pressed: new Float64Array(O * O * 2 * PRESSED_KINDS),
+    pressedDay: new Int32Array(R * O).fill(-1),
     commit: new Int8Array(O * O),
     front: new Int32Array(O * O),
     push: new Float64Array(R * O),
@@ -327,6 +332,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
     battles: [],
     chronicle: createChronicle(),
   };
+  state.footing.set(geo.floor);
   const a = state.amount;
   for (const r of raw.regions) {
     state.holder[r.id] = homeOwner[r.id];
@@ -629,6 +635,25 @@ function buildLanes(raw: RawWorld, regions: readonly Region[], links: readonly L
  * Where a formation the orbat places at `r` starts: a naval base whose point falls just offshore
  * belongs to the owner's nearest port, so a fleet starts at its base, not at sea.
  */
+/**
+ * The rungs nations already stood on toward each other on 1 January 2025, each a floor their will steps
+ * down to rather than calm. China's coast guard and aircraft were in Taiwan's waters and air defence
+ * zone almost daily through 2024: 3,070 aircraft in the year (sourced: Taiwan National Security Bureau,
+ * 2024 total, from the Ministry of National Defense daily reports).
+ */
+const LADDER_SEED: readonly { readonly by: string; readonly on: string; readonly rung: keyof typeof FOOTING; readonly source: string }[] = [
+  { by: 'CHN', on: 'TWN', rung: 'pressure', source: 'Taiwan MND daily reports of PLA aircraft and ships around Taiwan, 2024; NSB year total 3,070 aircraft' },
+];
+
+function ladderFloor(isos: readonly string[]): Int8Array {
+  const O = isos.length, floor = new Int8Array(O * O);
+  for (const row of LADDER_SEED) {
+    const a = isos.indexOf(row.by), b = isos.indexOf(row.on);
+    if (a >= 0 && b >= 0) floor[a * O + b] = FOOTING[row.rung];
+  }
+  return floor;
+}
+
 function berth(g: Geography, o: number | undefined, row: OrbatRow): number {
   const r = row.region, port = (x: number) => g.regions[x].kind === 'land' && !!g.regions[x].ports;
   if (o === undefined || row.arm !== 'fleet' || g.regions[r].kind !== 'sea') return r;

@@ -30,6 +30,7 @@ import { fillStore } from '../engine/laws/supply';
 import { ARMS, ARM_FORCE, THEATRE_K, TOKEN_H, TOKEN_W, anchorsFor, drawBadges, echelonOf, groupForces, postureMark, postureOfGroup, type Anchors, type BadgeArm, type Group } from './badges';
 import { POSTURES, POSTURE_SAYS, homePort } from '../engine/postures';
 import { buildDots, drawDots, type Dots } from './dots';
+import { drawBrackets, pressureBrackets, type Bracket } from './brackets';
 import { COAST, INK, NEUTRAL, OWNER_COLOURS, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, drawOrders, namedGroups, AIM_NAMES_KM, LABEL_BUDGET, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
 import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, flagSvg, chip, dateOf, handHtml, handOf, lanesAt, nationHtml, offersHtml, panelHtml, placeHtml, seasonOf, settingLabel, shortDate, unitHtml, whyHtml, type Hand, type UnitPick } from './panel';
 import { BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
@@ -122,6 +123,7 @@ class Game {
   private flashesDrawn = 0;
   /** Lines drawn in the last frame: raid arcs, denied-lane stubs, a selected port's lane routes, order segments. */
   private linesDrawn = { raids: 0, lanes: 0, routes: 0, orders: 0 };
+  private bracketsDrawn: Bracket[] = [];
   private weatherDrawn = 0;
   /** Raid marks as last drawn. */
   private raidMarks: RaidMark[] = [];
@@ -1035,6 +1037,8 @@ class Game {
     const selGroup = u ? this.groups.find((gr) => gr.owner === u.owner && gr.arm === u.arm && gr.regions.some((r) => u.regions.includes(r))) : null;
     this.drawReach(ctx, px, selGroup);
     this.drawAim(ctx, px);
+    this.bracketsDrawn = pressureBrackets(this.sim);
+    drawBrackets(ctx, this.bracketsDrawn, this.shapes, g.owners.map((o) => o.iso), px);
     this.frontsDrawn = this.fronts.draw(ctx, this.k, this.t);
     this.flows.draw(ctx, this.t, this.k, { x0, y0, x1, y1 });
     ({ sailing: this.shipsDrawn, waiting: this.shipsWaiting } = drawShipping(ctx, this.shipping, rep.laneOpen, this.flows.block, this.t, px, { x0, y0, x1, y1 }, lit));
@@ -1511,6 +1515,8 @@ class Game {
         contested: this.frontsDrawn.contested.map((r) => g.regions[r].name),
         pushes: this.frontsDrawn.pushes.map((x) => ({ region: g.regions[x.region].name, by: g.owners[x.owner].iso, share: x.share, km: this.sim.world.state.push[x.region * g.owners.length + x.owner] })),
       }),
+      /** Intel brackets drawn in the last frame: whose, round which sea zones, and their words. */
+      brackets: () => this.bracketsDrawn.map((b) => ({ owner: g.owners[b.owner].iso, zones: b.zones.map((z) => g.regions[z].name), lines: [...b.lines] })),
       /** Strike flashes drawn in the last frame. */
       flashes: () => this.flashesDrawn,
       /** The formation names drawn in the last frame, in priority order, and the budget they are held to. */

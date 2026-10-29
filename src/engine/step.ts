@@ -6,7 +6,7 @@
 //   laws/convert   produce, farm, extract, refine, use goods, burn fuel, spend, make munitions into magazines
 //   laws/flow      supply networks, prices, trade with the world market, the rest of the world
 //   laws/supply    formations eat and burn from their own stores and refill them from friendly ground
-//   laws/contest   battles on land and at sea, ground pushed across and taken   (Lanchester, linear)
+//   laws/contest   battles on land and at sea, ground pushed across and taken, presence in others' waters   (Lanchester, linear)
 //   laws/change    people, beliefs                        (growth and relaxation)
 //   laws/build     investment, wear, rebuilding, construction
 //   laws/sea       sea control and which lanes are open
@@ -25,7 +25,7 @@ import { changeLaws } from './laws/change';
 import { desertionLaws, peopleLaws, repairLaws } from './laws/people';
 import { constructionLaws, finishBuilds, investLaws } from './laws/build';
 import { flowLaws } from './laws/flow';
-import { airLaws, battleLaws, controlLaws, moveLaws, readinessDrift, strikeLaws } from './laws/contest';
+import { airLaws, battleLaws, controlLaws, moveLaws, presenceLaws, readinessDrift, sayPressure, strikeLaws } from './laws/contest';
 import { politics } from './laws/politics';
 import { favourDrift, keepLedger } from './statecraft';
 import { nationalShares } from './beliefs';
@@ -76,6 +76,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   sc.report = report;
   const rx = sc.rx, t = sc.tally;
   sayFootings(w, t, prev, intents, P, report.words);
+  sayPressure(g, s, report.words);
   rx.reset();
   resetGoodsDay(sc.goods);
   const live = intents.filter(isLive);
@@ -97,12 +98,13 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   moveLaws(g, s, t, P, intents, rx, prev.supplied, sc.moves);
   battleLaws(g, s, t, P, intents, report, rx, sc.moves);
   strikeLaws(g, s, t, P, airLaws(g, s, t, P, intents, report, rx), report, rx);
+  const met = presenceLaws(g, s, t, P, report, rx);
 
   ration(g, s, sc);
   readSupply(g, s, P, sc.supply, report.supplied);
   apply(g, s, sc, causes);
   readCompletion(g, s, sc, report);
-  readinessDrift(g, s, P, report.supplied);
+  readinessDrift(g, s, P, report.supplied, met);
   relocate(g, s, sc.moves);
   retire(g, s);
   tallyOf(g, s, t);

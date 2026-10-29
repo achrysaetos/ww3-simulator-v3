@@ -1,5 +1,5 @@
 import { type Params } from '../rules';
-import { FORCE, FORM, GOODS, KIND, SETTING, SETTINGS, STANCE, depthKm, formCell, peopleIn, shareOf, type FormKind, type Geography, type State } from '../world';
+import { FOOTING, FORCE, FORM, GOODS, KIND, SETTING, SETTINGS, STANCE, depthKm, formCell, peopleIn, shareOf, type FormKind, type Geography, type State } from '../world';
 import { TALLY, TALLY_KINDS, forceTotal, forcesAt, formsAt, type Tally } from '../formations';
 import { LAW, unasked, type Reactions } from '../reactions';
 import { EQUIP_LIST, KIT } from '../kit';
@@ -25,6 +25,36 @@ export const atWar = (s: State, O: number, a: number, b: number) => s.stance[a *
 export const tradeCut = (s: State, O: number, a: number, b: number) =>
   s.stance[a * O + b] === STANCE.war || s.embargo[a * O + b] === 1 || s.embargo[b * O + a] === 1;
 export const friendly = (s: State, O: number, a: number, b: number) => a === b || s.stance[a * O + b] === STANCE.ally;
+
+const watersCache = new WeakMap<Geography, readonly (readonly number[])[]>();
+
+/** Per region: for a sea zone, the nations whose home coast it touches (its waters' owners); empty for land. */
+export function coastsOf(g: Geography): readonly (readonly number[])[] {
+  let out = watersCache.get(g);
+  if (out) return out;
+  out = g.regions.map((z) => {
+    if (z.kind !== 'sea') return [];
+    const by = new Set<number>();
+    for (let k = g.adjStart[z.id]; k < g.adjStart[z.id + 1]; k++) {
+      const l = g.links[g.adjLink[k]], r = l.a === z.id ? l.b : l.a;
+      if (l.kind === 'coast' && g.regions[r].kind === 'land' && g.homeOwner[r] >= 0) by.add(g.homeOwner[r]);
+    }
+    return [...by].sort((a, b) => a - b);
+  });
+  watersCache.set(g, out);
+  return out;
+}
+
+/**
+ * Whether x's forces in sea zone z stand in b's waters as an intruder: z touches b's home coast, the two
+ * are at peace and neither's ally or partner. In waters x shares with b, its ships are at home unless
+ * it stands at pressure toward b.
+ */
+export function intrudes(g: Geography, s: State, x: number, b: number, z: number): boolean {
+  const O = g.owners.length, coasts = coastsOf(g)[z];
+  if (x === b || !coasts.includes(b) || s.stance[x * O + b] !== STANCE.peace || g.partners[x * O + b]) return false;
+  return !coasts.includes(x) || s.footing[x * O + b] === FOOTING.pressure;
+}
 
 export function inNationAtWar(s: State, O: number, o: number): boolean {
   for (let b = 0; b < O; b++) if (s.stance[o * O + b] === STANCE.war) return true;

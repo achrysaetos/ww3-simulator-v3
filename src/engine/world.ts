@@ -269,11 +269,19 @@ export type Commit = (typeof COMMIT)[keyof typeof COMMIT];
 
 /**
  * How a nation at peace stands toward another, by what it has seen of it (will/will.ts): calm;
- * watchful once it sees forces gather near its land or land it protects; ready once the gathering is
- * plain. Each rung brings its acts: a warning, a raised budget, reinforcements, a surge.
+ * watchful once it sees forces gather near its land or land it protects, or foreign forces in its
+ * waters; ready once a gathering is plain. Each rung brings its acts: a warning, a raised budget,
+ * reinforcements, a surge. Above them, pressure: grey-zone patrols in the other's waters, a rung a
+ * nation climbs by its own will and that only its will leaves (designs/ladder.md).
  */
-export const FOOTING = { calm: 0, watchful: 1, ready: 2 } as const;
+export const FOOTING = { calm: 0, watchful: 1, ready: 2, pressure: 3 } as const;
 export type Footing = (typeof FOOTING)[keyof typeof FOOTING];
+/** Each footing's name, by its value. */
+export const FOOTING_NAMES = Object.keys(FOOTING) as readonly (keyof typeof FOOTING)[];
+
+/** What a nation's forces did in another's waters, per owner pair (State.pressed): this week's running sums, then last week's. */
+export const PRESSED = { aircraft: 0, ships: 1, met: 2, usd: 3 } as const;
+export const PRESSED_KINDS = 4;
 
 /** Owner-level settings: laws and policies. Changed with the `change` verb. */
 /**
@@ -349,6 +357,8 @@ export interface Geography {
   readonly favourSeed: Float64Array;
   /** The named formations of the snapshot: army units from open sources, fleets and air wings by base (formations.ts). */
   readonly formations: readonly FormationDef[];
+  /** owners x owners: the footing the row nation already held toward the column nation on the first day (snapshot.ts LADDER_SEED): the floor its will steps down to. */
+  readonly floor: Int8Array;
 }
 
 /** Everything that changes. Plain typed arrays so a save, a fork or a fingerprint is a copy. */
@@ -420,6 +430,14 @@ export interface State {
   readonly footing: Int8Array;
   readonly footingDay: Int32Array;
   readonly why: Int8Array;
+  /**
+   * owners x owners x 2 x PRESSED_KINDS: what the row nation's forces did in the column nation's
+   * waters (laws/contest presenceLaws), summed over the days of this week, then the week before: its
+   * aircraft and ships there a day, how many of them the column nation met, and what meeting them cost it.
+   */
+  readonly pressed: Float64Array;
+  /** sea zones x owners: the last day the owner's forces stood in the zone as another nation's waters, -1 if never. */
+  readonly pressedDay: Int32Array;
 }
 
 export interface World {
@@ -495,6 +513,8 @@ export function cloneState(s: State): State {
     footing: s.footing.slice(),
     footingDay: s.footingDay.slice(),
     why: s.why.slice(),
+    pressed: s.pressed.slice(),
+    pressedDay: s.pressedDay.slice(),
     commit: s.commit.slice(),
     front: s.front.slice(),
     push: s.push.slice(),
@@ -542,6 +562,8 @@ export function fingerprint(s: State): string {
   mix(s.footing);
   mix(s.footingDay);
   mix(s.why);
+  mix(s.pressed);
+  mix(s.pressedDay);
   mix(s.commit);
   mix(s.front);
   mix(s.push);

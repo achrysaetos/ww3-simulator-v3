@@ -129,6 +129,12 @@ export const unitCount = (g: Geography, s: State, i: number) => (s.forms.arm[i] 
 /** What formation i holds of one kind. */
 export const holds = (g: Geography, s: State, i: number, k: FormKind) => s.amount[formCell(g, i, k)];
 export const peopleOf = (g: Geography, s: State, i: number) => s.amount[formCell(g, i, FORM.people)];
+
+/** The coast guard hulls a formation sails, at its row's people per hull; 0 for a formation that is not white-hulled. */
+export function whiteHulls(g: Geography, s: State, i: number): number {
+  const f = s.forms, def = f.naming[i] === NAMING.garrison ? undefined : g.formations[f.nameOf[i]];
+  return def?.perHull ? peopleOf(g, s, i) / def.perHull : 0;
+}
 export const kitOf = (g: Geography, s: State, i: number, e: EquipKind) => s.amount[formCell(g, i, kitForm(e))];
 
 /** A formation from the snapshot's order of battle. */
@@ -141,6 +147,8 @@ export interface FormationDef {
   readonly arm: number;
   readonly label: Label;
   readonly source: string;
+  /** People per coast guard hull for a white-hull formation (orbat whiteHulls), 0 for any other. */
+  readonly perHull: number;
 }
 
 /** guess: readiness of the snapshot's forces, trained and at peace. */
@@ -571,6 +579,8 @@ export interface OrbatRow {
   readonly source: string;
   /** Civilian hulls requisitioned only at war: not seeded until the lift that would use them is modelled. */
   readonly onlyAtWar?: boolean;
+  /** Coast guard hulls: a white-hull formation, which patrols other nations' waters at peace. */
+  readonly whiteHulls?: number;
 }
 export interface RawOrbat { readonly rows: readonly OrbatRow[] }
 
@@ -592,7 +602,7 @@ export function seedFormations(g: Geography, s: State, orbat: RawOrbat, ownerInd
     if (o === undefined || row.onlyAtWar || !(row.people > 0)) continue;
     const arm = ARM_OF[row.arm];
     const i = addFormation(g, s, o, row.region, arm, NAMING.def, defs.length, readiness);
-    defs.push({ name: row.name, parent: row.parent, owner: o, arm, label: row.label, source: row.source });
+    defs.push({ name: row.name, parent: row.parent, owner: o, arm, label: row.label, source: row.source, perHull: row.whiteHulls ? row.people / row.whiteHulls : 0 });
     a[formCell(g, i, FORM.people)] = row.people;
     ROW_KINDS.forEach((k, n) => { a[formCell(g, i, (FORM.armour + n) as FormKind)] = row.kit[k] ?? 0; });
     a[formCell(g, i, FORM.interceptors)] = row.magazine.interceptors;
