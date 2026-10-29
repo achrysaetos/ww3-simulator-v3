@@ -54,13 +54,15 @@ module.exports = async ({ page, game, shot, log }) => {
     const off = [];
     for (let k = g.adjStart[it.beach]; k < g.adjStart[it.beach + 1]; k++) { const l = g.links[g.adjLink[k]], z = l.a === it.beach ? l.b : l.a; if (g.regions[z].kind === 'sea') off.push(g.regions[z].name); }
     const covering = sim.intents.filter((i) => i.owner === chn && i.verb === 'fly' && i.status === 'flying' && off.includes(g.regions[i.path[1]].name)).length;
-    return { day: s.day, beach: g.regions[it.beach].name, off, covering, chinas: window.game.sky().filter((x) => x.owner === 'CHN').map((x) => `${x.region} ${x.share}`) };
+    return { day: s.day, beach: g.regions[it.beach].name, off, covering };
   });
-  log('the sky as the ships sail:', JSON.stringify(sky));
+  log('the landing sails:', JSON.stringify(sky));
   assert(sky && sky.covering > 0, 'China\'s wings cover the seas off the beach as its landing sails');
-  assert(sky.chinas.some((x) => sky.off.some((z) => x.startsWith(z))), 'Taiwan sees China holding the air over a sea off the beach');
   await game((n) => window.game.zoomTo(n, 110), sky.beach);
-  await page.waitForTimeout(200);
+  await page.waitForTimeout(300);
+  const chinas = (await game(() => window.game.sky())).filter((x) => x.owner === 'CHN' && sky.off.includes(x.region));
+  log('China\'s sky off the beach, as Taiwan sees it:', JSON.stringify(chinas));
+  assert(chinas.length > 0, 'Taiwan sees China holding the air over a sea off the beach');
   await shot('sky-before-the-ships');
 
   const landed = await game(() => {
