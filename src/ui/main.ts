@@ -85,6 +85,11 @@ function monthOf(day: number): number {
 /** A group with no formations named: orders made of it send a share of each place's forces. */
 /** The relief image's corners, longitude and latitude: the ETOPO1 grid's edges over the snapshot's box. */
 const RELIEF_NW: [number, number] = [71.9833, 55.0167], RELIEF_SE: [number, number] = [150.0167, 3.9833];
+/** The farthest out the map zooms: the mapped world, the relief's extent, still fills the screen. */
+const minZoom = () => {
+  const [x0, y0] = project(...RELIEF_NW), [x1, y1] = project(...RELIEF_SE);
+  return Math.max(innerWidth / (x1 - x0), innerHeight / (y1 - y0));
+};
 const NO_GROUP: Group = { owner: -1, arm: 'army', regions: [], total: 0, how: LOOK.own, age: 0, x: 0, y: 0, sx: 0, sy: 0, radius: 0, command: -1, forms: [], name: '', kit: 'tank', echelon: '' };
 
 class Game {
@@ -288,10 +293,11 @@ class Game {
     const c = this.canvas;
     c.addEventListener('wheel', (e) => {
       e.preventDefault();
-      const f = Math.exp(-e.deltaY * 0.0015);
+      const f = Math.max(Math.exp(-e.deltaY * 0.0015), minZoom() / this.k);
       this.tx = e.clientX - (e.clientX - this.tx) * f;
       this.ty = e.clientY - (e.clientY - this.ty) * f;
       this.k *= f;
+      this.bound();
       this.dirty = true;
     }, { passive: false });
     c.addEventListener('pointerdown', (e) => {
@@ -308,6 +314,7 @@ class Game {
       if (d.pan) {
         this.tx += e.clientX - d.x;
         this.ty += e.clientY - d.y;
+        this.bound();
         this.dirty = true;
       } else {
         this.hover = this.regionAt(e.clientX, e.clientY);
@@ -1308,7 +1315,15 @@ class Game {
     this.k = Math.max(this.k, 60);
     this.tx = mapRight() / 2 - x * this.k;
     this.ty = innerHeight / 2 - y * this.k;
+    this.bound();
     this.dirty = true;
+  }
+
+  /** Keeps the mapped world, the relief's extent, covering the screen, so no edge of it shows. */
+  private bound() {
+    const [x0, y0] = project(...RELIEF_NW), [x1, y1] = project(...RELIEF_SE);
+    this.tx = Math.min(-x0 * this.k, Math.max(innerWidth - x1 * this.k, this.tx));
+    this.ty = Math.min(-y0 * this.k, Math.max(innerHeight - y1 * this.k, this.ty));
   }
 
   private renderAim() {
@@ -1436,9 +1451,11 @@ class Game {
       formationName: (i: number) => formationName(g, this.sim.world.state.forms, i),
       zoomToPoint: (lon: number, lat: number, k: number) => {
         const [x, y] = project(lon, lat);
+        k = Math.max(k, minZoom());
         this.k = k;
         this.tx = innerWidth / 2 - x * k;
         this.ty = innerHeight / 2 - y * k;
+        this.bound();
         this.dirty = true;
       },
       panelText: () => document.getElementById('panel')!.innerText,
@@ -1532,9 +1549,11 @@ class Game {
       },
       zoomTo: (name: string, k: number) => {
         const [x, y] = this.shapes.centre[byName(name)];
+        k = Math.max(k, minZoom());
         this.k = k;
         this.tx = innerWidth / 2 - x * k;
         this.ty = innerHeight / 2 - y * k;
+        this.bound();
         this.dirty = true;
       },
       world: (): World => this.sim.world,
