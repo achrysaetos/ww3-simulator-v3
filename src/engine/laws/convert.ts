@@ -3,7 +3,7 @@ import {
   COMMIT, EQUIP_KINDS, FORCE, FORCE_KINDS, FORM, FORM_KINDS, GOOD, GOODS, KIND, MAX_FORMATIONS, ROUNDS, SETTING, cell, commitment, debtYears, formCell, gdp0, goodKind, kitForm, seatHolder,
   type EquipKind, type FormKind, type Geography, type State,
 } from '../world';
-import { NAMING, addFormation, kitOf, mixIn, peopleOf } from '../formations';
+import { NAMING, addFormation, isForming, kitOf, mixIn, peopleOf } from '../formations';
 import { KIT } from '../kit';
 import { DEPENDENCE, MUNITION_CHIPS, shortageLoss } from '../goods';
 import { LAW, LIMIT, packLimit, type Law, type Reactions } from '../reactions';
@@ -179,6 +179,7 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
     if (gd.armed[o]) makeMunitions(g, s, o, gd.munitionsMade[o] * works, 0, works < 0.999 ? packLimit(LIMIT.arms, o) : packLimit(LIMIT.trend, o), rx);
     if (extra > 0) raiseForces(g, s, P, o, extra, willingToServe(P, war[o * 3 + 1]), works, armsLive[o], rx, report);
     requisition(g, s, P, o, rx, report);
+    raiseBattalions(g, s, P, o, rx);
     const debt = debtYears(g, s, o);
     if (debt > 0) {
       rx.begin(LAW.interest, seatHolder(g, o), (debt * gdp0(g, o) * (P.interestRate + P.riskPremium * debt)) / 365, packLimit(LIMIT.debt, o));
@@ -261,6 +262,29 @@ function makeMunitions(g: Geography, s: State, o: number, rate: number, usd: num
 export function reservistsLeft(g: Geography, s: State, P: Params, o: number): number {
   const paper = g.owners[o].facts.reservists?.value ?? 0;
   return Math.max(0, s.amount[cell(seatHolder(g, o), KIND.reservists)] - (1 - P.reserveKit) * paper);
+}
+
+/**
+ * Battalions being raised (the raise order). Each day one still forming takes in a day's share of its
+ * establishment from the nation's reservists while it stands in the town that raised it: they are that
+ * town's working-age people, each called up, equipped and moved at the treasury's cost. It ends short
+ * when the reservists run out.
+ */
+function raiseBattalions(g: Geography, s: State, P: Params, o: number, rx: Reactions) {
+  const f = s.forms, seat = seatHolder(g, o);
+  let left = reservistsLeft(g, s, P, o);
+  for (let i = 0; i < MAX_FORMATIONS && left > 0; i++) {
+    if (!f.alive[i] || f.owner[i] !== o || !isForming(s, i) || f.region[i] !== f.nameOf[i]) continue;
+    const r = f.region[i], pace = f.full[i] / P.raiseDays, rate = Math.min(pace, left);
+    left -= rate;
+    rx.begin(LAW.raise, r, rate, rate < pace ? packLimit(LIMIT.reserves, o) : 0);
+    rx.term(cell(seat, KIND.reservists), -1);
+    rx.term(cell(seat, KIND.money), -P.reservistCostUsd);
+    rx.term(formCell(g, i, FORM.people), 1);
+    rx.term(cell(r, KIND.working), -1);
+    carryBeliefs(rx, s, r, 1);
+    mixIn(g, s, i, rate, P.reserveReadiness);
+  }
 }
 
 /**

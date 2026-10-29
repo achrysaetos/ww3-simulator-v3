@@ -177,6 +177,7 @@ function malformed(w: World, order: Order): string | null {
       if (!nation(act.against) || (act.beside !== undefined && !nation(act.beside))) return 'no such nation';
       return act.level === COMMIT.limited || act.level === COMMIT.full ? null : 'no such commitment';
     case 'build': return place(act.at) ? (BUILD_KINDS.includes(act.what) ? null : 'no such thing to build') : 'no such place';
+    case 'raise': return place(act.at) ? (Number.isFinite(act.people) && act.people >= 1 ? null : 'not a usable number of people') : 'no such place';
     case 'change':
       if (!Number.isInteger(act.setting) || act.setting < 0 || act.setting >= SETTINGS) return 'no such setting';
       return Number.isFinite(act.value) && act.value >= 0 ? null : 'not a usable value';

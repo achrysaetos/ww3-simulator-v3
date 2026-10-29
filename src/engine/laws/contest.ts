@@ -2,7 +2,7 @@ import { type Params } from '../rules';
 import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, FORM, KIND, MAX_FORMATIONS, PRESSED, PRESSED_KINDS, buildCell, cell, depthKm, formCell, peopleIn, seatHolder, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
 import { KIT } from '../kit';
 import { beatenOffText, hopCapacity, legCapacity, loadOf, moveDay, screenFor, seaLegOf, stallText, stopOf, type Intent, type Walker } from '../orders';
-import { DEAD, NAMING, TALLY, TALLY_KINDS, aircraftLossTerms, detach, aircraftCarried, forceTotal, forcesAt, formationName, formsAt, holds, isSalvo, salvoRounds, kitAt, kitOf, lossTerms, peopleOf, splitOff, surrenderTerms, whiteHulls, type Formations, type Relocations, type Tally } from '../formations';
+import { DEAD, NAMING, TALLY, byPlace, TALLY_KINDS, aircraftLossTerms, detach, aircraftCarried, forceTotal, forcesAt, formationName, formsAt, holds, isSalvo, salvoRounds, kitAt, kitOf, lossTerms, peopleOf, splitOff, surrenderTerms, whiteHulls, type Formations, type Relocations, type Tally } from '../formations';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport, Word } from '../report';
 import { condition, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
@@ -38,6 +38,7 @@ function formUp(g: Geography, s: State, intents: Intent[], rx: Reactions): { for
     if (stay > 1e-9 * p) {
       const kept = parts.shift()!;
       [f.naming[i], f.naming[kept]] = [f.naming[kept], f.naming[i]];
+      [f.forming[i], f.forming[kept]] = [f.forming[kept], f.forming[i]];
     }
     f.hop[i] = 0;
     f.km[i] = 0;
@@ -49,7 +50,7 @@ function formUp(g: Geography, s: State, intents: Intent[], rx: Reactions): { for
 }
 
 /** Its waves rejoin each other on the way: a detachment shares the formation's name. */
-const kinOf = (f: Formations, i: number) => (f.naming[i] === NAMING.garrison ? -1 - f.nameOf[i] : f.nameOf[i]);
+const kinOf = (f: Formations, i: number) => (byPlace(f, i) ? -1 - f.nameOf[i] : f.nameOf[i]);
 
 /**
  * Each move order's formations go along its path in waves (orders.ts moveDay, the rules the plan runs
@@ -206,7 +207,7 @@ function leaveScreens(g: Geography, s: State, t: Tally, P: Params, off: readonly
     const people = src ? Math.min(src.people, screenFor(g, s, P, d.owner, d.from, staying, leaving)) : 0;
     if (!src || people < DEAD) continue;
     const j = detach(g, s, src.slot, people / peopleOf(g, s, src.slot), packLimit(LIMIT.order, src.order), rx, src.held);
-    if (f.naming[j] !== NAMING.garrison) f.naming[j] = NAMING.screen;
+    if (!byPlace(f, j)) f.naming[j] = NAMING.screen;
     f.posture[j] = 0;
   }
 }

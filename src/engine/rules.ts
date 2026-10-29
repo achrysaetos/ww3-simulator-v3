@@ -144,6 +144,7 @@ export const PARAM_DEFS = {
   planeCostUsd: p(400_000, 'guess', 'US$ per extra airman, counting the aircraft that airman serves'),
   callUpDays: p(60, 'guess', 'days to call up all the reservists a nation can arm, when the budget allows'),
   reservistCostUsd: p(20_000, 'guess', 'US$ to call up, equip and move one reservist'),
+  raiseDays: p(30, 'guess', 'days for a battalion raised by order from a town\'s reservists to form: they report, draw kit and train together'),
   reserveReadiness: p(0.5, 'guess', 'readiness of called-up reservists, who trained once and then train up like any other'),
   recruitReadiness: p(0.3, 'guess', 'readiness of newly raised forces, which then trains up like any other'),
   mobilisePerDay: p(0.001, 'guess', 'most a nation can add to its forces per day, as a share of its peacetime strength, however much it spends: training camps and factories set the pace, about a third more in a year'),
