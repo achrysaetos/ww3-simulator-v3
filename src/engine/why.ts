@@ -17,6 +17,7 @@ import { STATECRAFT, banAt, exportLoss, importCut } from './statecraft';
 import { DONE, condition, gridShares, powerLoss, regionShare, siteWord, worstIn } from './sites';
 import { WEATHER_TEXT, seaStateIn } from './season';
 import type { Intent } from './orders';
+import { unrestIn } from './laws/shared';
 
 export interface WhyStep {
   readonly text: string;
@@ -160,6 +161,10 @@ function explain(w: World, t: Tally, P: Params, report: DayReport, intents: read
       next = laneStep(w, t, P, lim.index, steps);
       break;
     case LIMIT.protest:
+      if (unrestIn(g, s, P, lim.index)) {
+        steps.push(unrestStep(w, P, lim.index));
+        break;
+      }
       steps.push({ text: `Only ${pct(shareOf(s, lim.index, KIND.backing))} in ${g.regions[lim.index].name} back the government, so protests and strikes cost work.`, region: lim.index });
       next = explain(w, t, P, report, intents, unpackLimit(report.opinionLimit[lim.index * 2]), steps);
       break;
@@ -211,7 +216,7 @@ function explain(w: World, t: Tally, P: Params, report: DayReport, intents: read
       next = cell(lim.index, KIND.food);
       break;
     case LIMIT.occupied:
-      steps.push({ text: `${g.regions[lim.index].name} is held by a foreign power.`, region: lim.index });
+      steps.push(unrestIn(g, s, P, lim.index) ? unrestStep(w, P, lim.index) : { text: `${g.regions[lim.index].name} is held by a foreign power.`, region: lim.index });
       break;
     case LIMIT.war:
       steps.push({ text: `${g.owners[lim.index].name} is at war.` });
@@ -422,4 +427,11 @@ export function describeCell(w: World, c: number): string {
 
 const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 const pct = (x: number) => `${Math.round(x * 100)}%`;
+/** "In Seoul 5.4 million people resist; the garrison of 3 thousand is short of the 108 thousand it needs to hold them down." */
+function unrestStep(w: World, P: Params, r: number): WhyStep {
+  const u = unrestIn(w.geo, w.state, P, r)!, at = w.geo.regions[r].name;
+  const hold = u.short > 0 ? `is short of the ${fmtCount(u.needed)} it needs to hold them down` : 'holds them down';
+  return { text: `In ${at} ${fmtCount(u.resisters)} people resist; the garrison of ${fmtCount(u.garrison)} ${hold}.`, region: r };
+}
+
 const fmtCount = (x: number) => (x >= 1e6 ? `${(x / 1e6).toFixed(1)} million` : x >= 1e3 ? `${Math.round(x / 1e3)} thousand` : `${Math.round(x)}`);

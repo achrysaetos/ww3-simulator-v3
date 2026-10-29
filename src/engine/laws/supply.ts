@@ -3,7 +3,7 @@ import { EQUIP_KINDS, FORM, KIND, MAX_FORMATIONS, cell, formCell, kitForm, type 
 import { DEAD, peopleOf, type Tally } from '../formations';
 import { KIT } from '../kit';
 import { LAW, LIMIT, packLimit, unasked, type Reactions } from '../reactions';
-import { enemyForcesAt, friendly } from './shared';
+import { enemyForcesAt, friendly, unrestIn } from './shared';
 import { effectivePorts } from '../sites';
 
 /**
@@ -91,7 +91,8 @@ export function fillStores(g: Geography, s: State, P: Params) {
 
 /**
  * Work out today's use, where each formation refills from and how much. Runs before the network moves
- * stocks, after regrouping: a formation folding into another today neither eats nor refills.
+ * stocks, after regrouping: a formation folding into another today neither eats nor refills. Drawn
+ * through an occupied district, the refill is cut by the share of the garrison it needs that it lacks.
  */
 export function planSupply(g: Geography, s: State, t: Tally, P: Params, rx: Reactions, sup: ArmySupply) {
   const f = s.forms, a = s.amount;
@@ -104,14 +105,17 @@ export function planSupply(g: Geography, s: State, t: Tally, P: Params, rx: Reac
   sup.foodIn.fill(0);
   sup.fuelIn.fill(0);
   // Formations standing together share a source and a tempo: worked out once per (region, owner).
-  const places = new Map<number, { readonly src: number; readonly fighting: boolean }>();
+  const places = new Map<number, { readonly src: number; readonly fighting: boolean; readonly through: number }>();
   for (let i = 0; i < MAX_FORMATIONS; i++) {
     if (!f.alive[i] || unasked(a, rx, formCell(g, i, FORM.people)) < DEAD) continue;
     const r = f.region[i], o = f.owner[i], ro = r * g.owners.length + o;
     // Beyond the map's economy, in a neighbour's outside region or a home, its nation supplies it unseen.
     if (g.regions[r].kind === 'outside' || g.regions[r].kind === 'home') continue;
     let place = places.get(ro);
-    if (!place) places.set(ro, (place = { src: sourceOf(g, s, r, o), fighting: enemyForcesAt(g, s, t, r, o) > 0 }));
+    if (!place) {
+      const src = sourceOf(g, s, r, o);
+      places.set(ro, (place = { src, fighting: enemyForcesAt(g, s, t, r, o) > 0, through: src < 0 ? 0 : 1 - (unrestIn(g, s, P, src)?.short ?? 0) }));
+    }
     const src = place.src, tempo = place.fighting ? 1 : P.idleFuel;
     const food = foodNeed(g, s, P, i), fuel = fuelNeed(g, s, P, i);
     sup.food[i] = food;
@@ -119,8 +123,8 @@ export function planSupply(g: Geography, s: State, t: Tally, P: Params, rx: Reac
     sup.kitFuel[i] = tempo * kitFuelOf(g, s, i);
     sup.source[i] = src;
     if (src < 0) continue;
-    sup.foodIn[i] = Math.max(0, P.storeDays * food - a[formCell(g, i, FORM.food)] + sup.food[i]);
-    sup.fuelIn[i] = Math.max(0, P.storeDays * fuel - a[formCell(g, i, FORM.fuel)] + sup.fuel[i]);
+    sup.foodIn[i] = place.through * Math.max(0, P.storeDays * food - a[formCell(g, i, FORM.food)] + sup.food[i]);
+    sup.fuelIn[i] = place.through * Math.max(0, P.storeDays * fuel - a[formCell(g, i, FORM.fuel)] + sup.fuel[i]);
     sup.foodAt[src] += sup.foodIn[i];
     sup.fuelAt[src] += sup.fuelIn[i];
   }

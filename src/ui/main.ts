@@ -618,13 +618,14 @@ class Game {
 
   /**
    * The plan the drag would set going, in the tag's words: when the first and last waves arrive or come
-   * ashore and where, what the ships land a day, and the ground left bare behind them. Every place the
+   * ashore and where, what the ships land a day, and the screens left on the ground behind them. Every place the
    * group stands in has its own route; the tag gives the earliest and latest arrival. A refusal when none can go.
    */
   private planFor(group: Group, from: readonly number[], to: number, share: number): { ok: true; text: string } | { ok: false; refusal: string } {
     const w = this.sim.world, g = w.geo, P = this.sim.params, p = this.sim.player;
     let first = Infinity, last = -Infinity, beach = -1, berths = 0, perDay = 0, refusal = '', bound = '', stuck = 0;
-    const bare: string[] = [];
+    const screened: number[] = [];
+    let screen = 0;
     for (const r of from) {
       const pl = plan(w, P, this.sim.intents, p, this.refsAt(group, r, group.arm, share), to);
       if ('refusal' in pl) { refusal ||= pl.refusal; stuck++; continue; }
@@ -634,7 +635,7 @@ class Game {
       if (beach < 0) beach = pl.beach;
       berths += pl.berths;
       perDay += pl.liftPerDay;
-      for (const x of pl.screens) bare.push(x.people > 0 ? `leaves ${fmt(x.people)} to screen ${g.regions[x.region].name}` : `leaves ${g.regions[x.region].name} empty`);
+      for (const x of pl.screens) { screened.push(x.region); screen += x.people; }
     }
     if (!Number.isFinite(first)) return { ok: false, refusal };
     const day = (d: number) => dateOf(d).replace(/ \d{4}$/, '');
@@ -643,7 +644,9 @@ class Game {
     const where = beach < 0 ? ` · arrives ${when}${pace}` : beach === to ? ` · ashore ${when}${pace}` : ` · lands at ${g.regions[beach].name}, in ${g.regions[to].name} ${when}${pace}`;
     const short = berths > 0 ? ` · ${fmt(berths)} berths land ${fmt(perDay)} a day` : '';
     const left = stuck ? ` · ${stuck} of ${from.length} places cannot go` : '';
-    return { ok: true, text: `${where}${short}${bare.length ? ` · ${bare.join(', ')}` : ''}${left}` };
+    const names = screened.map((r) => g.regions[r].name), list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
+    const screens = names.length ? ` · leaves ${names.length > 1 ? 'screens' : 'a screen'} in ${list} (${fmt(screen)})` : '';
+    return { ok: true, text: `${where}${short}${screens}${left}` };
   }
 
   /**

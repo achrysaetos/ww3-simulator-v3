@@ -34,8 +34,8 @@ describe('postures are the only standing action', () => {
   it('at war on hold, port and defend nothing moves or strikes for 30 days; a wing on support strikes the battle, as a posture order', () => {
     const { sim, f, O, chn, twn, set } = war(false);
     for (let i = 0; i < MAX_FORMATIONS; i++) if (f.alive[i]) expect(['hold', 'port', 'defend']).toContain(postureOf(f, i));
-    const kinmen = raw.orbat.rows.find((x) => x.name === 'Kinmen Defense Command')!.region;
-    setForce(sim, kinmen, chn, FORCE.troops, 3 * forces(sim, kinmen, twn, TALLY.troops));
+    const kinmen = raw.orbat.rows.find((x) => x.name === 'Kinmen Defense Command')!.region, held = forces(sim, kinmen, twn, TALLY.troops);
+    setForce(sim, kinmen, chn, FORCE.troops, 3 * held);
     const before = where(sim);
     const reports = sim.advance(30);
     expect(reports.some((r) => r.battles.some((b) => b.region === kinmen))).toBe(true);
@@ -43,8 +43,9 @@ describe('postures are the only standing action', () => {
     expect(reports.flatMap((r) => r.strikes)).toHaveLength(0);
     for (const [key, at] of where(sim)) if (before.has(key) && before.get(key) !== kinmen) expect(at, `formation ${key}`).toBe(before.get(key));
 
-    // A fresh landing, so a battle is on, and one Taiwanese wing within reach on support.
-    setForce(sim, kinmen, chn, FORCE.troops, 3 * forces(sim, kinmen, twn, TALLY.troops) + 20_000);
+    // A fresh landing on a fresh garrison, so a battle is on, and one Taiwanese wing within reach on support.
+    setForce(sim, kinmen, twn, FORCE.troops, held);
+    setForce(sim, kinmen, chn, FORCE.troops, 3 * held + 20_000);
     const g = sim.world.geo;
     const base = g.regions.filter((r) => sim.world.state.holder[r.id] === twn && forces(sim, r.id, twn, TALLY.airmen) > 0 && distanceKm(g, r.id, kinmen) <= sim.params.airRangeKm)
       .sort((a, b) => distanceKm(g, a.id, kinmen) - distanceKm(g, b.id, kinmen))[0].id;
@@ -65,8 +66,8 @@ describe('postures are the only standing action', () => {
   it('the player\'s nation at war gets no orders from the will for 60 days, though the enemy\'s will acts; one wing on support is all that strikes', () => {
     const { sim, f, twn, set } = war(true);
     sim.player = twn;
-    const kinmen = raw.orbat.rows.find((x) => x.name === 'Kinmen Defense Command')!.region;
-    setForce(sim, kinmen, sim.world.geo.owners.findIndex((o) => o.iso === 'CHN'), FORCE.troops, 3 * forces(sim, kinmen, twn, TALLY.troops));
+    const kinmen = raw.orbat.rows.find((x) => x.name === 'Kinmen Defense Command')!.region, held = forces(sim, kinmen, twn, TALLY.troops);
+    setForce(sim, kinmen, sim.world.geo.owners.findIndex((o) => o.iso === 'CHN'), FORCE.troops, 3 * held);
     for (let d = 0; d < 60; d++) {
       const told = decide(sim.world, sim.tally, sim.intents, sim.report(), sim.params, sim.player);
       expect(told.filter((x) => x.owner === twn), `day ${sim.world.state.day}`).toEqual([]);
@@ -77,7 +78,8 @@ describe('postures are the only standing action', () => {
     for (let i = 0; i < MAX_FORMATIONS; i++) if (f.alive[i] && f.owner[i] === twn) expect(['hold', 'port', 'defend']).toContain(postureOf(f, i));
 
     const g = sim.world.geo;
-    setForce(sim, kinmen, sim.world.geo.owners.findIndex((o) => o.iso === 'CHN'), FORCE.troops, 3 * forces(sim, kinmen, twn, TALLY.troops) + 20_000);
+    setForce(sim, kinmen, twn, FORCE.troops, held);
+    setForce(sim, kinmen, sim.world.geo.owners.findIndex((o) => o.iso === 'CHN'), FORCE.troops, 3 * held + 20_000);
     const base = g.regions.filter((r) => sim.world.state.holder[r.id] === twn && forces(sim, r.id, twn, TALLY.airmen) > 0 && distanceKm(g, r.id, kinmen) <= sim.params.airRangeKm)
       .sort((a, b) => distanceKm(g, a.id, kinmen) - distanceKm(g, b.id, kinmen))[0].id;
     expect(set(twn, [formationsAt(f, base, twn, [FORCE.planes])[0]], 'support').ok).toBe(true);

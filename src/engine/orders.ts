@@ -7,7 +7,7 @@
 import { AIM, aimRefusal, type AimVerb } from './aims';
 import { sayReasons, type Reason } from './will/stakes';
 import {
-  BUILD, BUILDS, COMMIT, EQUIP_KINDS, EQUIP_NAMES, FORCE, FORM, GOOD, GOODS, SITE_BUILDS, STANCE, SETTINGS,
+  BUILD, BUILDS, COMMIT, EQUIP_KINDS, EQUIP_NAMES, FORCE, FORM, GOOD, GOODS, SITE_BUILDS, STANCE, SETTINGS, depthKm,
   type BuildKind, type Commit, type EquipKind, type Footing, type Geography, type SiteBuildKind, type State, type World,
 } from './world';
 import { buildTerms } from './build';
@@ -18,7 +18,7 @@ import { BANS, banAt, giveMoney } from './statecraft';
 import { ARM_KINDS, MAX_FORMATIONS, TALLY, forcesAt, holds, kitOf, peopleOf, refPeople, type FormRef, type Tally, type TallyKind } from './formations';
 import { seaStateIn } from './season';
 import { POSTURE_SAYS, postureIndex, type PostureName } from './postures';
-import { atWar, distanceKm, linkBetween } from './laws/shared';
+import { atWar, distanceKm, friendly, linkBetween } from './laws/shared';
 
 export type { FormRef };
 
@@ -230,7 +230,7 @@ export interface Plan {
   /** Troop berths of all the order's fleets, and the troops a day they land in today's seas; 0 for a move that never sails. */
   readonly berths: number;
   readonly liftPerDay: number;
-  /** Districts next to enemy ground the move would leave without troops of their own: `people` is what stays, 0 for none. */
+  /** The screen the move would leave behind (screenFor): where, and how many troops. */
   readonly screens: readonly { readonly region: number; readonly people: number }[];
   readonly arrival: Arrival;
 }
@@ -279,7 +279,7 @@ export function plan(w: World, P: Params, intents: readonly Intent[], owner: num
   return {
     from, path, beach: leg ? path[leg.land] : -1, lift, berths,
     liftPerDay: leg ? legCapacity(g, s, P, path, leg, berths, s.day).lift : 0,
-    screens: screens(g, s, owner, from, carry[FORCE.troops]), arrival,
+    screens: screens(g, s, P, intents, owner, from, carry[FORCE.troops]), arrival,
   };
 }
 
@@ -302,18 +302,32 @@ function noLift(g: Geography, s: State, owner: number, from: number): string {
   return `no ships at ${g.regions[from].name} to carry them${afloat ? '; your fleets are at sea' : ''}`;
 }
 
-/** The district left behind, when the move takes the last of the owner's troops from land next to an enemy's. */
-function screens(g: Geography, s: State, owner: number, from: number, sent: number): Plan['screens'] {
-  if (sent <= 0 || g.regions[from].kind !== 'land') return [];
-  const f = s.forms, O = g.owners.length;
+/** The screen the move would leave in the district it sets out from, if it needs one, with what other orders take from there gone too. */
+function screens(g: Geography, s: State, P: Params, intents: readonly Intent[], owner: number, from: number, sent: number): Plan['screens'] {
+  const f = s.forms, O = g.owners.length, busy = busySlots(intents, owner);
   let here = 0;
-  for (let i = 0; i < MAX_FORMATIONS; i++) if (f.alive[i] && f.owner[i] === owner && f.region[i] === from && f.arm[i] === FORCE.troops) here += peopleOf(g, s, i);
-  if (here - sent > 1) return [];
-  for (let k = g.adjStart[from]; k < g.adjStart[from + 1]; k++) {
-    const l = g.links[g.adjLink[k]], n = l.a === from ? l.b : l.a, h = s.holder[n];
-    if (l.kind === 'land' && h >= 0 && atWar(s, O, owner, h)) return [{ region: from, people: 0 }];
+  for (let i = 0; i < MAX_FORMATIONS; i++) if (f.alive[i] && f.region[i] === from && f.arm[i] === FORCE.troops && friendly(s, O, owner, f.owner[i]) && !busy.has(i)) here += peopleOf(g, s, i);
+  const people = screenFor(g, s, P, owner, from, here - sent, sent);
+  return people > 0 ? [{ region: from, people }] : [];
+}
+
+/**
+ * The troops a move leaves behind as a screen when it takes its side below a screen's strength in a
+ * district the side holds next to enemy ground or enemy push: max(screenFloor, screenPerKm per km of
+ * depth), at most screenShare of those leaving. 0 when it needs none. The plan and the move law both ask it.
+ */
+export function screenFor(g: Geography, s: State, P: Params, owner: number, from: number, staying: number, leaving: number): number {
+  const O = g.owners.length, h = s.holder[from];
+  if (leaving <= 0 || g.regions[from].kind !== 'land' || h < 0 || !friendly(s, O, owner, h)) return 0;
+  const size = Math.max(P.screenFloor, P.screenPerKm * depthKm(g, from));
+  if (staying >= size) return 0;
+  let faces = false;
+  for (let b = 0; b < O && !faces; b++) faces = atWar(s, O, owner, b) && s.push[from * O + b] > 0;
+  for (let k = g.adjStart[from]; k < g.adjStart[from + 1] && !faces; k++) {
+    const l = g.links[g.adjLink[k]], n = l.a === from ? l.b : l.a, hn = s.holder[n];
+    faces = l.kind === 'land' && hn >= 0 && atWar(s, O, owner, hn);
   }
-  return [];
+  return faces ? Math.min(size, P.screenShare * leaving) : 0;
 }
 
 /**
