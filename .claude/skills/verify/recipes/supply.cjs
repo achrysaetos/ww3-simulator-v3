@@ -1,7 +1,7 @@
 // play=CHN. A formation's card says how many days of food and of fuel in battle it carries, the rounds
 // in its magazines, and where its stores refill from. A force landed where no friendly ground lies
 // behind it is cut off: its card says so, it eats its stores down, and once they are gone its battle
-// tells that it is out of supply.
+// tells that it is out of supply. Taiwan's defenders are set so the landing neither wins nor breaks within the fortnight.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   await game(() => window.game.zoomToPoint(118.6, 24.75, 300));
@@ -19,6 +19,9 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     const iso = (c) => g.owners.findIndex((o) => o.iso === c), chn = iso('CHN'), twn = iso('TWN');
     s.stance[chn * O + twn] = s.stance[twn * O + chn] = 1;
     window.game.plant('Taichung', 'CHN', 0, 40000);
+    // 12.5k defenders, so with Taiwan's reserves marching in it stays in the field, cut off, for the whole fortnight
+    // rather than taking the district and refilling there (measured: 11k it takes the district, 14k beat it within nine days).
+    window.game.plant('Taichung', 'TWN', 0, 12500 - window.game.truth('Taichung', 'TWN'));
   });
   await game(() => window.game.advance(2));
   await game(() => window.game.zoomTo('Taichung', 300));

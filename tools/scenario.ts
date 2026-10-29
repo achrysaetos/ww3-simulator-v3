@@ -10,7 +10,7 @@ import { distanceKm } from '../src/engine/laws/shared';
 import type { DayReport } from '../src/engine/report';
 import { raw, sites } from './data';
 import { forces } from './setup';
-import { TALLY } from '../src/engine/formations';
+import { TALLY, berthsAt } from '../src/engine/formations';
 
 
 export interface Scenario {
@@ -57,11 +57,13 @@ export const SCENARIOS: Record<string, Scenario> = {
       const g = sim.world.geo, s = sim.world.state, chn = owner(sim, 'CHN');
       const isFujian = (r: number) => g.regions[r].lon > 117 && g.regions[r].lon < 120.5 && g.regions[r].lat > 23.5 && g.regions[r].lat < 27;
       blockade(sim, (r) => !isFujian(r));
-      const fujian = g.regions.filter((r) => s.holder[r.id] === chn && isFujian(r.id) && r.ports > 0);
       const taipei = g.regions.find((r) => r.name === 'Taipei')!;
       const taichung = g.regions.find((r) => r.name === 'Taichung') ?? taipei;
-      for (const [i, r] of fujian.entries()) {
-        const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'take', forms: sim.pick(chn, r.id, 'landing'), to: (i % 2 ? taichung : taipei).id } });
+      // Ports standing with ships go first, as the map's drag sends them, so each sails on its own ships.
+      const fujian = g.regions.filter((r) => s.holder[r.id] === chn && isFujian(r.id) && r.ports > 0).map((r, i) => ({ r, to: i % 2 ? taichung : taipei }))
+        .sort((a, b) => berthsAt(g, s, sim.tally, chn, b.r.id) - berthsAt(g, s, sim.tally, chn, a.r.id));
+      for (const { r, to } of fujian) {
+        const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'take', forms: sim.pick(chn, r.id, 'landing'), to: to.id } });
         console.log(`take from ${r.name}: ${res.ok ? 'ok ' + (res.intent?.path.length ?? 0) + ' steps' : res.reason}`);
       }
     },

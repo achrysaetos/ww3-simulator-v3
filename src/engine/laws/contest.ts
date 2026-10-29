@@ -1,7 +1,7 @@
 import { type Params } from '../rules';
 import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, FORM, KIND, MAX_FORMATIONS, buildCell, cell, depthKm, formCell, peopleIn, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
 import { KIT } from '../kit';
-import { hopCapacity, legCapacity, loadOf, moveDay, screenFor, seaLegOf, stallText, stopOf, type Intent, type Walker } from '../orders';
+import { beatenOffText, hopCapacity, legCapacity, loadOf, moveDay, screenFor, seaLegOf, stallText, stopOf, type Intent, type Walker } from '../orders';
 import { DEAD, NAMING, TALLY, TALLY_KINDS, aircraftLossTerms, detach, aircraftCarried, forceTotal, forcesAt, formationName, formsAt, holds, kitAt, kitOf, lossTerms, peopleOf, splitOff, type Formations, type Relocations, type Tally } from '../formations';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
@@ -97,10 +97,10 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
     const slots = [...it.forms];
     let berths = 0;
     for (const i of it.forms) if (f.arm[i] === FORCE.ships) berths += holds(g, s, i, FORM.lift) * (part.get(i) ?? 1);
-    const stranded = leg && berths <= 0 ? walkers.reduce((a, m) => a + (m.arm === FORCE.troops && m.hop === 0 && !m.aboard ? m.people : 0), 0) : 0;
-    if (stranded > 0) {
+    const stranded = leg && berths <= 0 ? walkers.reduce((a, m) => a + (m.arm === FORCE.troops && m.hop <= leg.port && !m.aboard ? m.people : 0), 0) : 0;
+    if (leg && stranded > 0) {
       it.status = 'impossible';
-      it.reason = `its ships were lost, and ${Math.round(stranded)} troops could not sail from ${g.regions[path[0]].name}`;
+      it.reason = `its ships were lost, and ${Math.round(stranded)} troops could not sail from ${g.regions[path[leg.port]].name}`;
       continue;
     }
     const barred = (r: number) => enemyStrength(g, s, t, P, r, it.owner) > 0 || (s.holder[r] >= 0 && atWar(s, O, it.owner, s.holder[r]));
@@ -123,7 +123,7 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
       assault: (r) => it.verb === 'take' && enemyStrength(g, s, t, P, r, it.owner) > 0,
       split: (m, people, into) => {
         const i = slots[walkers.indexOf(m)], held = part.get(i) ?? 1, p = peopleOf(g, s, i);
-        const j = detach(g, s, i, p > 0 ? people / p : 0, leg && m.hop === 0 ? weather : limit, rx, held, into ? slots[walkers.indexOf(into)] : -1);
+        const j = detach(g, s, i, p > 0 ? people / p : 0, leg && m.hop === leg.port ? weather : limit, rx, held, into ? slots[walkers.indexOf(into)] : -1);
         if (into) return into;
         slots.push(j);
         it.forms.push(j);
@@ -315,7 +315,7 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
         for (const it of intents) {
           if (it.owner !== o || it.status !== 'moving' || !(it.beach === r || it.verb === 'take') || !it.forms.some((i) => forms.includes(i))) continue;
           it.status = 'impossible';
-          it.reason = it.beach === r ? `beaten off the beach at ${g.regions[r].name}` : `beaten back at ${g.regions[r].name}`;
+          it.reason = it.beach === r ? beatenOffText(g, r, it.stall) : `beaten back at ${g.regions[r].name}`;
         }
         continue;
       }

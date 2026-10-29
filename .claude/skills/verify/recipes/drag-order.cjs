@@ -58,7 +58,7 @@ module.exports = async ({ page, game, shot, log }) => {
   log('dragging badge', own);
   const take = await dragTo(own, 'Taipei', 'take-tag');
   assert(new RegExp(`^Take Taipei · all [\\d.,]+k? troops · lands at \\w[\\w ]*, in Taipei (first )?${DATE}`).test(take), 'the tag names the beach and the day');
-  assert(/ · [\d.,]+k? berths land [\d.,]+k? a day( · \d+ of \d+ places cannot go)? · means war$/.test(take), 'the tag says what the ships land a day');
+  assert(/ · (sails from \w+, )?[\d.,]+k? berths land [\d.,]+k? a day( · \d+ of \d+ places cannot go)? · means war$/.test(take), 'the tag says what the ships land a day');
   const ring = await page.locator('#ring').innerText();
   log('ring:', ring.replace(/\n/g, ' | '));
   assert(/Take Taipei/.test(ring), 'taking a nation at peace asks through the ring');
