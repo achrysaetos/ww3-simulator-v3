@@ -37,11 +37,12 @@ async function open(browser, query, { scale = 2, cursor = false } = {}) {
   let pointer = [VIEW.width / 2, VIEW.height / 2];
   /** Move the pointer at a hand's pace, so the video shows the path. */
   const glide = async ([x, y], ms = 600) => {
-    const [x0, y0] = pointer, n = Math.max(2, Math.round(ms / 16));
-    for (let i = 1; i <= n; i++) {
-      const t = i / n, e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
-      await page.mouse.move(x0 + (x - x0) * e, y0 + (y - y0) * e);
+    const [x0, y0] = pointer, t0 = Date.now();
+    for (let t = 0; t < 1;) {
       await page.waitForTimeout(16);
+      t = Math.min(1, (Date.now() - t0) / ms);
+      const e = t < 0.5 ? 2 * t * t : 1 - (-2 * t + 2) ** 2 / 2;
+      await page.mouse.move(x0 + (x - x0) * e, y0 + (y - y0) * e);
     }
     pointer = [x, y];
   };
@@ -169,90 +170,96 @@ const STILLS = {
     await s.shot('hand');
     await s.page.mouse.up();
   },
-  async 'east-asia'(s) {
-    await s.start();
-    await s.zoomPoint(...WIDE);
-    await s.away();
-    await s.shot('east-asia');
-  },
 };
 const QUERY = { quarantine: 'play=TWN&seed=10', korea: 'play=KOR' };
 
-/** The screen point to zoom out around, so the wheel takes the opening view to the wide one. */
-async function pivot(browser) {
-  const s = await open(browser, 'play=CHN', { scale: 1 });
-  const at = () => s.game(() => ['Seoul', 'Taipei'].map((n) => window.game.screenPoint(n)));
-  const [a0, b0] = await at();
-  await s.game((v) => window.game.zoomToPoint(...v), WIDE);
-  const [a1, b1] = await at();
-  await s.context.close();
-  const f = Math.hypot(a1[0] - b1[0], a1[1] - b1[1]) / Math.hypot(a0[0] - b0[0], a0[1] - b0[1]);
-  return { f, at: [0, 1].map((i) => (a1[i] - f * a0[i]) / (1 - f)) };
-}
-
 async function video(browser) {
-  const zoom = await pivot(browser);
   const s = await open(browser, 'play=CHN', { scale: 1, cursor: true });
   const { page, game, glide, click, drag, centre, badge, at, ground } = s;
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'media-'));
   const frames = [];
   const cdp = await s.context.newCDPSession(page);
   cdp.on('Page.screencastFrame', async (f) => {
-    frames.push({ data: f.data, t: f.metadata.timestamp });
+    const file = path.join(dir, `${String(frames.length).padStart(5, '0')}.jpg`);
+    frames.push({ file, t: f.metadata.timestamp });
+    await fs.promises.writeFile(file, Buffer.from(f.data, 'base64'));
     await cdp.send('Page.screencastFrameAck', { sessionId: f.sessionId }).catch(() => {});
   });
   await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 92, maxWidth: VIEW.width, maxHeight: VIEW.height });
   const speed = async (d) => click(await centre(`#bar button[data-speed="${d}"]`), 500);
+  /** Wheel the view to [lon, lat, k] around the one screen point that scaling keeps still. */
+  const wheelTo = async (target) => {
+    const [a0, b0, a1, b1] = await game((t) => {
+      const g = window.game, v = g.view(), pts = () => ['Jinhu', 'Taipei'].map((n) => g.screenPoint(n));
+      const before = pts();
+      g.zoomToPoint(...t);
+      const after = pts();
+      g.zoomToPoint(v.at[0], v.at[1], v.k);
+      return [...before, ...after];
+    }, target);
+    const f = Math.hypot(a1[0] - b1[0], a1[1] - b1[1]) / Math.hypot(a0[0] - b0[0], a0[1] - b0[1]);
+    await glide([0, 1].map((i) => (a1[i] - f * a0[i]) / (1 - f)), 900);
+    const notches = 20, delta = -Math.log(f) / 0.0015 / notches;
+    for (let i = 0; i < notches; i++) { await page.mouse.wheel(0, delta); await page.waitForTimeout(70); }
+  };
 
-  await page.waitForTimeout(2000);
+  await page.waitForTimeout(2500);
   await click(await centre('#help-go'), 900);
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(1000);
 
   await drag(await centre('#flag'), await ground('Jinhu'), 1400, 300);
-  await page.waitForTimeout(3500);
+  await page.waitForTimeout(4000);
 
   const army = await badge('CHN', 'army', (b) => b.regions.includes('Quanzhou'));
-  await drag([army.x, army.y], await at('Jinhu'), 1100, 1600);
-  await page.waitForTimeout(1200);
+  await drag([army.x, army.y], await at('Jinhu'), 1100, 1800);
+  await page.waitForTimeout(1500);
   await click(await centre('#ring button.danger'), 700);
-  await page.waitForTimeout(3000);
+  await page.waitForTimeout(3500);
+
+  const wing = await badge('CHN', 'air', (b) => b.regions.includes('Zhangpingxian'));
+  if (wing) {
+    await drag([wing.x, wing.y], await at('Taiwan Strait off Magong'), 1100, 1600);
+    await page.waitForTimeout(2500);
+  }
 
   await speed(1);
-  await page.waitForTimeout(16000);
+  await page.waitForTimeout(7000);
   const lens = await game(() => window.game.lens());
   if (lens) {
     await click([lens.x, lens.y], 900);
-    await page.waitForTimeout(6000);
-    await game(() => window.game.zoomTo('Quanzhou', 136));
+    await page.waitForTimeout(5000);
+    const [lon, lat] = await game(() => { const r = window.game.world().geo.regions.find((x) => x.name === 'Quanzhou'); return [r.lon, r.lat]; });
+    await wheelTo([lon, lat, 136]);
   }
-  await page.waitForTimeout(8000);
+  await page.waitForTimeout(7000);
   await speed(0);
-  const line = page.locator('#chronicle .line').first();
-  if (await line.count()) { await click(await centre('#chronicle .line'), 900); await page.waitForTimeout(4500); }
+  const line = page.locator('#chronicle .line', { hasText: 'out of supply' }).first();
+  if (await line.count()) {
+    await click(await centre('#chronicle .line:has-text("out of supply")'), 900);
+    const why = page.locator('#chronicle .line.open + .why');
+    console.log('the why under the line:', (await why.count()) ? await why.innerText() : 'none');
+    await page.waitForTimeout(5500);
+  }
 
   await speed(7);
-  await page.waitForTimeout(6000);
-  await glide(zoom.at, 900);
-  const notches = 20, delta = -Math.log(zoom.f) / 0.0015 / notches;
-  for (let i = 0; i < notches; i++) { await page.mouse.wheel(0, delta); await page.waitForTimeout(70); }
-  await page.waitForTimeout(5000);
+  await page.waitForTimeout(3000);
+  await wheelTo(WIDE);
+  await page.waitForTimeout(4500);
   await speed(0);
   await page.waitForTimeout(1500);
 
   await cdp.send('Page.stopScreencast');
   await s.context.close();
-  return frames;
+  return { dir, frames };
 }
 
-function encode(frames) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'media-'));
+function encode({ dir, frames }) {
   const list = [];
   frames.forEach((f, i) => {
-    const file = path.join(dir, `${String(i).padStart(5, '0')}.jpg`);
-    fs.writeFileSync(file, Buffer.from(f.data, 'base64'));
     const next = frames[i + 1]?.t ?? f.t + 1 / 30;
-    list.push(`file '${file}'`, `duration ${Math.max(1 / 60, next - f.t).toFixed(4)}`);
+    list.push(`file '${f.file}'`, `duration ${Math.max(1 / 60, next - f.t).toFixed(4)}`);
   });
-  list.push(`file '${path.join(dir, `${String(frames.length - 1).padStart(5, '0')}.jpg`)}'`);
+  list.push(`file '${frames[frames.length - 1].file}'`);
   fs.writeFileSync(path.join(dir, 'list.txt'), list.join('\n') + '\n');
   const mp4 = path.join(OUT, 'demo.mp4');
   execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', path.join(dir, 'list.txt'),
