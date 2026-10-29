@@ -29,8 +29,8 @@ import { fillStore } from '../engine/laws/supply';
 import { ARMS, ARM_FORCE, THEATRE_K, TOKEN_H, TOKEN_W, anchorsFor, drawBadges, echelonOf, groupForces, postureMark, postureOfGroup, type Anchors, type BadgeArm, type Group } from './badges';
 import { POSTURES, POSTURE_SAYS } from '../engine/postures';
 import { buildDots, drawDots, type Dots } from './dots';
-import { COAST, INK, OWNER_INK, SEA, pointAt, buildRail, buildShipping, drawLabels, drawOrders, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
-import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, beatText, deliveredText, flagSvg, chip, dateOf, fmt, lanesAt, panelHtml, placeHtml, seasonOf, settingLabel, unitHtml, worksAdd, type UnitPick } from './panel';
+import { COAST, INK, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, drawOrders, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
+import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, beatText, deliveredText, flagSvg, chip, dateOf, lanesAt, panelHtml, placeHtml, seasonOf, settingLabel, unitHtml, worksAdd, type UnitPick } from './panel';
 import { BANS, BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
 import { GOOD_DEFS } from '../engine/goods';
 import { INFRA_R, buildPlaces, builtPlace, byShowing, placesShown, type Place } from './places';
@@ -47,6 +47,8 @@ import { downloadSave, pickSave, readAutosave, writeAutosave } from './saves';
 const KM_PER_UNIT = 111;
 /** Milliseconds of each frame the clock may spend running days; at least one day runs when one is due. */
 const SIM_BUDGET_MS = 8;
+/** The right edge of the map: the margin column covers the rest on a wide screen. */
+const mapRight = () => (innerWidth > 640 ? innerWidth - 360 : innerWidth);
 
 /** A choice in the verb ring. */
 interface RingItem { readonly label: string; readonly danger?: boolean; readonly run: () => void }
@@ -156,6 +158,8 @@ class Game {
   private drag: { from: Group | null; x: number; y: number; moved: boolean; pan: boolean; sx: number; sy: number; share: number } | null = null;
   /** The drag tag drawn last frame, and what it was drawn for. */
   private tag: { key: string; drop: Drop | null } = { key: '', drop: null };
+  /** Where the drag tag was last drawn, in screen pixels. */
+  private tagDrawn: ReturnType<typeof pillBox> | null = null;
   /** The orders of one drag share a key, so their ends are told once: intent id to the drag's first intent id. */
   private dragOf = new Map<number, number>();
   /** Which ends of each drag have been told, so four arrivals of one gift make one toast. */
@@ -1157,15 +1161,16 @@ class Game {
     const ctx = this.ctx;
     ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
     ctx.font = '600 12px "Inter", system-ui, sans-serif';
-    const tw = ctx.measureText(text).width, bx = x + 16, by = y + 14;
+    const box = pillBox(text, (s) => ctx.measureText(s).width, x, y, mapRight(), innerHeight);
+    this.tagDrawn = box;
     ctx.fillStyle = ink;
     ctx.beginPath();
-    ctx.roundRect(bx, by, tw + 20, 24, 12);
+    ctx.roundRect(box.x, box.y, box.w, box.h, 12);
     ctx.fill();
     ctx.fillStyle = '#fff';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, bx + 10, by + 12.5);
+    box.lines.forEach((l, i) => ctx.fillText(l, box.x + 10, box.y + 3 + box.line * (i + 0.5) + 0.5));
   }
 
   /** A building chip on its way to the map: the district it would go to, the chip, and what letting go does. */
@@ -1298,7 +1303,7 @@ class Game {
   private centreOn(r: number) {
     const [x, y] = this.shapes.centre[r];
     this.k = Math.max(this.k, 60);
-    this.tx = (innerWidth > 640 ? innerWidth - 360 : innerWidth) / 2 - x * this.k;
+    this.tx = mapRight() / 2 - x * this.k;
     this.ty = innerHeight / 2 - y * this.k;
     this.dirty = true;
   }
@@ -1440,6 +1445,8 @@ class Game {
         if (d?.moved && isCraft(d.what)) return this.buildHover >= 0 ? this.craftDrop(this.buildHover, d.what).tag : '';
         return this.drag?.from && this.drag.moved ? this.tag.drop?.tag ?? '' : '';
       },
+      /** The drag tag's box as last drawn, `{ x, y, w, h, lines }` in screen pixels, and the map's right edge, or null when no tag shows. */
+      tagBox: () => (this.tagDrawn && ((this.drag?.from && this.drag.moved) || this.buildDrag?.moved) ? { ...this.tagDrawn, right: mapRight() } : null),
       setSpeed: (d: number) => this.setSpeed(d),
       advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.advanced(); this.seen = sight(this.sim.world, this.sim.tally, this.sim.player); this.dirty = true; this.renderPanel(); },
       order: (verb: 'move' | 'take' | 'give', from: string, to: string, arm: Arm = 'all') => {
@@ -1510,8 +1517,7 @@ class Game {
         this.renderOverlay();
         const r = byName(name), [cx, cy] = this.shapes.centre[r];
         const px = cx * this.k + this.tx, py = cy * this.k + this.ty;
-        // The margin column covers the right of the map on a wide screen.
-        const right = innerWidth > 640 ? innerWidth - 360 : innerWidth;
+        const right = mapRight();
         for (let ring = 0; ring <= 120; ring += 3) {
           for (let a = 0; a < 16; a++) {
             const x = px + ring * Math.cos((a * Math.PI) / 8), y = py + ring * Math.sin((a * Math.PI) / 8);

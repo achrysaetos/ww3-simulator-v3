@@ -412,8 +412,27 @@ function halo(ctx: CanvasRenderingContext2D, text: string, x: number, y: number,
   ctx.fillText(text, x, y);
 }
 
-/** A head count in words: 840, 12k, 1.2m. */
-const count = (x: number) => (x >= 1e6 ? `${(x / 1e6).toFixed(1)}m` : x >= 1e4 ? `${Math.round(x / 1e3)}k` : x >= 1e3 ? `${(x / 1e3).toFixed(1)}k` : `${Math.round(x)}`);
+/** A count in words, exact below ten thousand so a stock that runs down shows each drop: 840, 1,149, 12k, 1.2m, 3.4bn. */
+export const fmt = (x: number) =>
+  x >= 1e9 ? `${(x / 1e9).toFixed(1)}bn` : x >= 1e6 ? `${(x / 1e6).toFixed(1)}m` : x >= 1e4 ? `${Math.round(x / 1e3)}k` : Math.round(x).toLocaleString('en-US');
+
+/**
+ * Where the drag tag goes: beside the pointer, broken at its ` · ` stops into lines that fit the map,
+ * and pushed back inside the map (left of `right`, above `bottom`) when it would run off.
+ */
+export function pillBox(text: string, width: (s: string) => number, x: number, y: number, right: number, bottom: number) {
+  const PAD = 10, LINE = 18, GAP = 8, fit = Math.max(120, right - 2 * GAP) - 2 * PAD;
+  const lines: string[] = [];
+  for (const part of text.split(' · ')) {
+    const last = lines.length - 1, joined = last >= 0 ? `${lines[last]} · ${part}` : part;
+    if (last >= 0 && width(joined) <= fit) lines[last] = joined;
+    else lines.push(part);
+  }
+  const w = Math.max(...lines.map(width)) + 2 * PAD, h = lines.length * LINE + 6;
+  const bx = Math.max(GAP, Math.min(x + 16, right - GAP - w));
+  const by = y + 14 + h <= bottom - GAP ? y + 14 : Math.max(GAP, y - 14 - h);
+  return { lines, x: bx, y: by, w, h, line: LINE };
+}
 const CREW: Record<Group['arm'], string> = { army: 'troops', fleet: 'sailors', air: 'airmen' };
 const SERVICE_WORD: Record<Group['arm'], string> = { army: 'ground forces', fleet: 'warships', air: 'air wing' };
 
@@ -469,7 +488,7 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
     if (b.command >= 0 && b.arm !== 'army' && badges.some((o) => o.command === b.command && o.arm === 'army')) continue;
     const own = b.how === LOOK.own;
     const name = b.name || `${g.owners[b.owner].name} ${SERVICE_WORD[b.arm]}`;
-    const note = own ? `${count(b.total)} ${CREW[b.arm]}` : `about ${count(b.total)}${b.age > 1 ? `, seen ${b.age} days ago` : ''}`;
+    const note = own ? `${fmt(b.total)} ${CREW[b.arm]}` : `about ${fmt(b.total)}${b.age > 1 ? `, seen ${b.age} days ago` : ''}`;
     ctx.font = `500 12px ${SANS}`;
     const w1 = ctx.measureText(name).width;
     ctx.font = `italic 400 11.5px ${SERIF}`;
