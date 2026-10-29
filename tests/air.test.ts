@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createSim } from '../src/engine/sim';
-import { FORCE, FORM, MAX_FORMATIONS, STANCE, formCell } from '../src/engine/world';
-import { TALLY, formationsAt, heldBy } from '../src/engine/formations';
+import { FORCE, FORM, MAX_FORMATIONS, STANCE, formCell, siteCell } from '../src/engine/world';
+import { TALLY, firesSalvos, formationName, formationsAt, heldBy } from '../src/engine/formations';
+import { condition, restOf } from '../src/engine/sites';
 import { distanceKm } from '../src/engine/laws/shared';
 import { raw, sites } from '../tools/data';
 import { SCENARIOS, coverSeas } from '../tools/scenario';
@@ -152,6 +153,50 @@ describe('the air war', () => {
     expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'hold', forms } }).ok).toBe(true);
     expect(it.status).toBe('cancelled');
     expect(it.reason).toBe('stood down');
+  }, 60_000);
+
+  // Catches a wrecked runway that still launches every sortie, or one that grounds the wing outright.
+  it('lets a wing at a base wrecked to 40% put 40% of its aircraft over its target', () => {
+    const over = (share: number) => {
+      const { sim, g, s, O, chn, id } = game();
+      const zone = id('Taiwan Strait off Magong');
+      const base = g.regions.filter((r) => s.holder[r.id] === chn && forces(sim, r.id, chn, TALLY.aircraft) > 0 && distanceKm(g, r.id, zone) <= 400 && restOf(g, r.id, 'airbase') === 0 && g.sites.some((x) => x.region === r.id && x.kind === 'airbase'))
+        .sort((a, b) => forces(sim, b.id, chn, TALLY.aircraft) - forces(sim, a.id, chn, TALLY.aircraft))[0].id;
+      for (const x of g.sites) if (x.region === base && x.kind === 'airbase') s.amount[siteCell(g, x.id)] = share;
+      expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'fly', forms: sim.pick(chn, base, 'air'), to: zone } }).ok).toBe(true);
+      return sim.advance(1)[0].skyAir[zone * O + chn];
+    };
+    const whole = over(1), wrecked = over(0.4);
+    expect(whole).toBeGreaterThan(0);
+    expect(wrecked / whole).toBeGreaterThan(0.38);
+    expect(wrecked / whole).toBeLessThan(0.45);
+  }, 60_000);
+
+  // Catches a salvo that needs a sky it cannot win (no aircraft, so no damage), or one that puts planes at risk.
+  it('fires a rocket brigade\'s salvo at Hsinchu air base: no aircraft lost, the base wrecked, Taiwan\'s planes on the ground there lost', () => {
+    const run = (fire: boolean) => {
+      const { sim, g, s, O, chn, twn } = game();
+      sim.player = chn;
+      const base = g.sites.find((x) => x.kind === 'airbase' && x.name === 'Hsinchu Air Base')!;
+      const brigade = [...Array(MAX_FORMATIONS).keys()].find((i) => s.forms.alive[i] && formationName(g, s.forms, i).startsWith('613 Brigade'))!;
+      expect(firesSalvos(s, brigade)).toBe(true);
+      const held = s.amount[formCell(g, brigade, FORM.missiles)], aircraft = heldBy(g, s, chn, FORM.aircraft);
+      if (fire) {
+        const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'fly', forms: [{ slot: brigade, gen: s.forms.gen[brigade] }], to: base.region, site: base.id } });
+        expect(res.ok).toBe(true);
+      } else s.stance[chn * O + twn] = s.stance[twn * O + chn] = STANCE.war;
+      const reports = sim.advance(2);
+      return {
+        fired: held - s.amount[formCell(g, brigade, FORM.missiles)], lost: aircraft - heldBy(g, s, chn, FORM.aircraft),
+        base: condition(g, s, base.id), planes: forces(sim, base.region, twn, TALLY.aircraft), caught: reports.flatMap((r) => r.strikes).reduce((a, x) => a + x.caught, 0),
+      };
+    };
+    const hit = run(true), still = run(false);
+    expect(hit.fired).toBeGreaterThan(0);
+    expect(hit.lost).toBe(0);
+    expect(hit.base).toBeLessThan(0.5 * still.base);
+    expect(hit.planes).toBeLessThan(still.planes - 1);
+    expect(hit.caught).toBeCloseTo(still.planes - hit.planes, 0);
   }, 60_000);
 
   // Catches cover that does not reach the crossing: the same landing must do worse under the enemy's sky.

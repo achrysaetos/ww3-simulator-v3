@@ -16,7 +16,7 @@ import { effectivePorts, isBuilt, progress, siteWord, slotOf } from './sites';
 import { strikeUnseen, strikesAt, watch } from './knowledge';
 import type { Params } from './rules';
 import { BANS, banAt, giveMoney } from './statecraft';
-import { ARM_KINDS, MAX_FORMATIONS, TALLY, forcesAt, holds, kitOf, peopleOf, refPeople, type FormRef, type Tally, type TallyKind } from './formations';
+import { ARM_KINDS, MAX_FORMATIONS, TALLY, firesSalvos, forcesAt, holds, kitOf, peopleOf, refPeople, type FormRef, type Tally, type TallyKind } from './formations';
 import { seaStateIn } from './season';
 import { POSTURE_SAYS, postureIndex, type PostureName } from './postures';
 import { atWar, distanceKm, friendly, linkBetween } from './laws/shared';
@@ -705,16 +705,20 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
     case 'fly': {
       // Air wings stay at their base and fly to the target every day until told otherwise: over hostile
       // ground or enemy forces they strike, over their own side's ground or empty sea they cover the sky.
-      // On an ally's ground they strike only the enemies standing there.
-      const f = s.forms, wings = act.forms.filter((r) => f.alive[r.slot] && f.gen[r.slot] === r.gen && f.owner[r.slot] === order.owner && f.arm[r.slot] === FORCE.planes);
-      if (!wings.length) return { ok: false, reason: 'no air wing there' };
+      // On an ally's ground they strike only the enemies standing there. Rocket forces, sent with no
+      // wing, fire their own salvo at it each day from where they stand, and only ever strike.
+      const f = s.forms, mine = act.forms.filter((r) => f.alive[r.slot] && f.gen[r.slot] === r.gen && f.owner[r.slot] === order.owner);
+      const planes = mine.filter((r) => f.arm[r.slot] === FORCE.planes), salvo = !planes.length;
+      const wings = salvo ? mine.filter((r) => firesSalvos(s, r.slot)) : planes;
+      if (!wings.length) return { ok: false, reason: 'no air wing or rocket force there' };
       const from = f.region[wings[0].slot];
       if (wings.some((r) => f.region[r.slot] !== from)) return { ok: false, reason: 'the formations stand in different places' };
-      const planes = wings.reduce((a, r) => a + refPeople(g, s, r), 0);
+      const people = wings.reduce((a, r) => a + refPeople(g, s, r), 0);
       watch(w, t, order.owner);
       const target = s.holder[act.to];
       const foreign = target >= 0 && target !== order.owner && s.stance[order.owner * O + target] !== STANCE.ally;
       const covers = act.site === undefined && !foreign && !strikesAt(w, t, order.owner, act.to);
+      if (salvo && covers) return { ok: false, reason: 'rocket forces fire only at the enemy' };
       const blind = act.site === undefined && !covers ? strikeUnseen(w, order.owner, act.to) : null;
       if (blind) return { ok: false, reason: blind };
       if (act.site !== undefined && progress(g, s, g.sites[act.site]) <= 0) return { ok: false, reason: 'nothing has been built there yet' };
@@ -758,7 +762,7 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       const note = notes.join(', ');
       const intent: Intent = {
         id: nextId(), owner: order.owner, verb: 'fly', origin: order.origin, path: [from, act.to], at: 0, progressKm: 0, stall: null, recipient: -1, site: act.site ?? -1,
-        carry: [0, 0, planes], kit: [0, 0, 0], forms: wings.map((r) => r.slot), split: [], beach: -1, eta: { first: s.day, last: s.day, bound: 'march' }, status: 'flying', reason: '', issuedDay: s.day,
+        carry: [0, 0, people], kit: [0, 0, 0], forms: wings.map((r) => r.slot), split: [], beach: -1, eta: { first: s.day, last: s.day, bound: 'march' }, status: 'flying', reason: '', issuedDay: s.day,
       };
       intents.push(intent);
       return { ok: true, intent, note };

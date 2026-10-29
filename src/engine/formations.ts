@@ -117,10 +117,28 @@ export function strikeMissiles(g: Geography, s: State, o: number): { readonly he
   return { held, full };
 }
 
+/** What an order's formations hold of one kind, in the share of their people it was given. */
+export function carried(g: Geography, s: State, it: Intent, k: FormKind): number {
+  const people = it.forms.reduce((a, i) => a + peopleOf(g, s, i), 0);
+  return people > 0 ? Math.min(1, it.carry[FORCE.planes] / people) * it.forms.reduce((a, i) => a + holds(g, s, i, k), 0) : 0;
+}
+
 /** The aircraft an order's wings carry: their aircraft, in the share of their people it was given. */
-export function aircraftCarried(g: Geography, s: State, it: Intent): number {
-  const crews = it.forms.reduce((a, i) => a + peopleOf(g, s, i), 0);
-  return crews > 0 ? Math.min(1, it.carry[FORCE.planes] / crews) * it.forms.reduce((a, i) => a + holds(g, s, i, FORM.aircraft), 0) : 0;
+export const aircraftCarried = (g: Geography, s: State, it: Intent) => carried(g, s, it, FORM.aircraft);
+
+/** Whether a mission is a rocket force's salvo: its formations are no air wings. */
+export const isSalvo = (s: State, it: Intent) => it.forms.length > 0 && s.forms.arm[it.forms[0]] !== FORCE.planes;
+
+/** The missiles these formations hold at establishment: a rocket force's salvo is a share of it. */
+export const fullMissiles = (s: State, forms: readonly number[]) => forms.reduce((a, i) => a + s.forms.kitFull[i * FORM_KINDS + FORM.missiles], 0);
+
+/**
+ * A rocket force: an army formation built to fight with its missiles more than with guns and armour (a
+ * missile brigade, a coastal battery). It fires salvos of its own, by the same order a wing flies.
+ */
+export function firesSalvos(s: State, i: number): boolean {
+  const f = s.forms, at = i * FORM_KINDS;
+  return f.arm[i] === FORCE.troops && f.kitFull[at + FORM.missiles] > f.kitFull[at + FORM.armour] + f.kitFull[at + FORM.artillery];
 }
 
 /** What a formation counts as on the map: aircraft for an air wing, people for the rest. */

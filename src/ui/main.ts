@@ -22,7 +22,7 @@ import type { DayReport } from '../engine/report';
 import { buildRefusal, plan, type Act, type Arm, type Bound, type FormRef, type Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { commandsFor, type Commands } from './commands';
-import { ARM_KINDS, START_READINESS, berthsAt, forcesAt, formationName, formationsAt, garrisonOf, peopleOf, pickForms, tallyOf, type TallyKind } from '../engine/formations';
+import { ARM_KINDS, START_READINESS, berthsAt, firesSalvos, forcesAt, fullMissiles, isSalvo, formationName, formationsAt, garrisonOf, peopleOf, pickForms, tallyOf, type TallyKind } from '../engine/formations';
 import { aimOf, aimRefusal } from '../engine/aims';
 import { liveBattles, reservesFor } from '../engine/battles';
 import type { Line } from '../engine/chronicle';
@@ -345,7 +345,7 @@ class Game {
         this.dirty = true;
       } else {
         this.hover = this.regionAt(e.clientX, e.clientY);
-        this.hoverSite = d.from?.arm === 'air' ? this.airSiteAt(e.clientX, e.clientY) : null;
+        this.hoverSite = d.from && this.flies(d.from) ? this.airSiteAt(e.clientX, e.clientY) : null;
       }
       d.x = e.clientX;
       d.y = e.clientY;
@@ -359,7 +359,7 @@ class Game {
       if (!d.moved) {
         this.pickAt(e.clientX, e.clientY);
       } else if (d.from) {
-        const site = d.from.arm === 'air' ? this.airSiteAt(e.clientX, e.clientY) : null;
+        const site = this.flies(d.from) ? this.airSiteAt(e.clientX, e.clientY) : null;
         this.dropAt(d.from, this.regionAt(e.clientX, e.clientY), site, d.share)?.drop(e.clientX, e.clientY);
       }
       this.hover = -1;
@@ -587,11 +587,23 @@ class Game {
     return holder !== p && s.stance[p * O + holder] !== STANCE.ally ? place : place.kind === 'airbase' ? place : null;
   }
 
+  /** Air wings, or rocket forces alone: what a drag onto a site acts on. */
+  private flies(group: Group): boolean {
+    return group.arm === 'air' || this.rockets(group) > 0;
+  }
+
+  /** The missiles a day a group made only of rocket forces fires on a salvo of its own, or 0 for any other group. */
+  private rockets(group: Group, share = 1): number {
+    const s = this.sim.world.state;
+    if (group.arm !== 'army' || !group.forms.length || !group.forms.every((i) => firesSalvos(s, i))) return 0;
+    return share * this.sim.params.salvoShare * fullMissiles(s, group.forms);
+  }
+
   /**
    * What letting a dragged group go here would do: the tag beside the pointer, in the words it keeps
    * after the drop, and the act itself, so the two never disagree. Onto your own ground or the sea the forces
    * move. An army onto enemy ground takes it, a fleet onto an enemy coast blockades it, and an air wing
-   * onto anything hostile strikes it. Onto a nation at peace the verb ring asks first, because the act
+   * onto anything hostile strikes it, as do rocket forces alone, with their own salvo. Onto a nation at peace the verb ring asks first, because the act
    * starts a war; it leads with the gift when that nation is a friend of a friend, else with the war.
    * Onto an ally's ground the ring asks whether to station the forces there or give them away. An army
    * that must sail and has no ships where it stands is refused before it is ordered.
@@ -601,8 +613,10 @@ class Game {
     const size = ` · ${share < 1 ? `${Math.round(share * 100)}%, ` : 'all '}${fmt(share * group.total)} ${ARM_WORD[group.arm]}`;
     const cancel: RingItem = { label: 'Cancel', run: () => undefined };
     const asks = (items: RingItem[]) => (px: number, py: number) => this.showRing(px, py, items);
+    const rockets = this.rockets(group, share), salvo = ` · ${fmt(rockets)} missiles a day`;
     if (site) {
       const holder = s.holder[site.site.region], atWar = s.stance[p * O + holder] === STANCE.war;
+      if (rockets > 0 && (holder === p || s.stance[p * O + holder] === STANCE.ally)) return this.dropAt(group, site.site.region, null, share);
       if (holder === p || s.stance[p * O + holder] === STANCE.ally) {
         const at = site.site.region, from = group.regions.filter((r) => r !== at);
         if (!from.length) return null;
@@ -612,8 +626,8 @@ class Game {
       }
       const strike = () => this.strikeSite(group, site, share);
       return {
-        tag: `Strike ${site.site.name}${size}${atWar ? '' : ' · means war'}`, war: !atWar,
-        drop: atWar ? strike : asks([{ label: `Strike ${site.site.name} (war with ${g.owners[holder].name})`, danger: true, run: strike }, cancel]),
+        tag: `${rockets > 0 ? 'Fire on' : 'Strike'} ${site.site.name}${rockets > 0 ? salvo : size}${atWar ? '' : ' · means war'}`, war: !atWar,
+        drop: atWar ? strike : asks([{ label: `${rockets > 0 ? 'Fire on' : 'Strike'} ${site.site.name} (war with ${g.owners[holder].name})`, danger: true, run: strike }, cancel]),
       };
     }
     if (to < 0 || group.regions.every((r) => r === to)) return null;
@@ -625,6 +639,12 @@ class Game {
     const give: RingItem = { label: `Give ${part}these forces to ${nation}`, run: () => this.send('give', group, from, to, group.arm, share) };
     const foreign = holder >= 0 && holder !== p;
     const ally = foreign && stance === STANCE.ally;
+    // Rocket forces fire on hostile ground, and on enemies seen anywhere else.
+    if (rockets > 0 && ((foreign && !ally) || strikesAt(w, this.sim.tally, p, to))) {
+      const fire = () => this.fly(group, from, to, share);
+      return !foreign || ally || stance === STANCE.war ? { tag: `Fire on ${name}${salvo}`, war: false, drop: fire }
+        : { tag: `Fire on ${name}${salvo} · means war`, war: true, drop: asks([{ label: `Fire on ${name} (war with ${nation})`, danger: true, run: fire }, cancel]) };
+    }
     // A wing onto its own side's ground or the sea covers the sky there, unless it has seen enemies there to strike.
     if (group.arm === 'air' && (!foreign || ally) && !strikesAt(w, this.sim.tally, p, to)) {
       return { tag: `Cover ${name}${size}`, war: false, drop: () => this.fly(group, from, to, share) };
@@ -711,8 +731,9 @@ class Game {
   }
 
   private strikeSite(group: Group, place: Place, share: number) {
-    const { sent, reason, note } = this.orders(group.regions.map((r) => ({ verb: 'fly', forms: this.refsAt(group, r, 'air', share), to: place.site.region, site: place.siteId })));
-    this.say(sent ? `Air wings striking ${place.site.name} every day${note ? `: ${note}` : ''}.` : `Cannot strike ${place.site.name}: ${reason}.`);
+    const arm = group.arm === 'air' ? 'air' : 'army', who = arm === 'air' ? 'Air wings striking' : 'Rocket forces firing on';
+    const { sent, reason, note } = this.orders(group.regions.map((r) => ({ verb: 'fly', forms: this.refsAt(group, r, arm, share), to: place.site.region, site: place.siteId })));
+    this.say(sent ? `${who} ${place.site.name} every day${note ? `: ${note}` : ''}.` : `Cannot strike ${place.site.name}: ${reason}.`);
     this.dirty = true;
   }
 
@@ -729,9 +750,10 @@ class Game {
   /** The wings fly to a place every day: over hostile ground or enemies they strike it, anywhere else they cover its sky. */
   private fly(group: Group, from: number[], to: number, share: number) {
     const name = this.sim.world.geo.regions[to].name, covers = !this.foreignTo(to) && !strikesAt(this.sim.world, this.sim.tally, this.sim.player, to);
-    const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'fly', forms: this.refsAt(group, r, 'air', share), to })));
+    const arm = group.arm === 'air' ? 'air' : 'army', who = arm === 'air' ? `Air wings ${covers ? 'covering' : 'striking'}` : 'Rocket forces firing on';
+    const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'fly', forms: this.refsAt(group, r, arm, share), to })));
     const said = note.replace(/^covering [^,]*(, )?/, '');
-    this.say(sent ? `Air wings ${covers ? 'covering' : 'striking'} ${name} every day${said ? `: ${said}` : ''}.` : `Cannot ${covers ? 'cover' : 'strike'} ${name}: ${reason}.`);
+    this.say(sent ? `${who} ${name} every day${said ? `: ${said}` : ''}.` : `Cannot ${covers ? 'cover' : 'strike'} ${name}: ${reason}.`);
     this.dirty = true;
   }
 
@@ -1002,13 +1024,13 @@ class Game {
     return out;
   }
 
-  /** What an air token of the player's side is flying today, in words: "covering the Taiwan Strait off Xiamen", "striking Taipei", or ''. */
+  /** What an air or rocket token of the player's side is flying today, in words: "covering the Taiwan Strait off Xiamen", "striking Taipei", "firing on Hsinchu Air Base", or ''. */
   private mission(b: Group): string {
-    if (b.arm !== 'air' || !b.forms.length) return '';
+    if (!this.flies(b)) return '';
     const w = this.sim.world, g = w.geo, it = this.sim.intents.find((x) => x.verb === 'fly' && x.status === 'flying' && x.owner === b.owner && x.forms.some((i) => b.forms.includes(i)));
     if (!it) return '';
     const at = it.site >= 0 ? g.sites[it.site].name : `${g.regions[it.path[1]].kind === 'sea' ? 'the ' : ''}${g.regions[it.path[1]].name}`;
-    return `${it.site >= 0 || strikesAt(w, this.sim.tally, it.owner, it.path[1]) ? 'striking' : 'covering'} ${at}`;
+    return `${isSalvo(w.state, it) ? 'firing on' : it.site >= 0 || strikesAt(w, this.sim.tally, it.owner, it.path[1]) ? 'striking' : 'covering'} ${at}`;
   }
 
   /** The player's aim as the naming of formations needs it: its district, its world point and the reach around it. */

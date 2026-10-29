@@ -28,7 +28,7 @@ import { foodNeed, fuelNeed, sourceOf } from '../engine/laws/supply';
 import { voicesHtml } from './voices';
 import { friendly, unrestIn } from '../engine/laws/shared';
 import { LANDING_SEASON, obstacles, type Aim, type AimVerb } from '../engine/aims';
-import { TALLY, aircraftCarried, formsAt, forcesAt, formationName, formationParent, heldBy, kitAt, kitKind, kitOf, peopleOf, unitCount, type TallyKind } from '../engine/formations';
+import { TALLY, aircraftCarried, formsAt, fullMissiles, isSalvo, forcesAt, formationName, formationParent, heldBy, kitAt, kitKind, kitOf, peopleOf, unitCount, type TallyKind } from '../engine/formations';
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
 import { goodDays, why, whyBelief, whyGood, whyOutput, type WhyStep } from '../engine/why';
@@ -145,9 +145,11 @@ function skyRow(sim: Sim, r: number): Row | null {
 function missionsHtml(sim: Sim, r: number): string {
   const g = sim.world.geo, p = sim.player, rep = sim.report();
   return sim.intents.filter((it) => it.owner === p && it.verb === 'fly' && it.status === 'flying' && it.path[1] === r).map((it) => {
-    const covers = it.site < 0 && !strikesAt(sim.world, sim.tally, p, r);
+    const s = sim.world.state, salvo = isSalvo(s, it);
+    const covers = !salvo && it.site < 0 && !strikesAt(sim.world, sim.tally, p, r);
     const lost = rep.strikes.filter((x) => x.order === it.id).reduce((a, x) => a + x.byFighters + x.byLaunchers, 0);
-    const what = `${covers ? 'Covering' : 'Striking'}${it.site >= 0 ? ` ${g.sites[it.site].name}` : ''} from ${g.regions[it.path[0]].name} · ${fmt(aircraftCarried(g, sim.world.state, it))} aircraft${lost >= 0.5 ? ` · lost ${fmt(lost)} today` : ''}`;
+    const size = salvo ? `${fmt(sim.params.salvoShare * fullMissiles(s, it.forms))} missiles a day` : `${fmt(aircraftCarried(g, s, it))} aircraft${lost >= 0.5 ? ` · lost ${fmt(lost)} today` : ''}`;
+    const what = `${covers ? 'Covering' : salvo ? 'Firing on' : 'Striking'}${it.site >= 0 ? ` ${g.sites[it.site].name}` : ''} from ${g.regions[it.path[0]].name} · ${size}`;
     return `<div class="mission"><span>${what}</span><button data-standdown="${it.id}" title="The wings go back to their posture">Stand down</button></div>`;
   }).join('');
 }
@@ -735,6 +737,8 @@ export const ARM_WORD: Record<BadgeArm, string> = { army: 'troops', fleet: 'sail
 
 /** The pieces of kit an army's card lists, each with its silhouette. */
 const KIT_ROWS: readonly [EquipKind, Kit, string][] = [[EQUIP.armour, 'tank', KIT_WORD[EQUIP.armour]], [EQUIP.artillery, 'gun', KIT_WORD[EQUIP.artillery]], [EQUIP.airDefence, 'sam', KIT_WORD[EQUIP.airDefence]]];
+/** A wing's card tells its sorties once its runways launch fewer than this share (guess: under 1% is repair noise). */
+const SORTIES_TOLD = 0.99;
 /** How many formations a card lists by name before it stops. */
 const LISTED = 8;
 
@@ -770,6 +774,12 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
       const ready = u.forms.reduce((a, i) => a + f.readiness[i] * peopleOf(g, s, i), 0) / Math.max(1, people);
       list.push([`ready, meeting ${meeting.map((x) => `${g.owners[x].name}'s patrols`).join(' and ')}`, `${Math.round(ready * 100)}%`, 'warn']);
     }
+  }
+  if (mine && named && u.arm === 'air') {
+    // A wing flies as many sorties as its base's runways launch; the worst of its bases says why.
+    const flies = (r: number) => 1 - sim.params.sortieBase * (1 - regionShare(g, s, r, 'airbase'));
+    const worst = [...regions].sort((a, b) => flies(a) - flies(b))[0], now = flies(worst);
+    if (now < SORTIES_TOLD) list.push([`sorties, ${g.regions[worst].name}'s runways cratered`, `${Math.round(now * 100)}%`, now < 0.5 ? 'bad' : 'warn']);
   }
   const by = [0, 0];
   for (const i of u.forms) by[f.posture[i]] += peopleOf(g, s, i);
