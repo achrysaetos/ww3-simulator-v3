@@ -45,7 +45,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await shot('peace');
 
   await page.selectOption('#who', { label: 'Play China' });
-  // The full blockade of tools/scenario.ts 'blockade-taiwan': war, then every fleet of China's eastern
+  // The full blockade of tools/scenario.ts 'blockade-taiwan', air cover included: war, then every fleet of China's eastern
   // and southern ports sails to the seas around Taiwan. Three fleets alone are driven off by Taiwan and its friends.
   const sailed = await game(() => {
     const sim = window.game.sim, g = sim.world.geo, s = sim.world.state, chn = sim.player;
@@ -53,6 +53,11 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     sim.params.blameAttacked = 1;
     const id = (n) => g.regions.find((r) => r.name === n).id;
     sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms: sim.pick(chn, id('Quanzhou'), 'fleet'), coast: id('Kaohsiung') } });
+    // Air cover as the scenario's blockade gives it (tools/scenario.ts airCover): wings in reach of Taipei on support.
+    const tpe = id('Taipei'), f = s.forms, near = (r) => Math.hypot((g.regions[r].lon - g.regions[tpe].lon) * Math.cos((g.regions[tpe].lat * Math.PI) / 180), g.regions[r].lat - g.regions[tpe].lat) * 111 <= sim.params.airRangeKm;
+    const wings = [];
+    for (let i = 0; i < f.alive.length; i++) if (f.alive[i] && f.owner[i] === chn && f.arm[i] === 2 && near(f.region[i])) wings.push({ slot: i, gen: f.gen[i] });
+    sim.order({ owner: chn, origin: 'will', act: { verb: 'posture', forms: wings, posture: 'support' } });
     const zones = [...new Set(g.links.filter((l) => l.kind === 'coast').map((l) => (g.regions[l.a].kind === 'sea' ? [l.b, l.a] : [l.a, l.b]))
       .filter(([land]) => s.holder[land] === twn).map(([, sea]) => sea))];
     const ports = g.regions.filter((r) => r.lon > 115 && r.lat < 32 && window.game.truth(r.name, 'CHN', 1) > 0).map((r) => r.id);

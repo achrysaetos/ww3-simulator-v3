@@ -35,7 +35,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await page.waitForTimeout(200);
   const air = await game(() => window.game.panelText());
   log('wing card:', air.replace(/\n+/g, ' | '));
-  assert(/\d[\d.,]*k? aircraft/.test(air), 'the wing card counts its aircraft');
+  assert(/\d[\d.,]*k?\s+aircraft/.test(air), 'the wing card counts its aircraft');
   assert(/people/.test(air), 'the wing card gives its people apart');
   await shot('wing');
   const from = pick.regions[0];

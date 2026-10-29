@@ -13,14 +13,13 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     assert(wing, `China has a wing in view for ${city}`);
     sent.push(wing.name);
     await mouse.drag([wing.x, wing.y], target);
-    const ring = await page.locator('#ring').count() ? await page.locator('#ring').innerText() : '';
-    if (/Strike/.test(ring)) await page.locator('#ring button.danger').click();
+    if (await page.locator('#ring button.danger').isVisible()) await page.locator('#ring button.danger').click();
     log(`${wing.name} (${wing.total} aircraft) onto ${city}`);
   }
   const live = await game(() => window.game.sim.intents.filter((i) => i.origin === 'will' && i.verb === 'strike' && i.status === 'striking').length);
   assert(live >= 2, 'both strikes are live');
   await game(() => window.game.advance(3));
-  await game(() => window.game.zoomTo('Taichung', 30));
+  await game(() => window.game.zoomTo('Taichung', 120));
   await page.waitForTimeout(300);
   const lines = await game(() => window.game.lines());
   const marks = await game(() => window.game.raids());
@@ -36,6 +35,6 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const told = (await game(() => window.game.chronicle())).map((l) => l.text);
   const loss = told.filter((t) => /raid on .* lost \d+ of \d+ aircraft/.test(t));
   log('raid lines:', loss.slice(-3).join(' | '));
-  assert(loss.length > 0, 'the chronicle tells a raid's costly day');
+  assert(loss.length > 0, 'the chronicle tells a costly day for a raid');
   assert(/to fighters|to air defence/.test(loss[0]), 'the line names what shot them down');
 };

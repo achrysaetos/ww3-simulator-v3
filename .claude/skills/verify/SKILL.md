@@ -59,7 +59,8 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/blockade.cjs`
 - `recipes/goods.cjs` (run with `play=TWN`)
 - `recipes/build.cjs` (run with `play=TWN`)
-- `recipes/strike.cjs`
+- `recipes/strike.cjs` drags a wing onto Taipei and asserts the tag counts it in aircraft.
+- `recipes/air-raid.cjs` raids Taipei and Taichung for three days and asserts each raid's arc, the marks' aircraft lost and the chronicle's loss line.
 - `recipes/strike-site.cjs`
 - `recipes/strike-two.cjs` drags one wing onto two targets in turn and asserts the second replaces the first, that each strike names the dragged badge's wings only (Zhangpingxian's army aviation brigade stays home), and that half the wing (key 5) flies beside the other half.
 - `recipes/landing.cjs`

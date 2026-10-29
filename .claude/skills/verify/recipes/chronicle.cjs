@@ -19,6 +19,16 @@ module.exports = async ({ page, game, shot, log }) => {
   log('tag:', await game(() => window.game.tag()));
   await page.mouse.up();
   await page.locator('#ring button.danger').click();
+  // Cover the landing from the air, as tools/scenario.ts airCover does: every wing in reach of Jinhu on support.
+  // Uncovered, Taiwan's air force holds the sky over Kinmen and bombs the landing out before its ground can beat it.
+  const covered = await game(() => {
+    const sim = window.game.sim, g = sim.world.geo, f = sim.world.state.forms, j = g.regions.find((r) => r.name === 'Jinhu').id;
+    const near = (r) => Math.hypot((g.regions[r].lon - g.regions[j].lon) * Math.cos((g.regions[j].lat * Math.PI) / 180), g.regions[r].lat - g.regions[j].lat) * 111 <= sim.params.airRangeKm;
+    const forms = [];
+    for (let i = 0; i < f.alive.length; i++) if (f.alive[i] && f.owner[i] === sim.player && f.arm[i] === 2 && near(f.region[i])) forms.push({ slot: i, gen: f.gen[i] });
+    return sim.order({ owner: sim.player, origin: 'will', act: { verb: 'posture', forms, posture: 'support' } }).ok;
+  });
+  assert(covered, 'China\'s wings in reach of Jinhu go on support');
   await page.waitForTimeout(100);
   const said = await game(() => window.game.said());
   log('said at the drop:', said);
