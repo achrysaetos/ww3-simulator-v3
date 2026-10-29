@@ -1,6 +1,7 @@
 // Who holds the air, on the map. At war, every sea zone whose sky was fought or flown over today and
 // that the player's nation or its enemies flew in carries a light wash in the ink of the side holding
-// it, as the player's nation saw it. A contested sky carries none. Peace draws nothing.
+// it, as the player's nation saw it, feathered over the water and cut off by the coast. A contested
+// sky carries none. Peace draws nothing.
 
 import type { Sim } from '../engine/sim';
 import { skySeen } from '../engine/knowledge';
@@ -44,19 +45,37 @@ function enemyLead(sim: Sim, r: number): number {
   return best;
 }
 
-/** guess: how strongly a held sky's wash shows, from just held to held outright. */
-const WASH = [0.12, 0.26] as const;
+/** guess: how strongly a held sky's wash shows at its heart, from just held to held outright. */
+const WASH = [0.16, 0.32] as const;
+/** guess: how far the wash's edge feathers out, in map units (about 50 km), so a sea zone's grid square never shows. */
+const FEATHER = 0.45;
 
-/** The wash over each held sea zone. Drawn over the sea and under coasts, routes and forces. */
-export function drawSky(ctx: CanvasRenderingContext2D, sim: Sim, shapes: Shapes, held: readonly SkyHeld[], px: number) {
-  const g = sim.world.geo, hold = sim.params.skyHold;
-  ctx.save();
-  // Feathered, so a held sky reads as air over the water rather than as the zone's square.
-  ctx.filter = `blur(${Math.max(2, (8 * px * ctx.getTransform().a) / devicePixelRatio)}px)`;
-  for (const h of held) {
-    ctx.fillStyle = OWNER_INK[g.owners[h.owner].iso] ?? '#555';
-    ctx.globalAlpha = WASH[0] + (WASH[1] - WASH[0]) * Math.min(1, (h.share - hold) / (1 - hold));
-    ctx.fill(shapes.paths[h.region]);
+/** The wash is painted at this fraction of the screen's resolution: it is all soft edges, and blurring a small canvas is cheap. */
+const SHRINK = 0.25;
+
+/**
+ * The wash over each held sea zone, drawn into the base layer after the sea and before the land, so
+ * the land covers it and it shows on the water only. The zones are painted solid into a small canvas,
+ * where they tile without overlapping, then blurred once by a fixed distance on the map and laid over
+ * the sea: the zones' straight edges melt, and the wash ends where the coast does.
+ */
+export function drawSky(ctx: CanvasRenderingContext2D, scratch: readonly [HTMLCanvasElement, HTMLCanvasElement], sim: Sim, shapes: Shapes, held: readonly SkyHeld[]) {
+  if (!held.length) return;
+  const g = sim.world.geo, hold = sim.params.skyHold, t = ctx.getTransform();
+  const [solid, soft] = scratch, w = Math.ceil(ctx.canvas.width * SHRINK), h = Math.ceil(ctx.canvas.height * SHRINK);
+  for (const c of scratch) { c.width = w; c.height = h; }
+  const sc = solid.getContext('2d')!;
+  sc.setTransform(t.a * SHRINK, 0, 0, t.d * SHRINK, t.e * SHRINK, t.f * SHRINK);
+  for (const z of held) {
+    sc.fillStyle = OWNER_INK[g.owners[z.owner].iso] ?? '#555';
+    sc.globalAlpha = WASH[0] + (WASH[1] - WASH[0]) * Math.min(1, (z.share - hold) / (1 - hold));
+    sc.fill(shapes.paths[z.region]);
   }
+  const bc = soft.getContext('2d')!;
+  bc.filter = `blur(${(FEATHER * t.a * SHRINK).toFixed(1)}px)`;
+  bc.drawImage(solid, 0, 0);
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.drawImage(soft, 0, 0, ctx.canvas.width, ctx.canvas.height);
   ctx.restore();
 }

@@ -110,6 +110,8 @@ class Game {
   /** The sea and the soft coastline, which change only with the view: stroking every coast was most of a frame zoomed out. */
   private readonly coast = document.createElement('canvas');
   private coastView = '';
+  /** Scratch for the held skies' wash: the zones painted solid, then blurred. */
+  private readonly wash = [document.createElement('canvas'), document.createElement('canvas')] as const;
   /** Seconds of motion: ships sail and columns march with the clock, a little faster as it runs faster, and stand still while it is paused. */
   private t = 0;
   /** Real seconds, for what answers the pointer (the drag line) whatever the clock does. */
@@ -900,6 +902,8 @@ class Game {
     ctx.drawImage(this.coastLayer(), 0, 0);
     ctx.setTransform(this.k * dpr, 0, 0, this.k * dpr, this.tx * dpr, this.ty * dpr);
     const px = 1 / this.k;
+    this.skyDrawn = skyHeld(this.sim);
+    drawSky(ctx, this.wash, this.sim, this.shapes, this.skyDrawn);
     const [vx0, vy0, vx1, vy1] = this.viewBox();
     this.weatherDrawn = drawWeather(ctx, s.day, this.k, this.t, { x0: vx0, y0: vy0, x1: vx1, y1: vy1 });
     for (const r of g.regions) {
@@ -1074,8 +1078,6 @@ class Game {
     this.drawAim(ctx, px);
     this.bracketsDrawn = pressureBrackets(this.sim);
     drawBrackets(ctx, this.bracketsDrawn, this.shapes, g.owners.map((o) => o.iso), px);
-    this.skyDrawn = skyHeld(this.sim);
-    drawSky(ctx, this.sim, this.shapes, this.skyDrawn, px);
     this.frontsDrawn = this.fronts.draw(ctx, this.k, this.t);
     this.flows.draw(ctx, this.t, this.k, { x0, y0, x1, y1 });
     ({ sailing: this.shipsDrawn, waiting: this.shipsWaiting } = drawShipping(ctx, this.shipping, rep.laneOpen, this.flows.block, this.t, px, { x0, y0, x1, y1 }, lit));
