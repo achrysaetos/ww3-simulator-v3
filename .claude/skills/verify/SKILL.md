@@ -64,6 +64,7 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/strike.cjs` drags a wing onto Taipei and asserts the tag counts it in aircraft.
 - `recipes/air-raid.cjs` raids Taipei and Taichung for three days and asserts each raid's arc, the marks' aircraft lost and the chronicle's loss line.
 - `recipes/strike-site.cjs`
+- `recipes/scars.cjs` strikes Houshi and Taiwan's grid and lands on a reinforced Kinmen: smoke over Houshi with Xiamen lit, Taiwan's cities dark, a stamp at Jinhu that is a scar 60 days on, and no smoke or scar once Houshi is repaired; peace draws no marks (`window.game.marks()`).
 - `recipes/strike-two.cjs` drags one wing onto two targets in turn and asserts the second replaces the first, that each strike names the dragged badge's wings only (Zhangpingxian's army aviation brigade stays home), and that half the wing (key 5) flies beside the other half.
 - `recipes/landing.cjs`
 - `recipes/campaign.cjs` (run with `play=TWN`) has Taiwan strike Quanzhou and watches China's own war: raids on Taiwan's air bases in its first week (raid marks on Taiwan), then a landing of at least 20k troops on Taiwan itself when the crossing window opens in April.

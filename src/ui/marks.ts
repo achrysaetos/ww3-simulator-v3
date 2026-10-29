@@ -20,16 +20,16 @@ import { SANS, SERIF, fmt, type Box } from './paint';
 /** guess: a stamp is drawn full for a month after its battle, then shrinks to a scar for the rest of the game. */
 export const STAMP_FULL_DAYS = 30;
 /** guess: smoke stands over a site under half its condition for two weeks after it was last struck. */
-export const PLUME_DAYS = 14;
-export const PLUME_BELOW = 0.5;
+const PLUME_DAYS = 14;
+const PLUME_BELOW = 0.5;
 /** A city goes dark where under half its power and fuel needs are met (guess). */
-export const DARK_BELOW = 0.5;
+const DARK_BELOW = 0.5;
 /** A queue forms where under 90% of food needs are met (guess). */
-export const QUEUE_BELOW = 0.9;
+const QUEUE_BELOW = 0.9;
 /** guess: a voice speaks where backing for the government or the war moved 5 points or more in 30 days. */
-export const VOICE_MOVE = 0.05;
+const VOICE_MOVE = 0.05;
 const VOICE_DAYS = 30;
-export const MAX_VOICES = 2;
+const MAX_VOICES = 2;
 /** Scales of the map (window.game's k) at which marks of each reach show: section 3 of designs/look.md. */
 const THEATRE_K = 45, STRAIT_K = 100, WORDS_K = 250;
 
