@@ -75,4 +75,17 @@ describe('the chronicle', () => {
     expect(china.some((t) => /went aboard/.test(t)), 'China hears its own troops went aboard').toBe(true);
     expect(japan, "China's war, battle, order and evacuation are not Japan's to hear").toEqual([]);
   }, 120_000);
+
+  it('a side giving up at a place day after day is told surrendering once', () => {
+    const sim = createSim(raw, sites);
+    const g = sim.world.geo, s = sim.world.state;
+    const r = (name: string) => g.regions.find((x) => x.name === name)!.id;
+    const chn = g.owners.findIndex((x) => x.iso === 'CHN');
+    sim.player = chn;
+    sim.order({ owner: chn, origin: 'will', act: { verb: 'take', forms: sim.pick(chn, r('Quanzhou'), 'all'), to: r('Jinhu') } });
+    sim.advance(14);
+    const days = s.battles.filter((b) => b.region === r('Jinhu')).flatMap((b) => b.beats.filter((x) => x.kind === 'surrender').map((x) => x.day));
+    expect(days.length, 'Taiwan gives up at Jinhu on more than one day').toBeGreaterThan(1);
+    expect(s.chronicle.lines.filter((l) => /surrendered at Jinhu/.test(l.text)).map((l) => l.day)).toEqual([days[0]]);
+  }, 120_000);
 });

@@ -194,8 +194,11 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
     const place = g.regions[ev.region].name;
     write(s, today, ev.done ? `The ${ev.kind === 'arms' ? 'new arms works' : buildWord(ev.kind)} at ${place} ${ev.kind === 'arms' ? 'are' : 'is'} open: ${worksAdd(P, ev.kind, 1)}.` : `Work on ${aBuild(ev.kind)} at ${place} stopped: the ground was lost.`, false, ev.region);
   }
+  // A side's surrender at a place is told once: its stragglers giving up there the days straight after make no new line.
+  const gaveUp = (e: (typeof rep.surrenders)[number], day: number) => s.battles.some((b) => b.region === e.region && b.beats.some((x) => x.kind === 'surrender' && x.day === day && x.side === sideOf(s, O, b, e.owner)));
   for (const e of rep.surrenders) {
     if (p >= 0 && e.owner !== p && e.by !== p) continue;
+    if (gaveUp(e, today - 1)) continue;
     write(s, today, `${e.owner === p ? 'Your' : g.owners[e.owner].whose} ${names(e.names)} surrendered at ${g.regions[e.region].name}: ${fmt(e.prisoners)} taken prisoner by ${e.by === p ? 'your forces' : g.owners[e.by].the}, their kit abandoned.`, false, e.region);
   }
   for (const e of rep.evacuations) {

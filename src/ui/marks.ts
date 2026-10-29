@@ -359,7 +359,6 @@ export function drawUnder(ctx: CanvasRenderingContext2D, marks: readonly Placed[
   return boxes;
 }
 
-/** A voice set out on the screen: its words broken into lines and the box they fill. */
 /** A voice as laid out, with the mark it came from so a click can open that mark's chronicle line. */
 export interface Voice { readonly lines: readonly string[]; readonly who: string; readonly box: Box; readonly region: number; readonly day: number }
 
