@@ -138,6 +138,8 @@ interface Scratch {
   /** Per land region, as a list (CSR): the land across the sea zones on its coast within SHORE_KM. Fixed by the map. */
   readonly shoreStart: Int32Array;
   readonly shores: Int32Array;
+  /** The homes off the map, which every nation watches. */
+  readonly homes: Int32Array;
 }
 const scratches = new WeakMap<Geography, Scratch>();
 let stampNext = 1;
@@ -150,6 +152,7 @@ function scratchOf(g: Geography): Scratch {
       present: new Uint32Array(R), friends: new Uint32Array(O), sharers: new Uint32Array(O), stamp: new Int32Array(R), reach: new Int8Array(R),
       eyeStart: new Int32Array(O + 1), eyes: new Int32Array(R * (O + 1)), fill: new Int32Array(O), marked: new Int32Array(R),
       totals: new Float64Array(SLOTS), sb: siteBase(g), fresh: new Uint8Array(O), ...shoresOf(g),
+      homes: Int32Array.from(g.regions.filter((r) => r.kind === 'home').map((r) => r.id)),
     };
     scratches.set(g, sc);
   }
@@ -213,8 +216,8 @@ function survey(g: Geography, s: State, t: Tally, sc: Scratch) {
 
 /**
  * Marks what one nation sees today under a fresh stamp, listing the regions in sc.marked: each eye
- * and every region within REACH links of it, the farthest reach of what stands there. Returns how
- * many regions it marked.
+ * and every region within REACH links of it, the farthest reach of what stands there, and every home
+ * off the map, whose ports and airfields satellites and the press watch. Returns how many regions it marked.
  */
 function markLive(g: Geography, s: State, t: Tally, sc: Scratch, o: number): number {
   const stamp = stampNext++, O = g.owners.length, a = t.amount;
@@ -225,6 +228,7 @@ function markLive(g: Geography, s: State, t: Tally, sc: Scratch, o: number): num
     n = spread(g, sc, stamp, r, reach, n);
     if (s.holder[r] === o) for (let i = sc.shoreStart[r]; i < sc.shoreStart[r + 1]; i++) n = spread(g, sc, stamp, sc.shores[i], 0, n);
   }
+  for (const h of sc.homes) n = spread(g, sc, stamp, h, 0, n);
   return n;
 }
 

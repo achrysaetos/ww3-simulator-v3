@@ -121,6 +121,19 @@ describe('the United States decides whether to fight for Taiwan', () => {
     expect(planes(kadena, 'USA') - before, 'the wings from home stand at Kadena').toBeGreaterThan(0.5 * flown);
   }, 120_000);
 
+  it('at war in full after the landing it answered is beaten off, still sends its forces at home toward Taiwan, which fights on', () => {
+    const { sim, s, g, o, home, until, stance, commit } = game();
+    const by = (name: string) => g.regions.find((r) => r.name === name)!.id;
+    expect(sim.order({ owner: sim.player, origin: 'will', act: { verb: 'take', forms: sim.pick(sim.player, by('Quanzhou'), 'army'), to: by('Taipei') } }).ok).toBe(true);
+    expect(until(() => commit('USA', 'CHN') === COMMIT.full, 7)).toBeGreaterThan(0);
+    const fromHome = () => sim.intents.filter((it) => it.owner === o('USA') && it.verb === 'move' && it.path[0] === home('USA'));
+    expect(until(() => fromHome().length > 0, 10)).toBeGreaterThan(0);
+    expect(sim.intents.some((it) => it.owner === o('CHN') && it.verb === 'take' && it.status === 'moving'), 'the landing is over').toBe(false);
+    expect(stance('TWN', 'CHN')).toBe(STANCE.war);
+    expect(fromHome().every((it) => g.homeOwner[it.path[it.path.length - 1]] !== o('CHN')), 'toward Taiwan, not China').toBe(true);
+    expect(s.day).toBeLessThanOrEqual(17);
+  }, 120_000);
+
   it('answers a bombing campaign with air strikes only: no alliance, no fleet sent, nothing sent from home', () => {
     const { sim, stance, commit, atHome, until, g, o } = game();
     SCENARIOS['strike-taiwan'].setup(sim);

@@ -217,8 +217,8 @@ export function level(s: State, O: number, o: number, b: number): Level {
  * An AI nation's reactions at its review: its footing toward each nation at peace with it, as the
  * gatherings it has seen set it, the acts of a ready footing (reinforcements toward a gathering against
  * its own land, or a surge of its forces at home off the map toward the land it protects), the same
- * surge toward the land it fights for once at war in full, and its military budget for its footing or
- * its war.
+ * surge toward the land it fights for once at war in full (or, its reasons spent, toward a friend still
+ * fighting that enemy), and its military budget for its footing or its war.
  */
 export function react(rd: Reading): Order[] {
   const { w, o } = rd, s = w.state, O = w.geo.owners.length;
@@ -246,7 +246,7 @@ export function react(rd: Reading): Order[] {
   }
   for (let e = 0; e < O; e++) {
     if (s.stance[o * O + e] !== STANCE.war || s.commit[o * O + e] !== COMMIT.full) continue;
-    const at = stake(rd, o, e).reasons[0]?.place ?? -1;
+    const at = stake(rd, o, e).reasons[0]?.place ?? friendFighting(rd, e);
     if (at >= 0) out.push(...surge(rd, at, w.geo.capital[e] >= 0 ? w.geo.capital[e] : at));
   }
   // Calm again toward everyone, and pressing nothing, it sends the troops it moved home.
@@ -267,6 +267,13 @@ function answering(rd: Reading, b: number): boolean {
     if (s.footing[i] !== FOOTING.calm || (s.footingDay[i] >= 0 && s.day - s.footingDay[i] < COOL_DAYS)) return true;
   }
   return false;
+}
+
+/** The capital of a friend of o at war with e, or -1. */
+function friendFighting(rd: Reading, e: number): number {
+  const { w, o } = rd, g = w.geo, O = g.owners.length;
+  for (let v = 0; v < O; v++) if (v !== o && friends(rd, o, v) && w.state.stance[v * O + e] === STANCE.war && g.capital[v] >= 0) return g.capital[v];
+  return -1;
 }
 
 const friends = (rd: Reading, x: number, y: number) => rd.w.state.stance[x * rd.w.geo.owners.length + y] === STANCE.ally || rd.w.geo.partners[x * rd.w.geo.owners.length + y] === 1;

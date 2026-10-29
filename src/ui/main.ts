@@ -193,7 +193,7 @@ class Game {
     const g = sim.world.geo;
     this.relief.onload = () => { this.dirty = true; };
     this.relief.src = reliefUrl;
-    this.shapes = buildShapes(g, geometry);
+    this.shapes = buildShapes(g, geometry, [...project(...RELIEF_NW), ...project(...RELIEF_SE)]);
     this.places = this.basePlaces = buildPlaces(sites.sites, g);
     const bases = (kinds: Place['kind'][]) => this.places.filter((p) => kinds.includes(p.kind)).map((p) => ({ region: p.site.region, x: p.x, y: p.y }));
     this.commands = commandsFor(g);

@@ -446,7 +446,7 @@ const SERVICE_WORD: Record<Group['arm'], string> = { army: 'ground forces', flee
  */
 export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: readonly [number, number][], k: number, badges: readonly Group[], shown: readonly Place[], avoid: readonly Box[]) {
   // Text is set in screen pixels: fonts a fraction of a world unit tall render with broken metrics.
-  const m = ctx.getTransform(), dpr = devicePixelRatio;
+  const m = ctx.getTransform(), dpr = devicePixelRatio, W = ctx.canvas.width / dpr;
   const toScreen = (x: number, y: number): [number, number] => [(m.a * x + m.e) / dpr, (m.d * y + m.f) / dpr];
   ctx.save();
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -474,6 +474,16 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
     const hw = b.radius + 2, hh = b.radius * TOKEN_H / TOKEN_W + 2;
     return { x0: b.sx - hw, y0: b.sy - hh - (b.echelon ? 10 : 0), x1: b.sx + hw, y1: b.sy + hh };
   })];
+  // A home off the map is named under the forces waiting there at the edge, so they do not read as forces at sea.
+  ctx.font = `italic 400 12px ${SERIF}`;
+  ctx.fillStyle = INK.ink3;
+  for (const r of g.regions) {
+    if (r.kind !== 'home' || !badges.some((b) => !b.moving && b.regions.includes(r.id))) continue;
+    const [x, y] = toScreen(...centre[r.id]), text = `${r.name}, off the map`, w = ctx.measureText(text).width;
+    const cx = Math.max(w / 2 + 4, Math.min(W - w / 2 - 4, x)), base = y + 30;
+    taken.push({ x0: cx - w / 2, y0: base - 10, x1: cx + w / 2, y1: base + 3 });
+    halo(ctx, text, cx, base, 1);
+  }
   // Infrastructure icons block other infrastructure names, but a city's name may run over them:
   // a reader looks for Xiamen before the power plant beside it.
   const icons: Box[] = [];
@@ -481,7 +491,8 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
     const [x, y] = toScreen(p.x, p.y), r = p.radius;
     (p.kind === 'city' ? taken : icons).push({ x0: x - r, y0: y - r, x1: x + r, y1: y + r });
   }
-  const overlaps = (a: Box, list: Box[]) => list.some((b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1);
+  // A name that would run off the canvas, as one beside forces drawn at the map's edge would, takes another spot.
+  const overlaps = (a: Box, list: Box[]) => a.x0 < 0 || a.x1 > W || list.some((b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1);
   // A formation's name sits to its right, else its left, else below, with what it is in italics under
   // it once zoomed in; the player's own first, then the strongest. A command's fleet and air wing
   // leave the name to its army.
