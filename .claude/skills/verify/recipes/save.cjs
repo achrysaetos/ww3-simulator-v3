@@ -1,6 +1,6 @@
 // Run the clock, pause (which autosaves), reload, press Continue and find the same date, the same
 // Shanghai panel and why-chain and the same engine numbers. Then save to a file, start a new game,
-// open the file, and check a save from another build is refused with a line.
+// open the file, and check a save from another build is refused, the help card saying why.
 const assert = require('assert');
 const path = require('path');
 module.exports = async ({ page, game, shot, log, mouse }) => {
@@ -79,8 +79,8 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await page.reload();
   await waitBoot();
   assert(!(await page.locator('#help-continue').isVisible()), 'a save from another build is not offered');
-  const refused = await game(() => window.game.heard().join('\n'));
-  log('refusal told:', refused);
-  assert(/not continued.*another version/.test(refused), 'a line says why the last game cannot be continued');
+  const refused = await page.locator('#help-note').innerText();
+  log('refusal on the help card:', refused);
+  assert(/not continued.*another version/.test(refused), 'the help card says why the last game cannot be continued');
   await shot('refused');
 };
