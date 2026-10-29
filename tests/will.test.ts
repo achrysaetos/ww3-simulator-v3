@@ -119,8 +119,9 @@ describe('the will', () => {
         ...decide(w, t, intents, sim.report(), sim.params, sim.player),
         ...g.owners.flatMap((_, o) => standing(w, t, sim.params, intents, sim.report(), o)),
       ];
+      // A week of decisions, or up to a month until there are some: when a war pauses between battles depends on how its columns cross.
       let compared = 0;
-      for (let d = 0; d < 7; d++) {
+      for (let d = 0; d < 30 && (d < 7 || compared === 0); d++) {
         const real = orders(sim.world, sim.tally, sim.intents);
         for (let o = 0; o < O; o++) {
           const twin = unseenTwin(sim, o);

@@ -43,6 +43,12 @@ export function setKit(sim: Sim, r: number, o: number, e: EquipKind, n: number) 
   recount(sim);
 }
 
+/** The troop berths of the owner's fleets in a region, in all (a fleet raised if none stands there, which needs people set too). */
+export function setLift(sim: Sim, r: number, o: number, n: number) {
+  setTotal(sim, unitsOf(sim, r, o, FORCE.ships), FORM.lift, n);
+  recount(sim);
+}
+
 /** Every formation of the owner in a region at the same readiness. */
 export function setReadiness(sim: Sim, r: number, o: number, x: number) {
   const f = sim.world.state.forms;

@@ -103,7 +103,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   apply(g, s, sc, causes);
   readCompletion(g, s, sc, report);
   readinessDrift(g, s, P, report.supplied);
-  relocate(s, sc.moves);
+  relocate(g, s, sc.moves);
   retire(g, s);
   tallyOf(g, s, t);
   expectTrade(g, s, P, report);

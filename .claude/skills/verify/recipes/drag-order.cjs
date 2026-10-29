@@ -1,6 +1,6 @@
 // play=CHN. Drag a Chinese army near Wenzhou onto a neighbouring Chinese district: before letting go the tag says
 // when it arrives, and it arrives that day. Then drag China's badge nearest Taipei onto Taipei: the
-// tag names the beach, the day and the lift; confirm war in the ring, and watch the landing play out.
+// tag names the beach, the first and last waves' days and the lift; confirm war in the ring, and watch the landing play out.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log }) => {
   const DATE = '\\d{1,2} [A-Z][a-z]{2}';
@@ -56,7 +56,7 @@ module.exports = async ({ page, game, shot, log }) => {
   log('dragging badge', own);
   const take = await dragTo(own, 'Taipei', 'take-tag');
   assert(new RegExp(`^Take Taipei · all [\\d.]+k? troops · lands at \\w[\\w ]*, in Taipei (first )?${DATE}`).test(take), 'the tag names the beach and the day');
-  assert(/ · ships lift [\d.]+k? of [\d.]+k?( · \d+ of \d+ places cannot go)? · means war$/.test(take), 'the tag says how many the ships lift');
+  assert(/ · [\d.]+k? berths land [\d.]+k? a day( · \d+ of \d+ places cannot go)? · means war$/.test(take), 'the tag says what the ships land a day');
   const ring = await page.locator('#ring').innerText();
   log('ring:', ring.replace(/\n/g, ' | '));
   assert(/Take Taipei/.test(ring), 'taking a nation at peace asks through the ring');

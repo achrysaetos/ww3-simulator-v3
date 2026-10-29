@@ -13,7 +13,7 @@ import type { Params } from '../src/engine/rules';
 import { kmToPoint } from '../src/engine/sites';
 import { distanceKm } from '../src/engine/laws/shared';
 import {
-  COMMIT, EQUIP, FORCE, FORCE_KINDS, FORM, GOOD, GOODS, KIND, SETTING, SETTINGS, STANCE, cell, formCell, goodKind, type EquipKind, type FormKind,
+  COMMIT, EQUIP, FORCE, FORCE_KINDS, FORM, GOOD, MAX_FORMATIONS, GOODS, KIND, SETTING, SETTINGS, STANCE, cell, formCell, goodKind, type EquipKind, type FormKind,
 } from '../src/engine/world';
 import {  } from '../src/engine/kit';
 import { national } from '../src/engine/beliefs';
@@ -195,8 +195,14 @@ function invasion(): Check[] {
   const game = new Game('CHN'), twn = game.o('TWN'), chn = game.me;
   SHOCKS['invade-taiwan'].setup(game.sim);
   const war = new Map<number, number>();
-  let landed = -1, usIn = -1;
+  let landed = -1, usIn = -1, stranded = 0, aboard = 0;
   game.step(150, () => {
+    const f = game.s.forms;
+    for (let i = 0; i < MAX_FORMATIONS; i++) {
+      if (!f.alive[i] || f.arm[i] === FORCE.ships || game.g.regions[f.region[i]].kind !== 'sea') continue;
+      const k = f.aboard[i];
+      if (k >= 0 && f.alive[k] && f.arm[k] === FORCE.ships && f.region[k] === f.region[i] && f.owner[k] === f.owner[i]) aboard++; else stranded++;
+    }
     if (landed < 0 && game.g.regions.some((r) => game.g.homeOwner[r.id] === twn && game.force(r.id, chn, FORCE.troops) > 0)) landed = game.day;
     if (usIn < 0 && game.atWar('USA', 'CHN')) usIn = game.day;
     if (game.day === 30 || game.day === 150) war.set(game.day, national(game.g, game.s, twn, KIND.war));
@@ -206,6 +212,8 @@ function invasion(): Check[] {
       landed >= 0 && usIn >= 0 && usIn - landed <= 14, `landed ${day(landed)}, US at war ${day(usIn)}`),
     check('Heavy casualties wear down backing for the war: Taiwan\'s at least 5 points lower on day 150 than day 30 (Mueller 1973)',
       war.get(150)! < war.get(30)! - 0.05, `${pct(war.get(30)!)} -> ${pct(war.get(150)!)}`),
+    check('Nobody stands at sea on their own: every army or air formation in a sea zone, every day, is aboard a fleet of its nation standing there',
+      stranded === 0, `${stranded} formation-days stranded, ${aboard} aboard`),
   ];
 }
 

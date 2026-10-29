@@ -1,27 +1,14 @@
 import { type Params } from '../rules';
 import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, FORM, KIND, MAX_FORMATIONS, buildCell, cell, depthKm, formCell, peopleIn, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
 import { KIT } from '../kit';
-import { hopCapacity, hopKm, loadOf, type Intent } from '../orders';
-import { TALLY, TALLY_KINDS, detach, forceTotal, forcesAt, formsAt, kitAt, kitOf, lossTerms, peopleOf, splitOff, type Relocations, type Tally } from '../formations';
+import { legCapacity, loadOf, moveDay, seaLegOf, stallText, stopOf, type Intent, type Walker } from '../orders';
+import { NAMING, TALLY, TALLY_KINDS, detach, forceTotal, forcesAt, formsAt, holds, kitAt, kitOf, lossTerms, peopleOf, splitOff, type Formations, type Relocations, type Tally } from '../formations';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { condition, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
-import { seaStateIn } from '../season';
-import { atWar, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, fleetsAt, friendly, inNationAtWar, linkBetween, strengthOf } from './shared';
+import { atWar, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, fleetsAt, friendly, inNationAtWar, strengthOf } from './shared';
 import { carryBeliefs } from '../beliefs';
 import { believedEnemies } from '../knowledge';
-
-/**
- * An order carries what its formations hold where they stand today, after yesterday's losses and
- * top-ups; of a formation it shares with the people staying behind today, only its part.
- */
-function refreshLoad(g: Geography, s: State, it: Intent, here: number, part: ReadonlyMap<number, number>) {
-  const f = s.forms;
-  it.forms = it.forms.filter((i) => f.alive[i] && f.region[i] === here && f.owner[i] === it.owner);
-  const load = loadOf(g, s, it.forms.map((i) => (part.has(i) ? { slot: i, gen: f.gen[i], people: part.get(i)! * peopleOf(g, s, i) } : i)));
-  for (let k = 0; k < FORCE_KINDS; k++) it.carry[k] = load.carry[k];
-  for (let e = 0; e < it.kit.length; e++) it.kit[e] = load.kit[e];
-}
 
 /**
  * The parts of formations that orders given since yesterday send split off, as reactions. The first
@@ -35,7 +22,7 @@ function formUp(g: Geography, s: State, intents: Intent[], rx: Reactions): { for
   for (const it of intents) {
     if (it.status !== 'moving' || !it.split.length) continue;
     for (const r of it.split) {
-      if (!f.alive[r.slot] || f.gen[r.slot] !== r.gen || f.region[r.slot] !== it.path[it.at]) continue;
+      if (!f.alive[r.slot] || f.gen[r.slot] !== r.gen || f.region[r.slot] !== it.path[0]) continue;
       const list = claims.get(r.slot) ?? [];
       list.push({ it, people: r.people ?? peopleOf(g, s, r.slot) });
       claims.set(r.slot, list);
@@ -51,6 +38,8 @@ function formUp(g: Geography, s: State, intents: Intent[], rx: Reactions): { for
       const kept = parts.shift()!;
       [f.naming[i], f.naming[kept]] = [f.naming[kept], f.naming[i]];
     }
+    f.hop[i] = 0;
+    f.km[i] = 0;
     list[0].it.forms.push(i);
     part.set(i, first);
     list.slice(1).forEach((c, k) => { c.it.forms.push(parts[k]); forming.add(c.it); });
@@ -58,146 +47,125 @@ function formUp(g: Geography, s: State, intents: Intent[], rx: Reactions): { for
   return { forming, part };
 }
 
+/** Its waves rejoin each other on the way: a detachment shares the formation's name. */
+const kinOf = (f: Formations, i: number) => (f.naming[i] === NAMING.garrison ? -1 - f.nameOf[i] : f.nameOf[i]);
+
 /**
- * A move intent carries committed forces along its path one region at a time. It advances at
- * march speed through friendly land, sail speed at sea, and slowly while the next region is held
- * by an enemy whose forces are still there.
+ * Each move order's formations go along its path in waves (orders.ts moveDay, the rules the plan runs
+ * too). Links, beaches and lift are shared by every order in the order they were given, and a wave
+ * that splits off is a detachment, split by a reaction. Troops at sea are aboard one of the order's
+ * fleets and stand where it stands; with no fleet of the order left they are lost with their ships.
  */
 export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: Intent[], rx: Reactions, supplied: Float64Array, moves: Relocations) {
-  const O = g.owners.length;
-  // Troops waiting on each link today: columns that share a road or a port share what it carries.
-  const { forming: formingUp, part } = formUp(g, s, intents, rx);
-  const waiting = new Map<number, number>();
-  const linkOf = (it: Intent) => (it.at < it.path.length - 1 ? linkBetween(g, it.path[it.at], it.path[it.at + 1]) : -1);
+  const O = g.owners.length, f = s.forms;
+  const { forming, part } = formUp(g, s, intents, rx);
+  const left = new Map<number, number>();
   for (const it of intents) {
-    const l = it.status === 'moving' && !formingUp.has(it) ? linkOf(it) : -1;
-    if (l >= 0 && Number.isFinite(hopCapacity(g, s, P, l))) waiting.set(l, (waiting.get(l) ?? 0) + it.carry[FORCE.troops]);
-  }
-  for (const it of intents) {
-    if (it.status !== 'moving' || formingUp.has(it)) continue;
-    const here = it.path[it.at];
-    refreshLoad(g, s, it, here, part);
-    const present = (f: number) => it.carry[f];
-    const left = present(FORCE.troops) + present(FORCE.ships) + present(FORCE.planes);
-    if (left <= 0) {
+    if (it.status !== 'moving' || forming.has(it)) continue;
+    const path = it.path, to = path[path.length - 1];
+    // A formation beaten off its route (or given away) has left the order.
+    const at = (i: number) => (f.aboard[i] >= 0 ? f.region[f.aboard[i]] : path[Math.min(f.hop[i], path.length - 1)]);
+    it.forms = it.forms.filter((i) => f.alive[i] && f.owner[i] === it.owner && f.region[i] === at(i)).sort((a, b) => a - b);
+    const load = loadOf(g, s, it.forms.map((i) => (part.has(i) ? { slot: i, gen: f.gen[i], people: part.get(i)! * peopleOf(g, s, i) } : i)));
+    for (let k = 0; k < FORCE_KINDS; k++) it.carry[k] = load.carry[k];
+    for (let e = 0; e < it.kit.length; e++) it.kit[e] = load.kit[e];
+    if (!it.forms.length || load.carry.every((x) => x <= 0)) {
       it.status = 'impossible';
-      it.reason = lostReason(g, it, supplied[here * O + it.owner]);
+      it.reason = lostReason(g, it, supplied[path[0] * O + it.owner]);
       continue;
     }
-    // A take at its goal is done once the place is held by its side, and over if nobody there is its enemy any more.
-    if (it.at >= it.path.length - 1) {
-      const h = s.holder[here];
-      if (h >= 0 && friendly(s, O, it.owner, h)) it.status = 'arrived';
-      else if (h < 0 || !atWar(s, O, it.owner, h)) {
-        it.status = 'impossible';
-        it.reason = 'its holder is no longer an enemy';
-      }
-      continue;
-    }
-    let next = it.path[it.at + 1];
-    const atSea = g.regions[next].kind === 'sea' || g.regions[here].kind === 'sea';
-    const enemyThere = enemyStrength(g, s, t, P, next, it.owner) > 0;
-    const group = fightingWeight(g, P, here, present(FORCE.troops), present(FORCE.ships), present(FORCE.planes)) *
-      g.quality[it.owner] * t.readiness[here * O + it.owner];
-    const enemyHere = enemyStrength(g, s, t, P, here, it.owner);
-    if (enemyHere > 0 && enemyHere >= P.pinShare * group) continue; // pinned: it fights where it stands
-    const flying = it.carry[FORCE.troops] <= 0 && it.carry[FORCE.ships] <= 0;
-    const speed = flying ? P.flyKmPerDay : atSea ? P.sailKmPerDay : P.marchKmPerDay;
-    it.progressKm += speed;
-    // The column streams through the link at its share of what the link carries; the tail must be
-    // through before the group counts as across.
-    const link = linkBetween(g, here, next), cap = link >= 0 ? hopCapacity(g, s, P, link) : Infinity;
-    const troops = present(FORCE.troops);
-    if (Number.isFinite(cap) && troops > 0) {
-      it.queued += (cap * troops) / Math.max(troops, waiting.get(link) ?? troops);
-      if (it.queued < troops) { it.progressKm = Math.min(it.progressKm, hopKm(g, here, next)); continue; }
-    }
-    let reach = it.at + 1;
-    // Links run centre to centre. Against enemies on land the fighting starts at the border, half
-    // way, and the battle there decides the rest.
-    let km = hopKm(g, here, next) * (enemyThere && !atSea && !flying ? 0.5 : 1);
-    if (it.progressKm < km) continue;
-    // A fast group covers several hops in a day, while the ground stays alike and nobody bars the
-    // way: it stops at enemy forces and at enemy-held land, which it must take first.
-    const barred = (r: number) => enemyStrength(g, s, t, P, r, it.owner) > 0 || (s.holder[r] >= 0 && atWar(s, O, it.owner, s.holder[r]));
-    while (reach < it.path.length - 1 && !barred(it.path[reach])) {
-      const a = it.path[reach], b = it.path[reach + 1];
-      const step = hopKm(g, a, b);
-      if (it.progressKm < km + step || barred(b)) break;
-      if (!flying && g.regions[a].kind !== g.regions[b].kind) break;
-      if (troops > hopCapacity(g, s, P, linkBetween(g, a, b))) break; // a column bigger than a day's passage queues again
-      km += step;
-      reach++;
-    }
-    next = it.path[reach];
-    it.progressKm -= km;
-    it.queued = 0;
-    // A gift changes hands on arrival: the group's last step lands in the recipient's own forces.
-    const last = reach === it.path.length - 1;
-    const taker = it.verb === 'give' && last ? it.recipient : it.owner;
-    if (it.verb === 'give' && last && s.holder[next] !== it.recipient) {
+    if (it.verb === 'give' && s.holder[to] !== it.recipient) {
       it.status = 'impossible';
       it.reason = 'the place changed hands before the gift arrived';
       continue;
     }
-    // The group moves what it carries, less any losses where it stands. Troops cross water only
-    // as far as the ships moving with them can lift, and they embark only what the season's seas allow.
-    let liftShare = 1, slowBeach = false;
-    if (g.regions[next].kind === 'sea' && present(FORCE.troops) > 0) {
-      const room = (present(FORCE.ships) * P.liftPerShip) / present(FORCE.troops);
-      liftShare = Math.min(1, room);
-      if (g.regions[here].kind === 'land') {
-        it.liftCut = 1 - liftShare;
-        const seas = Math.min(1, room * seaStateIn(g, next, s.day).share);
-        it.seaCut = liftShare > 0 ? 1 - seas / liftShare : 0;
-        liftShare = seas;
-      }
-    } else if (link >= 0 && g.links[link].kind === 'coast' && troops > cap) {
-      slowBeach = seaStateIn(g, here, s.day).share < 0.9;
-    }
-    // Ships stay at sea on a landing: they stop in the last sea zone and the troops go on without them.
-    const ashore = g.regions[next].kind !== 'sea' && present(FORCE.troops) > 0;
-    const weatherBound = (atSea && it.seaCut >= 0.1) || slowBeach;
-    // The formations go where their people went, carrying all they hold. Troops the ships could not
-    // lift stay behind as a detachment; a landing's fleet stays in the last sea zone; a gift's
-    // formations change hands.
-    const limit = packLimit(weatherBound ? LIMIT.weather : LIMIT.order, it.id), keep: number[] = [];
-    let moved = 0;
-    for (const i of it.forms) {
-      const arm = s.forms.arm[i];
-      if ((arm === FORCE.ships && ashore) || (arm === FORCE.troops && liftShare <= 0)) continue;
-      const held = part.get(i) ?? 1;
-      if (arm === FORCE.troops && liftShare < 1) detach(g, s, i, (1 - liftShare) * held, limit, rx, held);
-      moved += peopleOf(g, s, i) * held * (arm === FORCE.troops ? liftShare : 1);
-      moves.push(i, next, taker);
-      keep.push(i);
-    }
-    it.forms = keep;
-    for (let f = 0; f < FORCE_KINDS; f++) it.carry[f] = f === FORCE.ships && ashore ? 0 : present(f) * (f === FORCE.troops ? liftShare : 1);
-    for (let e = 0; e < it.kit.length; e++) it.kit[e] *= liftShare;
-    it.at = reach;
-    if (moved <= 0) {
+    const leg = it.beach >= 0 ? seaLegOf(g, P, path) : null;
+    if (leg && it.carry[FORCE.troops] <= 0) {
       it.status = 'impossible';
-      it.reason = 'nothing left to move';
+      it.reason = lostReason(g, it, supplied[path[0] * O + it.owner]);
       continue;
     }
-    if (it.at >= it.path.length - 1 && (it.verb !== 'take' || s.holder[next] === it.owner)) it.status = 'arrived';
+    const walkers = it.forms.map((i): Walker => ({ arm: f.arm[i], kin: kinOf(f, i), people: peopleOf(g, s, i) * (part.get(i) ?? 1), hop: f.hop[i], km: f.km[i], aboard: f.aboard[i] >= 0 }));
+    const slots = [...it.forms];
+    let berths = 0;
+    for (const i of it.forms) if (f.arm[i] === FORCE.ships) berths += holds(g, s, i, FORM.lift) * (part.get(i) ?? 1);
+    const stranded = leg && berths <= 0 ? walkers.reduce((a, m) => a + (m.arm === FORCE.troops && m.hop === 0 && !m.aboard ? m.people : 0), 0) : 0;
+    if (stranded > 0) {
+      it.status = 'impossible';
+      it.reason = `its ships were lost, and ${Math.round(stranded)} troops could not sail from ${g.regions[path[0]].name}`;
+      continue;
+    }
+    const barred = (r: number) => enemyStrength(g, s, t, P, r, it.owner) > 0 || (s.holder[r] >= 0 && atWar(s, O, it.owner, s.holder[r]));
+    const pinned = (r: number) => {
+      const enemy = enemyStrength(g, s, t, P, r, it.owner);
+      if (enemy <= 0) return false;
+      const c = (r * O + it.owner) * TALLY_KINDS;
+      const own = fightingWeight(g, P, r, t.amount[c], t.amount[c + TALLY.sailors], t.amount[c + TALLY.airmen]) * g.quality[it.owner] * t.readiness[r * O + it.owner];
+      return enemy >= P.pinShare * own;
+    };
+    // A wave the season's seas cut short names the weather as its cause.
+    const limit = packLimit(LIMIT.order, it.id), weather = leg && legCapacity(g, s, P, path, leg, berths, s.day).share < 0.9 ? packLimit(LIMIT.weather, it.id) : limit;
+    const before = it.stall, stall = moveDay(g, s, P, path, leg, it.id, berths, walkers, {
+      day: s.day, left, barred, pinned, enemyAt: (r) => enemyStrength(g, s, t, P, r, it.owner) > 0,
+      split: (m, people, into) => {
+        const i = slots[walkers.indexOf(m)], held = part.get(i) ?? 1, p = peopleOf(g, s, i);
+        const j = detach(g, s, i, p > 0 ? people / p : 0, leg && m.hop === 0 ? weather : limit, rx, held, into ? slots[walkers.indexOf(into)] : -1);
+        if (into) return into;
+        slots.push(j);
+        it.forms.push(j);
+        const x: Walker = { arm: m.arm, kin: m.kin, people: 0, hop: m.hop, km: m.km, aboard: m.aboard };
+        walkers.push(x);
+        return x;
+      },
+    });
+    it.stall = stall;
+    // The fleet the troops at sea are aboard: the first of the order's fleets, where it stands tonight.
+    const fleet = walkers.findIndex((m) => m.arm === FORCE.ships && m.people > 0);
+    const fleetAt = fleet >= 0 ? path[walkers[fleet].hop] : -1;
+    let lead = -1, done = true;
+    walkers.forEach((m, k) => {
+      const i = slots[k];
+      if (m.aboard && fleet < 0) {
+        rx.begin(LAW.move, f.region[i], 1, limit);
+        lossTerms(g, s, [i], 1, true, rx);
+        return;
+      }
+      const there = m.aboard ? fleetAt : path[m.hop], last = m.hop === path.length - 1 && !m.aboard;
+      f.hop[i] = m.hop;
+      f.km[i] = m.km;
+      f.aboard[i] = m.aboard ? slots[fleet] : -1;
+      if (there !== f.region[i] || (last && it.verb === 'give')) moves.push(i, there, last && it.verb === 'give' ? it.recipient : it.owner);
+      if (m.people > 0 && m.hop < stopOf(m, path, leg)) done = false;
+      if (m.aboard) done = false;
+      const counts = it.carry[FORCE.troops] <= 0 || m.arm === FORCE.troops;
+      if (counts && (lead < 0 || m.hop > walkers[lead].hop)) lead = k;
+    });
+    if (lead >= 0) { it.at = walkers[lead].hop; it.progressKm = walkers[lead].km; }
+    if (!done) {
+      // Nobody waits for the tail: a wave that has got where it was sent is free for its next order. A
+      // take keeps its waves until the place falls, and a landing its fleets until the last wave is ashore.
+      if (it.verb !== 'take') it.forms = slots.filter((i, k) => !(walkers[k].hop >= stopOf(walkers[k], path, leg) && !walkers[k].aboard && !(leg && f.arm[i] === FORCE.ships)));
+      continue;
+    }
+    // A take is done once the place is held by its side, and over if nobody there is its enemy any more.
+    const h = s.holder[to];
+    if (it.verb !== 'take' || (h >= 0 && friendly(s, O, it.owner, h))) {
+      it.status = 'arrived';
+      const late = s.day + 1 - it.eta.last;
+      const why = stall ?? before;
+      if (late > 1 && why) it.reason = `${late} days late: ${stallText(g, why)}`;
+    } else if (h < 0 || !atWar(s, O, it.owner, h)) {
+      it.status = 'impossible';
+      it.reason = 'its holder is no longer an enemy';
+    }
   }
 }
 
 /** Why a group's forces are gone, from where it stood and what cut it down on the way. */
 function lostReason(g: Geography, it: Intent, supplied: number): string {
-  const here = it.path[it.at];
   const what = it.at === 0 ? 'its forces were lost before they set off'
-    : g.regions[here].kind === 'sea' ? 'its forces were sunk or lost at sea' : 'its forces were beaten back or lost';
-  const pct = (x: number) => `${Math.round(x * 100)}%`;
-  const why: string[] = [];
-  if (it.liftCut >= 0.1) why.push(`its ships lifted only ${pct(1 - it.liftCut)} of the troops`);
-  if (it.seaCut >= 0.1) why.push(`the seas kept ${pct(it.seaCut)} of those in port`);
-  if (supplied < 0.5) why.push('it was short of food and fuel');
-  if (!why.length) return what;
-  const last = why.pop()!;
-  return `${what}; ${why.length ? `${why.join(', ')} and ${last}` : last}`;
+    : g.regions[it.path[it.at]].kind === 'sea' ? 'its forces were sunk or lost at sea' : 'its forces were beaten back or lost';
+  return supplied < 0.5 ? `${what}; it was short of food and fuel` : what;
 }
 
 /**

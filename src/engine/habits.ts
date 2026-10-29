@@ -19,7 +19,7 @@
 // fight only in their theatre. A nation in a limited war fights only as its postures and the strikes
 // it may fly allow.
 
-import { TALLY, pickForms, strikeMissiles, type Tally, type TallyKind } from './formations';
+import { TALLY, holds, pickForms, strikeMissiles, type Tally, type TallyKind } from './formations';
 import { seaStateIn } from './season';
 import { AIM, LANDING_KM, LANDING_SEASON, claims, type AimVerb } from './aims';
 import { kmToPoint } from './sites';
@@ -35,10 +35,12 @@ import { RESERVE } from './goods';
 import { RAID_DAYS, read, type Reading } from './will/read';
 import { BLOCKADE_SHUT, SUE_FORCES, forcesLost, invades, seen, siege, stake, theatre } from './will/stakes';
 import { ATTACK_ODDS, REVIEW_DAYS, press, react, stand } from './will/will';
-import { COMMIT, FORCE, KIND, ROUNDS, STANCE, type Commit, type Geography, type State, type World, peopleIn } from './world';
+import { COMMIT, FORCE, FORM, KIND, ROUNDS, STANCE, type Commit, type Geography, type State, type World, peopleIn } from './world';
 
 /** What a habit order sends: the formations making up `share` of an arm's forces at a place that are not already on the way. */
 const pick = (rd: Reading, r: number, arm: Arm, share = 1) => pickForms(rd.w, rd.intents, rd.o, r, arm, share);
+/** The fleets that fight for the sea: ferries and other fleets with no warships stay in port as lift. */
+const warships = (rd: Reading, r: number, share: number) => pick(rd, r, 'fleet', share).filter((x) => holds(rd.w.geo, rd.w.state, x.slot, FORM.warships) > 0);
 
 // Every constant below is a guess: judgement about how governments behave, not data.
 
@@ -283,7 +285,7 @@ function clearSeas(v: View, e: number, out: Order[]) {
     if (enemy > most && strength >= BLOCKADE_ODDS * enemy && !v.incoming.has(z)) { most = enemy; target = z; }
   }
   if (target < 0) return;
-  for (const r of fleets) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', forms: pick(v.rd, r, 'fleet', RESERVE_SHARE), to: target } });
+  for (const r of fleets) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', forms: warships(v.rd, r, RESERVE_SHARE), to: target } });
   v.sailing = true;
 }
 
@@ -347,7 +349,7 @@ function land(v: View, e: number, out: Order[]) {
       if (v.own(r, TALLY.sailors) <= 0) continue;
       from.push(r);
       // Only as many troops sail as the ships in port can lift through today's seas.
-      troops += Math.min(v.own(r, TALLY.troops), v.own(r, TALLY.sailors) * v.P.liftPerShip) * seas;
+      troops += Math.min(v.own(r, TALLY.troops) * seas, v.rd.lift(r, t) * seas);
     }
     // A beachhead must hold against the troops next to it as well as those on it: they arrive overland
     // faster than a second wave by sea.

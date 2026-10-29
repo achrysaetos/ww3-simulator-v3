@@ -1,6 +1,7 @@
-// play=CHN. Drag the Fuzhou army onto Zhongli: the tag says how few the ships in its port lift, and
-// when the landing fails its toast says why. Then drag the Quanzhou, Shanghai and Guangzhou fleets to
-// blockade Kaohsiung, and on 11 April drag the Quanzhou army onto Taichung: the tag says no ships are
+// play=CHN. Drag the Quanzhou army onto Jinhu (Kinmen): the tag gives the first and last wave's days
+// and what the ships there land a day; once ordered, the waiting army's card says it waits on lift,
+// and the waves come ashore on different days. Then drag the Quanzhou, Shanghai and Guangzhou fleets
+// to blockade Kaohsiung, and on 11 April drag the Fuzhou army onto Taichung: the tag says no ships are
 // there to carry it, and letting go orders nothing.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log }) => {
@@ -21,40 +22,46 @@ module.exports = async ({ page, game, shot, log }) => {
   };
   const toasts = async () => (await page.locator('#toasts').innerText()).split('\n');
 
-  await game(() => window.game.zoomTo('Fuzhou', 90));
+  await game(() => window.game.zoomTo('Quanzhou', 90));
   await page.waitForTimeout(150);
-  const fuzhou = await badgeOf('army', 'Fuzhou');
-  assert(fuzhou, 'the Fuzhou army badge is in view');
-  log('ships at Fuzhou', await game(() => window.game.truth('Fuzhou', 'CHN', 1)), 'troops', await game(() => window.game.truth('Fuzhou', 'CHN', 0)));
-  const partTag = await dragTo(fuzhou, 'Zhongli', 'partial-lift');
-  assert(/^Take Zhongli · all [\d.]+k troops · ashore \d{1,2} [A-Z][a-z]{2} · ships lift [\d.]+k? of [\d.]+k( · \d+ of \d+ places cannot go)? · means war$/.test(partTag), 'the tag says how many the ships at Fuzhou lift');
-  const ring = await page.locator('#ring').innerText();
-  log('ring:', ring.replace(/\n/g, ' | '));
-  assert(ring.startsWith('Take Zhongli (war with Taiwan)'), 'the ring leads with the take the drag implied');
+  const quanzhou = await badgeOf('army', 'Quanzhou');
+  assert(quanzhou, 'the Quanzhou army badge is in view');
+  const DATE = '\\d{1,2} [A-Z][a-z]{2}';
+  const waveTag = await dragTo(quanzhou, 'Jinhu', 'waves-tag');
+  const waves = waveTag.match(new RegExp(`^Take Jinhu · all [\\d.]+k troops · ashore first (${DATE}), last (${DATE})(, the \\w+ sets? the pace)? · [\\d.]+k berths land [\\d.]+k a day( · \\d+ of \\d+ places cannot go)? · means war$`));
+  assert(waves && waves[1] !== waves[2], 'the tag gives a first and a later last wave, and what the ships land a day');
   await page.locator('#ring button.danger').click();
   const taking = (await toasts()).pop();
   log('toast:', taking);
-  assert(/^Taking Zhongli/.test(taking), 'the landing is ordered');
+  assert(/^Taking Jinhu/.test(taking), 'the landing is ordered');
   const id = await game(() => window.game.sim.intents.filter((i) => i.verb === 'take' && i.origin === 'will').pop().id);
-  let ended = null;
-  for (let d = 0; d < 40 && !ended; d++) {
+  await game(() => window.game.advance(1));
+  const waiting = (await game(() => window.game.badges())).find((b) => b.owner === 'CHN' && b.arm === 'army' && b.regions.includes('Quanzhou'));
+  assert(waiting, 'part of the army still waits at Quanzhou after the first day');
+  await page.mouse.click(waiting.x, waiting.y);
+  await page.waitForTimeout(100);
+  const card = await game(() => window.game.panelText());
+  log('waiting card:', card.replace(/\n/g, ' | '));
+  assert(/Waiting on lift at Quanzhou: [\d.]+k berths for [\d.]+k troops\./.test(card), 'the card says the troops wait on lift, with berths and troops counted');
+  await shot('waiting-on-lift');
+  const ashore = [];
+  for (let d = 0; d < 6; d++) {
+    ashore.push(await game(() => window.game.truth('Jinhu', 'CHN', 0)));
     await game(() => window.game.advance(1));
-    ended = await game((i) => { const it = window.game.sim.intents.find((x) => x.id === i); return it && it.status !== 'moving' ? { status: it.status, reason: it.reason } : null; }, id);
   }
-  log('landing ended', JSON.stringify(ended));
-  const told = (await toasts()).filter((t) => t.startsWith('The order to take Zhongli ended'));
-  log('end toast:', told.join(' | '));
-  if (ended && ended.status === 'impossible') {
-    assert.strictEqual(told.length, 1, 'the failure is told once');
-    assert(/its ships lifted only \d+% of the troops/.test(told[0]), 'the end toast says the ships lifted only part of the army');
-  }
-  await shot('landing-ended');
+  log('Chinese troops on Jinhu by day', ashore.map(Math.round).join(', '));
+  assert(ashore[0] > 0 && ashore.some((x) => x > ashore[0] * 1.2), 'the first wave is ashore after a day and later waves follow');
+  const status = await game((i) => window.game.sim.intents.find((x) => x.id === i).status, id);
+  log('order', status);
+  await game(() => window.game.zoomTo('Jinhu', 120));
+  await page.waitForTimeout(150);
+  await shot('kinmen-ashore');
 
   for (const port of ['Quanzhou', 'Shanghai', 'Guangzhou']) {
     await game(() => window.game.zoomToPoint(118.5, 26.8, 60));
     await page.waitForTimeout(150);
     const fleet = await badgeOf('fleet', port);
-    // The landing took Quanzhou's ships as its lift; they stay in the strait.
+    // The landing took Quanzhou's ships as its lift; they stand off Kinmen.
     if (!fleet) { log(`no idle fleet at ${port}`); continue; }
     const tag = await dragTo(fleet, 'Kaohsiung', `blockade-from-${port}`);
     assert(/^Blockade Taiwan's coast/.test(tag), 'the tag says the fleet will blockade');
@@ -68,15 +75,14 @@ module.exports = async ({ page, game, shot, log }) => {
   await game(() => window.game.advance(100 - window.game.day()));
   log('date', await page.locator('#date').innerText());
   assert.strictEqual(await page.locator('#date').innerText(), '11 Apr 2025', 'the drag happens on 11 April 2025');
-  await game(() => window.game.zoomTo('Quanzhou', 45));
+  await game(() => window.game.zoomTo('Fuzhou', 300));
   await page.waitForTimeout(150);
-  const army = await badgeOf('army', 'Quanzhou');
-  assert(army, 'the Quanzhou army badge is in view');
-  const ships = await game(() => window.game.truth('Quanzhou', 'CHN', 1));
-  log('ships at Quanzhou', ships, 'troops', await game(() => window.game.truth('Quanzhou', 'CHN', 0)));
+  const army = (await game(() => window.game.badges())).find((b) => b.owner === 'CHN' && b.arm === 'army' && b.regions.length === 1 && b.regions[0] === 'Fuzhou' && b.moving < 0);
+  assert(army, 'the Fuzhou army badge is in view');
+  log('ships at Fuzhou', await game(() => window.game.truth('Fuzhou', 'CHN', 1)), 'troops', await game(() => window.game.truth('Fuzhou', 'CHN', 0)));
   const intentsBefore = await game(() => window.game.sim.intents.length);
   const tag = await dragTo(army, 'Taichung', 'no-ships');
-  assert(/^No ships at \w+ to carry them; your fleets are at sea$/.test(tag), 'before letting go, the tag says nobody can carry the army');
+  assert(/^No ships at Fuzhou to carry them(; your fleets are at sea)?$/.test(tag), 'before letting go, the tag says nobody can carry the army');
   assert(!(await page.locator('#ring').isVisible()), 'letting go opens no ring');
   const refused = (await toasts()).pop();
   log('toast:', refused);

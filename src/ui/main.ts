@@ -18,7 +18,7 @@ import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, lastLook, sight, siteSeen, workSeen 
 import { DONE, progress } from '../engine/sites';
 import { aBuild, buildTerms, buildWord } from '../engine/build';
 import type { DayReport } from '../engine/report';
-import { buildRefusal, plan, type Act, type Arm, type FormRef, type Issued } from '../engine/orders';
+import { buildRefusal, plan, type Act, type Arm, type Bound, type FormRef, type Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { commandsFor, type Commands } from './commands';
 import { ARM_KINDS, START_READINESS, TALLY, forceTotal, forcesAt, formationName, formationsAt, garrisonOf, peopleOf, tallyOf, type TallyKind } from '../engine/formations';
@@ -603,31 +603,31 @@ class Game {
   }
 
   /**
-   * The plan the drag would set going, in the tag's words: when the forces arrive or come ashore and
-   * where, how many the ships lift, and the ground left bare behind them. Every place the group stands
-   * in has its own route; the tag gives the earliest and latest arrival. A refusal when none can go.
+   * The plan the drag would set going, in the tag's words: when the first and last waves arrive or come
+   * ashore and where, what the ships land a day, and the ground left bare behind them. Every place the
+   * group stands in has its own route; the tag gives the earliest and latest arrival. A refusal when none can go.
    */
   private planFor(group: Group, from: readonly number[], to: number, share: number): { ok: true; text: string } | { ok: false; refusal: string } {
     const w = this.sim.world, g = w.geo, P = this.sim.params, p = this.sim.player;
-    let first = Infinity, last = -Infinity, beach = -1, troops = 0, lifted = 0, refusal = '', bound = '', stuck = 0;
+    let first = Infinity, last = -Infinity, beach = -1, berths = 0, perDay = 0, refusal = '', bound = '', stuck = 0;
     const bare: string[] = [];
     for (const r of from) {
       const pl = plan(w, P, this.sim.intents, p, this.refsAt(group, r, group.arm, share), to);
       if ('refusal' in pl) { refusal ||= pl.refusal; stuck++; continue; }
-      if (pl.arrival.first < first) bound = pl.arrival.bound;
+      if (pl.arrival.last > last) bound = pl.arrival.bound;
       first = Math.min(first, pl.arrival.first);
       last = Math.max(last, pl.arrival.last);
       if (beach < 0) beach = pl.beach;
-      troops += pl.troops;
-      lifted += pl.lifted;
+      berths += pl.berths;
+      perDay += pl.liftPerDay;
       for (const x of pl.screens) bare.push(x.people > 0 ? `leaves ${fmt(x.people)} to screen ${g.regions[x.region].name}` : `leaves ${g.regions[x.region].name} empty`);
     }
     if (!Number.isFinite(first)) return { ok: false, refusal };
     const day = (d: number) => dateOf(d).replace(/ \d{4}$/, '');
     const when = first === last ? day(first) : `first ${day(first)}, last ${day(last)}`;
-    const pace = bound === 'road' ? ', the roads set the pace' : bound === 'beach' ? ', the beach sets the pace' : '';
+    const pace = { march: '', road: ', the roads set the pace', beach: ', the beach sets the pace', lift: ', the lift sets the pace', season: ', the seas set the pace' }[bound as Bound] ?? '';
     const where = beach < 0 ? ` · arrives ${when}${pace}` : beach === to ? ` · ashore ${when}${pace}` : ` · lands at ${g.regions[beach].name}, in ${g.regions[to].name} ${when}${pace}`;
-    const short = lifted < troops * 0.99 ? ` · ships lift ${fmt(lifted)} of ${fmt(troops)}` : '';
+    const short = berths > 0 ? ` · ${fmt(berths)} berths land ${fmt(perDay)} a day` : '';
     const left = stuck ? ` · ${stuck} of ${from.length} places cannot go` : '';
     return { ok: true, text: `${where}${short}${bare.length ? ` · ${bare.join(', ')}` : ''}${left}` };
   }

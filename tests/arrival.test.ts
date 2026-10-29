@@ -52,12 +52,12 @@ describe('the plan of a move', () => {
     const got = arrivals(sim, issued, 120);
     for (const it of issued) {
       expect(got.has(it.id), `intent ${it.id} to ${g.regions[it.path[it.path.length - 1]].name} arrived`).toBe(true);
-      expect(Math.abs(got.get(it.id)! - it.eta.first), `intent ${it.id} to ${g.regions[it.path[it.path.length - 1]].name}`).toBeLessThanOrEqual(1);
+      expect(Math.abs(got.get(it.id)! - it.eta.last), `intent ${it.id} to ${g.regions[it.path[it.path.length - 1]].name}`).toBeLessThanOrEqual(1);
     }
   }, 60_000);
 
   // Catches a landing routed to whatever beach is shortest: the troops come ashore where they were sent.
-  it('lands troops where the drag ends when that district has a coast, and counts what the ships lift', () => {
+  it('lands troops where the drag ends when that district has a coast, and counts what the ships land a day', () => {
     const { sim, g, s, f, iso, id } = world();
     const twn = iso('TWN'), from = id('Kaohsiung'), to = id('Magong');
     expect(s.holder[to]).toBe(twn);
@@ -66,13 +66,13 @@ describe('the plan of a move', () => {
     if ('refusal' in p) throw new Error(p.refusal);
     expect(p.beach).toBe(to);
     expect(p.lift.length).toBeGreaterThan(0);
-    expect(p.lifted).toBeGreaterThan(0);
-    expect(p.lifted).toBeLessThanOrEqual(p.troops + 1e-6);
+    expect(p.berths).toBeGreaterThan(0);
+    expect(p.liftPerDay).toBeGreaterThan(0);
     const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'move', forms, to } });
     if (!res.ok || !res.intent) throw new Error('the landing should be accepted');
     expect(res.intent.beach).toBe(to);
     const got = arrivals(sim, [res.intent], 30);
-    expect(Math.abs(got.get(res.intent.id)! - res.intent.eta.first)).toBeLessThanOrEqual(1);
+    expect(Math.abs(got.get(res.intent.id)! - res.intent.eta.last)).toBeLessThanOrEqual(1);
     expect(res.intent.forms.some((i) => f.arm[i] === FORCE.troops && f.region[i] === to && peopleOf(g, s, i) > 0)).toBe(true);
   }, 30_000);
 

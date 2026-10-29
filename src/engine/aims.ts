@@ -7,7 +7,8 @@ import { seaStateIn } from './season';
 import { distanceKm } from './laws/shared';
 import { national } from './beliefs';
 import { EQUIP, KIND, STANCE, type World } from './world';
-import { TALLY, forcesAt, kitAt, type Tally } from './formations';
+import { TALLY, berthsAt, forcesAt, kitAt, type Tally } from './formations';
+import { liftPerDay } from './orders';
 import type { Params } from './rules';
 import type { Geography } from './world';
 
@@ -60,8 +61,8 @@ export function obstacles(w: World, t: Tally, P: Params, o: number, aim: Aim): O
 const OBSTACLES: Record<AimVerb, (w: World, t: Tally, P: Params, o: number, at: number) => Obstacle[]> = {
   /**
    * Taking ground: the troops holding it and beside it against what the nation can bring (its troops
-   * next door, or what its ships in reach land at a time), the enemy's warships off it against its own,
-   * the air defence there and beside it, and for a crossing the weather window.
+   * next door, or what the troop berths of its ships in reach land in a calm day), the enemy's warships
+   * off it against its own, the air defence there and beside it, and for a crossing the weather window.
    */
   take(w, tally, P, o, t) {
     const g = w.geo, s = w.state, e = s.holder[t], O = g.owners.length;
@@ -72,12 +73,12 @@ const OBSTACLES: Record<AimVerb, (w: World, t: Tally, P: Params, o: number, at: 
     const held = (r: number) => (e >= 0 ? believed(w, tally, o, r, e, TALLY.troops) : 0);
     const defenders = held(t) + land.filter((r) => s.holder[r] === e).reduce((a, r) => a + held(r), 0);
     const beside = land.filter((r) => s.holder[r] === o);
-    // What answers the defenders: the nation's troops next door, else what its ships in reach land at a time.
+    // What answers the defenders: the nation's troops next door, else what the troop berths of its ships in reach land in a calm day.
     let against = beside.reduce((a, r) => a + forcesAt(tally, O, r, o, TALLY.troops), 0);
     if (!beside.length) {
       for (let r = 0; r < g.regions.length; r++) {
         if (g.regions[r].kind !== 'land' || s.holder[r] !== o || !g.regions[r].ports || distanceKm(g, r, t) > LANDING_KM) continue;
-        against += Math.min(forcesAt(tally, O, r, o, TALLY.troops), forcesAt(tally, O, r, o, TALLY.sailors) * P.liftPerShip);
+        against += Math.min(forcesAt(tally, O, r, o, TALLY.troops), liftPerDay(P, berthsAt(g, s, tally, o, r), P.seaDetour * distanceKm(g, r, t), 1));
       }
     }
     const out: Obstacle[] = [{ key: 'defenders', value: defenders, against, age, overland: beside.length > 0 }];
@@ -95,7 +96,7 @@ const OBSTACLES: Record<AimVerb, (w: World, t: Tally, P: Params, o: number, at: 
    * away), against the nation's own there, its air defence there, and how many of its people back the
    * government.
    */
-  protect(w, tally, P, o, t) {
+  protect(w, tally, _P, o, t) {
     const g = w.geo, s = w.state, O = g.owners.length;
     // Two links out: a district across a strait is one sea zone away.
     const near = [...new Set([t, ...around(w, t).flatMap((r) => [r, ...around(w, r)])])];
@@ -107,7 +108,7 @@ const OBSTACLES: Record<AimVerb, (w: World, t: Tally, P: Params, o: number, at: 
       if (s.holder[r] === o) ad += kitAt(tally, O, r, o, EQUIP.airDefence);
       for (let b = 0; b < O; b++) {
         if (b === o || s.stance[o * O + b] === STANCE.ally) continue;
-        threat += believed(w, tally, o, r, b, TALLY.troops) + (g.regions[r].kind === 'sea' ? believed(w, tally, o, r, b, TALLY.sailors) * P.liftPerShip : 0);
+        threat += believed(w, tally, o, r, b, TALLY.troops);
       }
     }
     return [{ key: 'threat', value: threat, against: mine, age }, { key: 'airDefence', value: ad, against: -1, age: 0 }, { key: 'backing', value: Math.max(0, national(g, s, o, KIND.backing)) }];
