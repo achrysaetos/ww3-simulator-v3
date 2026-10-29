@@ -506,7 +506,8 @@ export function layoutWords(ctx: CanvasRenderingContext2D, words: readonly Words
       if (w.kind !== 'knot') tries.push({ x0: w.x - lw / 2, y0: w.y - 12 - lh, x1: w.x + lw / 2, y1: w.y - 12 }, { x0: w.x + 10, y0: w.y + 10, x1: w.x + 10 + lw, y1: w.y + 10 + lh }, { x0: w.x - 10 - lw, y0: w.y + 10, x1: w.x - 10, y1: w.y + 10 + lh }, { x0: w.x - lw / 2, y0: w.y + 26 + lh, x1: w.x + lw / 2, y1: w.y + 26 + 2 * lh });
     }
     const free = tries.find((b) => !taken.some((t) => overlaps(b, t)));
-    // A mark's note with no room waits for a closer view; stamps and the pencil always stand.
+    // A mark's note with no room waits for a closer view, a mourning tally keeping its ribbon; stamps and the pencil always stand.
+    if (!free && w.kind === 'mourning') out.push({ ...w, text: '', box: { x0: w.x - 16, y0: w.y - 7, x1: w.x - 5, y1: w.y + 7 } });
     if (!free && (w.kind === 'note' || w.kind === 'mourning')) continue;
     const box = free ?? tries[0];
     taken.push(box);
@@ -575,9 +576,11 @@ export function markWords(marks: readonly Placed[], v: View): Words[] {
 
 /** A mark's words on a little paper beside its place; a mourning tally carries its ribbon at the head. */
 function plainNote(ctx: CanvasRenderingContext2D, { kind, text, box }: Laid) {
-  ctx.fillStyle = 'rgba(245,246,244,0.82)';
-  ctx.fillRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
   const indent = kind === 'mourning' ? RIBBON_W : 0;
+  if (text) {
+    ctx.fillStyle = 'rgba(245,246,244,0.82)';
+    ctx.fillRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+  }
   if (indent) ribbon(ctx, box.x0 + 7, (box.y0 + box.y1) / 2);
   ctx.font = NOTE;
   ctx.fillStyle = INK_DARK;
