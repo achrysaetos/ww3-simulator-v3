@@ -310,7 +310,7 @@ function explain(w: World, t: Tally, P: Params, report: DayReport, intents: read
       steps.push({ text: `${g.owners[lim.index].name} is buying abroad to cover what it does not make and to keep its stocks full.` });
       break;
     case LIMIT.presence:
-      steps.push({ text: `Forces of ${g.owners[lim.index].name} stood in its waters, and its wings and patrols met them at US$${(P.meetUsd / 1000).toFixed(0)}k a day per 1,000 sailors or 2,000 airmen (guess).` });
+      steps.push({ text: `Forces of ${g.owners[lim.index].name} stood in its waters, and its wings and patrols met them at US$${(P.meetUsd / 1000).toFixed(0)}k a day per 1,000 sailors or ${Math.round((1000 * P.shipWeight) / (0.25 * P.planeWeight))} aircraft (guess).` });
       break;
     case LIMIT.ban: {
       const o = Math.floor(lim.index / GOODS), k = lim.index % GOODS, O = g.owners.length;

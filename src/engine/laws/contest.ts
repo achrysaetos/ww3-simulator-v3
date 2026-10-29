@@ -752,8 +752,9 @@ function changeHands(s: State, O: number, r: number, from: number, to: number) {
   if (from >= 0) s.front[from * O + to] = s.front[to * O + from] = s.day;
 }
 
-/** The weight a formation brings to waters it stands in or watches: its sailors, and half its airmen, as sea control weighs them. */
-const seaWeight = (g: Geography, s: State, i: number) => (s.forms.arm[i] === FORCE.ships ? 1 : s.forms.arm[i] === FORCE.planes ? 0.5 : 0) * peopleOf(g, s, i);
+/** The weight a formation brings to waters it stands in or watches: its sailors, and a quarter of its planes' fighting weight in sailors, as sea control weighs them. */
+const seaWeight = (g: Geography, s: State, P: Params, i: number) =>
+  s.forms.arm[i] === FORCE.ships ? peopleOf(g, s, i) : s.forms.arm[i] === FORCE.planes ? (0.25 * P.planeWeight * holds(g, s, i, FORM.aircraft)) / P.shipWeight : 0;
 
 /** b's formations that meet foreign forces in sea zone z: its wings on defend within meetKm and its fleets on patrol in z or next to it. */
 export function meeters(g: Geography, s: State, P: Params, b: number, z: number): number[] {
@@ -790,7 +791,7 @@ export function presenceLaws(g: Geography, s: State, t: Tally, P: Params, report
           aircraft += holds(g, s, i, FORM.aircraft);
           ships += holds(g, s, i, FORM.warships) + whiteHulls(g, s, i);
         }
-        const meet = meeters(g, s, P, b, z), against = meet.reduce((a, i) => a + seaWeight(g, s, i), 0);
+        const meet = meeters(g, s, P, b, z), against = meet.reduce((a, i) => a + seaWeight(g, s, P, i), 0);
         const met = against > 0, usd = met ? (P.meetUsd * weight) / 1000 : 0;
         if (met) {
           load ??= new Float64Array(MAX_FORMATIONS);
