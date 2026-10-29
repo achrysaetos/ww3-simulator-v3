@@ -180,14 +180,6 @@ class View {
     return this.g.regions[r].kind === 'land' && h >= 0 && (h === this.owner || this.s.stance[this.owner * O + h] === STANCE.ally);
   }
 
-  canFlyFrom(r: number): boolean {
-    return canFlyFrom(this.g, this.s, this.owner, r);
-  }
-
-  airDefence(r: number): number {
-    return airDefence(this.rd, r);
-  }
-
   /** Enemy troops in a region and its neighbours: what could take it next. */
   threat(r: number): number {
     let t = this.enemyTroops[r];
@@ -400,10 +392,10 @@ function punish(v: View, e: number, out: Order[]) {
     .sort((a, b) => b.size * v.rd.siteSeen(b.id) - a.size * v.rd.siteSeen(a.id) || a.id - b.id);
   for (let r = 0; r < g.regions.length && targets.length; r++) {
     const planes = v.own(r, TALLY.airmen);
-    if (planes * P.planeWeight < MIN_SEND || v.striking.has(r) || v.busy.has(r) || !v.canFlyFrom(r)) continue;
+    if (planes * P.planeWeight < MIN_SEND || v.striking.has(r) || v.busy.has(r) || !canFlyFrom(g, s, o, r)) continue;
     const use = P.missilesPerSortie * planes * g.quality[o] * v.rd.readiness(r);
     if (use > spare) break;
-    const k = targets.findIndex((t) => kmToPoint(g, r, t.lon, t.lat) <= P.airRangeKm && v.airDefence(t.region) < planes);
+    const k = targets.findIndex((t) => kmToPoint(g, r, t.lon, t.lat) <= P.airRangeKm && airDefence(v.rd, t.region) < planes);
     if (k < 0) continue;
     out.push({ owner: o, origin: 'habit', act: { verb: 'strike', forms: pick(v.rd, r, 'air'), to: targets[k].region, site: targets[k].id } });
     targets.splice(k, 1);
