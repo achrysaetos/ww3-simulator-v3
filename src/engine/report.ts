@@ -51,11 +51,13 @@ export interface DayReport {
   /**
    * Per region whose sky was reckoned today (laws/contest airLaws): the owner with the most aircraft and
    * launchers over it after the air fight (-1 elsewhere) and its side's share of the sky; it holds the
-   * sky at `skyHold` or more. Per region x owner, the aircraft weight it had over the region.
+   * sky at `skyHold` or more. Per region x owner, the aircraft weight it had over the region, and the
+   * launcher weight its interceptors held up.
    */
   readonly skyLead: Float32Array;
   readonly skyShare: Float32Array;
   readonly skyAir: Float32Array;
+  readonly skySam: Float32Array;
   /** Intents that stopped being live today: arrived, or ended with a reason. */
   readonly ended: EndedOrder[];
   readonly politics: PoliticalEvent[];
@@ -167,7 +169,7 @@ export function snapshotReport(g: Geography): DayReport {
 /** A fresh report. Its arrays share one buffer: a report is made every day, and one allocation costs far less than twenty. */
 export function emptyReport(g: Geography): DayReport {
   const R = g.regions.length, O = g.owners.length, L = g.lanes.length;
-  const f64 = R * 9 + GOODS + 2 * L + R * O + O * (6 + EQUIP_KINDS) + O * GOODS * 2, f32 = R * GOODS * 4 + R * 2 + R * O;
+  const f64 = R * 9 + GOODS + 2 * L + R * O + O * (6 + EQUIP_KINDS) + O * GOODS * 2, f32 = R * GOODS * 4 + R * 2 + R * O * 2;
   const buf = new ArrayBuffer(f64 * 8 + f32 * 4 + R * 4);
   let at = 0;
   const d = (n: number, fill = 0) => { const a = new Float64Array(buf, at, n); at += n * 8; if (fill) a.fill(fill); return a; };
@@ -198,6 +200,7 @@ export function emptyReport(g: Geography): DayReport {
     skyLead: f(R, -1),
     skyShare: f(R),
     skyAir: f(R * O),
+    skySam: f(R * O),
     network: new Int32Array(buf, at, R).fill(-1),
     captures: [],
     battles: [],

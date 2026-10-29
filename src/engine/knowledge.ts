@@ -554,7 +554,7 @@ export function skySeen(w: World, t: Tally, report: DayReport, intents: readonly
   const mine = (b: number) => b === o || s.stance[o * O + b] === STANCE.ally, foe = (b: number) => b === rival || s.stance[o * O + b] === STANCE.war;
   if (lead >= 0 && (mine(lead) || foe(lead))) {
     let total = 0;
-    for (let b = 0; b < O; b++) if (mine(b) || foe(b)) total += report.skyAir[r * O + b];
+    for (let b = 0; b < O; b++) if (mine(b) || foe(b)) total += report.skyAir[r * O + b] + report.skySam[r * O + b];
     const share = mine(lead) ? report.skyShare[r] : 1 - report.skyShare[r];
     return { ours: share * total + extra, theirs: (1 - share) * total };
   }

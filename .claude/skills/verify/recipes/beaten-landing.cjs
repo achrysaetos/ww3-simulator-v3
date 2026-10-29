@@ -37,13 +37,16 @@ module.exports = async ({ page, game, shot, log }) => {
   };
   let covering = false;
   const cover = async () => {
-    // Cover the landing from the air, as tools/scenario.ts airCover does: every wing in reach of Jinhu on support.
+    // Cover the landing from the air, as tools/scenario.ts airCover does: every wing in reach of Jinhu on support,
+    // and the wings of every other base in reach over the sea off the beach, where Taiwan's wings cover a crossing under way.
     // Uncovered, Taiwan's air force holds the sky over Kinmen and bombs the landing out before its ground can beat it.
     const covered = await game(() => {
       const sim = window.game.sim, g = sim.world.geo, f = sim.world.state.forms, j = g.regions.find((r) => r.name === 'Jinhu').id;
+      const sea = g.regions.find((r) => r.name === 'Taiwan Strait off Xiamen').id;
       const near = (r) => Math.hypot((g.regions[r].lon - g.regions[j].lon) * Math.cos((g.regions[j].lat * Math.PI) / 180), g.regions[r].lat - g.regions[j].lat) * 111 <= sim.params.airRangeKm;
-      const forms = [];
-      for (let i = 0; i < f.alive.length; i++) if (f.alive[i] && f.owner[i] === sim.player && f.arm[i] === 2 && near(f.region[i])) forms.push({ slot: i, gen: f.gen[i] });
+      const forms = [], bases = new Map();
+      for (let i = 0; i < f.alive.length; i++) if (f.alive[i] && f.owner[i] === sim.player && f.arm[i] === 2 && near(f.region[i])) (bases.get(f.region[i]) ?? bases.set(f.region[i], []).get(f.region[i])).push({ slot: i, gen: f.gen[i] });
+      [...bases.keys()].sort((a, b) => a - b).forEach((r, k) => { if (k % 2) sim.order({ owner: sim.player, origin: 'will', act: { verb: 'fly', forms: bases.get(r), to: sea } }); else forms.push(...bases.get(r)); });
       return sim.order({ owner: sim.player, origin: 'will', act: { verb: 'posture', forms, posture: 'support' } }).ok;
     });
     assert(covered, 'China\'s wings in reach of Jinhu go on support');

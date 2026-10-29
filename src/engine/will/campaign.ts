@@ -488,7 +488,7 @@ function cover(v: View, zones: readonly number[], out: Order[]) {
     const reach = zones.filter((z) => distanceKm(g, r, z) <= P.airRangeKm);
     if (!reach.length) continue;
     const z = reach.reduce((a, b) => (sent.get(b)! < sent.get(a)! ? b : a));
-    out.push({ owner: o, origin: 'habit', act: { verb: 'fly', forms: pick(v.rd, r, 'air'), to: z } });
+    out.push({ owner: o, origin: 'habit', act: { verb: 'fly', forms: pick(v.rd, r, 'flying'), to: z } });
     sent.set(z, sent.get(z)! + planes);
     v.striking.add(r);
   }
@@ -569,7 +569,7 @@ function strikeBases(v: View, e: number, kinds: readonly SiteKind[], out: Order[
     if (use > spare) continue;
     const k = targets.findIndex((t) => kmToPoint(g, r, t.lon, t.lat) <= P.airRangeKm && v.rd.sky(t.region, planes * g.quality[o]) >= 1 / 2);
     if (k < 0) continue;
-    out.push({ owner: o, origin: 'habit', act: { verb: 'fly', forms: pick(v.rd, r, 'air'), to: targets[k].region, site: targets[k].id } });
+    out.push({ owner: o, origin: 'habit', act: { verb: 'fly', forms: pick(v.rd, r, 'flying'), to: targets[k].region, site: targets[k].id } });
     targets.splice(k, 1);
     spare -= use;
   }

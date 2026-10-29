@@ -123,8 +123,11 @@ export function aircraftCarried(g: Geography, s: State, it: Intent): number {
   return crews > 0 ? Math.min(1, it.carry[FORCE.planes] / crews) * it.forms.reduce((a, i) => a + holds(g, s, i, FORM.aircraft), 0) : 0;
 }
 
-/** Whether a mission is a rocket force's salvo: its formations are no air wings. */
-export const isSalvo = (s: State, it: Intent) => it.forms.length > 0 && s.forms.arm[it.forms[0]] !== FORCE.planes;
+/** Whether formation i flies missions with its aircraft: an air wing, or a fleet built round an air wing (a carrier group). */
+export const flies = (s: State, i: number) => s.forms.arm[i] === FORCE.planes || (s.forms.arm[i] === FORCE.ships && s.forms.kitFull[i * FORM_KINDS + FORM.aircraft] > 0);
+
+/** Whether a mission is a rocket force's salvo: its formations fly no aircraft. */
+export const isSalvo = (s: State, it: Intent) => it.forms.length > 0 && !flies(s, it.forms[0]);
 
 /** The missiles these formations hold at establishment: a rocket force's salvo is a share of it. */
 export const fullMissiles = (s: State, forms: readonly number[]) => forms.reduce((a, i) => a + s.forms.kitFull[i * FORM_KINDS + FORM.missiles], 0);
@@ -144,8 +147,8 @@ export function firesSalvos(s: State, i: number): boolean {
   return f.arm[i] === FORCE.troops && f.kitFull[at + FORM.missiles] > f.kitFull[at + FORM.armour] + f.kitFull[at + FORM.artillery];
 }
 
-/** What a formation counts as on the map: aircraft for an air wing, people for the rest. */
-export const unitCount = (g: Geography, s: State, i: number) => (s.forms.arm[i] === FORCE.planes ? holds(g, s, i, FORM.aircraft) : peopleOf(g, s, i));
+/** What a formation counts as on the map, as the arm it is shown as: aircraft for an air wing (a carrier's too), people for the rest. */
+export const unitCount = (g: Geography, s: State, i: number, arm = s.forms.arm[i]) => (arm === FORCE.planes ? holds(g, s, i, FORM.aircraft) : peopleOf(g, s, i));
 
 /** What formation i holds of one kind. */
 export const holds = (g: Geography, s: State, i: number, k: FormKind) => s.amount[formCell(g, i, k)];
@@ -426,8 +429,12 @@ export const ARM_KINDS: Record<Arm, readonly number[]> = {
   fleet: [FORCE.ships],
   army: [FORCE.troops],
   air: [FORCE.planes],
+  flying: [FORCE.planes, FORCE.ships],
   landing: [FORCE.troops, FORCE.ships],
 };
+
+/** Whether an Arm's pick sends formation i: one of its kinds, and for missions only what flies. */
+export const armSends = (s: State, arm: Arm, i: number) => ARM_KINDS[arm].includes(s.forms.arm[i]) && (arm !== 'flying' || flies(s, i));
 
 /** The people a ref sends: all of the formation, or the part it names. */
 export const refPeople = (g: Geography, s: State, r: FormRef) => r.people ?? peopleOf(g, s, r.slot);
@@ -448,7 +455,7 @@ export function pickForms(w: { readonly geo: Geography; readonly state: State },
   }
   const want0 = share > 0 ? Math.min(1, share) : 0;
   return ARM_KINDS[arm].flatMap((kind) => {
-    const all = formationsAt(f, region, owner, [kind]).filter((i) => !among || among.includes(i));
+    const all = formationsAt(f, region, owner, [kind]).filter((i) => (!among || among.includes(i)) && armSends(s, arm, i));
     const free = (i: number) => (busy.has(i) ? 0 : Math.max(0, peopleOf(g, s, i) - (claimed.get(i) ?? 0)));
     const ref = (i: number, people: number): FormRef => (people < peopleOf(g, s, i) * (1 - 1e-9) ? { slot: i, gen: f.gen[i], people } : { slot: i, gen: f.gen[i] });
     const here = all.filter((i) => free(i) > 0);

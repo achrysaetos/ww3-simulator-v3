@@ -16,7 +16,7 @@ import { effectivePorts, isBuilt, progress, siteWord, slotOf } from './sites';
 import { strikeUnseen, strikesAt, watch } from './knowledge';
 import type { Params } from './rules';
 import { BANS, banAt, giveMoney } from './statecraft';
-import { ARM_KINDS, MAX_FORMATIONS, TALLY, firesSalvos, forcesAt, holds, kitOf, peopleOf, refPeople, type FormRef, type Tally, type TallyKind } from './formations';
+import { ARM_KINDS, MAX_FORMATIONS, TALLY, firesSalvos, flies, forcesAt, holds, kitOf, peopleOf, refPeople, type FormRef, type Tally, type TallyKind } from './formations';
 import { seaStateIn } from './season';
 import { POSTURE_SAYS, postureIndex, type PostureName } from './postures';
 import { atWar, distanceKm, friendly, linkBetween } from './laws/shared';
@@ -25,8 +25,8 @@ export type { FormRef };
 
 export type Verb = 'take' | 'hold' | 'fly' | 'give' | 'move' | 'change' | 'watch';
 
-/** Which of a place's forces a pick sends: all of them, one arm, or troops with the ships that carry them (formations.ts ARM_KINDS). */
-export type Arm = 'all' | 'fleet' | 'army' | 'air' | 'landing';
+/** Which of a place's forces a pick sends: all of them, one arm, what flies missions (air wings and carriers), or troops with the ships that carry them (formations.ts ARM_KINDS). */
+export type Arm = 'all' | 'fleet' | 'army' | 'air' | 'flying' | 'landing';
 
 /** Orders that send forces name the formations they send (formations.ts pickForms turns "half of Seoul" into refs). */
 export type Act =
@@ -704,12 +704,12 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       return { ok: true, intent: sent[0], note };
     }
     case 'fly': {
-      // Air wings stay at their base and fly to the target every day until told otherwise: over hostile
+      // Air wings stay at their base, a carrier's in its fleet's sea, and fly to the target every day until told otherwise: over hostile
       // ground or enemy forces they strike, over their own side's ground or empty sea they cover the sky.
       // On an ally's ground they strike only the enemies standing there. Rocket forces, sent with no
       // wing, fire their own salvo at it each day from where they stand, and only ever strike.
       const f = s.forms, mine = act.forms.filter((r) => f.alive[r.slot] && f.gen[r.slot] === r.gen && f.owner[r.slot] === order.owner);
-      const planes = mine.filter((r) => f.arm[r.slot] === FORCE.planes), salvo = !planes.length;
+      const planes = mine.filter((r) => flies(s, r.slot)), salvo = !planes.length;
       const wings = salvo ? mine.filter((r) => firesSalvos(s, r.slot)) : planes;
       if (!wings.length) return { ok: false, reason: 'no air wing or rocket force there' };
       const from = f.region[wings[0].slot];
