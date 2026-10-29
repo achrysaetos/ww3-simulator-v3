@@ -18,7 +18,7 @@ Preconditions:
 
 - `doctor.sh` passes. The page is at `?play=CHN`.
 
-- **Blockade.** Drag the fleets nearest Quanzhou, Shanghai and Guangzhou onto Kaohsiung, and confirm the first ring. Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/blockade.cjs`. The toasts read `Fleet sailing to blockade Taiwan: blockading from 11 sea zones`, and the first adds `, war with Taiwan`.
+- **Blockade.** At the whole East Asia view (scale 28), drag the Eastern Theatre and Southern Theatre fleets onto Kaohsiung, and confirm the first ring. China's fleets lie at Shanghai, Ningbo, Zhanjiang and Sanya, so the strait view shows none. Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/blockade.cjs`. The toasts read `Fleet sailing to blockade Taiwan: blockading from 11 sea zones`, and the first adds `, war with Taiwan`.
 - **Effect.** Run at a week a second for 3 s. Taiwan's export access falls below 0.6. It reached about 0.2 by day 21 on 2026-10-25.
 - **Ships.** At a wide view around Taiwan, `ships().byNation.TWN` (the ships still sailing) falls by more than 30%. It went from 13 to 3 on 2026-10-25. The rest wait in a line before the fleets, which `recipes/flows.cjs` checks with `ships().waiting`.
 - **Proof.** The `ring`, `blockaded` and `ships-thinned` screenshots, and the access and ship counts in `log.txt`.

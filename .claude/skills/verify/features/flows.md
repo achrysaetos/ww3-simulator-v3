@@ -22,7 +22,7 @@ Open the map. Cargo moves on the lanes when the clock runs. Blockade a coast (se
 Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/flows.cjs`. The recipe does these steps:
 
 1. It reads `flows()` at a wide view around Taiwan.
-2. It drags China's fleets nearest Quanzhou, Shanghai and Guangzhou onto Kaohsiung and confirms the war.
+2. At the whole East Asia view it drags the Eastern Theatre and Southern Theatre fleets onto Kaohsiung and confirms the war.
 3. It runs a week a second for 3 seconds and reads `flows()` again.
 4. It zooms in on a stop and reads `ships().waiting`.
 
