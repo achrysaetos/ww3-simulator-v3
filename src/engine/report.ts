@@ -1,5 +1,6 @@
-import { EQUIP_KINDS, GOOD, GOODS, type BuildKind, type Geography } from './world';
+import { EQUIP_KINDS, GOOD, GOODS, type BuildKind, type Footing, type Geography } from './world';
 import type { Intent, IntentStatus } from './orders';
+import type { RivalSeen } from './knowledge';
 
 /** What the day produced, per region and per owner, for the map and the harness. */
 export interface DayReport {
@@ -43,6 +44,20 @@ export interface DayReport {
   readonly builders: Float64Array;
   /** Construction finished today, or stopped because the region changed hands. */
   readonly builds: BuildEvent[];
+  /** What nations said in public today: each warning and stand-down that changed a footing. */
+  readonly words: Word[];
+}
+
+/**
+ * A nation's public words on its footing toward another: a warning that names the gathering it saw
+ * (will/will.ts WHY says why), or, at calm, a stand-down.
+ */
+export interface Word {
+  readonly owner: number;
+  readonly toward: number;
+  readonly footing: Footing;
+  readonly why: number;
+  readonly seen: RivalSeen | null;
 }
 
 /** A building that finished, or stopped when its region passed to another holder. */
@@ -133,5 +148,6 @@ export function emptyReport(g: Geography): DayReport {
     politics: [],
     builders: new Float64Array(R),
     builds: [],
+    words: [],
   };
 }

@@ -1,9 +1,10 @@
 // How nations carry on by themselves where no player steps in. Habits decide from what the nation
 // has seen (will/read.ts): foreign forces as last seen and rounded, raids as the struck side saw
 // them, never another nation's orders. They return the same orders the player gives. The one war of
-// choice they start is a claim pressed through an opening (will/will.ts). At war, a nation puts its
-// budget on a war footing; its formations hold, counter-attack, patrol or fly support as their
-// postures say (postures.ts), which habits do not replace. An AI nation fighting in full also
+// choice they start is a claim pressed through an opening (will/will.ts). At war, its formations
+// hold, counter-attack, patrol or fly support as their postures say (postures.ts), which habits do
+// not replace; its budget follows its footing (will/will.ts react, which also answers a buildup it
+// sees at peace). An AI nation fighting in full also
 // campaigns for what it fights for (campaigns): land its constitution claims by blockade, attacks at
 // the odds and landings in the crossing window; a war it started by paced strikes on bases. It offers
 // or accepts peace on current lines when the war can gain it nothing, is going badly, or has gone
@@ -33,8 +34,8 @@ import { plan } from './plans';
 import { RESERVE } from './goods';
 import { RAID_DAYS, read, type Reading } from './will/read';
 import { BLOCKADE_SHUT, SUE_FORCES, forcesLost, invades, seen, siege, stake, theatre } from './will/stakes';
-import { ATTACK_ODDS, REVIEW_DAYS, press } from './will/will';
-import { COMMIT, FORCE, KIND, ROUNDS, SETTING, SETTINGS, STANCE, commitment, debtYears, type Commit, type Geography, type State, type World, peopleIn } from './world';
+import { ATTACK_ODDS, REVIEW_DAYS, press, react } from './will/will';
+import { COMMIT, FORCE, KIND, ROUNDS, STANCE, type Commit, type Geography, type State, type World, peopleIn } from './world';
 
 /** What a habit order sends: the formations making up `share` of an arm's forces at a place that are not already on the way. */
 const pick = (rd: Reading, r: number, arm: Arm, share = 1) => pickForms(rd.w, rd.intents, rd.o, r, arm, share);
@@ -49,8 +50,6 @@ const RESERVE_SHARE = 0.5;
 const MIN_SEND = 2000;
 /** Share of each neighbouring garrison that joins a counter-attack. */
 const ATTACK_SHARE = 0.8;
-/** War budget as a multiple of the peacetime budget. */
-const WAR_BUDGET = 2;
 /** Share of a base's planes given to a partner at war at each review. */
 const AID_SHARE = 0.1;
 /** Fewest planes at a base worth sending as a gift. */
@@ -89,7 +88,7 @@ export function decide(w: World, t: Tally, intents: readonly Intent[], report: D
     const suing = s.fellDay[o] >= 0;
     const rd = read(w, t, o, report, intents, P);
     if (o !== player) orders.push(...declareAim(rd), ...(press(rd)?.orders ?? []));
-    if (o !== player) orders.push(...sanctions(w, o), ...counterMeasures(w, o), ...(suing ? [] : enterWars(rd)), ...plan(w, o, report, P));
+    if (o !== player) orders.push(...sanctions(w, o), ...counterMeasures(w, o), ...(suing ? [] : [...enterWars(rd), ...react(rd)]), ...plan(w, o, report, P));
     if (!atWarWithAnyone(s, O, o)) {
       if (o !== player) orders.push(...aid(rd).slice(0, MAX_ORDERS));
       continue;
@@ -97,7 +96,6 @@ export function decide(w: World, t: Tally, intents: readonly Intent[], report: D
     // The player's war is the player's: its formations act only on orders and their postures (postures.ts).
     if (o === player) continue;
     const mine: Order[] = [];
-    if (commitment(s, O, o) === COMMIT.full && !suing) warBudget(w, o, P, mine);
     if (!suing) campaigns(new View(rd), mine);
     // Offers of peace are words, not movements: a busy review never crowds them out.
     const talks: Order[] = [];
@@ -195,18 +193,6 @@ class View {
     }
   }
 
-}
-
-function warBudget(w: World, o: number, P: Params, out: Order[]) {
-  const base = (w.geo.owners[o].facts.militaryUsd?.value ?? 0) / 365;
-  const now = w.state.setting[o * SETTINGS + SETTING.militaryBudget];
-  // Once lenders balk the nation pays only for its peacetime forces, until its debt is well down.
-  const debt = debtYears(w.geo, w.state, o);
-  const raised = now > base * 1.01;
-  const want = debt > P.debtTolerance || (!raised && debt > P.debtTolerance / 2) ? base : base * WAR_BUDGET;
-  if (base > 0 && Math.abs(now - want) > 0.01 * want) {
-    out.push({ owner: o, origin: 'habit', act: { verb: 'change', setting: SETTING.militaryBudget, value: want } });
-  }
 }
 
 /**

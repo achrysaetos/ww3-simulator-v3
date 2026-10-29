@@ -2,7 +2,8 @@
 
 import type { Sim } from './sim';
 import type { DayReport } from './report';
-import { GOOD, GOODS, KIND, cell, gdp0, seatHolder, shareOf, peopleIn } from './world';
+import { GOOD, GOODS, KIND, SETTING, SETTINGS, cell, gdp0, seatHolder, shareOf, peopleIn, type World } from './world';
+import { peopleOf } from './formations';
 import { START_TREASURY_DAYS } from './snapshot';
 import { seedOf } from './beliefs';
 
@@ -41,8 +42,9 @@ export function checkYear(run: YearRun): { checks: Check[] } {
     const wantGrowth = fact('gdpGrowthPct');
     checks.push({ owner: o.iso, name: 'output growth, % a year', got: growth, want: `${wantGrowth.toFixed(2)} +-1.0`, pass: Math.abs(growth - wantGrowth) <= 1.0 });
 
-    const p0 = regions.reduce((s, r) => s + r.people0, 0);
-    const pEnd = regions.reduce((s, r) => s + peopleIn(w.state, r.id), 0);
+    // People called up are still the nation's people: a call-up is not a fall in population.
+    const p0 = regions.reduce((s, r) => s + r.people0, 0) + g.personnel0[o.id];
+    const pEnd = regions.reduce((s, r) => s + peopleIn(w.state, r.id), 0) + inForces(w, o.id);
     const popGrowth = (Math.pow(pEnd / p0, 1 / years) - 1) * 100;
     const wantPop = (fact('birthsPer1000') - fact('deathsPer1000')) / 10;
     checks.push({ owner: o.iso, name: 'population change, % a year', got: popGrowth, want: `${wantPop.toFixed(2)} +-0.15`, pass: Math.abs(popGrowth - wantPop) <= 0.15 });
@@ -81,7 +83,10 @@ export function checkYear(run: YearRun): { checks: Check[] } {
     // The snapshot balances each nation's books, so an untouched treasury should barely move.
     const money = w.state.amount[cell(seatHolder(g, o.id), KIND.money)];
     const drift = ((money - g.spend0[o.id] * START_TREASURY_DAYS) / gdp0(g, o.id) / years) * 100;
-    checks.push({ owner: o.iso, name: 'treasury change, % of output a year', got: drift, want: '0 +-0.2', pass: Math.abs(drift) <= 0.2 });
+    // A nation that has raised its military budget against a buildup it saw pays for it: up to a year of the rise.
+    const base = fact('militaryUsd'), budget = w.state.setting[o.id * SETTINGS + SETTING.militaryBudget] * 365;
+    const raised = base > 0 ? (Math.max(0, budget - base) / gdp0(g, o.id)) * 100 : 0;
+    checks.push({ owner: o.iso, name: 'treasury change, % of output a year', got: drift, want: raised > 0 ? `${(-0.2 - raised).toFixed(2)} to 0.2` : '0 +-0.2', pass: drift <= 0.2 && drift >= -0.2 - raised });
   }
   const battles = reports.reduce((s, rep) => s + rep.battles.length, 0);
   const captures = reports.reduce((s, rep) => s + rep.captures.length, 0);
@@ -100,4 +105,12 @@ export function checkYear(run: YearRun): { checks: Check[] } {
     checks.push({ owner: o.iso, name: 'elections held on schedule', got: held, want: '1', pass: held === 1 });
   }
   return { checks };
+}
+
+/** The people in a nation's forces, wherever they stand. */
+function inForces(w: World, o: number): number {
+  const f = w.state.forms;
+  let n = 0;
+  for (let i = 0; i < f.alive.length; i++) if (f.alive[i] && f.owner[i] === o) n += peopleOf(w.geo, w.state, i);
+  return n;
 }
