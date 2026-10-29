@@ -77,7 +77,9 @@ export interface DayReport {
  * (will/will.ts WHY says why) or, at calm, a stand-down; on entering a war against it, or fighting it
  * further, the reasons the enter order named (will/stakes.ts), beside the nation they were for or -1.
  */
-export type Word = FootingWord | EnterWord | StandDownWord | PressureWord | QuarantineWord;
+export type Word = FootingWord | EnterWord | StandDownWord | PressureWord | QuarantineWord | RequisitionWord;
+/** A nation at full war takes its civilian ships into its forces: the formation they make (Geography.formations), where, and its troop berths. `toward` is the owner itself. */
+export interface RequisitionWord { readonly kind: 'requisition'; readonly owner: number; readonly toward: number; readonly def: number; readonly at: number; readonly berths: number }
 /**
  * A week of one nation's quarantine of another's energy shipping, as the inspections announce it: the
  * share of the tankers bound for it turned back yesterday, the days its LNG and oil last at

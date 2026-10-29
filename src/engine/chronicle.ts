@@ -122,7 +122,7 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
     const text = sayWord(w, t, word, p);
     if (!text) continue;
     const toYou = word.kind !== 'pressure' && word.kind !== 'quarantine' && (word.toward === p || (word.kind === 'enter' && word.beside === p));
-    write(s, text, toYou, word.kind === 'footing' && word.seen ? word.seen.from : word.kind === 'standdown' ? word.from : word.kind === 'pressure' ? pressedZone(g, s, word.owner, word.toward)
+    write(s, text, toYou, word.kind === 'footing' && word.seen ? word.seen.from : word.kind === 'standdown' ? word.from : word.kind === 'requisition' ? word.at : word.kind === 'pressure' ? pressedZone(g, s, word.owner, word.toward)
       : word.kind === 'quarantine' || (word.kind === 'footing' && word.footing === FOOTING.quarantine) ? g.capital[word.toward] : g.capital[word.owner]);
   }
   if (p >= 0) {
@@ -365,6 +365,11 @@ export function sayWord(world: World, t: Tally, w: Word, p: number): string | nu
   }
   if (w.kind === 'pressure') return pressureWords(g, w, p);
   if (w.kind === 'quarantine') return quarantineWords(g, w, p);
+  if (w.kind === 'requisition') {
+    if (!concerns(g, s, p, w.owner) && s.stance[p * g.owners.length + w.owner] !== STANCE.war) return null;
+    const mine = w.owner === p;
+    return `${mine ? 'You requisition your' : `${who} requisitions its`} civilian ferries at ${g.regions[w.at].name} for the war: ${fmt(w.berths)} troop berths join ${mine ? 'your' : 'its'} lift.`;
+  }
   if (!concerns(g, s, p, w.owner) && !concerns(g, s, p, w.toward) && !concerns(g, s, p, w.beside)) return null;
   const why = w.reasons.length ? `: ${sayReasons(g, w.toward, w.reasons)}` : '';
   const how = w.level === COMMIT.limited ? ', with air strikes from its bases' : '';

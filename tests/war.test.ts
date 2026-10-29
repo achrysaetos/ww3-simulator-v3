@@ -241,6 +241,8 @@ describe('an occupied city', () => {
 
   it('gathers troops at its edges even with an enemy fleet offshore, as those in it fall back there', () => {
     const { sim, chn, twn, id, g, s, r } = occupy();
+    // China's will would break out of the city it holds; held to the player's orders, it stays put while Taiwan gathers.
+    sim.player = chn;
     sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms: sim.pick(chn, id('Quanzhou'), 'fleet'), coast: r } });
     const edges: number[] = [];
     for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {

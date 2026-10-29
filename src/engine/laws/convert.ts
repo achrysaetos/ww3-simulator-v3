@@ -1,9 +1,9 @@
 import { type Params } from '../rules';
 import {
-  EQUIP_KINDS, FORCE, FORCE_KINDS, FORM, FORM_KINDS, GOOD, GOODS, KIND, MAX_FORMATIONS, ROUNDS, SETTING, cell, debtYears, formCell, gdp0, goodKind, kitForm, seatHolder,
+  COMMIT, EQUIP_KINDS, FORCE, FORCE_KINDS, FORM, FORM_KINDS, GOOD, GOODS, KIND, MAX_FORMATIONS, ROUNDS, SETTING, cell, commitment, debtYears, formCell, gdp0, goodKind, kitForm, seatHolder,
   type EquipKind, type FormKind, type Geography, type State,
 } from '../world';
-import { kitOf, mixIn, peopleOf } from '../formations';
+import { NAMING, addFormation, kitOf, mixIn, peopleOf } from '../formations';
 import { KIT } from '../kit';
 import { DEPENDENCE, MUNITION_CHIPS, shortageLoss } from '../goods';
 import { LAW, LIMIT, packLimit, type Law, type Reactions } from '../reactions';
@@ -178,6 +178,7 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
     const works = gd.arms0[o] > 0 ? armsLive[o] / gd.arms0[o] : 1;
     if (gd.armed[o]) makeMunitions(g, s, o, gd.munitionsMade[o] * works, 0, works < 0.999 ? packLimit(LIMIT.arms, o) : packLimit(LIMIT.trend, o), rx);
     if (extra > 0) raiseForces(g, s, P, o, extra, willingToServe(P, war[o * 3 + 1]), works, armsLive[o], rx, report);
+    requisition(g, s, P, o, rx, report);
     const debt = debtYears(g, s, o);
     if (debt > 0) {
       rx.begin(LAW.interest, seatHolder(g, o), (debt * gdp0(g, o) * (P.interestRate + P.riskPremium * debt)) / 365, packLimit(LIMIT.debt, o));
@@ -260,6 +261,25 @@ function makeMunitions(g: Geography, s: State, o: number, rate: number, usd: num
 export function reservistsLeft(g: Geography, s: State, P: Params, o: number): number {
   const paper = g.owners[o].facts.reservists?.value ?? 0;
   return Math.max(0, s.amount[cell(seatHolder(g, o), KIND.reservists)] - (1 - P.reserveKit) * paper);
+}
+
+/**
+ * A nation at full war requisitions its civilian ships once (FormationDef atWar): each group joins its
+ * forces where it lies, its crews and troop berths, as one reaction, and the day's words say so.
+ */
+function requisition(g: Geography, s: State, P: Params, o: number, rx: Reactions, report: DayReport) {
+  if (s.requisitioned[o] >= 0 || commitment(s, g.owners.length, o) !== COMMIT.full) return;
+  s.requisitioned[o] = s.day;
+  g.formations.forEach((d, k) => {
+    if (d.owner !== o || !d.atWar) return;
+    const i = addFormation(g, s, o, d.atWar.region, d.arm, NAMING.def, k, P.reserveReadiness);
+    s.forms.full[i] = d.atWar.people;
+    s.forms.kitFull[i * FORM_KINDS + FORM.lift] = d.atWar.lift;
+    rx.begin(LAW.requisition, d.atWar.region, 1, 0);
+    rx.term(formCell(g, i, FORM.people), d.atWar.people);
+    rx.term(formCell(g, i, FORM.lift), d.atWar.lift);
+    report.words.push({ kind: 'requisition', owner: o, toward: o, def: k, at: d.atWar.region, berths: d.atWar.lift });
+  });
 }
 
 /**

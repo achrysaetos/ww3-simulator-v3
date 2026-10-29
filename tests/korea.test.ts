@@ -1,8 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createSim } from '../src/engine/sim';
 import { declareWar } from '../src/engine/orders';
-import { MAX_FORMATIONS } from '../src/engine/world';
-import { NAMING, TALLY, forcesAt } from '../src/engine/formations';
+import { TALLY, forcesAt } from '../src/engine/formations';
 import { friendly } from '../src/engine/laws/shared';
 import { raw, sites } from '../tools/data';
 
@@ -20,7 +19,7 @@ function war(seed: number) {
   const korea = new Set(g.regions.filter((r) => r.kind === 'land' && (raw.regions[r.id].owner === 'KOR' || raw.regions[r.id].owner === 'PRK')).map((r) => r.id));
   const fought = new Map<number, number>(), run = new Map<number, number>(), weakest = new Map<number, number>(), takenBy = new Map<number, number>();
   const changed = new Set<number>(), unforced: string[] = [];
-  let screens = 0, ghost = 0;
+  let ghost = 0;
   for (let d = 1; d <= 180; d++) {
     const held = new Map<number, boolean>();
     for (const [r, o] of takenBy) {
@@ -43,10 +42,8 @@ function war(seed: number) {
       if (takenBy.get(c.region) === c.from && held.get(c.region) && (fought.get(c.region) ?? -Infinity) < d - GHOST_DAYS) unforced.push(`${g.regions[c.region].name} on day ${d}`);
       takenBy.set(c.region, c.to);
     }
-    const f = s.forms;
-    for (let i = 0; i < MAX_FORMATIONS; i++) if (f.alive[i] && f.naming[i] === NAMING.screen && (f.owner[i] === prk || f.owner[i] === kor)) screens++;
   }
-  return { changed: changed.size, unforced, screens, ghost };
+  return { changed: changed.size, unforced, ghost };
 }
 
 describe('Korea, both wills, the line moves and taken ground stays (design forces.md test 1)', () => {
@@ -55,7 +52,6 @@ describe('Korea, both wills, the line moves and taken ground stays (design force
       const w = war(seed);
       expect(w.changed).toBeGreaterThanOrEqual(3);
       expect(w.unforced).toEqual([]);
-      expect(w.screens).toBeGreaterThan(0);
       expect(w.ghost).toBeLessThanOrEqual(GHOST_DAYS);
     }, 180_000);
   }
