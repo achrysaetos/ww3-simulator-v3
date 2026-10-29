@@ -25,6 +25,8 @@ export const atWar = (s: State, O: number, a: number, b: number) => s.stance[a *
 export const tradeCut = (s: State, O: number, a: number, b: number) =>
   s.stance[a * O + b] === STANCE.war || s.embargo[a * O + b] === 1 || s.embargo[b * O + a] === 1;
 export const friendly = (s: State, O: number, a: number, b: number) => a === b || s.stance[a * O + b] === STANCE.ally;
+/** Whether nation w knows the losses o's forces take: its own, its allies' and its enemies' (it fights them). */
+export const knowsLosses = (s: State, O: number, w: number, o: number) => friendly(s, O, w, o) || atWar(s, O, w, o);
 /** Whether b fights on a's side in the air: a itself, its ally, or a nation at war with one of a's enemies and not with a. */
 export function sameSide(s: State, O: number, a: number, b: number): boolean {
   if (friendly(s, O, a, b)) return true;

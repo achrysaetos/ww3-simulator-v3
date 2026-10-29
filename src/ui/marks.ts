@@ -3,7 +3,8 @@
 // nation's ink: a city gone dark, a queue under a hungry city, a crowd where protests run, the
 // resisters in an occupied city, smoke over a struck site, craters on a struck air base until it is
 // repaired, a stamp where a battle ended that shrinks to a scar, a stamp where one of the player's
-// orders ended, and at most two voices where people's minds moved most this month. Each is read from
+// orders ended, a black ribbon on a home district that mourns its lost, people walking out of a fought
+// or struck district, and at most two voices where people's minds moved most this month. Each is read from
 // what the player's nation knows on the day, so nothing is drawn that it could not see.
 
 import type { Sim } from '../engine/sim';
@@ -34,6 +35,10 @@ const QUEUE_BELOW = 0.9;
 const VOICE_MOVE = 0.05;
 const VOICE_DAYS = 30;
 const MAX_VOICES = 2;
+/** guess: a home district carries its mourning tally once 100 of its people have been lost; fewer would scatter marks over every air base. */
+const MOURN_FROM = 100;
+/** A stream keeps the neighbours its people walked to in the last few days while they still leave (guess), so it does not jump each day. */
+const FLIGHT_DAYS = 5;
 /** Scales of the map (window.game's k) at which marks of each reach show: section 3 of designs/look.md. */
 const THEATRE_K = 45, STRAIT_K = 100, WORDS_K = 250;
 
@@ -41,8 +46,9 @@ const GRAPHITE = '#59616a';
 /** The softer lead an order's arrival is pencilled in before it is made. */
 const PENCIL = '#7d8b96';
 const OCHRE = '#b3762c';
+const INK_DARK = '#1d2933';
 
-export type MarkKind = 'stamp' | 'order' | 'scar' | 'plume' | 'crater' | 'blackout' | 'queue' | 'crowd' | 'resisters' | 'voice';
+export type MarkKind = 'stamp' | 'order' | 'scar' | 'plume' | 'crater' | 'blackout' | 'queue' | 'crowd' | 'resisters' | 'voice' | 'mourning' | 'flight';
 
 /** One mark, as the day's facts give it: where it is true and what it says. */
 export interface Mark {
@@ -58,12 +64,17 @@ export interface Mark {
   readonly wide: boolean;
   /** For an air base's craters, how many: one to three by the share of it wrecked. */
   readonly craters?: number;
+  /** For a refugee stream, the district they walk to. */
+  readonly to?: number;
 }
 
 /** A mark placed on the screen at this view. */
 export interface Placed extends Mark {
   readonly x: number;
   readonly y: number;
+  /** For a refugee stream, where it ends. */
+  readonly ex?: number;
+  readonly ey?: number;
 }
 
 /**
@@ -92,6 +103,12 @@ export function stampOf(g: Geography, b: Battle, day: number): { readonly scar: 
   return { scar: day - b.ended > STAMP_FULL_DAYS, words: `${what} ${shortDate(b.ended)}\n${lost}` };
 }
 
+/** A count to two figures, in full: 118,220 is "120,000". */
+const about = (n: number) => {
+  const step = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(n, 1))) - 1);
+  return (Math.round(n / step) * step).toLocaleString('en-US');
+};
+
 export const shortDate = (day: number) => new Date(Date.UTC(2025, 0, 1 + day)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 /**
@@ -102,6 +119,8 @@ export class Memory {
   readonly struck = new Map<number, number>();
   /** The player's orders that ended since the game was opened, by intent id: where and how, stamped on the day. */
   readonly ended = new Map<number, { readonly region: number; readonly day: number; readonly text: string }>();
+  /** Refugee streams of the last FLIGHT_DAYS, by "from to": the day last walked and the people that day. */
+  readonly fled = new Map<string, { readonly from: number; readonly to: number; readonly day: number; readonly people: number }>();
   /** Orders given before the game was opened end unstamped: the day they ended is not kept. */
   private readonly firstIntent: number;
   private shares: { readonly day: number; readonly backing: Float32Array; readonly war: Float32Array }[] = [];
@@ -122,6 +141,8 @@ export class Memory {
       if (x.site < 0 || !x.hit) continue;
       if (p < 0 || x.owner === p || s.holder[x.to] === p || g.sites[x.site].operator === p || seen[x.to]) this.struck.set(x.site, s.day - 1);
     }
+    for (const x of rep.fled) this.fled.set(`${x.from} ${x.to}`, { ...x, day: s.day });
+    for (const [key, x] of this.fled) if (s.day - x.day > FLIGHT_DAYS) this.fled.delete(key);
     for (const it of sim.intents) {
       if (it.id < this.firstIntent || this.ended.has(it.id) || it.owner !== p || it.origin !== 'will' || it.verb === 'fly' || it.status === 'moving' || it.status === 'flying') continue;
       const end = orderEnd(it, s.day);
@@ -145,7 +166,7 @@ export class Memory {
 }
 
 /** The day's marks as the player's nation knows them, before any is placed on the screen. */
-export function gatherMarks(sim: Sim, seen: Uint8Array, memory: Memory): Mark[] {
+export function gatherMarks(sim: Sim, seen: Uint8Array, memory: Memory, town = (r: number) => sim.world.geo.regions[r].name): Mark[] {
   const w = sim.world, g = w.geo, s = w.state, p = sim.player, rep = sim.report(), P = sim.params, O = g.owners.length;
   const day = s.day, out: Mark[] = [];
   // A city's lights and queues are known where the nation sees today, or looked in the last few days (a strike's damage assessment among them).
@@ -194,6 +215,21 @@ export function gatherMarks(sim: Sim, seen: Uint8Array, memory: Memory): Mark[] 
     }
   }
 
+  // Home districts mourn the people they lost, as the nation knows them; watching, every nation's own count.
+  const R = g.regions.length;
+  for (let r = 0; r < R; r++) {
+    const n = s.mourned[(p >= 0 ? p : Math.max(0, g.homeOwner[r])) * R + r];
+    if (n >= MOURN_FROM) mark('mourning', r, `${g.regions[r].name} mourns ${fmt(n)}`);
+  }
+  // People walking out of a fought or struck district, while they still leave today.
+  const leaving = new Map<number, number>();
+  for (const x of sim.report().fled) leaving.set(x.from, (leaving.get(x.from) ?? 0) + x.people);
+  for (const x of memory.fled.values()) {
+    const today = leaving.get(x.from);
+    if (today === undefined || !(known(x.from) || s.holder[x.from] === p)) continue;
+    out.push({ kind: 'flight', region: x.from, to: x.to, site: -1, text: `about ${about(today)} a day leaving ${town(x.from)}`, day, wide: false });
+  }
+
   out.push(...voices(sim, memory));
   return out;
 }
@@ -230,10 +266,12 @@ export function placeMarks(g: Geography, marks: readonly Mark[], k: number, city
   const out: Placed[] = [];
   for (const m of marks) {
     if (k < THEATRE_K && !m.wide) continue;
-    if (k < STRAIT_K && (m.kind === 'scar' || m.kind === 'voice')) continue;
+    if (k < STRAIT_K && (m.kind === 'scar' || m.kind === 'voice' || m.kind === 'flight')) continue;
     const at = m.site >= 0 ? project(g.sites[m.site].lon, g.sites[m.site].lat)
       : m.kind === 'stamp' || m.kind === 'order' || m.kind === 'scar' ? centre[m.region] : cityAt(m.region) ?? (m.kind === 'voice' || m.kind === 'resisters' ? centre[m.region] : null);
-    if (at) out.push({ ...m, x: at[0], y: at[1] });
+    if (!at) continue;
+    const end = m.to !== undefined ? cityAt(m.to) ?? centre[m.to] : null;
+    out.push(end ? { ...m, x: at[0], y: at[1], ex: end[0], ey: end[1] } : { ...m, x: at[0], y: at[1] });
   }
   return out;
 }
@@ -242,12 +280,23 @@ export interface View { readonly k: number; readonly tx: number; readonly ty: nu
 
 /** City marks, scars and smoke, under the formations; returns the screen boxes of the words drawn. Stamps are set over the tokens by layoutWords. */
 export function drawUnder(ctx: CanvasRenderingContext2D, marks: readonly Placed[], v: View, radius: (r: number) => number, t: number): Box[] {
-  const boxes: Box[] = [];
+  const boxes: Box[] = [], told = new Set<number>();
   ctx.save();
   ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
   for (const m of marks) {
     const x = m.x * v.k + v.tx, y = m.y * v.k + v.ty, rad = radius(m.region);
     switch (m.kind) {
+      case 'mourning':
+        ribbon(ctx, x - rad - 7, y - 1);
+        if (v.k >= STRAIT_K) boxes.push(note(ctx, m.text, x + rad + 4, y - 10, INK_DARK));
+        break;
+      case 'flight':
+        walk(ctx, x, y, m.ex! * v.k + v.tx, m.ey! * v.k + v.ty, t, m.region * 7 + (m.to ?? 0));
+        if (!told.has(m.region)) {
+          told.add(m.region);
+          boxes.push(note(ctx, m.text, x + rad + 4, y + 10, GRAPHITE));
+        }
+        break;
       case 'blackout':
         ctx.fillStyle = 'rgba(29,41,51,0.16)';
         ctx.beginPath();
@@ -351,6 +400,35 @@ export function drawVoices(ctx: CanvasRenderingContext2D, voices: readonly Voice
 
 const QUOTE = `italic 400 12.5px ${SERIF}`, WHO = `400 10.5px ${SANS}`;
 const CROWD: readonly [number, number][] = [[0, 0], [3.6, -0.8], [7.2, 0.2], [1.8, -3.4], [5.4, -3.8]];
+
+/** A black mourning ribbon: a loop with its two tails crossed under it. */
+function ribbon(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.strokeStyle = INK_DARK;
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x - 3, y + 6);
+  ctx.bezierCurveTo(x + 4, y - 1, x + 3.5, y - 7, x, y - 7);
+  ctx.bezierCurveTo(x - 3.5, y - 7, x - 4, y - 1, x + 3, y + 6);
+  ctx.stroke();
+  ctx.lineCap = 'butt';
+}
+
+/** People walking out along the road to the next district: a file of dots that never stops while they still leave. */
+function walk(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, t: number, seed: number) {
+  const len = Math.hypot(x1 - x0, y1 - y0);
+  if (len < 4) return;
+  const nx = -(y1 - y0) / len, ny = (x1 - x0) / len, n = Math.min(16, Math.max(5, Math.round(len / 9)));
+  ctx.fillStyle = 'rgba(72,88,102,0.75)';
+  for (let i = 0; i < n; i++) {
+    const u = (i / n + t * 0.08 + (seed % 13) * 0.07) % 1, side = Math.sin(i * 2.3 + seed) * 2.2;
+    ctx.globalAlpha = Math.min(1, u * 5, (1 - u) * 5);
+    ctx.beginPath();
+    ctx.arc(x0 + (x1 - x0) * u + nx * side, y0 + (y1 - y0) * u + ny * side, 1.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
 
 /** Four strokes and a fifth across: the count of those who resist, in graphite. */
 function tally(ctx: CanvasRenderingContext2D, x: number, y: number) {

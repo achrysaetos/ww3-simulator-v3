@@ -14,10 +14,10 @@ import { carryBeliefs } from '../beliefs';
  * calmest that is better fed. They go until only those who would never leave remain.
  */
 export function peopleLaws(g: Geography, s: State, t: Tally, P: Params, prev: DayReport, rx: Reactions) {
-  // Where a battle was fought or a strike hit the place or a site in it yesterday, and who struck.
+  // Where a battle was fought or a strike hit the place itself yesterday, and who struck. A strike on one named site sends nobody away.
   const fought = new Uint8Array(g.regions.length), struckBy = new Int16Array(g.regions.length).fill(-1);
   for (const b of prev.battles) fought[b.region] = 1;
-  for (const x of prev.strikes) if (x.hit && g.regions[x.to].kind === 'land' && s.holder[x.to] >= 0 && atWar(s, g.owners.length, x.owner, s.holder[x.to])) { fought[x.to] = 1; struckBy[x.to] = x.owner; }
+  for (const x of prev.strikes) if (x.hit && x.site < 0 && g.regions[x.to].kind === 'land' && s.holder[x.to] >= 0 && atWar(s, g.owners.length, x.owner, s.holder[x.to])) { fought[x.to] = 1; struckBy[x.to] = x.owner; }
   for (let r = 0; r < g.regions.length; r++) {
     const reg = g.regions[r], o = s.holder[r], home = g.homeOwner[r];
     if (reg.kind !== 'land' || o < 0) continue;

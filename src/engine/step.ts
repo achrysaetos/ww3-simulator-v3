@@ -29,7 +29,7 @@ import { airLaws, battleLaws, controlLaws, moveLaws, presenceLaws, readinessDrif
 import { politics } from './laws/politics';
 import { favourDrift, keepLedger } from './statecraft';
 import { nationalShares } from './beliefs';
-import { atWar, createGoodsDay, friendly, resetGoodsDay, type GoodsDay } from './laws/shared';
+import { createGoodsDay, knowsLosses, resetGoodsDay, type GoodsDay } from './laws/shared';
 import { look } from './knowledge';
 import { sayFootings } from './will/will';
 import { createTally, homeOf, regroupLaws, relocate, retire, tallyOf, type Relocations, type Tally } from './formations';
@@ -205,7 +205,7 @@ function readLosses(g: Geography, s: State, rx: Reactions, i: number, report: Da
       const k = battle.sides.indexOf(o);
       if (k >= 0) battle.lost[k] += d;
     }
-    if (home >= 0) for (let w = 0; w < O; w++) if (friendly(s, O, w, o) || atWar(s, O, w, o)) s.mourned[w * R + home] += d;
+    if (home >= 0) for (let w = 0; w < O; w++) if (knowsLosses(s, O, w, o)) s.mourned[w * R + home] += d;
   }
 }
 

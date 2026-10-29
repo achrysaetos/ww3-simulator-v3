@@ -175,6 +175,8 @@ class Game {
   private readonly commands: Commands;
   private readonly shapes: Shapes;
   private readonly dots: Dots;
+  /** Per district: its largest city, which its refugee streams are named for. */
+  private readonly towns = new Map<number, string>();
   private readonly rail: Rail;
   private readonly shipping: Shipping;
   private shipsDrawn: Uint16Array = new Uint16Array(0);
@@ -229,6 +231,8 @@ class Game {
     this.relief.src = reliefUrl;
     this.shapes = buildShapes(g, geometry, [...project(...RELIEF_NW), ...project(...RELIEF_SE)]);
     this.places = this.basePlaces = buildPlaces(sites.sites, g);
+    const biggest = new Map<number, number>();
+    for (const s of sites.sites) if (s.kind === 'city' && s.population > (biggest.get(s.region) ?? 0)) { biggest.set(s.region, s.population); this.towns.set(s.region, s.name); }
     const bases = (kinds: Place['kind'][]) => this.places.filter((p) => kinds.includes(p.kind)).map((p) => ({ region: p.site.region, x: p.x, y: p.y }));
     this.commands = commandsFor(g);
     this.anchors = { air: anchorsFor(g, this.shapes.centre, bases(['airbase'])), fleet: anchorsFor(g, this.shapes.centre, bases(['navalbase', 'port'])) };
@@ -1166,7 +1170,7 @@ class Game {
     drawPlaces(ctx, standing.filter((p) => p.kind === 'city'), px, condition, pl?.kind === 'city' ? pl : null);
     this.drawWorks(ctx, this.shown.filter(building), px);
     const view = { k: this.k, tx: this.tx, ty: this.ty }, cities = this.citiesShown();
-    if (key !== this.dayMarks.key) this.dayMarks = { key, marks: gatherMarks(this.sim, this.seen, this.memory) };
+    if (key !== this.dayMarks.key) this.dayMarks = { key, marks: gatherMarks(this.sim, this.seen, this.memory, (r) => this.towns.get(r) ?? g.regions[r].name) };
     this.marksDrawn = placeMarks(g, this.dayMarks.marks, this.k, (r) => { const c = cities.get(r); return c ? [c.x, c.y] : null; }, this.shapes.centre);
     const marked = drawUnder(ctx, this.marksDrawn, view, (r) => cities.get(r)?.radius ?? 3, this.t);
     const voices = layoutVoices(ctx, this.marksDrawn, view, mapRight());
