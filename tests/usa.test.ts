@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
 import { kmToPoint } from '../src/engine/sites';
-import { COMMIT, FORCE, KIND, STANCE, cell, peopleIn, seatHolder } from '../src/engine/world';
+import { COMMIT, KIND, STANCE, cell, peopleIn, seatHolder } from '../src/engine/world';
 import { SCENARIOS } from '../tools/scenario';
 import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
 import { forces } from '../tools/setup';
+import { warPostures } from './war-postures';
 
 function game(player = 'CHN') {
   const sim = createSim(raw, sites);
@@ -75,14 +76,12 @@ describe('the United States decides whether to fight for Taiwan', () => {
     expect(s.embargo[o('USA') * O + o('CHN')]).toBe(1);
   }, 60_000);
 
-  it('enters, with strikes and escorts, once a blockade has starved Taiwan for months, and not in the first 120 days', () => {
-    const { sim, stance, commit, until, o, g } = game();
+  it('enters a limited war once a blockade has starved Taiwan for months, and not in the first 120 days', () => {
+    const { sim, stance, commit, until } = game();
     SCENARIOS['blockade-taiwan'].setup(sim);
     const entered = until(() => stance('USA', 'CHN') === STANCE.war, 300);
     expect(entered).toBeGreaterThan(120);
     expect(commit('USA', 'CHN')).toBe(COMMIT.limited);
-    sim.advance(7);
-    expect(sim.intents.some((i) => i.owner === o('USA') && i.verb === 'move' && i.carry[FORCE.ships] > 0 && g.regions[i.path[i.path.length - 1]].kind === 'sea')).toBe(true);
   }, 120_000);
 
   it('enters in full within a week of Chinese troops landing, as Taiwan\'s ally, and sends what it has at home', () => {
@@ -117,6 +116,7 @@ describe('Japan decides whether US bases on its soil may be used', () => {
   it('lets them be used once the US fights in full near its shores, and is then a belligerent; Korea, out of range, stays out', () => {
     const { sim, stance, commit, until } = game();
     SCENARIOS['invade-taiwan'].setup(sim);
+    warPostures(sim, 'TWN', 'USA');
     expect(until(() => commit('USA', 'CHN') === COMMIT.full, 30)).toBeGreaterThan(0);
     expect(stance('JPN', 'CHN')).toBe(STANCE.peace);
     expect(until(() => stance('JPN', 'CHN') === STANCE.war, 8)).toBeGreaterThan(0);

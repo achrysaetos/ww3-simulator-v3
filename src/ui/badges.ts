@@ -4,6 +4,7 @@
 import { FADE_DAYS, LOOK, believed, lastLook, type Look } from '../engine/knowledge';
 import { EQUIP, FORCE, STANCE, type Geography, type World } from '../engine/world';
 import { MAX_FORMATIONS, formationName, formationParent, kitOf as kitHeld, peopleOf, type Tally } from '../engine/formations';
+import { POSTURES, type PostureName } from '../engine/postures';
 import { INK, OWNER_INK, SANS } from './paint';
 import { kitPath, type Kit } from './kit';
 import type { Convoy } from './motion';
@@ -315,8 +316,8 @@ export function inkOf(gr: Group): number {
 }
 
 /** A formation's mark: a framed paper token, its nation's bar down the left and its kit inside; a sighting is a dotted ghost. */
-export function drawBadges(ctx: CanvasRenderingContext2D, w: World, groups: readonly Group[], px: number, selected?: Group | null) {
-  const g = w.geo;
+export function drawBadges(ctx: CanvasRenderingContext2D, world: World, groups: readonly Group[], px: number, selected?: Group | null) {
+  const g = world.geo;
   for (const gr of groups) {
     if (!gr.moving) continue;
     ctx.globalAlpha = inkOf(gr);
@@ -352,6 +353,8 @@ export function drawBadges(ctx: CanvasRenderingContext2D, w: World, groups: read
     ctx.fillStyle = ink;
     ctx.fill(kitPath(gr.moving?.afloat ? 'amphib' : gr.kit));
     ctx.restore();
+    const posture = postureOfGroup(world, gr);
+    if (posture) drawPosture(ctx, posture, postureMark(gr), own ? INK.ink : ink);
     if (gr.echelon) {
       ctx.font = `600 ${Math.round(8 * s)}px ${SANS}`;
       ctx.fillStyle = own ? INK.ink : ink;
@@ -363,6 +366,58 @@ export function drawBadges(ctx: CanvasRenderingContext2D, w: World, groups: read
   ctx.restore();
   ctx.globalAlpha = 1;
 }
+
+/** The posture most of a group's people stand on, or null for forces known only by sightings. */
+export function postureOfGroup(w: World, gr: Group): PostureName | null {
+  const f = w.state.forms, by = [0, 0];
+  for (const i of gr.forms) by[f.posture[i]] += peopleOf(w.geo, w.state, i);
+  return gr.forms.length ? POSTURES[ARM_FORCE[gr.arm]][by[1] > by[0] ? 1 : 0] : null;
+}
+
+/** Where a token's posture mark sits on screen: a small disc on its frame's top right corner. */
+export function postureMark(gr: Group): { x: number; y: number; r: number } {
+  const s = gr.radius / TOKEN_W * 2;
+  return { x: gr.sx + TOKEN_W * s / 2, y: gr.sy - TOKEN_H * s / 2, r: 4.6 * s };
+}
+
+/** A posture's mark: the default ones (hold, port, defend) a quiet open disc, the active ones a solid disc in ink. */
+function drawPosture(ctx: CanvasRenderingContext2D, posture: PostureName, at: { x: number; y: number; r: number }, ink: string) {
+  const active = POSTURES.some((row) => row[1] === posture), { x, y, r } = at;
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = active ? ink : 'rgba(250,250,247,0.96)';
+  ctx.fill();
+  ctx.lineWidth = 0.9;
+  ctx.strokeStyle = active ? ink : INK.ink3;
+  ctx.stroke();
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.scale(r * 0.55, r * 0.55);
+  ctx.strokeStyle = active ? INK.paper : INK.ink2;
+  ctx.lineWidth = 0.42;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  GLYPH[posture](ctx);
+  ctx.stroke();
+  ctx.restore();
+}
+
+/** Each posture's glyph in a box from -1 to 1. */
+const GLYPH: Record<PostureName, (ctx: CanvasRenderingContext2D) => void> = {
+  // A line held.
+  hold: (c) => { c.moveTo(-0.9, 0.1); c.lineTo(0.9, 0.1); c.moveTo(-0.9, -0.45); c.lineTo(-0.9, 0.55); c.moveTo(0.9, -0.45); c.lineTo(0.9, 0.55); },
+  // An arrow forward.
+  counter: (c) => { c.moveTo(-0.85, 0.55); c.lineTo(0, -0.5); c.lineTo(0.85, 0.55); },
+  // An anchor.
+  port: (c) => { c.moveTo(0, -0.95); c.lineTo(0, 0.85); c.moveTo(-0.5, -0.55); c.lineTo(0.5, -0.55); c.moveTo(-0.85, 0.2); c.quadraticCurveTo(-0.6, 0.85, 0, 0.85); c.quadraticCurveTo(0.6, 0.85, 0.85, 0.2); },
+  // A loop round.
+  patrol: (c) => { c.arc(0, 0, 0.75, -Math.PI * 0.35, Math.PI * 1.35); c.moveTo(0.85, -0.95); c.lineTo(0.55, -0.55); c.lineTo(1.0, -0.38); },
+  // A dome overhead.
+  defend: (c) => { c.moveTo(-0.95, 0.55); c.quadraticCurveTo(0, -1.25, 0.95, 0.55); c.moveTo(-0.95, 0.55); c.lineTo(0.95, 0.55); },
+  // A strike down onto the fight.
+  support: (c) => { c.moveTo(0, -0.95); c.lineTo(0, 0.75); c.moveTo(-0.55, 0.2); c.lineTo(0, 0.8); c.lineTo(0.55, 0.2); },
+};
 
 /** Text with extra letter spacing, centred on x. */
 function spaced(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, gap: number) {

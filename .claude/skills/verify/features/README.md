@@ -36,6 +36,7 @@ This directory is the maintained source for verifying what a player can do on th
 - [Formations](./formations.md) covers named formations drawn as framed kit tokens with their names, the formation card, and dragging one formation.
 - [Commands and zoom](./commands.md) covers forces drawn one mark per real command zoomed out, garrisons behind the lines in between, and every formation at the strait view.
 - [Motion](./motion.md) covers formations moving along their paths, landings as boats, sorties, strike flashes, fronts and captures, and what pausing stops.
+- [Postures](./postures.md) covers each token's posture mark, switching it with one click, and the counter-attacks, patrols and support strikes postures give at war.
 - [Fronts](./fronts.md) covers ground held by degrees: a front drawn inside a district as far as a side has pushed across it, the ground behind it hatched, and the line moving day by day.
 - [Flows](./flows.md) covers cargo particles on the sea lanes, supply particles to the fronts, and a blockade stopping traffic.
 - [People dots](./people-dots.md) covers the dots that show where civilians live, and how they thin out where people die, flee or are called up.

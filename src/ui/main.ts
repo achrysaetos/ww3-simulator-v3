@@ -26,7 +26,8 @@ import { aimOf, aimRefusal } from '../engine/aims';
 import { liveBattles, reservesFor } from '../engine/battles';
 import { fallBack } from '../engine/laws/contest';
 import { fillStore } from '../engine/laws/supply';
-import { ARMS, ARM_FORCE, THEATRE_K, TOKEN_H, TOKEN_W, anchorsFor, drawBadges, echelonOf, groupForces, type Anchors, type BadgeArm, type Group } from './badges';
+import { ARMS, ARM_FORCE, THEATRE_K, TOKEN_H, TOKEN_W, anchorsFor, drawBadges, echelonOf, groupForces, postureMark, postureOfGroup, type Anchors, type BadgeArm, type Group } from './badges';
+import { POSTURES, POSTURE_SAYS } from '../engine/postures';
 import { buildDots, drawDots, type Dots } from './dots';
 import { COAST, INK, OWNER_INK, SEA, pointAt, buildRail, buildShipping, drawLabels, drawOrders, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
 import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, beatText, deliveredText, flagSvg, chip, dateOf, fmt, lanesAt, panelHtml, placeHtml, seasonOf, settingLabel, unitHtml, worksAdd, type UnitPick } from './panel';
@@ -489,8 +490,31 @@ class Game {
     return { owner: p, arm, regions: [r], total: forcesAt(t, O, r, p, ARM_FORCE[arm]), how: LOOK.own, age: 0, x, y, sx: px, sy: py, radius: 0, command: -1, forms, name: '', kit: 'tank', echelon: '' };
   }
 
-  /** A click picks, in order, a formation, a real place, or the district under the pointer. */
+  /** The player's token whose posture mark is under the pointer. */
+  private postureAt(px: number, py: number): Group | null {
+    const p = this.sim.player;
+    for (const gr of this.groups) {
+      if (gr.owner !== p || !gr.forms.length || gr.moving) continue;
+      const m = postureMark(gr);
+      if (Math.hypot(px - m.x, py - m.y) <= m.r + 2) return gr;
+    }
+    return null;
+  }
+
+  /** One click on a token's posture mark switches its formations to their arm's other posture. */
+  private switchPosture(gr: Group) {
+    const row = POSTURES[ARM_FORCE[gr.arm]], now = postureOfGroup(this.sim.world, gr), next = now === row[0] ? row[1] : row[0];
+    const f = this.sim.world.state.forms;
+    const res = this.will({ verb: 'posture', forms: gr.forms.map((i) => ({ slot: i, gen: f.gen[i] })), posture: next });
+    const who = gr.name || 'They';
+    this.toast(res.ok ? `${who} on ${next}: ${POSTURE_SAYS[next]}.` : `Cannot change posture: ${res.reason}.`, 'order');
+    this.renderPanel();
+  }
+
+  /** A click picks, in order, a token's posture mark, a formation, a real place, or the district under the pointer. */
   private pickAt(px: number, py: number) {
+    const marked = this.postureAt(px, py);
+    if (marked) return this.switchPosture(marked);
     // A port, plant or base's mark is drawn over the tokens and wins; inside a token's frame the token
     // wins over a city beneath it; then whatever is near.
     const works = this.placeAt(px, py, 1);
@@ -1422,7 +1446,7 @@ class Game {
         const r = byName(from), forms = formationsAt(this.sim.world.state.forms, r, this.sim.player, ARM_KINDS[arm]);
         this.send(verb, { ...NO_GROUP, owner: this.sim.player, forms }, [r], byName(to), arm);
       },
-      badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, age: gr.age, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1, command: gr.command >= 0 ? this.commands.name[gr.command] : '', name: gr.name, forms: gr.forms.length })),
+      badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, age: gr.age, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1, command: gr.command >= 0 ? this.commands.name[gr.command] : '', name: gr.name, forms: gr.forms.length, posture: postureOfGroup(this.sim.world, gr), mark: gr.forms.length ? [postureMark(gr).x, postureMark(gr).y] : null })),
       /** The real number of a nation's forces of one kind in a region (0 troops, 1 ships, 2 planes), to check what the player is shown against. */
       truth: (name: string, iso: string, kind = 0) => forcesAt(this.sim.tally, g.owners.length, byName(name), g.owners.findIndex((o) => o.iso === iso), kind as TallyKind),
       /** Setup for a recipe, never a player's path: puts a nation's forces of one kind in a region, as if they had marched there unseen. */

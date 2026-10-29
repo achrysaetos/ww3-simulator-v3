@@ -1,9 +1,9 @@
 // How nations carry on by themselves where no player steps in. Habits decide from what the nation
 // has seen (will/read.ts): foreign forces as last seen and rounded, raids as the struck side saw
 // them, never another nation's orders. They return the same orders the player gives. The one war of
-// choice they start is a claim pressed through an opening (will/will.ts). At war, a nation pulls reserves toward threatened ground,
-// retakes its own land when the odds are good, sends its fleet against a blockade it can beat, and
-// puts its budget on a war footing. An AI nation fighting in full also
+// choice they start is a claim pressed through an opening (will/will.ts). At war, a nation puts its
+// budget on a war footing; its formations hold, counter-attack, patrol or fly support as their
+// postures say (postures.ts), which habits do not replace. An AI nation fighting in full also
 // campaigns for what it fights for (campaigns): land its constitution claims by blockade, attacks at
 // the odds and landings in the crossing window; a war it started by paced strikes on bases. It offers
 // or accepts peace on current lines when the war can gain it nothing, is going badly, or has gone
@@ -15,13 +15,14 @@
 // Entering someone else's war starts none, so habits may do it, and every AI nation decides it by
 // the same rule (enterWars), weighing what it has at stake (will/stakes.ts). An attack on a nation is
 // war with that nation alone: its treaty allies enter at their next review, naming the treaty, and
-// fight only in their theatre. A nation in a limited war strikes from where it may fly and sends its
-// fleets to break a blockade of its side's lanes, nothing more.
+// fight only in their theatre. A nation in a limited war fights only as its postures and the strikes
+// it may fly allow.
 
 import { TALLY, holds, pickForms, strikeMissiles, type Tally, type TallyKind } from './formations';
 import { seaStateIn } from './season';
 import { AIM, LANDING_KM, LANDING_SEASON, claims, type AimVerb } from './aims';
 import { kmToPoint } from './sites';
+import { airDefence, canFlyFrom } from './postures';
 import { seedOf } from './beliefs';
 import { counterMeasures } from './statecraft';
 import { distanceKm, fightingWeight, linkBetween } from './laws/shared';
@@ -31,9 +32,9 @@ import { hopCapacity, type Arm, type Intent, type Order } from './orders';
 import { plan } from './plans';
 import { RESERVE } from './goods';
 import { RAID_DAYS, read, type Reading } from './will/read';
-import { BLOCKADE_SHUT, SUE_FORCES, forcesLost, hasAirBase, invades, seen, siege, stake, theatre } from './will/stakes';
+import { BLOCKADE_SHUT, SUE_FORCES, forcesLost, invades, seen, siege, stake, theatre } from './will/stakes';
 import { ATTACK_ODDS, REVIEW_DAYS, press } from './will/will';
-import { COMMIT, FORCE, FORM, GOOD, GOODS, KIND, ROUNDS, SETTING, SETTINGS, STANCE, commitment, debtYears, type Commit, type Geography, type State, type World, peopleIn } from './world';
+import { COMMIT, FORCE, FORM, KIND, ROUNDS, SETTING, SETTINGS, STANCE, commitment, debtYears, type Commit, type Geography, type State, type World, peopleIn } from './world';
 
 /** What a habit order sends: the formations making up `share` of an arm's forces at a place that are not already on the way. */
 const pick = (rd: Reading, r: number, arm: Arm, share = 1) => pickForms(rd.w, rd.intents, rd.o, r, arm, share);
@@ -48,14 +49,8 @@ const MAX_ORDERS = 8;
 const RESERVE_SHARE = 0.5;
 /** Smallest group worth sending, in weighted strength; smaller garrisons stay put. */
 const MIN_SEND = 2000;
-/** Local odds a nation wants before it attacks to retake its land. */
-const RETAKE_ODDS = 2;
-/** Share of a nation's whole army it will gather for one counter-attack. */
-const GATHER_SHARE = 0.6;
 /** Share of each neighbouring garrison that joins a counter-attack. */
 const ATTACK_SHARE = 0.8;
-/** Odds against it at which a navy still sails to break a blockade. */
-const SORTIE_ODDS = 0.7;
 /** War budget as a multiple of the peacetime budget. */
 const WAR_BUDGET = 2;
 /** Share of a base's planes given to a partner at war at each review. */
@@ -84,15 +79,6 @@ const ATTACK_DAYS = 30;
 const BLOCKADE_ODDS = 2;
 /** Days over which a nation spreads the munitions it holds above its reserve on a strike campaign. A guess. */
 const PACE_DAYS = 90;
-/**
- * How much more a strike is worth against a force closing its side's food and energy lanes than
- * against a force of the same size elsewhere, for a force closing all of them. A siege is broken at
- * sea (Malta's convoys 1942, the Berlin airlift 1948); a guess.
- */
-const LIFELINE_WEIGHT = 10;
-/** The goods a blockade starves a nation of. */
-const LIFELINE_GOODS = [GOOD.food, GOOD.crude, GOOD.fuel, GOOD.gas, GOOD.coal] as const;
-
 export function decide(w: World, t: Tally, intents: readonly Intent[], report: DayReport, P: Params, player: number): Order[] {
   const g = w.geo, s = w.state, O = g.owners.length;
   const orders: Order[] = [];
@@ -110,26 +96,15 @@ export function decide(w: World, t: Tally, intents: readonly Intent[], report: D
       if (o !== player) orders.push(...aid(rd).slice(0, MAX_ORDERS));
       continue;
     }
-    const view = new View(rd);
-    const full = commitment(s, O, o) === COMMIT.full;
-    // A counter-attack goes out whole, so it does not count against the review's other orders.
-    const attacks: Order[] = [];
-    if (full && !suing) retake(view, attacks);
+    // The player's war is the player's: its formations act only on orders and their postures (postures.ts).
+    if (o === player) continue;
     const mine: Order[] = [];
-    if (full) {
-      if (o !== player && !suing) warBudget(w, o, P, mine);
-      defend(view, mine);
-    }
-    if (!suing) {
-      // Even a limited war sends escorts: fleets sail to break a blockade on its side's lanes.
-      breakBlockade(view, mine);
-      airSupport(view, mine, full);
-      if (o !== player) campaigns(view, mine);
-    }
+    if (commitment(s, O, o) === COMMIT.full && !suing) warBudget(w, o, P, mine);
+    if (!suing) campaigns(new View(rd), mine);
     // Offers of peace are words, not movements: a busy review never crowds them out.
     const talks: Order[] = [];
-    if (o !== player) peace(rd, talks, suing);
-    orders.push(...attacks, ...talks, ...mine.slice(0, MAX_ORDERS));
+    peace(rd, talks, suing);
+    orders.push(...talks, ...mine.slice(0, MAX_ORDERS));
   }
   return orders;
 }
@@ -141,8 +116,7 @@ class View {
   readonly w: World;
   readonly owner: number;
   readonly P: Params;
-  /** Per region: own and allied strength (exact), and enemy strength as the nation last saw it. */
-  readonly friends: Float64Array;
+  /** Per region: enemy strength as the nation last saw it. */
   readonly enemies: Float64Array;
   /** Troops alone, own and allied (exact) and enemy (as last seen): what takes and holds ground. */
   readonly friendTroops: Float64Array;
@@ -153,19 +127,11 @@ class View {
   readonly committed = new Set<number>();
   /** Strength already on its way to each region under a habit order. */
   readonly incoming = new Map<number, number>();
-  /** Per owner: 1 for this nation, its allies, and nations at peace with it fighting one of its enemies. */
-  readonly cause: Uint8Array;
   /** Bases its wings are striking from. */
   readonly striking = new Set<number>();
   /** Whether its troops are already on their way to take ground, and whether its fleets are already at sea under orders. */
   landing = false;
   sailing = false;
-
-  /**
-   * Per sea zone: the share of its side's normal food and energy imports, at 2024 prices, carried by
-   * lanes through it that enemies it has seen there are closing.
-   */
-  readonly lifeline: Float64Array;
 
   constructor(readonly rd: Reading) {
     const owner = rd.o;
@@ -175,46 +141,22 @@ class View {
     this.g = rd.w.geo;
     this.s = rd.w.state;
     const R = this.g.regions.length, O = this.g.owners.length;
-    this.friends = new Float64Array(R);
     this.enemies = new Float64Array(R);
     this.friendTroops = new Float64Array(R);
     this.enemyTroops = new Float64Array(R);
-    this.cause = new Uint8Array(O);
-    for (let b = 0; b < O; b++) {
-      const st = this.s.stance[owner * O + b];
-      if (b === owner || st === STANCE.ally) this.cause[b] = 1;
-      else if (st === STANCE.peace) for (let e = 0; e < O && !this.cause[b]; e++) this.cause[b] = this.s.stance[owner * O + e] === STANCE.war && this.s.stance[b * O + e] === STANCE.war ? 1 : 0;
-    }
     // A nation fighting only for its treaty does not take on the enemy's forces outside its theatre.
     const bound = Array.from({ length: O }, (_, b) => (this.s.stance[owner * O + b] === STANCE.war ? theatre(rd, b) : null));
     for (let r = 0; r < R; r++) {
       for (let b = 0; b < O; b++) {
         const st = this.s.stance[owner * O + b];
-        if (b === owner || st === STANCE.ally) {
-          const raw = this.raw(r, b);
-          if (raw <= 0) continue;
-          this.friends[r] += raw;
-          this.friendTroops[r] += rd.forces(b, r, TALLY.troops);
-        } else if (st === STANCE.war && (!bound[b] || bound[b]![r])) {
+        if (b === owner || st === STANCE.ally) this.friendTroops[r] += rd.forces(b, r, TALLY.troops);
+        else if (st === STANCE.war && (!bound[b] || bound[b]![r])) {
           const troops = rd.forces(b, r, TALLY.troops);
           this.enemies[r] += fightingWeight(this.g, this.P, r, troops, rd.forces(b, r, TALLY.sailors), rd.forces(b, r, TALLY.airmen));
           this.enemyTroops[r] += troops;
         }
       }
     }
-    this.lifeline = new Float64Array(R);
-    const gd = this.g.goods;
-    let whole = 0;
-    for (const lane of this.g.lanes) {
-      const o = this.s.holder[lane.to];
-      if (lane.purpose !== 'import' || o < 0 || this.cause[o] !== 1 || this.g.owners[o].depth !== 'deep') continue;
-      let worth = 0;
-      for (const k of LIFELINE_GOODS) worth += gd.laneShare[lane.id * GOODS + k] * gd.lane0[o * GOODS + k] * gd.price0[k];
-      whole += worth;
-      const shut = worth * (1 - rd.report.laneOpen[lane.id]);
-      if (shut > 0) for (const z of lane.via) if (this.enemies[z] > 0) this.lifeline[z] += shut;
-    }
-    if (whole > 0) for (let r = 0; r < R; r++) this.lifeline[r] /= whole;
     for (const it of rd.intents) {
       if (it.status === 'striking') this.striking.add(it.path[0]);
       if (it.status !== 'moving') continue;
@@ -231,12 +173,6 @@ class View {
     }
   }
 
-  /** Fighting weight of its own or an ally's forces, with no quality or readiness: what a watcher can count. */
-  raw(r: number, o: number): number {
-    const rd = this.rd;
-    return fightingWeight(this.g, this.P, r, rd.forces(o, r, TALLY.troops), rd.forces(o, r, TALLY.sailors), rd.forces(o, r, TALLY.airmen));
-  }
-
   own(r: number, k: TallyKind): number {
     return this.rd.own(r, k);
   }
@@ -244,38 +180,6 @@ class View {
   friendlyGround(r: number): boolean {
     const h = this.s.holder[r], O = this.g.owners.length;
     return this.g.regions[r].kind === 'land' && h >= 0 && (h === this.owner || this.s.stance[this.owner * O + h] === STANCE.ally);
-  }
-
-  /** Land held by a nation on its side: friendly ground, or a nation fighting the same enemy. */
-  coverGround(r: number): boolean {
-    const h = this.s.holder[r];
-    return this.g.regions[r].kind === 'land' && h >= 0 && this.cause[h] === 1;
-  }
-
-  /**
-   * Where its air wings may fly from: its own land, the sea (a carrier, or Guam's wing), and an ally's
-   * land once that ally is at war with one of its enemies too. An ally at peace has not let its bases
-   * be used: the US flies combat missions from Japan only after consultation (1960 exchange of notes).
-   */
-  canFlyFrom(r: number): boolean {
-    const h = this.s.holder[r], O = this.g.owners.length;
-    if (this.g.regions[r].kind === 'sea' || h === this.owner) return true;
-    if (h < 0 || this.s.stance[this.owner * O + h] !== STANCE.ally) return false;
-    for (let e = 0; e < O; e++) if (this.s.stance[this.owner * O + e] === STANCE.war && this.s.stance[h * O + e] === STANCE.war) return true;
-    return false;
-  }
-
-  /** Enemy planes, as last seen, that would meet a strike on this region: there, and half of those next to it. */
-  airDefence(r: number): number {
-    const O = this.g.owners.length;
-    const planes = (x: number) => {
-      let p = 0;
-      for (let b = 0; b < O; b++) if (this.s.stance[this.owner * O + b] === STANCE.war) p += this.rd.forces(b, x, TALLY.airmen);
-      return p;
-    };
-    let d = planes(r);
-    this.eachNeighbour(r, (n) => { d += 0.5 * planes(n); });
-    return d;
   }
 
   /** Enemy troops in a region and its neighbours: what could take it next. */
@@ -308,163 +212,9 @@ function warBudget(w: World, o: number, P: Params, out: Order[]) {
 }
 
 /**
- * Own land an enemy holds is retaken from every friendly neighbour at once, when together they
- * clearly outnumber the enemy there.
- */
-function retake(v: View, out: Order[]) {
-  for (const r of occupiedHome(v)) {
-    if (v.incoming.has(r)) continue;
-    const from: number[] = [];
-    let str = 0;
-    v.eachNeighbour(r, (n) => {
-      if (v.busy.has(n) || !v.friendlyGround(n) || v.own(n, TALLY.troops) <= 0) return;
-      from.push(n);
-      str += v.own(n, TALLY.troops) * ATTACK_SHARE;
-    });
-    if (!from.length || str < RETAKE_ODDS * Math.max(v.enemies[r], 1)) continue;
-    for (const n of from) {
-      out.push({ owner: v.owner, origin: 'habit', act: { verb: 'take', forms: pick(v.rd, n, 'army', ATTACK_SHARE), to: r } });
-      v.committed.add(n);
-    }
-    v.incoming.set(r, str);
-  }
-}
-
-/** Own home land held by an enemy. */
-function occupiedHome(v: View): number[] {
-  const out: number[] = [];
-  for (let r = 0; r < v.g.regions.length; r++) if (v.g.homeOwner[r] === v.owner && v.s.holder[r] !== v.owner && v.g.regions[r].kind === 'land') out.push(r);
-  return out;
-}
-
-/**
- * Friendly ground under threat gets troops from the nearest garrisons with troops to spare that can
- * march there: up to half of each, and never so many that the garrison falls below its own threat.
- * Ground next to occupied home land also gathers enough for a counter-attack, if the nation could
- * ever gather that many; otherwise it only holds. Sending troops overseas is left to the player.
- */
-function defend(v: View, out: Order[]) {
-  const { g } = v;
-  const threatened: { r: number; deficit: number }[] = [];
-  const spare = new Map<number, number>();
-  let army = 0;
-  for (let r = 0; r < g.regions.length; r++) if (v.friendlyGround(r)) army += v.own(r, TALLY.troops);
-  const staging = new Map<number, number>();
-  for (const occ of occupiedHome(v)) {
-    const needed = (RETAKE_ODDS * v.enemies[occ]) / ATTACK_SHARE;
-    if (needed > GATHER_SHARE * army) continue;
-    const sides: number[] = [];
-    v.eachNeighbour(occ, (n) => { if (v.friendlyGround(n)) sides.push(n); });
-    for (const n of sides) staging.set(n, (staging.get(n) ?? 0) + needed / sides.length);
-  }
-  for (let r = 0; r < g.regions.length; r++) {
-    if (!v.friendlyGround(r)) continue;
-    const need = Math.max(v.threat(r), staging.get(r) ?? 0);
-    const deficit = need - v.friendTroops[r] - (v.incoming.get(r) ?? 0);
-    if (deficit > 0) threatened.push({ r, deficit });
-    else if (!v.busy.has(r) && !v.committed.has(r)) {
-      const free = Math.min(v.own(r, TALLY.troops) * RESERVE_SHARE, v.friendTroops[r] - need);
-      if (free >= MIN_SEND) spare.set(r, free);
-    }
-  }
-  threatened.sort((a, b) => b.deficit - a.deficit);
-  for (const { r, deficit } of threatened) {
-    let left = deficit;
-    const near = [...spare.keys()].sort((a, b) => distanceKm(g, a, r) - distanceKm(g, b, r));
-    for (const q of near) {
-      if (left <= 0) break;
-      if (!v.rd.safePath(q, r, 'army')) continue;
-      const send = spare.get(q)!;
-      out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', forms: pick(v.rd, q, 'army', send / v.own(q, TALLY.troops)), to: r } });
-      spare.delete(q);
-      left -= send;
-    }
-  }
-}
-
-/**
- * If a lane to its own, an ally's or a partner's ports is closed by an enemy navy, the nation's fleets
- * sail at the strongest part of it they can match: escorts, which even a limited war sends for a
- * partner it fights for.
- */
-function breakBlockade(v: View, out: Order[]) {
-  const { g, s } = v, O = g.owners.length, report = v.rd.report;
-  const fleets = g.regions.filter((r) => v.own(r.id, TALLY.sailors) > 0 && !v.busy.has(r.id) && v.enemies[r.id] === 0).map((r) => r.id);
-  const total = fleets.reduce((a, r) => a + v.own(r, TALLY.sailors), 0);
-  // The fleet it can match that closes the most of its food and energy, or failing that the largest it can match.
-  let worst = -1;
-  for (const lane of g.lanes) {
-    const h = s.holder[lane.to];
-    if (h < 0 || !(side(s, O, v.owner, h) || (g.partners[v.owner * O + h] && v.cause[h])) || report.laneOpen[lane.id] > 0.8) continue;
-    for (const z of lane.via) {
-      if (v.enemies[z] <= 0 || v.incoming.has(z) || total * RESERVE_SHARE * v.P.shipWeight < SORTIE_ODDS * v.enemies[z]) continue;
-      if (worst < 0 || v.lifeline[z] > v.lifeline[worst] || (v.lifeline[z] === v.lifeline[worst] && v.enemies[z] > v.enemies[worst])) worst = z;
-    }
-  }
-  if (worst < 0) return;
-  for (const r of fleets) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', forms: warships(v.rd, r, RESERVE_SHARE), to: worst } });
-}
-
-/**
- * Idle air wings strike the biggest enemy force they can see within range that stands on friendly
- * ground or in the seas next to it, such as invaders or a blockading fleet, or on or off the land of
- * a nation fighting the same enemy. A fleet closing their side's food and energy lanes counts for more
- * by the share of them it closes. They never strike land held by a nation at peace with theirs.
- */
-function airSupport(v: View, out: Order[], full: boolean) {
-  const { g, s } = v, rd = v.rd;
-  const striking = new Set(rd.intents.filter((i) => i.status === 'striking').map((i) => i.path[0]));
-  // Its own attacks, where its troops are fighting for the ground, get the same cover as its own land.
-  const attacking = new Set(rd.intents.filter((i) => i.verb === 'take' && i.status === 'moving').map((i) => i.path[i.at]));
-  // So do the enemy air bases it has seen raid its side's ground or its own forces.
-  const O = g.owners.length;
-  const bombing = new Set(rd.raids.filter((x) => s.stance[v.owner * O + x.by] === STANCE.war && (v.coverGround(x.onto) || ownForces(rd, x.onto) > 0)).map((x) => x.from));
-  const targets: number[] = [];
-  for (let r = 0; r < g.regions.length; r++) {
-    if (v.enemies[r] <= 0) continue;
-    const h = s.holder[r];
-    if (g.regions[r].kind === 'land' && h >= 0 && h !== v.owner && s.stance[v.owner * O + h] === STANCE.peace) continue;
-    let near = v.coverGround(r) || attacking.has(r) || bombing.has(r);
-    if (!near && g.regions[r].kind === 'sea') v.eachNeighbour(r, (n) => { if (v.coverGround(n)) near = true; });
-    if (near && !rd.strikeUnseen(r)) targets.push(r);
-  }
-  if (!targets.length) return;
-  const worth = (t: number) => v.enemies[t] * (1 + LIFELINE_WEIGHT * v.lifeline[t]);
-  for (let r = 0; r < g.regions.length; r++) {
-    const planes = v.own(r, TALLY.airmen);
-    if (planes * v.P.planeWeight < MIN_SEND || striking.has(r) || v.busy.has(r) || !v.canFlyFrom(r)) continue;
-    // A wing does not fly into air defences stronger than itself.
-    let best = -1;
-    for (const t of targets) {
-      if (distanceKm(v.g, r, t) > v.P.airRangeKm || v.airDefence(t) >= planes) continue;
-      if (best < 0 || worth(t) > worth(best)) best = t;
-    }
-    if (best >= 0) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'strike', forms: pick(v.rd, r, 'air'), to: best } });
-  }
-  if (full) forward(v, targets, striking, out);
-}
-
-/**
- * Air wings that have just arrived at an overseas power's hub (Guam), with nothing in range there, fly
- * on to the air base nearest the hub from which they may fly and can reach the fight.
- */
-function forward(v: View, targets: readonly number[], striking: ReadonlySet<number>, out: Order[]) {
-  const { g } = v, hub = g.owners[v.owner].facts.arrivalRegion?.value ?? -1;
-  if (hub < 0 || striking.has(hub) || v.busy.has(hub) || v.own(hub, TALLY.airmen) * v.P.planeWeight < MIN_SEND) return;
-  const reaches = (r: number) => targets.some((t) => distanceKm(g, r, t) <= v.P.airRangeKm);
-  if (reaches(hub)) return;
-  let best = -1;
-  for (let r = 0; r < g.regions.length; r++) {
-    if (g.regions[r].kind !== 'land' || !v.canFlyFrom(r) || v.enemies[r] > 0 || !reaches(r) || !hasAirBase(g, r)) continue;
-    if (best < 0 || distanceKm(g, hub, r) < distanceKm(g, hub, best)) best = r;
-  }
-  if (best >= 0) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', forms: pick(v.rd, hub, 'air', 1), to: best } });
-}
-
-/**
  * What a nation fights each enemy for, from why it fights. Land its constitution claims it fights to
  * take; a war it started without such a claim it fights to make the enemy pay; any other war it
- * fights to hold its own, which retake, defend and air support already do.
+ * fights to hold its own, which its formations' postures do.
  */
 type Aim = 'take' | 'punish' | 'defend';
 
@@ -587,7 +337,7 @@ function attack(v: View, e: number, out: Order[]): boolean {
 function land(v: View, e: number, out: Order[]) {
   const { g, s } = v;
   if (v.landing) return;
-  let best = -1, sources: number[] = [], carried = 0, short = -1, staging = -1;
+  let best = -1, sources: number[] = [], carried = 0;
   for (let t = 0; t < g.regions.length; t++) {
     if (g.regions[t].kind !== 'land' || s.holder[t] !== e || g.homeOwner[t] !== e) continue;
     // Ground reached over land is for an attack, not a landing.
@@ -604,14 +354,12 @@ function land(v: View, e: number, out: Order[]) {
       seas = Math.min(seas, seaStateIn(g, z, s.day).share);
     });
     if (!coastal || overland || !held) continue;
-    // Out of the crossing window the nation still readies the lift for the next one.
     const window = seas >= LANDING_SEASON;
     const from: number[] = [];
-    let troops = 0, port = -1;
+    let troops = 0;
     for (let r = 0; r < g.regions.length; r++) {
       if (g.regions[r].kind !== 'land' || s.holder[r] !== v.owner || v.busy.has(r) || v.committed.has(r)) continue;
       if (v.own(r, TALLY.troops) <= 0 || distanceKm(g, r, t) > LANDING_KM || !g.regions[r].ports) continue;
-      if (port < 0 || v.own(r, TALLY.troops) > v.own(port, TALLY.troops)) port = r;
       if (v.own(r, TALLY.sailors) <= 0) continue;
       from.push(r);
       // Only as many troops sail as the ships in port can lift through today's seas.
@@ -620,37 +368,15 @@ function land(v: View, e: number, out: Order[]) {
     // A beachhead must hold against the troops next to it as well as those on it: they arrive overland
     // faster than a second wave by sea.
     const need = Math.max(MIN_SEND, ATTACK_ODDS * (v.enemyTroops[t] + nearby));
-    if (!window || troops < need) {
-      // Troops enough but too few ships: the target waits for the lift to gather.
-      if (port >= 0 && v.own(port, TALLY.troops) * LANDING_SEASON >= need && v.rd.lift(port, t) * LANDING_SEASON < need &&
-        (short < 0 || v.enemyTroops[t] < v.enemyTroops[short])) { short = t; staging = port; }
-      continue;
-    }
+    if (!window || troops < need) continue;
     if (best < 0 || v.enemyTroops[t] < v.enemyTroops[best]) { best = t; sources = from; carried = troops; }
   }
-  if (best < 0) {
-    if (staging >= 0 && !v.sailing) gatherLift(v, staging, out);
-    return;
-  }
+  if (best < 0) return;
   for (const r of sources) {
     out.push({ owner: v.owner, origin: 'habit', act: { verb: 'take', forms: pick(v.rd, r, 'landing', 1), to: best } });
     v.committed.add(r);
   }
   v.incoming.set(best, carried);
-}
-
-/**
- * Ships in home ports beyond a landing's reach, with no enemy near, sail to the port where its troops
- * wait, so the next crossing window finds lift there.
- */
-function gatherLift(v: View, port: number, out: Order[]) {
-  const { g, s } = v;
-  for (let r = 0; r < g.regions.length; r++) {
-    if (r === port || g.regions[r].kind !== 'land' || s.holder[r] !== v.owner || v.busy.has(r) || v.committed.has(r)) continue;
-    if (v.own(r, TALLY.sailors) * v.P.shipWeight < MIN_SEND || v.threat(r) > 0 || distanceKm(g, r, port) <= LANDING_KM) continue;
-    out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', forms: pick(v.rd, r, 'fleet', 1), to: port } });
-  }
-  v.sailing = true;
 }
 
 /**
@@ -668,10 +394,10 @@ function punish(v: View, e: number, out: Order[]) {
     .sort((a, b) => b.size * v.rd.siteSeen(b.id) - a.size * v.rd.siteSeen(a.id) || a.id - b.id);
   for (let r = 0; r < g.regions.length && targets.length; r++) {
     const planes = v.own(r, TALLY.airmen);
-    if (planes * P.planeWeight < MIN_SEND || v.striking.has(r) || v.busy.has(r) || !v.canFlyFrom(r)) continue;
+    if (planes * P.planeWeight < MIN_SEND || v.striking.has(r) || v.busy.has(r) || !canFlyFrom(g, s, o, r)) continue;
     const use = P.missilesPerSortie * planes * g.quality[o] * v.rd.readiness(r);
     if (use > spare) break;
-    const k = targets.findIndex((t) => kmToPoint(g, r, t.lon, t.lat) <= P.airRangeKm && v.airDefence(t.region) < planes);
+    const k = targets.findIndex((t) => kmToPoint(g, r, t.lon, t.lat) <= P.airRangeKm && airDefence(v.rd, t.region) < planes);
     if (k < 0) continue;
     out.push({ owner: o, origin: 'habit', act: { verb: 'strike', forms: pick(v.rd, r, 'air'), to: targets[k].region, site: targets[k].id } });
     targets.splice(k, 1);
@@ -873,9 +599,6 @@ function atWarWithAnyone(s: State, O: number, o: number): boolean {
   for (let b = 0; b < O; b++) if (s.stance[o * O + b] === STANCE.war) return true;
   return false;
 }
-
-/** The reader's own troops, ships and planes in region r. */
-const ownForces = (rd: Reading, r: number) => rd.own(r, TALLY.troops) + rd.own(r, TALLY.sailors) + rd.own(r, TALLY.airmen);
 
 /** Share backing the war over the home land the reader still holds, or -1 where it has no people on the map. */
 const warSupport = (rd: Reading) => rd.poll(rd.o, KIND.war);

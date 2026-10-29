@@ -12,6 +12,7 @@ import { EQUIP_LIST } from '../engine/kit';
 import { LOOK, believed, lastLook, rivalSeen, siteSeen, workSeen, type Look } from '../engine/knowledge';
 import { BUILD_STYLE, drawGlyph, PLACE_STYLE, type Glyph } from './icons';
 import { ARM_FORCE, type BadgeArm } from './badges';
+import { POSTURES, POSTURE_SAYS } from '../engine/postures';
 import { kitSvg, type Kit } from './kit';
 import { OWNER_INK } from './paint';
 import { typesOf } from '../engine/arsenal';
@@ -658,6 +659,10 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
     const sup = Math.min(...regions.map((r) => rep.supplied[r * O + u.owner]));
     list.push(['supplied', `${Math.round(sup * 100)}%`, sup < 0.5 ? 'bad' : sup < 0.95 ? 'warn' : 'ok']);
   }
+  const by = [0, 0];
+  for (const i of u.forms) by[f.posture[i]] += peopleOf(g, s, i);
+  const posture = named && exact ? POSTURES[arm][by[1] > by[0] ? 1 : 0] : null, other = POSTURES[arm][by[1] > by[0] ? 0 : 1];
+  if (posture) list.push(['posture', posture]);
   const stores = (mine && named ? orderLine(sim, u.forms) : '') + (mine && named ? storesHtml(sim, u.forms, regions.length === 1 ? regions[0] : biggest, u.owner) : '');
   let kit = '';
   if (named && u.arm === 'army') {
@@ -682,7 +687,8 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
     : u.arm === 'army' ? 'The outlined districts are a day\'s march. Drag the token onto any of them, or onto enemy ground to take it.'
       : u.arm === 'fleet' ? 'Drag the token onto a sea zone to sail, or onto an enemy coast to blockade it.'
         : 'The ring is its reach. Drag the token onto a target inside it to strike every day.';
-  return card + facts(list) + stores + kit + parts + hint(u.command ? `${text} Zoom in to see its formations.` : text);
+  const stance = posture && u.owner === p ? ` On ${posture} it ${POSTURE_SAYS[posture]}; click the mark on its corner for ${other}.` : '';
+  return card + facts(list) + stores + kit + parts + hint(u.command ? `${text}${stance} Zoom in to see its formations.` : text + stance);
 }
 
 /** Where its order has the formation, in a line: aboard which fleet, and what holds its troops up today. */

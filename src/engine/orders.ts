@@ -17,6 +17,7 @@ import type { Params } from './rules';
 import { BANS, banAt, giveMoney } from './statecraft';
 import { ARM_KINDS, MAX_FORMATIONS, TALLY, forcesAt, holds, kitOf, peopleOf, refPeople, type FormRef, type Tally, type TallyKind } from './formations';
 import { seaStateIn } from './season';
+import { POSTURE_SAYS, postureIndex, type PostureName } from './postures';
 import { atWar, distanceKm, linkBetween } from './laws/shared';
 
 export type { FormRef };
@@ -35,6 +36,8 @@ export type Act =
   | { readonly verb: 'strike'; readonly forms: readonly FormRef[]; readonly to: number; readonly site?: number }
   /** These formations stop where they stand. */
   | { readonly verb: 'hold'; readonly forms: readonly FormRef[] }
+  /** These formations take up a posture of their arm (postures.ts); the orders their old one gave end. */
+  | { readonly verb: 'posture'; readonly forms: readonly FormRef[]; readonly posture: PostureName }
   /** Set the kind of heavy equipment the nation's arms works make, or -1 for whatever its army is furthest short of. */
   | { readonly verb: 'produce'; readonly kind: EquipKind | -1 }
   /** Set what the nation's will aims at, or with no aim drop it. */
@@ -58,9 +61,11 @@ export type Act =
 export interface Order {
   readonly owner: number;
   readonly act: Act;
-  /** 'will' is the player; 'habit' is the nation carrying on by itself. Will overrides habit. */
-  readonly origin: 'will' | 'habit';
+  /** 'will' is the player; 'habit' is the nation carrying on by itself; 'posture' a formation's standing order (postures.ts). Will overrides habit. */
+  readonly origin: Origin;
 }
+
+export type Origin = 'will' | 'habit' | 'posture';
 
 /** 'moving' and 'striking' are the live states; the rest are ends. */
 export type IntentStatus = 'moving' | 'striking' | 'arrived' | 'impossible' | 'cancelled';
@@ -69,7 +74,7 @@ export interface Intent {
   readonly id: number;
   readonly owner: number;
   readonly verb: 'move' | 'take' | 'give' | 'strike';
-  readonly origin: 'will' | 'habit';
+  readonly origin: Origin;
   readonly path: readonly number[];
   /** Where its lead wave is: the index on the path of the furthest region its troops (or, with none, its forces) have reached, and km on toward the next. */
   at: number;
@@ -521,6 +526,7 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
   // take of the ground it said it wants, so the rival had the chance to see it coming.
   const onAim = act.verb === 'take' && s.aim[order.owner] === AIM.take && s.aimAt[order.owner] === act.to;
   if (order.origin === 'habit' && !onAim && wouldStartWar(g, s, order)) return { ok: false, reason: 'habits start a war only on their aim' };
+  if (order.origin === 'posture' && wouldStartWar(g, s, order)) return { ok: false, reason: 'a posture starts no war' };
   switch (act.verb) {
     case 'move':
     case 'take':
@@ -639,6 +645,27 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
         n++;
       }
       return { ok: true, note: n ? `${n} movement stopped` : 'holding' };
+    }
+    case 'posture': {
+      const f = s.forms, slots = new Set<number>(), bases = new Set<number>();
+      for (const r of act.forms) {
+        if (!f.alive[r.slot] || f.gen[r.slot] !== r.gen || f.owner[r.slot] !== order.owner) continue;
+        const k = postureIndex(f.arm[r.slot], act.posture);
+        if (k < 0) continue;
+        f.posture[r.slot] = k;
+        slots.add(r.slot);
+        if (f.arm[r.slot] === FORCE.planes) bases.add(f.region[r.slot]);
+      }
+      if (!slots.size) return { ok: false, reason: `none of them can ${act.posture}` };
+      // The standing orders the formations' posture gave end with it. A strike names its base, not its wings.
+      for (const it of intents) {
+        if (it.owner !== order.owner || it.origin !== 'posture') continue;
+        const ends = it.status === 'striking' ? bases.has(it.path[0]) : it.status === 'moving' && dropForms(it, slots) && !it.forms.length && !it.split.length;
+        if (!ends) continue;
+        it.status = 'cancelled';
+        it.reason = 'its posture changed';
+      }
+      return { ok: true, note: POSTURE_SAYS[act.posture] };
     }
     case 'change': {
       s.setting[order.owner * SETTINGS + act.setting] = act.value;
