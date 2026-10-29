@@ -359,6 +359,31 @@ describe('a second order for the same forces', () => {
   });
 });
 
+describe('a strike', () => {
+  it('is flown by the wings it names: a second strike by one wing replaces its first, and another wing at the base flies on', () => {
+    const { sim, chn, twn, id } = china();
+    const g = sim.world.geo, f = sim.world.state.forms, base = id('Zhangpingxian');
+    const [one, two] = formationsAt(f, base, chn, [FORCE.planes]);
+    const wing = (i: number, people?: number) => [{ slot: i, gen: f.gen[i], ...(people === undefined ? {} : { people }) }];
+    const [x, y] = g.sites.filter((t) => t.kind === 'airbase' && sim.world.state.holder[t.region] === twn).slice(0, 2);
+    const strike = (forms: ReturnType<typeof wing>, t: typeof x) => sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms, to: t.region, site: t.id } });
+    const first = strike(wing(one), x), second = strike(wing(one), y), other = strike(wing(two), x);
+    if (!first.ok || !second.ok || !other.ok) throw new Error('every strike should be accepted');
+    expect(first.intent?.status).toBe('cancelled');
+    expect(second.note).toBe(`redirected from ${x.name}`);
+    expect(second.intent?.status).toBe('striking');
+    expect(other.intent?.forms).toEqual([two]);
+    expect(other.note).toBe('');
+    const planes = second.intent!.carry[FORCE.planes];
+    const half = strike(wing(one, planes / 2), x);
+    if (!half.ok) throw new Error('half the wing should strike');
+    expect(half.note).toBe('');
+    expect(second.intent?.status).toBe('striking');
+    expect(second.intent!.carry[FORCE.planes]).toBeCloseTo(planes / 2);
+    expect(other.intent?.status).toBe('striking');
+  });
+});
+
 describe('trade', () => {
   const lost = (sim: Sim, o: number) => sim.report().marketsLost[o];
   const share = (sim: Sim, a: number, b: number) => sim.world.geo.tradeShare[a * sim.world.geo.owners.length + b];

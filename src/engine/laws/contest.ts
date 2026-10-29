@@ -274,7 +274,9 @@ export function strikeLaws(g: Geography, s: State, t: Tally, P: Params, intents:
   for (const it of intents) {
     if (it.verb !== 'strike' || it.status !== 'striking') continue;
     const base = it.path[0], target = it.path[1], o = it.owner, aim = it.site;
-    const planes = Math.min(it.carry[FORCE.planes], forcesAt(t, O, base, o, TALLY.airmen));
+    // The wings it names fly it, as many of their planes as it was given; a wing gone from the base has left it.
+    it.forms = it.forms.filter((i) => s.forms.alive[i] && s.forms.owner[i] === o && s.forms.region[i] === base);
+    const planes = Math.min(it.carry[FORCE.planes], it.forms.reduce((a, i) => a + peopleOf(g, s, i), 0));
     if (planes <= 0) { it.status = 'impossible'; it.reason = 'no planes left at the base'; continue; }
     const kmFrom = (r: number) => (aim >= 0 ? kmToPoint(g, r, g.sites[aim].lon, g.sites[aim].lat) : distanceKm(g, r, target));
     const km = kmFrom(base);
@@ -320,13 +322,13 @@ export function strikeLaws(g: Geography, s: State, t: Tally, P: Params, intents:
     }
     // Stand-off missiles do most of the damage, fired from the magazines of the wings and of the
     // missile brigades within reach; without them the wing bombs what it can reach.
-    const shooters = formsAt(t, O, base, o).filter((i) => s.forms.arm[i] === FORCE.planes);
+    const shooters = [...it.forms];
     for (const i of launchers[o]) if (kmFrom(s.forms.region[i]) <= P.airRangeKm) shooters.push(i);
     const missiles = fire(g, s, o, shooters, FORM.missiles, P.missilesPerSortie * sortie, why, rx);
     const damage = P.strikePower * sortie * (sortie / (sortie + defence)) * (1 - P.missileShare * (1 - missiles));
     if (aim >= 0) {
       const hit = siteStrike(g, s, t, P, aim, damage, why, wrecking, rx);
-      lossesToDefence(g, s, t, P, base, o, sortie, defence, defender, rx);
+      lossesToDefence(g, s, P, it.forms, base, sortie, defence, defender, rx);
       report.strikes.push({ from: base, to: target, site: aim, owner: o, damage, hit });
       continue;
     }
@@ -358,17 +360,17 @@ export function strikeLaws(g: Geography, s: State, t: Tally, P: Params, intents:
         carryBeliefs(rx, s, target, P.strikeKill * wrecked * peopleIn(s, target));
       }
     }
-    lossesToDefence(g, s, t, P, base, o, sortie, defence, defender, rx);
+    lossesToDefence(g, s, P, it.forms, base, sortie, defence, defender, rx);
     report.strikes.push({ from: base, to: target, site: -1, owner: o, damage, hit });
   }
 }
 
-/** Where the target is defended, the attacker loses a share of the smaller air force: air people, and their aircraft with them. */
-function lossesToDefence(g: Geography, s: State, t: Tally, P: Params, base: number, o: number, sortie: number, defence: number, defender: number, rx: Reactions) {
-  const airmen = forcesAt(t, g.owners.length, base, o, TALLY.airmen);
+/** Where the target is defended, the wings that flew lose a share of the smaller air force: air people, and their aircraft with them. */
+function lossesToDefence(g: Geography, s: State, P: Params, wings: readonly number[], base: number, sortie: number, defence: number, defender: number, rx: Reactions) {
+  const airmen = wings.reduce((a, i) => a + peopleOf(g, s, i), 0);
   if (defence <= 0 || airmen <= 0) return;
   rx.begin(LAW.strike, base, P.airDefence * Math.min(sortie, defence), packLimit(LIMIT.enemy, defender));
-  lossTerms(g, s, airUnits(s, t, g.owners.length, base, o), 1 / airmen, true, rx);
+  lossTerms(g, s, wings, 1 / airmen, true, rx);
 }
 
 /** An owner's air formations standing in a region. */

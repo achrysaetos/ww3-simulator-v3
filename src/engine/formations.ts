@@ -358,9 +358,10 @@ export const refPeople = (g: Geography, s: State, r: FormRef) => r.people ?? peo
  * The formations making up `share` of each of the arm's kinds an owner has in a region, as refs: whole
  * formations, smallest first so big ones stay whole, and a part of the last so the total is exact. The
  * share is of everything there, but people already on their way (in a live order, or claimed by one
- * and not yet split off) are not picked, so two orders never send the same people. Nothing is split here.
+ * and not yet split off) are not picked, so two orders never send the same people. With `among`, only those
+ * formations are counted. Nothing is split here.
  */
-export function pickForms(w: { readonly geo: Geography; readonly state: State }, intents: readonly Intent[], owner: number, region: number, arm: Arm, share: number): FormRef[] {
+export function pickForms(w: { readonly geo: Geography; readonly state: State }, intents: readonly Intent[], owner: number, region: number, arm: Arm, share: number, among?: readonly number[]): FormRef[] {
   const g = w.geo, s = w.state, f = s.forms, busy = new Set<number>(), claimed = new Map<number, number>();
   for (const it of intents) {
     if (it.owner !== owner || it.status !== 'moving') continue;
@@ -369,7 +370,7 @@ export function pickForms(w: { readonly geo: Geography; readonly state: State },
   }
   const want0 = share > 0 ? Math.min(1, share) : 0;
   return ARM_KINDS[arm].flatMap((kind) => {
-    const all = formationsAt(f, region, owner, [kind]);
+    const all = formationsAt(f, region, owner, [kind]).filter((i) => !among || among.includes(i));
     const free = (i: number) => (busy.has(i) ? 0 : Math.max(0, peopleOf(g, s, i) - (claimed.get(i) ?? 0)));
     const ref = (i: number, people: number): FormRef => (people < peopleOf(g, s, i) * (1 - 1e-9) ? { slot: i, gen: f.gen[i], people } : { slot: i, gen: f.gen[i] });
     const here = all.filter((i) => free(i) > 0);

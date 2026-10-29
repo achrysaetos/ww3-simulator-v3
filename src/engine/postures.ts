@@ -153,7 +153,7 @@ function patrol(rd: Reading, at: readonly number[][], out: Order[]) {
  * Support: the support wings at one base strike, from the picture, the enemy in the biggest of
  * yesterday's battles that its side fought within reach, where enemy planes as seen do not outnumber
  * them. Once no battle its side fights stands where a support strike is flying, the posture is
- * restated for the wings at that base, which ends the strike.
+ * restated for the wings flying it, which ends the strike.
  */
 function support(rd: Reading, at: readonly number[][], striking: ReadonlySet<number>, out: Order[]) {
   const { w, o, P } = rd, g = w.geo, s = w.state, O = g.owners.length, enemies = enemiesOf(s, O, o);
@@ -161,8 +161,7 @@ function support(rd: Reading, at: readonly number[][], striking: ReadonlySet<num
   const fought = new Set(fights.map((b) => b.region));
   for (const it of rd.intents) {
     if (it.origin !== 'posture' || it.status !== 'striking' || fought.has(it.path[1])) continue;
-    const wings = at[it.path[0]];
-    if (wings) out.push({ owner: o, origin: 'posture', act: { verb: 'posture', forms: refs(s.forms, wings), posture: 'support' } });
+    if (it.forms.length) out.push({ owner: o, origin: 'posture', act: { verb: 'posture', forms: refs(s.forms, it.forms), posture: 'support' } });
   }
   for (let r = 0; r < at.length; r++) {
     const here = at[r];

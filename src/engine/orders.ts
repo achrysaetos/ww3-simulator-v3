@@ -15,7 +15,7 @@ import { effectivePorts, isBuilt, progress, siteWord, slotOf } from './sites';
 import { strikeUnseen, watch } from './knowledge';
 import type { Params } from './rules';
 import { BANS, banAt, giveMoney } from './statecraft';
-import { ARM_KINDS, MAX_FORMATIONS, TALLY, forcesAt, holds, kitOf, peopleOf, refPeople, type FormRef, type Tally, type TallyKind } from './formations';
+import { ARM_KINDS, MAX_FORMATIONS, forcesAt, holds, kitOf, peopleOf, refPeople, type FormRef, type Tally, type TallyKind } from './formations';
 import { seaStateIn } from './season';
 import { POSTURE_SAYS, postureIndex, type PostureName } from './postures';
 import { atWar, distanceKm, linkBetween } from './laws/shared';
@@ -94,7 +94,7 @@ export interface Intent {
   readonly carry: number[];
   /** Armour, artillery and air defence moving with the troops: the kit of the formations it carries. */
   readonly kit: number[];
-  /** The formations it carries; carry and kit are their sums where they stand. */
+  /** The formations it carries, carry and kit their sums where they stand; for a strike, the wings that fly it. */
   forms: number[];
   /** Parts of formations it sends, split off on its first day, when it forms up; then empty. */
   split: FormRef[];
@@ -621,20 +621,29 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
         declareWar(s, O, order.owner, operator);
         wars.push(g.owners[operator].name);
       }
-      // A strike by all of a base's planes replaces the strikes already flying from it, and says so.
-      const all = planes >= forcesAt(t, O, from, order.owner, TALLY.airmen) * (1 - 1e-9);
+      // A wing flies one strike at a time: sent whole, it leaves the strikes it flew, and says so; sent in
+      // part, that part comes out of them.
       const notes = wars.length ? [`war with ${wars.join(' and ')}`] : [];
-      for (const it of intents) {
-        if (!all || it.owner !== order.owner || it.verb !== 'strike' || it.status !== 'striking' || it.path[0] !== from) continue;
-        it.status = 'cancelled';
-        it.reason = 'replaced by a new target';
-        const was = it.site >= 0 ? g.sites[it.site].name : g.regions[it.path[1]].name;
-        if (it.origin === 'will' && !notes.includes(`redirected from ${was}`)) notes.push(`redirected from ${was}`);
+      for (const r of wings) {
+        let part = r.people;
+        for (const it of intents) {
+          if (it.owner !== order.owner || it.verb !== 'strike' || it.status !== 'striking' || !it.forms.includes(r.slot)) continue;
+          if (part !== undefined) {
+            const taken = Math.min(part, it.carry[FORCE.planes]);
+            it.carry[FORCE.planes] -= taken;
+            part -= taken;
+            if (it.carry[FORCE.planes] > 0) continue;
+          }
+          it.status = 'cancelled';
+          it.reason = 'replaced by a new target';
+          const was = it.site >= 0 ? g.sites[it.site].name : g.regions[it.path[1]].name;
+          if (part === undefined && it.origin === 'will' && !notes.includes(`redirected from ${was}`)) notes.push(`redirected from ${was}`);
+        }
       }
       const note = notes.join(', ');
       const intent: Intent = {
         id: nextId(), owner: order.owner, verb: 'strike', origin: order.origin, path: [from, act.to], at: 0, progressKm: 0, stall: null, recipient: -1, site: act.site ?? -1,
-        carry: [0, 0, planes], kit: [0, 0, 0], forms: [], split: [], beach: -1, eta: { first: s.day, last: s.day, bound: 'march' }, status: 'striking', reason: '', issuedDay: s.day,
+        carry: [0, 0, planes], kit: [0, 0, 0], forms: wings.map((r) => r.slot), split: [], beach: -1, eta: { first: s.day, last: s.day, bound: 'march' }, status: 'striking', reason: '', issuedDay: s.day,
       };
       intents.push(intent);
       return { ok: true, intent, note };
@@ -652,20 +661,19 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       return { ok: true, note: n ? `${n} movement stopped` : 'holding' };
     }
     case 'posture': {
-      const f = s.forms, slots = new Set<number>(), bases = new Set<number>();
+      const f = s.forms, slots = new Set<number>();
       for (const r of act.forms) {
         if (!f.alive[r.slot] || f.gen[r.slot] !== r.gen || f.owner[r.slot] !== order.owner) continue;
         const k = postureIndex(f.arm[r.slot], act.posture);
         if (k < 0) continue;
         f.posture[r.slot] = k;
         slots.add(r.slot);
-        if (f.arm[r.slot] === FORCE.planes) bases.add(f.region[r.slot]);
       }
       if (!slots.size) return { ok: false, reason: `none of them can ${act.posture}` };
-      // The standing orders the formations' posture gave end with it. A strike names its base, not its wings.
+      // The standing orders the formations' posture gave end with it.
       for (const it of intents) {
         if (it.owner !== order.owner || it.origin !== 'posture') continue;
-        const ends = it.status === 'striking' ? bases.has(it.path[0]) : it.status === 'moving' && dropForms(it, slots) && !it.forms.length && !it.split.length;
+        const ends = it.status === 'striking' ? it.forms.some((i) => slots.has(i)) : it.status === 'moving' && dropForms(it, slots) && !it.forms.length && !it.split.length;
         if (!ends) continue;
         it.status = 'cancelled';
         it.reason = 'its posture changed';
