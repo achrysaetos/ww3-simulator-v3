@@ -123,8 +123,11 @@ export function aircraftCarried(g: Geography, s: State, it: Intent): number {
   return crews > 0 ? Math.min(1, it.carry[FORCE.planes] / crews) * it.forms.reduce((a, i) => a + holds(g, s, i, FORM.aircraft), 0) : 0;
 }
 
-/** Whether a mission is a rocket force's salvo: its formations are no air wings. */
-export const isSalvo = (s: State, it: Intent) => it.forms.length > 0 && s.forms.arm[it.forms[0]] !== FORCE.planes;
+/** Whether formation i flies missions with its aircraft: an air wing, or a fleet built round an air wing (a carrier group). */
+export const flies = (s: State, i: number) => s.forms.arm[i] === FORCE.planes || (s.forms.arm[i] === FORCE.ships && s.forms.kitFull[i * FORM_KINDS + FORM.aircraft] > 0);
+
+/** Whether a mission is a rocket force's salvo: its formations fly no aircraft. */
+export const isSalvo = (s: State, it: Intent) => it.forms.length > 0 && !flies(s, it.forms[0]);
 
 /** The missiles these formations hold at establishment: a rocket force's salvo is a share of it. */
 export const fullMissiles = (s: State, forms: readonly number[]) => forms.reduce((a, i) => a + s.forms.kitFull[i * FORM_KINDS + FORM.missiles], 0);
@@ -426,6 +429,7 @@ export const ARM_KINDS: Record<Arm, readonly number[]> = {
   fleet: [FORCE.ships],
   army: [FORCE.troops],
   air: [FORCE.planes],
+  flying: [FORCE.planes, FORCE.ships],
   landing: [FORCE.troops, FORCE.ships],
 };
 
@@ -448,7 +452,7 @@ export function pickForms(w: { readonly geo: Geography; readonly state: State },
   }
   const want0 = share > 0 ? Math.min(1, share) : 0;
   return ARM_KINDS[arm].flatMap((kind) => {
-    const all = formationsAt(f, region, owner, [kind]).filter((i) => !among || among.includes(i));
+    const all = formationsAt(f, region, owner, [kind]).filter((i) => (!among || among.includes(i)) && (arm !== 'flying' || flies(s, i)));
     const free = (i: number) => (busy.has(i) ? 0 : Math.max(0, peopleOf(g, s, i) - (claimed.get(i) ?? 0)));
     const ref = (i: number, people: number): FormRef => (people < peopleOf(g, s, i) * (1 - 1e-9) ? { slot: i, gen: f.gen[i], people } : { slot: i, gen: f.gen[i] });
     const here = all.filter((i) => free(i) > 0);

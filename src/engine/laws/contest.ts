@@ -508,7 +508,7 @@ export function airLaws(g: Geography, s: State, t: Tally, P: Params, intents: In
     for (let b = 0; b < O; b++) if (air[r * O + b] + sam[r * O + b] > best) { best = air[r * O + b] + sam[r * O + b]; lead = b; }
     report.skyLead[r] = lead;
     report.skyShare[r] = lead >= 0 ? skyShare(g, s, sky, r, lead) : 0;
-    for (let b = 0; b < O; b++) report.skyAir[r * O + b] = air[r * O + b];
+    for (let b = 0; b < O; b++) { report.skyAir[r * O + b] = air[r * O + b]; report.skySam[r * O + b] = sam[r * O + b]; }
   }
   return sky;
 }

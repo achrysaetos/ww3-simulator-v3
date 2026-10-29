@@ -10,7 +10,7 @@
 // press drags on, and then lets a year pass before it presses again. No dice: runs differ by what the
 // world does to polls and forces.
 
-import { NAMING, TALLY, aircraftCarried, holds, peopleOf, pickForms, whiteHulls, type FormRef, type Tally } from '../formations';
+import { NAMING, TALLY, aircraftCarried, flies, holds, isSalvo, peopleOf, pickForms, whiteHulls, type FormRef, type Tally } from '../formations';
 import { STREAM, noise } from '../noise';
 import { AIM, LANDING_KM, claims, type AimVerb } from '../aims';
 import { seedOf } from '../beliefs';
@@ -281,7 +281,7 @@ function airPatrol(rd: Reading, want: readonly number[], waters: readonly number
     if (kept.has(z)) continue;
     let wing = -1;
     for (let i = 0; i < MAX_FORMATIONS; i++) {
-      if (!f.alive[i] || f.owner[i] !== o || f.arm[i] !== FORCE.planes || flying.has(i) || !canFlyFrom(g, s, o, f.region[i])) continue;
+      if (!f.alive[i] || f.owner[i] !== o || !flies(s, i) || flying.has(i) || !canFlyFrom(g, s, o, f.region[i])) continue;
       if (holds(g, s, i, FORM.aircraft) < AIR_PATROL || distanceKm(g, f.region[i], z) > P.airRangeKm) continue;
       if (wing < 0 || distanceKm(g, f.region[i], z) < distanceKm(g, f.region[wing], z)) wing = i;
     }
@@ -574,24 +574,26 @@ const COVER_SHARE = 0.5;
  */
 function coverCoast(rd: Reading): Order[] {
   const { w, o, P } = rd, g = w.geo, s = w.state, O = g.owners.length, out: Order[] = [];
-  const zones = new Set<number>();
+  const zones = new Set<number>(), side = (x: number) => x === o || (x >= 0 && (s.stance[o * O + x] === STANCE.ally || g.partners[o * O + x] === 1));
   for (let b = 0; b < O; b++) {
     if (s.stance[o * O + b] !== STANCE.war) continue;
+    // A crossing under way: the enemy's troops seen at sea off land of its side.
+    for (const z of g.regions) if (z.kind === 'sea' && rd.forces(b, z.id, TALLY.troops) >= 1 && offCoast(g, s, z.id, side)) zones.add(z.id);
     const seen = rd.gathering(b);
     if (!seen || overland(w, seen.from)) continue;
     const between = seaOff(g, seen.from).filter((z) => offCoast(g, s, z, (x) => x === seen.for));
     for (const z of between.length ? between : seaOff(g, seen.at)) zones.add(z);
   }
-  if (!zones.size) return out;
   const flying = new Set<number>(), sent = new Map([...zones].map((z) => [z, 0]));
   for (const it of rd.intents) {
     if (it.verb !== 'fly' || it.status !== 'flying') continue;
     flying.add(it.path[0]);
-    if (!sent.has(it.path[1])) continue;
-    sent.set(it.path[1], sent.get(it.path[1])! + aircraftCarried(g, s, it));
-    // A sky it sees lost is not fed more aircraft: the wings covering it come home.
-    if (it.origin === 'habit' && rd.sky(it.path[1]) < 1 / 2) out.push({ owner: o, origin: 'habit', act: { verb: 'hold', forms: it.forms.map((i) => ({ slot: i, gen: s.forms.gen[i] })) } });
+    // A sky it sees lost is not fed more aircraft: the wings covering a sea there come home.
+    const covers = it.site < 0 && g.regions[it.path[1]].kind === 'sea' && !isSalvo(s, it);
+    if (it.origin === 'habit' && covers && rd.sky(it.path[1]) < 1 / 2) out.push({ owner: o, origin: 'habit', act: { verb: 'hold', forms: it.forms.map((i) => ({ slot: i, gen: s.forms.gen[i] })) } });
+    else if (sent.has(it.path[1])) sent.set(it.path[1], sent.get(it.path[1])! + aircraftCarried(g, s, it));
   }
+  if (!zones.size) return out;
   for (let r = 0; r < g.regions.length; r++) {
     const planes = rd.own(r, TALLY.aircraft);
     if (planes < 1 || flying.has(r) || !canFlyFrom(g, s, o, r)) continue;
@@ -599,7 +601,7 @@ function coverCoast(rd: Reading): Order[] {
     const reach = [...zones].filter((z) => distanceKm(g, r, z) <= P.airRangeKm && rd.sky(z, extra) >= 1 / 2);
     if (!reach.length) continue;
     const z = reach.reduce((a, c) => (sent.get(c)! < sent.get(a)! ? c : a));
-    const forms = pickForms(w, rd.intents, o, r, 'air', COVER_SHARE);
+    const forms = pickForms(w, rd.intents, o, r, 'flying', COVER_SHARE);
     if (!forms.length) continue;
     out.push({ owner: o, origin: 'habit', act: { verb: 'fly', forms, to: z } });
     sent.set(z, sent.get(z)! + COVER_SHARE * planes);
