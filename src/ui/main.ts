@@ -965,12 +965,11 @@ class Game {
     ctx.drawImage(this.coastLayer(), 0, 0);
     ctx.setTransform(this.k * dpr, 0, 0, this.k * dpr, this.tx * dpr, this.ty * dpr);
     const px = 1 / this.k;
-    const rep = this.sim.report();
     const [vx0, vy0, vx1, vy1] = this.viewBox();
     this.weatherDrawn = drawWeather(ctx, s.day, this.k, this.t, { x0: vx0, y0: vy0, x1: vx1, y1: vy1 });
     for (const r of g.regions) {
       if (r.kind === 'sea') continue;
-      ctx.fillStyle = regionFill(w, rep, this.sim.player, r.id);
+      ctx.fillStyle = regionFill(w, r.id);
       ctx.fill(this.shapes.paths[r.id]);
     }
     if (this.relief.naturalWidth) {

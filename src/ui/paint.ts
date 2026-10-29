@@ -5,8 +5,7 @@ import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';
 import { TOKEN_H, TOKEN_W, inkOf, type Group } from './badges';
 import { LOOK } from '../engine/knowledge';
-import { GOOD, GOODS, KIND, cell, shareOf, type Geography, type World, peopleIn } from '../engine/world';
-import { seedOf } from '../engine/beliefs';
+import type { Geography, World } from '../engine/world';
 import { project } from './shapes';
 import { drawGlyph, PLACE_STYLE } from './icons';
 import { INFRA_R, type Place } from './places';
@@ -35,33 +34,12 @@ function mix(a: string, b: string, t: number): string {
   return `#${[0, 1, 2].map((i) => Math.round(ch(a, i) + (ch(b, i) - ch(a, i)) * t).toString(16).padStart(2, '0')).join('')}`;
 }
 
-function condition(w: World, rep: DayReport, r: number): number {
-  const o = w.state.holder[r];
-  if (o < 0) return 1;
+/** Land in its holder's tint, and nothing else: hardship is drawn as marks where it is true, never as a wash. */
+export function regionFill(w: World, r: number): string {
   const g = w.geo;
-  const people = peopleIn(w.state, r);
-  const normal = g.goods.stockDays[o * GOODS + GOOD.food];
-  const foodDays = people > 0 && normal > 0 ? w.state.amount[cell(r, KIND.food)] / people / normal : 1;
-  const cap = w.state.amount[cell(r, KIND.capacity)];
-  const out = cap > 0 ? rep.output[r] / cap : 1;
-  const home = g.homeOwner[r];
-  const backing = home >= 0 ? shareOf(w.state, r, KIND.backing) / Math.max(seedOf(g, w.state, home, KIND.backing), 0.01) : 1;
-  return Math.min(1, foodDays, rep.energyMet[r], backing, out || 1);
-}
-
-/** Land in its holder's tint; the player's own land warmed where it is in trouble. */
-export function regionFill(w: World, rep: DayReport, player: number, r: number): string {
-  const g = w.geo;
-  const reg = g.regions[r];
-  if (reg.kind === 'sea') return SEA;
+  if (g.regions[r].kind === 'sea') return SEA;
   const o = w.state.holder[r];
-  const base = o >= 0 ? OWNER_COLOURS[g.owners[o].iso] ?? NEUTRAL : NEUTRAL;
-  if (o >= 0 && o === player) {
-    const c = condition(w, rep, r);
-    if (c < 0.6) return mix(base, OWNER_INK.CHN, 0.22);
-    if (c < 0.85) return mix(base, '#b9862a', 0.18);
-  }
-  return base;
+  return o >= 0 ? OWNER_COLOURS[g.owners[o].iso] ?? NEUTRAL : NEUTRAL;
 }
 
 /** Screen pixels of red drawn at a port's end of a lane that damage, not a fleet, closes. */
