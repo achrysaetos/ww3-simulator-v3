@@ -636,8 +636,9 @@ export function strikeLaws(g: Geography, s: State, t: Tally, P: Params, sky: Sky
     let hit = false;
     if (onForces > 0) {
       hit = true;
-      // Troops ashore are lost one by one; a fleet hit at sea loses whole hulls with their crews.
-      rx.begin(LAW.strike, target, (g.regions[target].kind === 'sea' ? P.sortieAtSea : P.sortieCasualties) * hits * onForces, why);
+      // Troops ashore are lost one by one; a fleet hit at sea loses whole hulls with their crews and the troops aboard.
+      const perHit = g.regions[target].kind === 'sea' ? P.sortieAtSea * aboard(g, s, t, target, o, enemies) : P.sortieCasualties;
+      rx.begin(LAW.strike, target, perHit * hits * onForces, why);
       for (let b = 0; b < O; b++) {
         if (atWar(s, O, o, b)) lossTerms(g, s, formsAt(t, O, target, b), 1 / enemies, false, rx);
       }
@@ -663,6 +664,14 @@ export function strikeLaws(g: Geography, s: State, t: Tally, P: Params, sky: Sky
     }
     record(hit);
   }
+}
+
+/** Everyone aboard o's enemies' ships in sea zone r for each of their crew: a hull sunk takes its share of the troops it carries. */
+function aboard(g: Geography, s: State, t: Tally, r: number, o: number, enemies: number): number {
+  const O = g.owners.length;
+  let crews = 0;
+  for (let b = 0; b < O; b++) if (atWar(s, O, o, b)) crews += forcesAt(t, O, r, b, TALLY.sailors);
+  return crews > 0 ? Math.max(1, enemies / crews) : 1;
 }
 
 /** The share of a salvo of this weight that o's enemies' launchers over r do not stop: missiles against launchers, as skyShare weighs them. */

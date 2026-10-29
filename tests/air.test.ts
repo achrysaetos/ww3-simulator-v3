@@ -265,4 +265,31 @@ describe('the air war', () => {
     }
     expect(taken).toBeGreaterThan(0);
   }, 120_000);
+  // Catches a fixed toll per hit at sea: the troops aboard were spread over the hulls, so a laden convoy lost fewer ships per hit and its troops barely any.
+  it('sinks the same hulls at sea whether they carry troops or not, and the troops aboard go down with them', () => {
+    const hit = (troops: boolean) => {
+      const { sim, g, s, O, chn, twn, id } = game();
+      s.stance[chn * O + twn] = s.stance[twn * O + chn] = STANCE.war;
+      const q = id('Quanzhou');
+      const fleet = formationsAt(s.forms, q, chn, [FORCE.ships]).sort((a, b) => s.amount[formCell(g, b, FORM.lift)] - s.amount[formCell(g, a, FORM.lift)])[0];
+      const warships = s.amount[formCell(g, fleet, FORM.warships)] = 50;
+      const aboard = [fleet, ...(troops ? formationsAt(s.forms, q, chn, [FORCE.troops]) : [])];
+      for (const i of aboard) s.forms.region[i] = id('Taiwan Strait off Magong');
+      for (const i of aboard.slice(1)) s.amount[formCell(g, i, FORM.interceptors)] = 0;
+      sim.advance(1);
+      const zone = s.forms.region[fleet];
+      const people = () => aboard.reduce((a, i) => a + (s.forms.alive[i] ? s.amount[formCell(g, i, FORM.people)] : 0), 0);
+      const people0 = people();
+      const base = g.regions.filter((r) => s.holder[r.id] === twn && forces(sim, r.id, twn, TALLY.aircraft) > 0 && distanceKm(g, r.id, zone) <= sim.params.airRangeKm)
+        .sort((a, b) => forces(sim, b.id, twn, TALLY.aircraft) - forces(sim, a.id, twn, TALLY.aircraft))[0].id;
+      expect(sim.order({ owner: twn, origin: 'will', act: { verb: 'fly', forms: sim.pick(twn, base, 'air'), to: zone } }).ok).toBe(true);
+      sim.advance(1);
+      return { aboard: people0, people: people0 - people(), hulls: warships - s.amount[formCell(g, fleet, FORM.warships)] };
+    };
+    const empty = hit(false), laden = hit(true);
+    expect(laden.aboard, 'the troops are aboard').toBeGreaterThan(2 * empty.aboard);
+    expect(empty.hulls, 'the strike sinks something').toBeGreaterThan(0);
+    expect(laden.hulls / empty.hulls, 'the same hulls sunk').toBeGreaterThan(0.8);
+    expect(laden.people / laden.aboard, 'the same share of those aboard lost').toBeGreaterThan(0.8 * (empty.people / empty.aboard));
+  }, 120_000);
 });
