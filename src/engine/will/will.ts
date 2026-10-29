@@ -14,12 +14,13 @@ import { NAMING, TALLY, aircraftCarried, flies, holds, isSalvo, peopleOf, pickFo
 import { STREAM, noise } from '../noise';
 import { AIM, LANDING_KM, claims, type AimVerb } from '../aims';
 import { seedOf } from '../beliefs';
-import { counterMeasures } from '../statecraft';
+import { answer, quarantined } from '../statecraft';
 import { distanceKm, intrudes, linkBetween, watersOf } from '../laws/shared';
+import { ENERGY } from '../goods';
 import type { Params } from '../rules';
 import type { DayReport, StandDown, Word } from '../report';
 import type { Arm, Intent, Order } from '../orders';
-import { COMMIT, FOOTING, FOOTING_NAMES, FORCE, FORM, KIND, MAX_FORMATIONS, SETTING, SETTINGS, STANCE, commitment, debtYears, peopleIn, type Commit, type Footing, type State, type World } from '../world';
+import { COMMIT, FOOTING, FOOTING_NAMES, FORCE, FORM, GOODS, KIND, MAX_FORMATIONS, SETTING, SETTINGS, STANCE, commitment, debtYears, peopleIn, type Commit, type Footing, type State, type World } from '../world';
 import { POSTURES, canFlyFrom, postureOf, type PostureName } from '../postures';
 import { RAID_DAYS, read, type Reading, type RivalSeen } from './read';
 import { BLOCKADE_SHUT, CONSENT_WAR, SUE_FORCES, THEATRE_KM, forcesLost, opening, seen, siege, stake, theatre, type Opening } from './stakes';
@@ -302,7 +303,7 @@ function airPatrol(rd: Reading, want: readonly number[], waters: readonly number
  * the branch of peace by which it offered or accepted peace (peace below; fallen is a new government's
  * offer).
  */
-export const WHY = { none: 0, buildup: 1, suing: 2, quiet: 3, done: 4, reach: 5, stalled: 6, fallen: 7, pressure: 8 } as const;
+export const WHY = { none: 0, buildup: 1, suing: 2, quiet: 3, done: 4, reach: 5, stalled: 6, fallen: 7, pressure: 8, quarantine: 9 } as const;
 
 /** Days a footing holds after it last changed before it may fall: one gathering's ebb does not stand a nation down at once. A guess. */
 export const COOL_DAYS = 30;
@@ -312,6 +313,12 @@ const READY_BUDGET = 1.25;
 const WAR_BUDGET = 2;
 /** Share of a garrison or fleet sent to a threat; the rest stays where it is. A guess. */
 const SEND_SHARE = 0.5;
+/**
+ * Share of consent for war (its war support over CONSENT_WAR) at which a nation escorts a friend's
+ * tankers through a quarantine. Escorting risks no war, so half the consent suffices: the US reflagged
+ * and escorted Kuwaiti tankers in 1987-88 without a war (Operation Earnest Will, recalled). A guess.
+ */
+const ESCORT_WILL = 0.5;
 /** Fewest troops or sailors worth sending. A guess. */
 const MIN_SEND = 2000;
 /** Days of arrivals a nation counts when it weighs what it would have at stake were a gathering to cross. A guess, as stakes.ts HORIZON. */
@@ -344,18 +351,22 @@ export function react(rd: Reading): Order[] {
     // A rung above ready is the nation's own pressure on b, which only its will leaves.
     if (now > FOOTING.ready) { tense = true; continue; }
     // Once above calm, a footing holds while a smaller rise is still there: one count's wobble does not stand it down.
-    const answer = answering(rd, b), seen = answer ? null : rd.gathering(b);
-    const rising = rd.gathering(b, now === FOOTING.calm ? 'watch' : 'still'), pressed = !seen && !rising && inWaters(rd, b);
-    const want: Footing = seen ? FOOTING.ready : pressed ? FOOTING.watchful : answer ? FOOTING.calm
+    const q = escorting(rd, b), answer = q < 0 && answering(rd, b), seen = q >= 0 || answer ? null : rd.gathering(b);
+    const rising = rd.gathering(b, now === FOOTING.calm ? 'watch' : 'still'), pressed = q < 0 && !seen && !rising && inWaters(rd, b);
+    const want: Footing = q >= 0 || seen ? FOOTING.ready : pressed ? FOOTING.watchful : answer ? FOOTING.calm
       : rising ? Math.max(now, FOOTING.watchful) as Footing : FOOTING.calm;
     if (want > now || (want < now && s.day - s.footingDay[i] >= COOL_DAYS)) {
-      out.push({ owner: o, origin: 'habit', act: { verb: 'footing', toward: b, footing: want, why: want === FOOTING.calm ? WHY.none : pressed ? WHY.pressure : WHY.buildup } });
+      out.push({ owner: o, origin: 'habit', act: { verb: 'footing', toward: b, footing: want, why: want === FOOTING.calm ? WHY.none : q >= 0 ? WHY.quarantine : pressed ? WHY.pressure : WHY.buildup } });
       eased ||= want === FOOTING.calm;
       now = want;
     }
     tense ||= now !== FOOTING.calm;
     if (now !== FOOTING.ready) continue;
     ready = true;
+    if (q >= 0) {
+      out.push(...escort(rd, q, b));
+      continue;
+    }
     if (!seen) continue;
     if (seen.for === o) out.push(...reinforce(rd, seen));
     else if (stake(rd, o, b, { act: 'take', by: b, on: seen.for, place: seen.at, days: CROSSING_DAYS }).level >= COMMIT.limited) out.push(...surge(rd, seen.at, seen.from));
@@ -367,7 +378,74 @@ export function react(rd: Reading): Order[] {
   }
   // Calm again toward everyone, and pressing nothing, it sends the troops it moved home.
   if (eased && !tense && s.aim[o] === AIM.none && !atWarWithAnyone(s, O, o)) out.push(...homeward(rd));
-  return [...out, ...budget(rd, ready)];
+  return [...out, ...escortsHome(rd), ...budget(rd, ready)];
+}
+
+/**
+ * The nation b quarantines that o escorts for: o itself, or o's ally or partner while o's will (war
+ * support over consent, at most 1) is at least ESCORT_WILL; -1 if none.
+ */
+function escorting(rd: Reading, b: number): number {
+  const { w, o } = rd, q = quarantined(w.geo, w.state, o, b);
+  if (q < 0 || q === o) return q;
+  const war = rd.poll(o, KIND.war);
+  return war < 0 || Math.min(1, war / CONSENT_WAR) >= ESCORT_WILL ? q : -1;
+}
+
+/**
+ * Escorts through b's quarantine of v: each idle fleet of o's on the map with no part already out
+ * sends SEND_SHARE to a zone of v's waters where o has seen b's ships and has none of its own, the
+ * zones on lanes turning back the most energy first, one fleet a zone, the nearest fleet to each.
+ */
+function escort(rd: Reading, v: number, b: number): Order[] {
+  const { w, o } = rd, g = w.geo, s = w.state, f = s.forms;
+  const turned = new Map<number, number>();
+  for (const lane of g.lanes) {
+    if (lane.purpose !== 'import' || s.holder[lane.to] !== v || !(rd.report.laneInspected[lane.id] > 0)) continue;
+    let energy = 0;
+    for (let k = 0; k < GOODS; k++) if (ENERGY[k]) energy += g.goods.laneShare[lane.id * GOODS + k];
+    for (const z of lane.via) turned.set(z, (turned.get(z) ?? 0) + energy * rd.report.laneInspected[lane.id]);
+  }
+  const zones = watersOf(g)[v].filter((z) => (turned.get(z) ?? 0) > 0 && rd.forces(b, z, TALLY.sailors) > 0 && rd.own(z, TALLY.sailors) <= 0 && !sending(rd, z))
+    .sort((x, y) => turned.get(y)! - turned.get(x)!);
+  if (!zones.length) return [];
+  const busy = new Set(rd.intents.filter((it) => it.status === 'moving').flatMap((it) => it.forms));
+  const out = new Set<number>();
+  for (let i = 0; i < MAX_FORMATIONS; i++) if (f.alive[i] && f.owner[i] === o && f.naming[i] !== NAMING.def) out.add(f.nameOf[i]);
+  const fleets: number[] = [];
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    if (!f.alive[i] || f.owner[i] !== o || f.arm[i] !== FORCE.ships || f.naming[i] !== NAMING.def || busy.has(i) || out.has(f.nameOf[i])) continue;
+    if (g.regions[f.region[i]].kind !== 'home' && !whiteHulls(g, s, i)) fleets.push(i);
+  }
+  const orders: Order[] = [];
+  for (const z of zones) {
+    if (!fleets.length) break;
+    fleets.sort((x, y) => distanceKm(g, f.region[x], z) - distanceKm(g, f.region[y], z));
+    const i = fleets.shift()!;
+    orders.push({ owner: o, origin: 'habit', act: { verb: 'move', forms: [{ slot: i, gen: f.gen[i], people: SEND_SHARE * peopleOf(g, s, i) }], to: z } });
+  }
+  return orders;
+}
+
+/**
+ * At peace, o's idle fleet detachments standing in the waters of o or a friend that nobody quarantines
+ * sail back to the formation they came from: escorts go home once the quarantine is lifted.
+ */
+function escortsHome(rd: Reading): Order[] {
+  const { w, o } = rd, g = w.geo, s = w.state, f = s.forms, O = g.owners.length;
+  if (atWarWithAnyone(s, O, o)) return [];
+  const busy = new Set(rd.intents.filter((it) => it.status === 'moving').flatMap((it) => it.forms));
+  const parentAt = new Map<number, number>();
+  for (let j = 0; j < MAX_FORMATIONS; j++) if (f.alive[j] && f.owner[j] === o && f.naming[j] === NAMING.def && f.arm[j] === FORCE.ships) parentAt.set(f.nameOf[j], f.region[j]);
+  const lifted = (v: number) => (v === o || friends(rd, o, v)) && !g.owners.some((_, b) => s.footing[b * O + v] === FOOTING.quarantine);
+  const orders: Order[] = [];
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    if (!f.alive[i] || f.owner[i] !== o || f.arm[i] !== FORCE.ships || f.naming[i] === NAMING.def || busy.has(i) || whiteHulls(g, s, i)) continue;
+    const z = f.region[i], home = parentAt.get(f.nameOf[i]);
+    if (home === undefined || g.regions[z].kind !== 'sea' || !watersOf(g).some((zs, v) => zs.includes(z) && lifted(v))) continue;
+    orders.push({ owner: o, origin: 'habit', act: { verb: 'move', forms: [{ slot: i, gen: f.gen[i] }], to: home } });
+  }
+  return orders;
 }
 
 /**
@@ -639,8 +717,7 @@ const AGENDA: Readonly<Record<string, AgendaRow>> = {
   aim: { at: 'any', suing: true, act: (rd) => declareAim(rd) },
   press: { at: 'any', suing: true, act: (rd) => press(rd)?.orders ?? [] },
   patrol: { at: 'any', suing: false, act: (rd) => patrol(rd) },
-  sanctions: { at: 'any', suing: true, act: (rd) => sanctions(rd) },
-  counterMeasures: { at: 'any', suing: true, act: (rd) => counterMeasures(rd.w, rd.o) },
+  answer: { at: 'any', suing: true, act: (rd) => answer(rd.w, rd.o) },
   enter: { at: 'any', suing: false, act: (rd) => enterWars(rd) },
   react: { at: 'any', suing: false, act: (rd) => react(rd) },
   postures: { at: 'any', suing: true, act: (rd) => stand(rd) },
@@ -778,26 +855,6 @@ function aid(rd: Reading): Order[] {
       if (base < 0 || distanceKm(g, r, field) < distanceKm(g, base, field)) base = r;
     }
     if (base >= 0) out.push({ owner: o, origin: 'habit', act: { verb: 'give', forms: pick(rd, base, 'air', AID_SHARE), to: field } });
-  }
-  return out;
-}
-
-/**
- * A nation stops trading with whoever started a war on one of its partners, and so do its allies.
- * It trades again once that war is over.
- */
-function sanctions(rd: Reading): Order[] {
-  const { w, o } = rd, s = w.state, g = w.geo, O = g.owners.length;
-  const partnerAttacked = (x: number, e: number) => {
-    for (let p = 0; p < O; p++) if (p !== e && g.partners[x * O + p] === 1 && s.stance[p * O + e] === STANCE.war && s.started[e * O + p]) return true;
-    return false;
-  };
-  const out: Order[] = [];
-  for (let e = 0; e < O; e++) {
-    if (e === o || s.stance[o * O + e] === STANCE.war) continue;
-    let reason = partnerAttacked(o, e);
-    for (let a = 0; a < O && !reason; a++) reason = a !== o && a !== e && s.stance[o * O + a] === STANCE.ally && partnerAttacked(a, e);
-    if (reason !== (s.embargo[o * O + e] === 1)) out.push({ owner: o, origin: 'habit', act: { verb: 'trade', with: e, open: !reason } });
   }
   return out;
 }

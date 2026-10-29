@@ -10,9 +10,10 @@
 import { claims } from '../aims';
 import { POLL_MOE } from '../beliefs';
 import { TALLY, heldBy, holds, peopleOf } from '../formations';
-import { distanceKm } from '../laws/shared';
+import { distanceKm, watersOf } from '../laws/shared';
+import { turnedBack } from '../laws/sea';
 import { restOf } from '../sites';
-import { COMMIT, FORCE, FORM, KIND, MAX_FORMATIONS, STANCE, peopleIn, type Commit, type Geography, type State } from '../world';
+import { COMMIT, FOOTING, FORCE, FORM, KIND, MAX_FORMATIONS, STANCE, peopleIn, type Commit, type Geography, type State } from '../world';
 import type { Reading } from './read';
 
 // Every constant below is a guess unless its note says otherwise.
@@ -127,8 +128,8 @@ const STAKES: Readonly<Record<StakeRow, { readonly find: (q: Ask) => Reason[]; r
       const { hunger, dark } = siege(q.rd, q.a, v);
       const value = months * (BLOCKADE_MONTH + HUNGER_MONTH * hunger + DARK_MONTH * dark) * (ally ? ALLY_WEIGHT : 1) * weight;
       return value > 0 ? [{ row: 'blockaded', value, for: v, place: q.rd.w.geo.capital[v] }] : [];
-    }),
-    say: (g, x, a) => `${a}'s blockade has shut ${g.owners[x.for].name}'s sea lanes`,
+    }, (v) => atWar(q, q.a, v) || quarantines(q.rd.w.state, q.rd.w.geo.owners.length, q.a, v)),
+    say: (g, x, a) => `${a}'s blockade or quarantine has shut ${g.owners[x.for].name}'s sea lanes`,
   },
   host: { find: hostRow, say: (g, x, a) => `${g.owners[x.for].name} fights in full from its bases, and ${a} fights near its shores at ${g.regions[x.place].name}` },
   claim: {
@@ -261,11 +262,11 @@ function aggressor(s: State, O: number, v: number, a: number): boolean {
  * allies and partners, whose capital the judge's ships or planes can reach. `weight` is the judge's
  * will, halved where v started the war.
  */
-function forOthers(q: Ask, alliesOnly: boolean, row: (v: number, weight: number, ally: boolean) => Reason[]): Reason[] {
+function forOthers(q: Ask, alliesOnly: boolean, row: (v: number, weight: number, ally: boolean) => Reason[], wronged = (v: number) => atWar(q, q.a, v)): Reason[] {
   const { rd, j, a } = q, g = rd.w.geo, s = rd.w.state, O = g.owners.length;
   const out: Reason[] = [];
   for (let v = 0; v < O; v++) {
-    if (v === j || v === a || !atWar(q, a, v) || atWar(q, j, v)) continue;
+    if (v === j || v === a || !wronged(v) || atWar(q, j, v)) continue;
     const ally = s.stance[j * O + v] === STANCE.ally;
     if (!(ally || (!alliesOnly && g.partners[j * O + v])) || g.capital[v] < 0 || !canReach(q, g.capital[v])) continue;
     out.push(...row(v, q.will * (aggressor(s, O, v, a) ? STARTED_WEIGHT : 1), ally));
@@ -298,12 +299,18 @@ function bombing(q: Ask, v: number): number[] {
     !hasAirBase(g, x.onto) && rd.forces(v, x.onto, TALLY.aircraft) <= 0).map((x) => x.onto);
 }
 
-/** Months a's fleets have shut most of v's sea lanes, as the reader sees it or supposes; 0 if they have not. */
+/**
+ * Months a's fleets have shut most of v's sea lanes, or a's quarantine has turned back most of the
+ * energy bound for v (inspections are announced), as the reader sees it or supposes; 0 if neither.
+ */
 function blockadeMonths(q: Ask, v: number): number {
-  const p = q.suppose, s = q.rd.w.state;
+  const p = q.suppose, g = q.rd.w.geo, s = q.rd.w.state, O = g.owners.length;
   if (p && p.act === 'blockade' && p.by === q.a && p.on === v) return p.days / 30;
+  if (quarantines(s, O, q.a, v)) return turnedBack(g, s, q.rd.report, v) >= BLOCKADE_SHUT ? (s.day - s.footingDay[q.a * O + v]) / 30 : 0;
   return siege(q.rd, q.a, v).closed >= BLOCKADE_SHUT && s.warStart[v] >= 0 ? (s.day - s.warStart[v]) / 30 : 0;
 }
+
+const quarantines = (s: State, O: number, a: number, v: number) => s.stance[a * O + v] !== STANCE.war && s.footing[a * O + v] === FOOTING.quarantine;
 
 /** Whether the judge has ships or air wings within strike range of a place: its forces could reach the fight. */
 function canReach(q: Ask, place: number): boolean {
@@ -316,7 +323,8 @@ function canReach(q: Ask, place: number): boolean {
 
 /**
  * a has attacked the judge: struck its land or a base it runs, put troops on its home land, or, at
- * peace with it, raided or fought where its forces stand on a nation a is at war with. An attack on
+ * peace with it, raided or fought where its forces stand on a nation a is at war with, or, under a
+ * supposed blockade by a, has ships standing in the waters it would close. An attack on
  * troops serving under an ally's command, as US troops in Korea do under Combined Forces Command, is an
  * attack on them. At war, a battle where its forces stand may be its own attack, so only raids count.
  */
@@ -331,6 +339,12 @@ function ownRow(q: Ask): Reason[] {
     if (x.by !== a) continue;
     if (s.holder[x.onto] === j || (x.site >= 0 && g.sites[x.site].operator === j)) return reason(x.onto, j);
     if (struck(x.onto) >= 0) return reason(x.onto, struck(x.onto));
+  }
+  // A supposed blockade fights whatever ships stand in the waters it would close: escorts there are a tripwire.
+  const p = q.suppose;
+  if (p && p.act === 'blockade' && p.by === a && p.on !== j) {
+    const at = watersOf(g)[p.on].find((z) => rd.forces(j, z, TALLY.sailors) > 0);
+    if (at !== undefined) return reason(at, j);
   }
   if (atWar(q, j, a)) {
     const at = invaded(q, a, j);

@@ -1,8 +1,8 @@
 // Peacetime statecraft: what nations give each other, what they refuse to sell each other, and how
 // their people come to see each other for it. Favour is a stored share of each nation's people
 // favourable to each other nation, seeded from polls; aid warms it at once, and bans, stopped trade
-// and war pull it down toward a lower target while they last. Habits answer a ban with a ban by the
-// same rule the player uses. Every coefficient here is labelled.
+// and war pull it down toward a lower target while they last. Nations answer a grievance (a war on a
+// partner, a quarantine, a ban) by the same orders the player gives. Every coefficient here is labelled.
 
 import {
   FOOTING, GOOD, GOODS, KIND, STANCE, cell, gdp0, seatHolder, type Fact, type Geography, type State, type World,
@@ -183,17 +183,66 @@ export function keepLedger(g: Geography, s: State, report: DayReport) {
 }
 
 /**
- * A nation answers a ban with a ban, by the rule the player's own orders follow: once its people
- * have turned against the banner, it withholds the good it sells the banner most of, or, selling it
- * none the banner needs, its people and firms boycott the banner's goods. It lifts its answer when
- * the banner lifts every ban on it. Kept apart from the war habits so either can change alone.
+ * The nation b quarantines among o and o's allies and partners: o itself first, else the first such
+ * friend, or -1. A quarantine is public: its inspections are announced.
  */
-export function counterMeasures(w: World, o: number): Order[] {
+export function quarantined(g: Geography, s: State, o: number, b: number): number {
+  const O = g.owners.length;
+  if (s.footing[b * O + o] === FOOTING.quarantine) return o;
+  for (let v = 0; v < O; v++) {
+    if (v !== o && v !== b && (s.stance[o * O + v] === STANCE.ally || g.partners[o * O + v]) && s.footing[b * O + v] === FOOTING.quarantine) return v;
+  }
+  return -1;
+}
+
+/** Whether a started a war on a partner of x. */
+function startedOnPartner(g: Geography, s: State, x: number, a: number): boolean {
+  const O = g.owners.length;
+  for (let p = 0; p < O; p++) if (p !== a && g.partners[x * O + p] === 1 && s.stance[p * O + a] === STANCE.war && s.started[a * O + p]) return true;
+  return false;
+}
+
+export type Grievance = 'war' | 'quarantine' | 'ban';
+
+/**
+ * What o can hold against a, and how it answers, by the rule the player's own orders follow. A war a
+ * started on a partner of o, or of o's ally, stops o's trade with a until it ends. A quarantine on o or
+ * its ally or partner, or a ban on o, draws a ban once o's people have turned against a (retaliateLine),
+ * lifted once no such grievance holds.
+ */
+export const GRIEVANCES: Readonly<Record<Grievance, { readonly answer: 'embargo' | 'ban'; readonly holds: (g: Geography, s: State, o: number, a: number) => boolean }>> = {
+  war: {
+    answer: 'embargo',
+    holds: (g, s, o, a) => {
+      const O = g.owners.length;
+      if (startedOnPartner(g, s, o, a)) return true;
+      for (let x = 0; x < O; x++) if (x !== o && x !== a && s.stance[o * O + x] === STANCE.ally && startedOnPartner(g, s, x, a)) return true;
+      return false;
+    },
+  },
+  quarantine: { answer: 'ban', holds: (g, s, o, a) => quarantined(g, s, o, a) >= 0 },
+  ban: { answer: 'ban', holds: (g, s, o, a) => bans(g, s, a, o).length > 0 },
+};
+
+/** The first grievance o holds against a that its answer `kind` answers, or null. */
+export function grievance(g: Geography, s: State, o: number, a: number, kind: 'embargo' | 'ban'): Grievance | null {
+  for (const [k, row] of Object.entries(GRIEVANCES) as [Grievance, (typeof GRIEVANCES)[Grievance]][]) if (row.answer === kind && row.holds(g, s, o, a)) return k;
+  return null;
+}
+
+/**
+ * A nation's answers to every nation it is at peace with: trade stopped or opened as a war grievance
+ * holds, and a ban on the good it sells the other most of (a boycott of the other's goods when it
+ * sells none the other needs) once its people have turned against it, lifted with the grievance.
+ */
+export function answer(w: World, o: number): Order[] {
   const g = w.geo, s = w.state, O = g.owners.length, out: Order[] = [];
   for (let a = 0; a < O; a++) {
     if (a === o || s.stance[o * O + a] === STANCE.war) continue;
-    const banned = bans(g, s, a, o).length > 0, mine = bans(g, s, o, a);
-    if (!banned) {
+    const cut = grievance(g, s, o, a, 'embargo') !== null;
+    if (cut !== (s.embargo[o * O + a] === 1)) out.push({ owner: o, origin: 'habit', act: { verb: 'trade', with: a, open: !cut } });
+    const mine = bans(g, s, o, a);
+    if (!grievance(g, s, o, a, 'ban')) {
       for (const k of mine) out.push({ owner: o, origin: 'habit', act: { verb: 'ban', with: a, good: k, on: false } });
       continue;
     }

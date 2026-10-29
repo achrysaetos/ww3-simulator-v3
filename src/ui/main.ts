@@ -15,14 +15,15 @@ import type { RawOrbat } from '../engine/formations';
 import { BUILD, BUILDS, FORCE, FORM, KIND, SETTING, STANCE, formCell, gdp0, type BuildKind, type EquipKind, type Footing, type SiteBuildKind, type World } from '../engine/world';
 import { WHY } from '../engine/will/will';
 import { national } from '../engine/beliefs';
-import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, lastLook, sight, siteSeen, strikesAt, workSeen } from '../engine/knowledge';
+import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, believed, lastLook, sight, siteSeen, strikesAt, workSeen } from '../engine/knowledge';
 import { DONE, progress } from '../engine/sites';
 import { aBuild, buildTerms } from '../engine/build';
 import type { DayReport } from '../engine/report';
 import { buildRefusal, plan, type Act, type Arm, type Bound, type FormRef, type Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { commandsFor, type Commands } from './commands';
-import { ARM_KINDS, START_READINESS, armSends, berthsAt, firesSalvos, forcesAt, fullMissiles, isSalvo, formationName, formationsAt, garrisonOf, peopleOf, pickForms, tallyOf, type TallyKind } from '../engine/formations';
+import { ARM_KINDS, TALLY, START_READINESS, armSends, berthsAt, firesSalvos, forcesAt, fullMissiles, isSalvo, formationName, formationsAt, garrisonOf, peopleOf, pickForms, tallyOf, type TallyKind } from '../engine/formations';
+import { watersOf } from '../engine/laws/shared';
 import { aimOf, aimRefusal } from '../engine/aims';
 import { liveBattles, reservesFor } from '../engine/battles';
 import type { Line } from '../engine/chronicle';
@@ -673,7 +674,7 @@ class Game {
     const friend = !hostileAtSea && stance !== STANCE.war && this.friendOf(holder);
     if (lift && !lift.ok) return { tag: capitalise(lift.refusal), war: false, drop: () => this.say(`Cannot ${friend ? 'give' : 'take'} ${name}: ${lift.refusal}.`) };
     if (hostileAtSea || stance === STANCE.war) return { tag: `${act.label}${size}${lifted}`, war: false, drop: act.run };
-    const war: RingItem = { label: `${act.label} (war with ${nation})`, danger: true, run: act.run };
+    const war: RingItem = { label: `${act.label} (war with ${nation}${group.arm === 'fleet' ? this.escortsIn(holder) : ''})`, danger: true, run: act.run };
     if (group.arm === 'fleet' && !friend) {
       const quarantine: RingItem = { label: `Quarantine ${nation}'s energy (not war)`, run: () => this.blockade(group, from, to, share, true) };
       return { tag: `Quarantine or blockade ${nation}'s coast${size}`, war: false, drop: asks([quarantine, war, cancel]) };
@@ -768,6 +769,13 @@ class Game {
   private foreignTo(r: number): boolean {
     const s = this.sim.world.state, p = this.sim.player, h = s.holder[r];
     return h >= 0 && h !== p && s.stance[p * this.sim.world.geo.owners.length + h] !== STANCE.ally;
+  }
+
+  /** The nations whose ships the player sees standing in b's waters, b's own aside, as the ring's fact: a blockade would fight them there. */
+  private escortsIn(b: number): string {
+    const w = this.sim.world, g = w.geo, p = this.sim.player;
+    const there = g.owners.map((_, x) => x).filter((x) => x !== b && x !== p && watersOf(g)[b].some((z) => believed(w, this.sim.tally, p, z, x, TALLY.sailors) >= 1));
+    return there.length ? `; ${there.map((x) => g.owners[x].name).join(' and ')} ${there.length > 1 ? 'have' : 'has'} ships in ${g.owners[b].name}'s waters` : '';
   }
 
   private blockade(group: Group, from: number[], coast: number, share: number, quarantine = false) {

@@ -20,7 +20,8 @@ import { national } from './beliefs';
 import { BUILD_DEFS, aBuild, buildWord } from './build';
 import { typesOf } from './arsenal';
 import { GOOD_DEFS } from './goods';
-import { BANS, BOYCOTT, banAt } from './statecraft';
+import { BANS, BOYCOTT, banAt, grievance, quarantined } from './statecraft';
+import { WHY } from './will/will';
 import { COMMIT, EQUIP, EQUIP_KINDS, FORM, FOOTING, KIND, SETTING, SETTINGS, STANCE, cell, formCell, seatHolder, type BuildKind, type EquipKind, type Geography, type State, type World } from './world';
 
 export interface Line {
@@ -98,8 +99,10 @@ export function tellTies(w: World, p: number, before: Ties | null, words: readon
       const now = s.ban[banAt(O, b, p, k)];
       if (now === before.bans[b * BANS + k]) continue;
       const thing = k === BOYCOTT ? 'your goods' : GOOD_DEFS[k].name.toLowerCase();
-      const feel = `${Math.round(s.favour[b * O + p] * 100)}% of its people view you favourably`;
-      write(s, now ? (k === BOYCOTT ? `${name} boycotts your goods; ${feel}.` : `${name} stops selling you ${thing}; ${feel}.`) : (k === BOYCOTT ? `${name} buys your goods again.` : `${name} sells you ${thing} again.`), false, capital(b));
+      const over = grievance(g, s, b, p, 'ban'), q = over === 'quarantine' ? quarantined(g, s, b, p) : -1;
+      const why = over === 'quarantine' ? ` over your quarantine${q === b ? '' : ` of ${g.owners[q].name}`}` : over === 'ban' ? ' over your ban' : '';
+      const feel = `${why}; ${Math.round(s.favour[b * O + p] * 100)}% of its people view you favourably`;
+      write(s, now ? (k === BOYCOTT ? `${name} boycotts your goods${feel}.` : `${name} stops selling you ${thing}${feel}.`) : (k === BOYCOTT ? `${name} buys your goods again.` : `${name} sells you ${thing} again.`), false, capital(b));
     }
   }
 }
@@ -122,7 +125,7 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
     const text = sayWord(w, t, word, p);
     if (!text) continue;
     // Momentous for the player: what is said to it, an entry beside it, and a warning given over a gathering against its land.
-    const onYou = word.kind === 'enter' ? word.beside === p : word.kind === 'footing' && word.footing !== FOOTING.calm && word.seen?.for === p;
+    const onYou = word.kind === 'enter' ? word.beside === p : word.kind === 'footing' && word.footing !== FOOTING.calm && (word.seen?.for === p || (word.why === WHY.quarantine && quarantined(g, s, word.owner, word.toward) === p));
     const big = word.kind !== 'pressure' && word.kind !== 'quarantine' && (word.toward === p || onYou);
     write(s, text, big, word.kind === 'footing' && word.seen ? word.seen.from : word.kind === 'standdown' ? word.from : word.kind === 'requisition' ? word.at : word.kind === 'pressure' ? pressedZone(g, s, word.owner, word.toward)
       : word.kind === 'quarantine' || (word.kind === 'footing' && word.footing === FOOTING.quarantine) ? g.capital[word.toward] : g.capital[word.owner]);
@@ -374,6 +377,13 @@ export function sayWord(world: World, t: Tally, w: Word, p: number): string | nu
     const theirs = w.toward === p ? 'your' : owns(g.owners[w.toward].name);
     if (w.footing === FOOTING.pressure) return `${who} presses ${name(w.toward)}: its coast guard and aircraft patrol ${theirs} waters.`;
     if (w.footing === FOOTING.quarantine) return `${who} quarantines ${theirs} energy shipping: its ships inspect the tankers bound for ${w.toward === p ? 'your' : 'its'} ports and turn them back. Food and other goods pass. It is not war.`;
+    if (w.why === WHY.quarantine) {
+      const v = quarantined(g, s, w.owner, w.toward);
+      if (v < 0) return null;
+      const whose = (x: number) => (x === p ? 'your' : owns(g.owners[x].name));
+      const what = v === w.owner ? `${whose(w.toward)} quarantine` : `${whose(w.toward)} quarantine of ${v === p ? 'you' : g.owners[v].name}`;
+      return `${w.owner === p ? 'You answer' : `${who} answers`} ${what}: ${w.owner === p ? 'you stand' : 'it stands'} ready, and ${w.owner === p ? 'your' : 'its'} fleets sail to escort ${v === w.owner ? (w.owner === p ? 'your' : 'its') : whose(v)} tankers through the cordon.`;
+    }
     if (!w.seen) return `${who} is watching ${name(w.toward)}: ${theirs} forces are in ${w.owner === p ? 'your' : 'its'} waters.`;
     return `${who} ${w.footing === FOOTING.ready ? 'warns' : 'is watching'} ${name(w.toward)}: ${sawWords(g, p, w.owner, w.seen)}.`;
   }
@@ -413,9 +423,11 @@ function quarantineWords(g: Geography, w: QuarantineWord, p: number): string | n
   const they = g.owners[w.owner].name, there = g.owners[w.toward].name, turned = `${Math.round(w.inspected * 100)}%`;
   const days = (n: number) => (!Number.isFinite(n) ? 'indefinitely' : n < 1 ? 'under a day' : `${Math.round(n)} days`);
   const grid = Math.round(w.power * 100);
-  if (p === w.toward) return `Quarantine, week ${w.week}: ${they} turned back ${turned} of the tankers bound for you. Your LNG lasts ${days(w.gasDays)} and your oil ${days(w.oilDays)}; your grid meets ${grid}% of need.`;
+  const by = list(w.escorts.map((e) => (e === p ? 'your' : owns(g.owners[e].name))));
+  const escorts = by ? ` ${by[0].toUpperCase()}${by.slice(1)} ships escort ${p === w.toward ? 'your' : 'its'} tankers.` : '';
+  if (p === w.toward) return `Quarantine, week ${w.week}: ${they} turned back ${turned} of the tankers bound for you.${escorts} Your LNG lasts ${days(w.gasDays)} and your oil ${days(w.oilDays)}; your grid meets ${grid}% of need.`;
   const whose = p === w.owner ? 'you' : they;
-  return `Quarantine of ${there}, week ${w.week}: ${whose} turned back ${turned} of the tankers bound for it. Its LNG lasts ${days(w.gasDays)} and its oil ${days(w.oilDays)}; its grid meets ${grid}% of need.`;
+  return `Quarantine of ${there}, week ${w.week}: ${whose} turned back ${turned} of the tankers bound for it.${escorts} Its LNG lasts ${days(w.gasDays)} and its oil ${days(w.oilDays)}; its grid meets ${grid}% of need.`;
 }
 
 const count = (n: number, what: string) => (n === 0 ? `no ${what === 'ship' ? 'ships' : what}` : `${n} ${what === 'ship' && n !== 1 ? 'ships' : what}`);
