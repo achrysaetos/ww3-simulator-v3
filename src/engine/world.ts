@@ -37,9 +37,7 @@ export const KIND_NAMES = ['children', 'working-age people', 'elderly', 'people 
 /**
  * Units of each kind. A belief (backing, war, loyalty) is stored as the number of people who hold it, so
  * moving people moves their beliefs with them; its share is that number over the region's civilians.
- * Goods (food to chips) are held in every region and in the world market's seat. Reservists sit at a nation's seat; an overseas power's
- * seat also holds the forces it can send from outside the map (its 'reinforcements' fact), which arrive
- * by lift (laws/convert). Wrecked capacity is output capacity strikes destroyed that the region has not yet
+ * Goods (food to chips) are held in every region and in the world market's seat. Reservists sit at a nation's seat. Wrecked capacity is output capacity strikes destroyed that the region has not yet
  * rebuilt (laws/build).
  */
 export const KIND_UNITS = ['persons aged 0-14', 'persons aged 15-64', 'persons aged 65+', 'persons', 'person-days of food',
@@ -111,7 +109,12 @@ export interface Fact {
   readonly source: string;
 }
 
-export type RegionKind = 'land' | 'sea' | 'outside';
+/**
+ * Land is the map's districts; sea its zones; outside a neighbour's land in the box, one region a nation;
+ * a home is a nation's land off the map, with no outline, holding its people and its forces at home and
+ * joined to the map by the routes they take (data-build/scripts/homes.py).
+ */
+export type RegionKind = 'land' | 'sea' | 'outside' | 'home';
 
 export interface Region {
   readonly id: number;
@@ -218,7 +221,8 @@ export interface GoodsGeo {
   readonly armsAt: Int32Array;
 }
 
-export type LinkKind = 'land' | 'sea' | 'coast';
+/** Over a land border, between sea zones or a sea zone and a coast, or a route only aircraft fly (from an off-map home). */
+export type LinkKind = 'land' | 'sea' | 'coast' | 'air';
 
 export interface Link {
   readonly a: number;
@@ -227,7 +231,7 @@ export interface Link {
   readonly borderKm: number;
   readonly roads: number;
   readonly rails: number;
-  /** Distance between the two region centres. */
+  /** Distance between the two region centres, or for a route from an off-map home the km along it. */
   readonly km: number;
 }
 

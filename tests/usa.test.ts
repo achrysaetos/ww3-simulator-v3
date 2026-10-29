@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
 import { kmToPoint } from '../src/engine/sites';
-import { COMMIT, KIND, STANCE, cell, peopleIn, seatHolder } from '../src/engine/world';
+import { COMMIT, KIND, STANCE, cell, peopleIn } from '../src/engine/world';
 import { SCENARIOS } from '../tools/scenario';
 import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
@@ -17,7 +17,9 @@ function game(player = 'CHN') {
   const commit = (a: string, b: string) => s.commit[o(a) * O + o(b)];
   const site = (name: string) => g.sites.find((x) => x.name === name)!;
   const planes = (region: number, iso: string) => forces(sim, region, o(iso), TALLY.airmen);
-  const pool = (iso: string) => s.amount[cell(seatHolder(g, o(iso)), KIND.reservists)];
+  const home = (iso: string) => g.regions.find((r) => r.kind === 'home' && g.homeOwner[r.id] === o(iso))!.id;
+  /** The formations of a nation standing at its home off the map. */
+  const atHome = (iso: string) => s.forms.alive.reduce((n, alive, i) => n + (alive && s.forms.owner[i] === o(iso) && s.forms.region[i] === home(iso) ? 1 : 0), 0);
   let daily: ((sim: Sim, day: number) => void) | undefined;
   /** Sets up a scenario from tools/scenario, whose daily orders `until` then gives. */
   const start = (name: string) => { SCENARIOS[name].setup(sim); daily = SCENARIOS[name].daily; };
@@ -26,7 +28,7 @@ function game(player = 'CHN') {
     for (let d = 1; d <= days; d++) { daily?.(sim, d); sim.advance(1); if (test()) return d; }
     return -1;
   };
-  return { sim, g, s, O, o, stance, commit, site, planes, pool, start, until };
+  return { sim, g, s, O, o, stance, commit, site, planes, home, atHome, start, until };
 }
 
 /** The player's air bases within range of a point, biggest wing first. */
@@ -87,10 +89,10 @@ describe('the United States decides whether to fight for Taiwan', () => {
     expect(commit('USA', 'CHN')).toBe(COMMIT.limited);
   }, 120_000);
 
-  it('enters in full within a week of Chinese troops landing, as Taiwan\'s ally, and sends what it has at home', () => {
-    const { sim, stance, commit, pool, until, g, o } = game();
+  it('enters in full within a week of Chinese troops landing, as Taiwan\'s ally, and sends what it has at home along its route', () => {
+    const { sim, s, stance, commit, home, atHome, planes, until, g, o } = game();
     SCENARIOS['invade-taiwan'].setup(sim);
-    const pool0 = pool('USA');
+    expect(atHome('USA')).toBeGreaterThan(0);
     const ashore = () => g.regions.some((r) => g.homeOwner[r.id] === o('TWN') && forces(sim, r.id, o('CHN'), TALLY.troops) > 0);
     const landed = until(ashore, 30);
     expect(landed).toBeGreaterThan(0);
@@ -98,19 +100,35 @@ describe('the United States decides whether to fight for Taiwan', () => {
     expect(entered).toBeGreaterThanOrEqual(0);
     expect(commit('USA', 'CHN')).toBe(COMMIT.full);
     expect(stance('USA', 'TWN')).toBe(STANCE.ally);
-    sim.advance(10);
-    expect(pool0 - pool('USA')).toBeGreaterThan(9 * g.owners[o('USA')].facts.liftPerDay.value);
-  }, 60_000);
+    const fromHome = () => sim.intents.filter((it) => it.owner === o('USA') && it.verb === 'move' && it.path[0] === home('USA'));
+    expect(until(() => fromHome().length > 0, 8)).toBeGreaterThan(0);
+    const sent = fromHome(), day = s.day, going = new Set(sent.flatMap((it) => [...it.forms, ...it.split.map((x) => x.slot)]));
+    const f = s.forms;
+    expect(f.alive.every((alive, i) => !alive || f.owner[i] !== o('USA') || f.region[i] !== home('USA') || going.has(i)), 'everything at home sets out').toBe(true);
+    const wings = sent.find((it) => it.carry[2] > 0)!, fleets = sent.find((it) => it.carry[1] > 0)!;
+    const kadena = g.sites.find((x) => x.name === 'Kadena Air Base')!.region;
+    expect(wings.path[wings.path.length - 1], 'the wings fly to the US base nearest Taiwan').toBe(kadena);
+    expect(g.homeOwner[fleets.path[fleets.path.length - 1]], 'the fleets sail for the sea off Taiwan').toBe(-1);
+    // 10,316 km by Pearl Harbor to Guam and on: about 9 days' flight at 1,500 km a day, about a month's sail at 400.
+    expect(wings.eta.last - day).toBeGreaterThanOrEqual(7);
+    expect(wings.eta.last - day).toBeLessThanOrEqual(12);
+    expect(fleets.eta.last - day).toBeGreaterThanOrEqual(25);
+    expect(fleets.eta.last - day).toBeLessThanOrEqual(40);
+    const flown = wings.carry[2], before = planes(kadena, 'USA');
+    sim.advance(wings.eta.last - day);
+    expect(wings.status).toBe('arrived');
+    expect(planes(kadena, 'USA') - before, 'the wings from home stand at Kadena').toBeGreaterThan(0.5 * flown);
+  }, 120_000);
 
   it('answers a bombing campaign with air strikes only: no alliance, no fleet sent, nothing sent from home', () => {
-    const { sim, stance, commit, pool, until, g, o } = game();
+    const { sim, stance, commit, atHome, until, g, o } = game();
     SCENARIOS['strike-taiwan'].setup(sim);
-    const pool0 = pool('USA');
+    const home0 = atHome('USA');
     expect(until(() => stance('USA', 'CHN') === STANCE.war, 8)).toBeGreaterThan(0);
     expect(commit('USA', 'CHN')).toBe(COMMIT.limited);
     sim.advance(30);
     expect(stance('USA', 'TWN')).toBe(STANCE.peace);
-    expect(pool('USA')).toBe(pool0);
+    expect(atHome('USA')).toBe(home0);
     expect(sim.intents.some((i) => i.owner === o('USA') && i.verb === 'move' && g.regions[i.path[i.path.length - 1]].kind === 'sea')).toBe(false);
   }, 60_000);
 });

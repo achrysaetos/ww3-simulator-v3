@@ -125,8 +125,8 @@ class View {
   eachNeighbour(r: number, fn: (v: number) => void) {
     const g = this.g;
     for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
-      const l = g.links[g.adjLink[k]];
-      fn(l.a === r ? l.b : l.a);
+      const l = g.links[g.adjLink[k]], v = l.a === r ? l.b : l.a;
+      if (g.regions[v].kind !== 'home') fn(v);
     }
   }
 

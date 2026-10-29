@@ -119,8 +119,8 @@ const OBSTACLES: Record<AimVerb, (w: World, t: Tally, P: Params, o: number, at: 
 function around(w: World, r: number): number[] {
   const g = w.geo, out: number[] = [];
   for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
-    const l = g.links[g.adjLink[k]];
-    out.push(l.a === r ? l.b : l.a);
+    const l = g.links[g.adjLink[k]], v = l.a === r ? l.b : l.a;
+    if (g.regions[v].kind !== 'home') out.push(v);
   }
   return out;
 }

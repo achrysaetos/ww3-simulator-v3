@@ -31,7 +31,9 @@ import {
   type Lane,
   type Link,
   type Owner,
+  type LinkKind,
   type Region,
+  type RegionKind,
   type Site,
   type SiteBuildKind,
   type State,
@@ -46,12 +48,13 @@ import { GOOD_DEFS, buildGoods, type RawGoods } from './goods';
 import { START_READINESS, createFormations, peopleOf, seedFormations, type OrbatRow, type RawOrbat } from './formations';
 
 interface RawRegion {
-  id: number; name: string; province: string; owner: string; kind: 'land' | 'sea' | 'outside';
+  id: number; name: string; province: string; owner: string; kind: RegionKind;
   areaKm2: number; lon: number; lat: number; people: number; gdpUsd: number; ports: number;
   /** US$ per day of military equipment the region can make, and terrain from 0 (plain) to 1 (mountains). */
   arms?: number; rugged?: number;
 }
-interface RawLink { a: number; b: number; kind: 'land' | 'sea' | 'coast'; borderKm: number; roads: number; rails: number }
+/** A link; a route from an off-map home gives its km along the way, the rest run centre to centre. */
+interface RawLink { a: number; b: number; kind: LinkKind; borderKm: number; roads: number; rails: number; km?: number }
 interface RawOwner { id: string; name: string; facts: Record<string, Fact> }
 interface RawForce { owner: string; region: number; troops: number; ships: number; planes: number; armour?: number; artillery?: number; airDefence?: number }
 export interface RawWorld {
@@ -216,7 +219,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
     people0: cohorts0[r.id][0] + cohorts0[r.id][1] + cohorts0[r.id][2], working0: cohorts0[r.id][1],
     output0: r.gdpUsd / 365, rugged: r.rugged ?? 0,
   }));
-  const links: Link[] = raw.links.map((l) => ({ ...l, km: distanceKm(regions[l.a], regions[l.b]) }));
+  const links: Link[] = raw.links.map((l) => ({ ...l, km: l.km ?? distanceKm(regions[l.a], regions[l.b]) }));
 
   const fact = (o: number, key: string, fallback: number) => owners[o].facts[key]?.value ?? fallback;
   const perOwner = () => new Float64Array(O);
@@ -326,9 +329,10 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
   for (const r of raw.regions) {
     state.holder[r.id] = homeOwner[r.id];
     const o = state.holder[r.id];
-    if (r.kind !== 'land' || o < 0) continue;
+    if (o < 0 || r.people <= 0) continue;
     COHORTS.forEach((k, c) => { a[cell(r.id, k)] = cohorts0[r.id][c]; });
     for (const b of BELIEFS) a[cell(r.id, b)] = regions[r.id].people0 * seedOf(geo, state, o, b);
+    if (r.kind !== 'land') continue;
     a[cell(r.id, KIND.arms)] = r.arms ?? 0;
     a[cell(r.id, KIND.capacity)] = r.gdpUsd / 365;
     // Each region starts with its nation's days of stock for what it uses.
@@ -341,8 +345,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
   if (goods.geo.world >= 0) for (let k = 0; k < GOODS; k++) a[cell(seatHolder(geo, goods.geo.world), goodKind(k))] = goods.geo.worldStock[k];
   for (const o of owners) {
     a[cell(seatHolder(geo, o.id), KIND.money)] = spend0[o.id] * START_TREASURY_DAYS;
-    // An overseas power's seat also holds the forces it can send from outside the map (see laws/convert lift).
-    a[cell(seatHolder(geo, o.id), KIND.reservists)] = fact(o.id, 'reservists', 0) + fact(o.id, 'reinforcements', 0);
+    a[cell(seatHolder(geo, o.id), KIND.reservists)] = fact(o.id, 'reservists', 0);
     state.setting[o.id * SETTINGS + SETTING.taxRate] = revenueShare[o.id];
     state.setting[o.id * SETTINGS + SETTING.militaryBudget] = fact(o.id, 'militaryUsd', 0) / 365;
   }

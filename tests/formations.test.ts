@@ -199,7 +199,7 @@ describe('formations', () => {
         for (const v of byLaw.values()) recorded += v[k];
         expect(Math.abs(after[k] - before[k] - recorded), `day ${d} ${k}`).toBeLessThanOrEqual(1e-6 * Math.max(1, before[k]));
         // Moving and regrouping only move what formations hold, apart from what a remnant abandons.
-        for (const law of [LAW.move, LAW.callUp, LAW.lift]) expect(Math.abs(byLaw.get(law)?.[k] ?? 0), `${LAW_NAMES[law]} day ${d} ${k}`).toBeLessThanOrEqual(1e-6 * Math.max(1, before[k]));
+        for (const law of [LAW.move, LAW.callUp]) expect(Math.abs(byLaw.get(law)?.[k] ?? 0), `${LAW_NAMES[law]} day ${d} ${k}`).toBeLessThanOrEqual(1e-6 * Math.max(1, before[k]));
         expect(byLaw.get(LAW.regroup)?.[k] ?? 0).toBeLessThanOrEqual(1e-9 * Math.max(1, before[k]));
         for (const law of [LAW.battle, LAW.strike, LAW.desertion]) expect(byLaw.get(law)?.[k] ?? 0).toBeLessThanOrEqual(0);
       }

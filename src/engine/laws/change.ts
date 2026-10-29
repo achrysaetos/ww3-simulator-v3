@@ -11,7 +11,7 @@ export function changeLaws(g: Geography, s: State, P: Params, prev: DayReport, r
   for (let r = 0; r < g.regions.length; r++) {
     const reg = g.regions[r];
     const o = s.holder[r];
-    if (reg.kind !== 'land' || o < 0) continue;
+    if (reg.kind === 'sea' || o < 0) continue;
     const pp = people(s, r);
     if (pp <= 0) continue;
     const nation = g.homeOwner[r];
@@ -65,7 +65,7 @@ function nationTerms(g: Geography, s: State, P: Params): NationTerms {
   const home = new Float64Array(O), lost = new Float64Array(O), won = new Float64Array(O);
   for (let r = 0; r < R; r++) {
     const h = g.homeOwner[r], o = s.holder[r];
-    if (h < 0 || g.regions[r].kind !== 'land') continue;
+    if (h < 0) continue;
     const pp = people(s, r);
     home[h] += pp;
     if (o !== h && o >= 0 && s.stance[h * O + o] === STANCE.war) {
@@ -90,12 +90,18 @@ function nationTerms(g: Geography, s: State, P: Params): NationTerms {
     won[o] = home[o] > 0 ? Math.min(1, won[o] / home[o]) : 0;
     if (s.warStart[o] < 0 || home[o] <= 0) continue;
     t.rally[o] = Math.exp(-(s.day - s.warStart[o]) / P.rallyDays);
-    // A nation fighting only on its own side of the line, attacked and not attacking, feels its losses less.
-    let attacker = false;
-    for (let b = 0; b < O; b++) attacker ||= s.stance[o * O + b] === STANCE.war && s.started[o * O + b] === 1;
-    if (!attacker) t.blame[o] = P.blameAttacked;
+    // A nation attacked, and attacking nobody, feels its losses less. One that entered another's war
+    // chose it, as one that started its own did.
+    let attacker = false, attacked = false;
+    for (let b = 0; b < O; b++) {
+      if (s.stance[o * O + b] !== STANCE.war) continue;
+      attacker ||= s.started[o * O + b] === 1;
+      attacked ||= s.started[b * O + o] === 1;
+    }
+    const defending = attacked && !attacker;
+    if (defending) t.blame[o] = P.blameAttacked;
     const perMillion = (s.casualties[o] / home[o]) * 1e6;
-    t.casualties[o] = P.mueller * (attacker ? 1 : P.defenceStake) * Math.log10(1 + perMillion / P.muellerStart);
+    t.casualties[o] = P.mueller * (defending ? P.defenceStake : 1) * Math.log10(1 + perMillion / P.muellerStart);
   }
   return t;
 }

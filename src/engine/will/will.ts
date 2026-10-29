@@ -215,9 +215,10 @@ export function level(s: State, O: number, o: number, b: number): Level {
 
 /**
  * An AI nation's reactions at its review: its footing toward each nation at peace with it, as the
- * gatherings it has seen set it, the acts of a ready footing (reinforcements toward the gathering, or
- * for a nation with no home land on the map a surge of its forces toward the land it protects), and
- * its military budget for its footing or its war.
+ * gatherings it has seen set it, the acts of a ready footing (reinforcements toward a gathering against
+ * its own land, or a surge of its forces at home off the map toward the land it protects), the same
+ * surge toward the land it fights for once at war in full, and its military budget for its footing or
+ * its war.
  */
 export function react(rd: Reading): Order[] {
   const { w, o } = rd, s = w.state, O = w.geo.owners.length;
@@ -239,7 +240,14 @@ export function react(rd: Reading): Order[] {
     tense ||= now !== FOOTING.calm;
     if (now !== FOOTING.ready) continue;
     ready = true;
-    if (seen) out.push(...(hasHome(rd) ? reinforce(rd, seen) : surge(rd, b, seen)));
+    if (!seen) continue;
+    if (seen.for === o) out.push(...reinforce(rd, seen));
+    else if (stake(rd, o, b, { act: 'take', by: b, on: seen.for, place: seen.at, days: CROSSING_DAYS }).level >= COMMIT.limited) out.push(...surge(rd, seen.at, seen.from));
+  }
+  for (let e = 0; e < O; e++) {
+    if (s.stance[o * O + e] !== STANCE.war || s.commit[o * O + e] !== COMMIT.full) continue;
+    const at = stake(rd, o, e).reasons[0]?.place ?? -1;
+    if (at >= 0) out.push(...surge(rd, at, w.geo.capital[e] >= 0 ? w.geo.capital[e] : at));
   }
   // Calm again toward everyone, and pressing nothing, it sends the troops it moved home.
   if (eased && !tense && s.aim[o] === AIM.none && !atWarWithAnyone(s, O, o)) out.push(...homeward(rd));
@@ -271,8 +279,6 @@ function sameCamp(rd: Reading, b: number): boolean {
   return false;
 }
 
-const hasHome = (rd: Reading) => rd.w.geo.capital[rd.o] >= 0;
-
 /** Whether o already has a live order of its own sending forces to r. */
 const sending = (rd: Reading, r: number) => rd.intents.some((it) => it.status === 'moving' && it.origin === 'habit' && it.path[it.path.length - 1] === r);
 
@@ -297,26 +303,31 @@ function reinforce(rd: Reading, seen: RivalSeen): Order[] {
 }
 
 /**
- * A nation with no home land on the map, whose stake were the gathering to cross reaches a limited
- * war, sends half of each of its fleets toward the threatened land, once: to the sea off its coast
- * farthest from the gathering. Until its forces at home are on the map, it surges what it has here.
+ * A nation's fleets and air wings at its homes off the map set out toward land it protects or fights
+ * for, along their routes, once each: the fleets to the sea off that nation's coast farthest from
+ * where the threat comes from, the wings to the air base it runs nearest the land.
  */
-function surge(rd: Reading, b: number, seen: RivalSeen): Order[] {
-  const { w, o } = rd, g = w.geo;
-  if (stake(rd, o, b, { act: 'take', by: b, on: seen.for, place: seen.at, days: CROSSING_DAYS }).level < COMMIT.limited) return [];
-  let to = -1;
+function surge(rd: Reading, land: number, from: number): Order[] {
+  const { w, o } = rd, g = w.geo, s = w.state;
+  const homes = g.regions.filter((r) => r.kind === 'home' && s.holder[r.id] === o).map((r) => r.id);
+  if (!homes.length) return [];
+  const coast = g.homeOwner[land];
+  let sea = -1, base = -1;
   for (let r = 0; r < g.regions.length; r++) {
-    if (g.homeOwner[r] !== seen.for || g.regions[r].kind !== 'land') continue;
+    if (g.homeOwner[r] !== coast || g.regions[r].kind !== 'land') continue;
     for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
       const l = g.links[g.adjLink[k]], z = l.a === r ? l.b : l.a;
-      if (l.kind === 'coast' && g.regions[z].kind === 'sea' && (to < 0 || distanceKm(g, z, seen.from) > distanceKm(g, to, seen.from))) to = z;
+      if (l.kind === 'coast' && g.regions[z].kind === 'sea' && (sea < 0 || distanceKm(g, z, from) > distanceKm(g, sea, from))) sea = z;
     }
   }
-  if (to < 0 || sending(rd, to) || rd.own(to, TALLY.sailors) > 0) return [];
+  for (const site of g.sites) {
+    if (site.kind !== 'airbase' || (site.operator !== o && s.holder[site.region] !== o)) continue;
+    if (base < 0 || distanceKm(g, site.region, land) < distanceKm(g, base, land)) base = site.region;
+  }
   const out: Order[] = [];
-  for (let r = 0; r < g.regions.length; r++) {
-    if (r === to || rd.own(r, TALLY.sailors) * SEND_SHARE < MIN_SEND || !rd.safePath(r, to, 'fleet')) continue;
-    out.push({ owner: o, origin: 'habit', act: { verb: 'move', forms: pick(rd, r, 'fleet', SEND_SHARE), to } });
+  for (const r of homes) {
+    if (sea >= 0 && rd.own(r, TALLY.sailors) > 0 && !sending(rd, sea)) out.push({ owner: o, origin: 'habit', act: { verb: 'move', forms: pick(rd, r, 'fleet'), to: sea } });
+    if (base >= 0 && rd.own(r, TALLY.airmen) > 0 && !sending(rd, base)) out.push({ owner: o, origin: 'habit', act: { verb: 'move', forms: pick(rd, r, 'air'), to: base } });
   }
   return out;
 }

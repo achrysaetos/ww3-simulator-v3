@@ -12,7 +12,9 @@ import { effectivePorts } from '../sites';
  * ground that is the ground it stands on; on enemy ground, the friendly region behind it; at sea, a
  * friendly port along the coast. Whatever reaches those regions arrives through the supply network,
  * so a blockade, a famine or a cut road reaches the army once its stores run down. A formation out of
- * reach of friendly ground lives on its stores until they are gone. Indexed by formation slot.
+ * reach of friendly ground lives on its stores until they are gone. One standing where the map holds
+ * no economy, an outside region or an off-map home, is supplied by its nation unseen and draws nothing.
+ * Indexed by formation slot.
  */
 export interface ArmySupply {
   /** The region its stores refill from today, or -1 out of reach of friendly ground. */
@@ -106,6 +108,8 @@ export function planSupply(g: Geography, s: State, t: Tally, P: Params, rx: Reac
   for (let i = 0; i < MAX_FORMATIONS; i++) {
     if (!f.alive[i] || unasked(a, rx, formCell(g, i, FORM.people)) < DEAD) continue;
     const r = f.region[i], o = f.owner[i], ro = r * g.owners.length + o;
+    // Beyond the map's economy, in a neighbour's outside region or a home, its nation supplies it unseen.
+    if (g.regions[r].kind === 'outside' || g.regions[r].kind === 'home') continue;
     let place = places.get(ro);
     if (!place) places.set(ro, (place = { src: sourceOf(g, s, r, o), fighting: enemyForcesAt(g, s, t, r, o) > 0 }));
     const src = place.src, tempo = place.fighting ? 1 : P.idleFuel;

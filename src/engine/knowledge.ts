@@ -234,8 +234,8 @@ function spread(g: Geography, sc: Scratch, stamp: number, r: number, reach: numb
   sc.reach[r] = reach;
   if (reach <= 0) return n;
   for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
-    const l = g.links[g.adjLink[k]];
-    n = spread(g, sc, stamp, l.a === r ? l.b : l.a, reach - 1, n);
+    const l = g.links[g.adjLink[k]], v = l.a === r ? l.b : l.a;
+    if (g.regions[v].kind !== 'home') n = spread(g, sc, stamp, v, reach - 1, n);
   }
   return n;
 }

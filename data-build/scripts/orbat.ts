@@ -112,7 +112,7 @@ const ARM_OF_KIND: Readonly<Record<string, Arm>> = {
 
 // ---- the map
 
-interface Region { id: number; name: string; owner: string; kind: 'land' | 'sea' | 'outside'; ports: number; lon: number; lat: number }
+interface Region { id: number; name: string; owner: string; kind: 'land' | 'sea' | 'outside' | 'home'; ports: number; lon: number; lat: number }
 interface Owner { id: string; name: string; facts: Record<string, { value: number; label: Label; source: string } | undefined> }
 interface Forces { owner: string; troops: number; ships: number; planes: number }
 
@@ -175,7 +175,7 @@ function place(owner: string, arm: Arm, lon: number, lat: number): { region: num
   return { region, moved: Math.round(moved) };
 }
 
-const ownsLand = (owner: string) => world.regions.some((r) => r.owner === owner && r.kind !== 'sea');
+const ownsLand = (owner: string) => world.regions.some((r) => r.owner === owner && (r.kind === 'land' || r.kind === 'outside'));
 
 // ---- the yardstick: people per owner and service
 
@@ -228,13 +228,36 @@ function armOf(kind: string, domains: Record<string, number>): Arm {
 }
 
 /** A row before people are scaled: `weight` is v1's personnel (or a guess row's), `crew` the crew of its kit times three, v1's rule where it gives no personnel. */
-interface Draft extends Omit<OrbatRow, 'people'> { weight?: number; crew: number }
+interface Draft extends Omit<OrbatRow, 'people'> { weight?: number; crew: number; home?: true }
 
 const owners = new Set(world.owners.map((o) => o.id));
 const MAP_BOX = polygons.reduce(([x0, y0, x1, y1], p) => [Math.min(x0, p.box[0]), Math.min(y0, p.box[1]), Math.max(x1, p.box[2]), Math.max(y1, p.box[3])], [Infinity, Infinity, -Infinity, -Infinity]);
 const onMap = (lon: number, lat: number) => lon >= MAP_BOX[0] && lon <= MAP_BOX[2] && lat >= MAP_BOX[1] && lat <= MAP_BOX[3];
 /** Owners whose land runs off the map (one 'outside' region) keep units based beyond its edge; the rest drop them. */
 const runsOffMap = (owner: string) => world.regions.some((r) => r.owner === owner && r.kind === 'outside');
+
+/**
+ * The v1 entries that stand at their nation's home off the map (homes.py): the forces it could send east
+ * within months. For the United States, the Indo-Pacific Command's guess of two or three more carrier
+ * groups, submarines and fighter and bomber wings from Hawaii, Alaska and the west coast; for Russia, the
+ * Central Military District's air and missile units between the Urals and Lake Baikal (its manoeuvre
+ * brigades v1 places in Ukraine). The choice of units is a guess.
+ */
+const AT_HOME: Readonly<Record<string, { readonly parent: string; readonly units: readonly string[] }>> = {
+  USA: { parent: 'US Indo-Pacific Command', units: [
+    'Carrier Strike Group 3 (Abraham Lincoln, CVW-9)', 'Carrier Strike Group 9 (Theodore Roosevelt, CVW-11)',
+    'Naval Surface Group Southwest destroyers (DESRON 1, 21, 23)', 'Destroyer Squadron 31', 'Destroyer Squadron 9',
+    'Submarine Squadron 1', 'Submarine Squadron 7', 'Submarine Squadron 11',
+    '3rd Wing', '15th Wing / 154th Wing (HI ANG)', '354th Fighter Wing', '366th Fighter Wing', '388th Fighter Wing (with 419th FW AFRC)',
+    '28th Bomb Wing', 'Marine Aircraft Group 11', 'Marine Aircraft Group 24',
+  ] },
+  RUS: { parent: 'Central Military District', units: [
+    '712th Guards Fighter Aviation Regiment', '2nd Guards Bomber Aviation Regiment', '200th Guards Heavy Bomber Aviation Regiment',
+    '337th Helicopter Regiment', '119th Missile Brigade',
+  ] },
+};
+const homeOf = (owner: string) => world.regions.find((r) => r.owner === owner && r.kind === 'home')?.id ?? -1;
+const atHome = (e: V1Entry) => (AT_HOME[e.nation]?.units.includes(e.name) ? homeOf(e.nation) : -1);
 
 /** v1 entries moved to where world.json's builder puts the same force. */
 const RELOCATE: Readonly<Record<string, { name: string; lon: number; lat: number; why: string }>> = {
@@ -261,10 +284,19 @@ for (const s of SOURCES) {
   const mod = (await import(resolve(V1, 'orbat', s.file))) as Record<string, V1Entry[]>;
   for (const name of s.exports) {
     for (const e of mod[name]) {
-      if (!owners.has(e.nation) || e.kind === 'space' || (s.keep && !s.keep(e))) continue;
+      const home = atHome(e);
+      if (!owners.has(e.nation) || e.kind === 'space' || (s.keep && !s.keep(e) && home < 0)) continue;
       const at = RELOCATE[e.name] ?? e.base;
-      if (!onMap(at.lon, at.lat) && !runsOffMap(e.nation)) continue;
+      if (home < 0 && !onMap(at.lon, at.lat) && !runsOffMap(e.nation)) continue;
       const { kit, magazine, crew, domains } = kitOf(e);
+      if (home >= 0) {
+        drafts.push({
+          owner: e.nation, name: e.name, parent: AT_HOME[e.nation].parent, arm: armOf(e.kind, domains), region: home, crew: crew * 3, kit, magazine, label: 'sourced',
+          weight: e.personnel, home: true,
+          source: `v1 orbat/${s.file} (${e.source ?? s.cite}), based at ${e.base.name}; at home off the map (${world.regions[home].name}); kit as v1 lists it, people at the in-box scale of its service`,
+        });
+        continue;
+      }
       const moved = RELOCATE[e.name] ? `; moved from ${e.base.name} to ${at.name}: ${RELOCATE[e.name].why}` : '';
       const d = draft(e.nation, e.name, s.parent, armOf(e.kind, domains), at.lon, at.lat, at.name, {
         kit, magazine, label: 'sourced', weight: e.personnel, crew: crew * 3,
@@ -292,6 +324,11 @@ const GUESSES: readonly Draft[] = [
     .map(([name, base, lon, lat]) => draft('RUS', name, 'Eastern Military District', 'army', lon, lat, base, {
       kit: { armour: 324, artillery: 180 }, magazine: NONE, label: 'guess', weight: 12000, source: `guess: ${RUS_HOME}; based at ${base}`,
     })),
+  {
+    owner: 'RUS', name: 'Central Military District forces at home', parent: 'Central Military District', arm: 'army', region: homeOf('RUS'), crew: 0,
+    kit: { armour: 324, artillery: 180 }, magazine: NONE, label: 'guess', weight: 12000, home: true,
+    source: 'guess: the Central Military District\'s units left at home while its manoeuvre brigades fight in Ukraine (v1), its people and kit as one of the Eastern district\'s home garrisons; at home off the map',
+  },
   draft('USA', 'Eighth Army and 2nd Infantry Division headquarters and support', 'US Indo-Pacific Command', 'army', 127.03, 36.96, 'Camp Humphreys', {
     kit: {}, magazine: NONE, label: 'guess', weight: 8000, source: `guess: ${USA_HQ}; based at Camp Humphreys`,
   }),
@@ -329,11 +366,12 @@ function yardstick(owner: Owner, rows: Draft[]): Record<Arm, number> | undefined
  * Gives rows without v1 personnel a weight from their kit's crew, at the ratio of personnel to crew that
  * the same owner and service's rows with personnel show; v1's crew-times-three alone undercounts them.
  */
-function calibrate(group: Draft[]): void {
+function calibrate(group: Draft[]): number {
   const told = group.filter((d) => d.weight !== undefined && d.crew > 0);
   const crew = told.reduce((a, d) => a + d.crew, 0);
   const ratio = crew > 0 ? told.reduce((a, d) => a + d.weight!, 0) / crew : 1;
   for (const d of group) d.weight ??= d.crew * ratio;
+  return ratio;
 }
 
 /** Shares `total` out by weight in whole people, largest remainders first, so the parts sum to it exactly. */
@@ -354,12 +392,16 @@ for (const owner of world.owners) {
   let mine = drafts.filter((d) => d.owner === owner.id);
   const total = owner.facts.armedForces ?? otherTotal(owner.id);
   if (!mine.some((d) => !d.onlyAtWar) && total) mine = coarse(owner, total);
-  const counted = mine.filter((d) => !d.onlyAtWar);
-  for (const arm of ARMS) calibrate(counted.filter((d) => d.arm === arm));
+  // The yardstick counts the forces in the box; those at home off the map take the same scale per service.
+  const counted = mine.filter((d) => !d.onlyAtWar && !d.home);
+  for (const arm of ARMS) {
+    const ratio = calibrate(counted.filter((d) => d.arm === arm));
+    for (const d of mine) if (d.home && d.arm === arm) d.weight ??= d.crew * ratio;
+  }
   const target = yardstick(owner, counted);
   const people = new Map<Draft, number>();
   for (const arm of ARMS) {
-    const group = counted.filter((d) => d.arm === arm);
+    const group = counted.filter((d) => d.arm === arm), home = mine.filter((d) => d.home && d.arm === arm);
     if (!group.length) continue;
     // An air force's people (aircrew, ground crew, base staff) go with its airframes, not with the
     // aircrew-only personnel v1 derives, so air rows share their service's people by airframes.
@@ -368,7 +410,10 @@ for (const owner of world.owners) {
     const weights = byAirframe ? airframes : group.map((d) => d.weight!);
     const shares = target ? apportion(weights, target[arm]) : weights.map(Math.round);
     group.forEach((d, i) => people.set(d, shares[i]));
-    if (target) scaleBy.push(`${owner.id} ${arm} ${(target[arm] / weights.reduce((a, b) => a + b, 0)).toFixed(2)}${byAirframe ? ' per airframe' : 'x'}`);
+    if (!target) continue;
+    const scale = target[arm] / weights.reduce((a, b) => a + b, 0);
+    for (const d of home) people.set(d, Math.round(scale * (byAirframe ? d.kit.aircraft ?? 0 : d.weight!)));
+    scaleBy.push(`${owner.id} ${arm} ${scale.toFixed(2)}${byAirframe ? ' per airframe' : 'x'}`);
   }
   for (const d of mine) {
     const { weight, crew: _, ...row } = d;
@@ -384,7 +429,7 @@ const ordered = rows.map(({ owner, name, parent, arm, region, people, kit, magaz
 }));
 
 const labels = {
-  rows: 'one row per named formation: v1 orbat entries (sourced, kit and lift as v1 lists them by its platform catalog), plus labelled guess rows for gaps',
+  rows: 'one row per named formation: v1 orbat entries (sourced, kit and lift as v1 lists them by its platform catalog), plus labelled guess rows for gaps; the US and Russian rows at home stand in their off-map home region (homes.py), chosen as AT_HOME lists (guess)',
   people: 'measured: each owner\'s people per service (army = troops, fleet = ships, air = planes in world.json forces) shared out to its rows, army and fleet by v1 personnel (rows v1 gives none get their kit\'s crew at the ratio the service\'s other rows show), air by airframes; owners without world.json forces share their active personnel fact the same way; rows flagged onlyAtWar are civilians outside the totals',
   kit: 'armour = tanks, IFVs, APCs and armoured recon; artillery = guns and rocket launchers; airDefence = SAM and gun air-defence systems; aircraft = all airframes and helicopters; warships = carriers, surface combatants, amphibious ships and submarines; lift = capacity.troops of naval hulls',
   magazine: 'rounds in the loadouts of the formation\'s platforms plus v1 extra magazines: interceptors = SAM and ABM rounds, missiles = conventional ballistic, cruise and anti-ship rounds',

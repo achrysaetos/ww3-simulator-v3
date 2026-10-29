@@ -192,6 +192,7 @@ function route(g: Geography, s: State, owner: number, from: number, to: number, 
       const l = g.links[g.adjLink[k]];
       const v = l.a === u ? l.b : l.a;
       // Ships cross no land, so troops sailing with them embark where they start: once ashore they stay ashore.
+      if (l.kind === 'air' && !flying) continue;
       if (done[v] || !canEnter(v) || (hasShips && u !== from && g.regions[u].kind === 'land' && g.regions[v].kind === 'sea')) continue;
       if (beach >= 0 && v !== beach && g.regions[u].kind === 'sea' && g.regions[v].kind === 'land') continue;
       const d = dist[u] + l.km;
