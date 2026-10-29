@@ -7,12 +7,12 @@ import { navalDenial, worstZone } from './laws/sea';
 import { TALLY, forcesAt, formationName, type Tally } from './formations';
 import type { Params } from './rules';
 import {
-  BUILDS, BUILD_KINDS, FORM, FORM_KINDS, FORM_NAMES, FORCE_NAMES, GOOD, GOODS, KIND, KINDS, KIND_NAMES, SETTING, SETTINGS, beliefIndex, buildBase, cell, formBase, goodKind, shareOf,
+  BUILDS, BUILD_KINDS, FOOTING, FORM, FORM_KINDS, FORM_NAMES, FORCE_NAMES, GOOD, GOODS, KIND, KINDS, KIND_NAMES, SETTING, SETTINGS, STANCE, beliefIndex, buildBase, cell, formBase, goodKind, shareOf,
   siteBase, siteCell, type Belief, type World,
 } from './world';
 import { BUILD_DEFS, aBuild, buildWord } from './build';
 import { POLLS, POLL_MOE, drift, seedOf } from './beliefs';
-import { GOOD_DEFS } from './goods';
+import { ENERGY, GOOD_DEFS } from './goods';
 import { STATECRAFT, banAt, exportLoss, importCut } from './statecraft';
 import { DONE, condition, gridShares, powerLoss, regionShare, siteWord, worstIn } from './sites';
 import { WEATHER_TEXT, seaStateIn } from './season';
@@ -159,6 +159,9 @@ function explain(w: World, t: Tally, P: Params, report: DayReport, intents: read
     }
     case LIMIT.lane:
       next = laneStep(w, t, P, report, lim.index, steps);
+      break;
+    case LIMIT.quarantine:
+      quarantineStep(w, t, P, report, lim.index, steps);
       break;
     case LIMIT.protest:
       if (unrestIn(g, s, P, lim.index)) {
@@ -337,10 +340,14 @@ function goodsCause(w: World, t: Tally, P: Params, report: DayReport, r: number,
       let worst = -1, least = 1;
       for (const lane of g.lanes) {
         if (lane.purpose !== 'import' || s.holder[lane.to] !== o || gd.laneShare[lane.id * GOODS + k] <= 0) continue;
-        const through = report.laneOpen[lane.id] * (k === GOOD.gas ? regionShare(g, s, lane.to, 'terminal') : 1);
+        const through = report.laneOpen[lane.id] * (k === GOOD.gas ? regionShare(g, s, lane.to, 'terminal') : 1) * (ENERGY[k] ? 1 - report.laneInspected[lane.id] : 1);
         if (through < least) { least = through; worst = lane.id; }
       }
       if (worst < 0) return here;
+      if (ENERGY[k] && report.laneInspected[worst] > 1 - Math.min(report.laneOpen[worst], regionShare(g, s, g.lanes[worst].to, 'terminal'))) {
+        quarantineStep(w, t, P, report, worst, steps);
+        return -1;
+      }
       const to = g.lanes[worst].to, terminal = worstIn(g, s, to, 'terminal');
       if (k === GOOD.gas && terminal >= 0 && regionShare(g, s, to, 'terminal') < Math.min(0.99, report.laneOpen[worst])) {
         steps.push({ text: `The LNG terminals at ${g.regions[to].name} are damaged: ${g.sites[terminal].name} is at ${Math.round(condition(g, s, terminal) * 100)}%.`, region: to });
@@ -381,7 +388,7 @@ function laneStep(w: World, t: Tally, P: Params, report: DayReport, laneId: numb
     steps.push({ text: `The port at ${g.regions[lane.to].name} is damaged: ${g.sites[port].name} is at ${Math.round(condition(g, s, port) * 100)}%.`, region: lane.to });
     return siteCell(g, port);
   }
-  const z = worstZone(g, s, laneId, navalDenial(g, s, t, P, report.skyAir));
+  const z = worstZone(g, s, laneId, navalDenial(g, s, t, P, report.skyAir).denied);
   if (z < 0) {
     steps.push({ text: `The sea lane to ${g.regions[lane.to].name} is partly closed.`, region: lane.to });
     return -1;
@@ -390,6 +397,17 @@ function laneStep(w: World, t: Tally, P: Params, report: DayReport, laneId: numb
   for (let o = 0; o < O; o++) if (forcesAt(t, O, z, o, TALLY.sailors) > 0 && s.stance[o * O + s.holder[lane.to]] === 1) navies.push(g.owners[o].name);
   steps.push({ text: `Shipping to ${g.regions[lane.to].name} is denied in ${g.regions[z].name}${navies.length ? ` by the navy of ${navies.join(' and ')}` : ''}.`, region: z });
   return -1;
+}
+
+/** Who turns back a lane's energy cargo, and where: the zone that inspects the most, the quarantining navies there and the escorts against them. */
+function quarantineStep(w: World, t: Tally, P: Params, report: DayReport, laneId: number, steps: WhyStep[]) {
+  const g = w.geo, s = w.state, O = g.owners.length, lane = g.lanes[laneId], o = s.holder[lane.to];
+  const z = worstZone(g, s, laneId, navalDenial(g, s, t, P, report.skyAir).inspected);
+  const by = g.owners.filter((x) => s.footing[x.id * O + o] === FOOTING.quarantine && (z < 0 || forcesAt(t, O, z, x.id, TALLY.sailors) > 0)).map((x) => x.name);
+  const escorts = z < 0 ? 0 : g.owners.reduce((a, x) => a + (x.id === o || s.stance[x.id * O + o] === STANCE.ally || g.partners[x.id * O + o] ? forcesAt(t, O, z, x.id, TALLY.sailors) : 0), 0);
+  const who = by.length ? `${by.join(' and ')}'s quarantine` : 'A quarantine';
+  const where = z < 0 ? '' : ` It inspects tankers in ${g.regions[z].name}, ${escorts >= 1 ? `where ${fmtCount(escorts)} sailors of ${g.owners[o].name} and its friends escort them` : 'where nobody escorts them'}.`;
+  steps.push({ text: `${who} turns back ${pct(report.laneInspected[laneId])} of the energy cargo bound for ${g.regions[lane.to].name}; food and other goods pass.${where} A zone inspects the share its quarantining ships make of them, the escorts and ${fmtCount(P.inspectFloor)} more (guess).`, region: z >= 0 ? z : lane.to });
 }
 
 /** The supply network holding the nation's most people. */

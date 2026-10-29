@@ -39,6 +39,8 @@ export interface GoodDef {
   readonly boxShare: Fact;
   /** Share of what the rest of the world makes of it that it can add or hold back at once, and add again each year as it builds. */
   readonly spare: Fact;
+  /** Energy cargo: a quarantine's inspections turn it back (laws/flow). */
+  readonly energy: boolean;
 }
 
 export const GOOD_DEFS: readonly GoodDef[] = [
@@ -49,6 +51,7 @@ export const GOOD_DEFS: readonly GoodDef[] = [
     basket: fact(0.55, 'weight', 'guess', 'food is about half of what poorer households spend on necessities, a fifth to a quarter in rich East Asia; weighted up because a food price shock is what the public feels most'),
     boxShare: fact(0.23, 'share', 'guess', 'China grows about a fifth of the world\'s cereals (FAO, recalled), Japan and the Koreas a little more'),
     spare: fact(0.05, 'share', 'guess', 'exporters can release stocks and plant more, but a harvest comes once a year'),
+    energy: false,
   },
   {
     key: 'crudeOil', name: 'Crude oil', priceUnit: 'US$/bbl',
@@ -57,6 +60,7 @@ export const GOOD_DEFS: readonly GoodDef[] = [
     basket: fact(0, 'weight', 'guess', 'households buy fuel, not crude'),
     boxShare: fact(0.05, 'share', 'guess', 'China pumps about 4.2 of the world\'s 82 million barrels a day (EIA, recalled)'),
     spare: fact(0.04, 'share', 'guess', 'OPEC spare capacity is 3 to 5% of world oil (IEA, recalled)'),
+    energy: true,
   },
   {
     key: 'refinedFuel', name: 'Fuel', priceUnit: 'US$/bbl',
@@ -66,6 +70,7 @@ export const GOOD_DEFS: readonly GoodDef[] = [
     basket: fact(0.3, 'weight', 'guess', 'petrol and heating fuel in household budgets, weighted up for how loudly a fuel price shock is felt'),
     boxShare: fact(0.27, 'share', 'guess', 'the box\'s refineries run about 22 of the world\'s 83 million barrels a day (China 15, Japan and Korea about 3 each, recalled)'),
     spare: fact(0.05, 'share', 'guess', 'refineries outside the box run near 80% of capacity and can run harder'),
+    energy: true,
   },
   {
     key: 'gas', name: 'Gas', priceUnit: 'US$/t',
@@ -75,6 +80,7 @@ export const GOOD_DEFS: readonly GoodDef[] = [
     basket: fact(0.15, 'weight', 'guess', 'household gas bills'),
     boxShare: fact(0.06, 'share', 'guess', 'China produces about 240 of the world\'s 4,100 bcm (IEA, recalled); Japan, Korea and Taiwan almost none'),
     spare: fact(0.03, 'share', 'guess', 'LNG plants run near full and new trains take years'),
+    energy: true,
   },
   {
     key: 'coal', name: 'Coal', priceUnit: 'US$/t',
@@ -84,6 +90,7 @@ export const GOOD_DEFS: readonly GoodDef[] = [
     basket: fact(0, 'weight', 'guess', 'households feel coal through electricity, whose price is not modelled'),
     boxShare: fact(0.53, 'share', 'guess', 'China mines about 4.7 of the world\'s 8.8 Gt (IEA Coal 2024, recalled)'),
     spare: fact(0.1, 'share', 'guess', 'Indonesian and Australian mines answer price within months'),
+    energy: true,
   },
   {
     key: 'chips', name: 'Chips', priceUnit: 'US$ per US$ of 2024 chips',
@@ -92,12 +99,14 @@ export const GOOD_DEFS: readonly GoodDef[] = [
     basket: fact(0, 'weight', 'guess', 'none'),
     boxShare: fact(0.74, 'share', 'sourced', 'recalled, not fetched: SIA/BCG \'Emerging Resilience\' 2024, world wafer capacity in 2022: China 24%, Korea 19%, Taiwan 18%, Japan 13%, the shares goods.json makes each nation\'s chip production from; Taiwan also makes about 60% of foundry output and 92% of the leading edge'),
     spare: fact(0.1, 'share', 'guess', 'fabs in the US, Europe, Israel and Singapore ran near 80% of capacity in 2024; a new fab takes two to three years'),
+    energy: false,
   },
 ];
 
 /** Per good: output's dependence on it, and its weight in the living-cost basket, as flat arrays for the daily laws. */
 export const DEPENDENCE = Float64Array.from(GOOD_DEFS, (d) => d.dependence.value);
 export const BASKET = Float64Array.from(GOOD_DEFS, (d) => d.basket.value);
+export const ENERGY = Uint8Array.from(GOOD_DEFS, (d) => (d.energy ? 1 : 0));
 
 /**
  * Share of output lost with `met` of a need met, for a good or the grid whose loss with none is

@@ -28,7 +28,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const weekly = heard.filter((x) => /^China's forces in your waters this week: /.test(x));
   assert(weekly.length === 2, 'a weekly line counts China\'s forces in Taiwan\'s waters');
   const last = weekly[weekly.length - 1];
-  const m = /this week: (\d+) ships? and no aircraft a day\. You met all of them, at a cost of US\$([\d.]+m)\.$/.exec(last);
+  const m = /this week: (\d+) ships? and no aircraft a day\. You met all of them, at a cost of US\$([\d.]+[km]?)\.$/.exec(last);
   assert(m, `the weekly line gives ships a day, what was met and the cost: ${last}`);
   const chron = await game(() => window.game.chronicle());
   const line = chron.find((l) => l.text === last);

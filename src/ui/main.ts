@@ -12,7 +12,8 @@ import { createSim, type Opened, type Sim } from '../engine/sim';
 import { allSites, type RawWorld } from '../engine/snapshot';
 import type { RawGoods } from '../engine/goods';
 import type { RawOrbat } from '../engine/formations';
-import { BUILD, BUILDS, FORCE, FORM, KIND, SETTING, STANCE, formCell, gdp0, type BuildKind, type EquipKind, type SiteBuildKind, type World } from '../engine/world';
+import { BUILD, BUILDS, FORCE, FORM, KIND, SETTING, STANCE, formCell, gdp0, type BuildKind, type EquipKind, type Footing, type SiteBuildKind, type World } from '../engine/world';
+import { WHY } from '../engine/will/will';
 import { national } from '../engine/beliefs';
 import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, lastLook, sight, siteSeen, strikesAt, workSeen } from '../engine/knowledge';
 import { DONE, progress } from '../engine/sites';
@@ -31,6 +32,7 @@ import { ARMS, ARM_FORCE, THEATRE_K, TOKEN_H, TOKEN_W, anchorsFor, drawBadges, e
 import { POSTURES, POSTURE_SAYS, homePort } from '../engine/postures';
 import { buildDots, drawDots, type Dots } from './dots';
 import { drawBrackets, pressureBrackets, type Bracket } from './brackets';
+import { cordons, drawCordons, type Cordon } from './cordon';
 import { COAST, INK, NEUTRAL, OWNER_COLOURS, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, drawOrders, namedGroups, AIM_NAMES_KM, LABEL_BUDGET, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
 import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, flagSvg, chip, dateOf, handHtml, handOf, lanesAt, nationHtml, offersHtml, panelHtml, placeHtml, seasonOf, settingLabel, shortDate, unitHtml, whyHtml, type Hand, type UnitPick } from './panel';
 import { BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
@@ -131,6 +133,7 @@ class Game {
   /** Lines drawn in the last frame: raid arcs, denied-lane stubs, a selected port's lane routes, order segments. */
   private linesDrawn = { raids: 0, lanes: 0, routes: 0, orders: 0 };
   private bracketsDrawn: Bracket[] = [];
+  private cordonsDrawn: Cordon[] = [];
   private weatherDrawn = 0;
   /** Raid marks as last drawn. */
   private raidMarks: RaidMark[] = [];
@@ -644,6 +647,10 @@ class Game {
     if (lift && !lift.ok) return { tag: capitalise(lift.refusal), war: false, drop: () => this.say(`Cannot ${friend ? 'give' : 'take'} ${name}: ${lift.refusal}.`) };
     if (hostileAtSea || stance === STANCE.war) return { tag: `${act.label}${size}${lifted}`, war: false, drop: act.run };
     const war: RingItem = { label: `${act.label} (war with ${nation})`, danger: true, run: act.run };
+    if (group.arm === 'fleet' && !friend) {
+      const quarantine: RingItem = { label: `Quarantine ${nation}'s energy (not war)`, run: () => this.blockade(group, from, to, share, true) };
+      return { tag: `Quarantine or blockade ${nation}'s coast${size}`, war: false, drop: asks([quarantine, war, cancel]) };
+    }
     return friend
       ? { tag: `Give to ${nation}${size}${lifted}`, war: false, drop: asks([give, war, cancel]) }
       : { tag: `${act.label}${size}${lifted} · means war`, war: true, drop: asks([war, give, cancel]) };
@@ -734,10 +741,10 @@ class Game {
     return h >= 0 && h !== p && s.stance[p * this.sim.world.geo.owners.length + h] !== STANCE.ally;
   }
 
-  private blockade(group: Group, from: number[], coast: number, share: number) {
-    const g = this.sim.world.geo;
-    const { sent, reason, note } = this.orders([{ verb: 'blockade', forms: from.flatMap((r) => this.refsAt(group, r, 'fleet', share)), coast }]);
-    this.say(sent ? `Fleet sailing to blockade ${g.owners[this.sim.world.state.holder[coast]].name}: ${note}.` : `Cannot blockade: ${reason}.`);
+  private blockade(group: Group, from: number[], coast: number, share: number, quarantine = false) {
+    const g = this.sim.world.geo, verb = quarantine ? 'quarantine' : 'blockade';
+    const { sent, reason, note } = this.orders([{ verb: 'blockade', forms: from.flatMap((r) => this.refsAt(group, r, 'fleet', share)), coast, ...(quarantine && { quarantine }) }]);
+    this.say(sent ? `Fleet sailing to ${verb} ${g.owners[this.sim.world.state.holder[coast]].name}: ${note}.` : `Cannot ${verb}: ${reason}.`);
     this.dirty = true;
   }
 
@@ -1105,9 +1112,11 @@ class Game {
     this.drawAim(ctx, px);
     this.bracketsDrawn = pressureBrackets(this.sim);
     drawBrackets(ctx, this.bracketsDrawn, this.shapes, g.owners.map((o) => o.iso), px);
+    this.cordonsDrawn = cordons(this.sim, this.shapes);
+    drawCordons(ctx, this.cordonsDrawn, g.owners.map((o) => o.iso), px);
     this.frontsDrawn = this.fronts.draw(ctx, this.k, this.t);
     this.flows.draw(ctx, this.t, this.k, { x0, y0, x1, y1 });
-    ({ sailing: this.shipsDrawn, waiting: this.shipsWaiting } = drawShipping(ctx, this.shipping, rep.laneOpen, this.flows.block, this.t, px, { x0, y0, x1, y1 }, lit));
+    ({ sailing: this.shipsDrawn, waiting: this.shipsWaiting } = drawShipping(ctx, this.shipping, this.flows.sailing, this.flows.block, this.t, px, { x0, y0, x1, y1 }, lit));
     const lanes = drawWar(ctx, this.sim, rep, this.seen, this.shipping, this.flows.block, px);
     const orders = drawOrders(ctx, this.sim, this.shapes.centre, px, this.t, new Map(this.convoys.map((c) => [c.id, [c.x, c.y] as const])));
     const building = (p: Place) => p.siteId >= 0 && workSeen(w, this.sim.player, p.siteId) < DONE;
@@ -1449,6 +1458,13 @@ class Game {
       });
     }
     panel.querySelector<HTMLButtonElement>('button[data-peace]')?.addEventListener('click', (e) => this.makePeace(Number((e.currentTarget as HTMLButtonElement).dataset.peace)));
+    panel.querySelector<HTMLButtonElement>('button[data-lift]')?.addEventListener('click', (e) => {
+      const b = Number((e.currentTarget as HTMLButtonElement).dataset.lift), g = this.sim.world.geo, p = this.sim.player, O = g.owners.length;
+      const res = this.will({ verb: 'footing', toward: b, footing: g.floor[p * O + b] as Footing, why: WHY.none });
+      this.say(res.ok ? `Quarantine of ${g.owners[b].name} lifted: ${res.note}. The fleets stay where they are until moved.` : `Cannot lift the quarantine: ${res.reason}.`);
+      this.renderPanel();
+      this.dirty = true;
+    });
     panel.querySelector<HTMLButtonElement>('button[data-trade]')?.addEventListener('click', (e) => {
       const el = e.currentTarget as HTMLButtonElement, b = Number(el.dataset.trade), open = el.dataset.open === '1';
       const res = this.will({ verb: 'trade', with: b, open });
@@ -1603,6 +1619,8 @@ class Game {
       }),
       /** Intel brackets drawn in the last frame: whose, round which sea zones, and their words. */
       brackets: () => this.bracketsDrawn.map((b) => ({ owner: g.owners[b.owner].iso, zones: b.zones.map((z) => g.regions[z].name), lines: [...b.lines] })),
+      /** Quarantine cordons drawn in the last frame: whose, on whom, through which sea zones, and their words. */
+      cordons: () => this.cordonsDrawn.map((c) => ({ owner: g.owners[c.owner].iso, toward: g.owners[c.toward].iso, zones: c.zones.map((z) => g.regions[z].name), closed: c.closed, words: c.words })),
       /** Strike flashes drawn in the last frame. */
       flashes: () => this.flashesDrawn,
       /** The formation names drawn in the last frame, in priority order, and the budget they are held to. */

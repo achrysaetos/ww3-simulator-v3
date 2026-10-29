@@ -5,7 +5,7 @@ interface Row {
   owner: string; name: string; parent: string; arm: 'army' | 'fleet' | 'air'; region: number; people: number;
   kit: Partial<Record<'armour' | 'artillery' | 'airDefence' | 'aircraft' | 'warships' | 'lift', number>>;
   magazine: { interceptors: number; missiles: number };
-  label: string; source: string; onlyAtWar?: true;
+  label: string; source: string; onlyAtWar?: true; whiteHulls?: number;
 }
 
 const read = (name: string) => JSON.parse(readFileSync(new URL(`../data-build/out/${name}`, import.meta.url), 'utf8'));
@@ -24,8 +24,8 @@ describe('orbat.json', () => {
     let checked = 0;
     for (const o of world.owners) {
       const forces = world.forces.filter((f) => f.owner === o.id);
-      // Forces at a home off the map are beyond the box world.json counts.
-      const mine = standing.filter((r) => r.owner === o.id && world.regions[r.region].kind !== 'home');
+      // Forces at a home off the map are beyond the box world.json counts, and a coast guard is not its navy.
+      const mine = standing.filter((r) => r.owner === o.id && world.regions[r.region].kind !== 'home' && !r.whiteHulls);
       if (forces.length) {
         for (const [arm, key] of Object.entries(SERVICE)) {
           const want = forces.reduce((a, f) => a + f[key], 0);
@@ -40,6 +40,13 @@ describe('orbat.json', () => {
       }
     }
     expect(checked).toBeGreaterThanOrEqual(11);
+  });
+
+  it('gives China\'s coast guard its own sourced 17,000 people, outside the navy', () => {
+    const guard = rows.filter((r) => r.whiteHulls);
+    expect(guard.map((r) => r.owner)).toEqual(['CHN', 'CHN', 'CHN']);
+    expect(sum(guard, (r) => r.people)).toBe(17_000);
+    for (const r of guard) expect(r.people / r.whiteHulls!).toBeLessThan(40);
   });
 
   it('gives every owner with land on the map its forces', () => {

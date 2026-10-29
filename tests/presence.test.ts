@@ -83,12 +83,12 @@ describe('presence: forces of a nation at peace in another nation\'s waters', ()
 
     const there = one.reps.flatMap((r) => r.presence).filter((p) => p.zone === one.magong && p.by === one.chn);
     expect(there.length).toBeGreaterThan(7);
+    const hulls = DETACHMENT / one.sim.world.geo.formations.find((d) => d.name === 'China Coast Guard East Sea Bureau')!.perHull;
     for (const p of there) {
       expect(p).toMatchObject({ on: one.twn, met: true });
       expect(p.weight).toBeCloseTo(DETACHMENT, -1);
       expect(p.usd).toBeCloseTo((one.sim.params.meetUsd * p.weight) / 1000, 0);
-      expect(p.ships).toBeGreaterThan(4);
-      expect(p.ships).toBeLessThan(10);
+      expect(p.ships).toBeCloseTo(hulls, 0);
     }
     const said = one.reps.flatMap((r) => r.words).filter((x) => x.kind === 'pressure');
     expect(said.length).toBeGreaterThan(0);

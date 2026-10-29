@@ -272,9 +272,10 @@ export type Commit = (typeof COMMIT)[keyof typeof COMMIT];
  * watchful once it sees forces gather near its land or land it protects, or foreign forces in its
  * waters; ready once a gathering is plain. Each rung brings its acts: a warning, a raised budget,
  * reinforcements, a surge. Above them, pressure: grey-zone patrols in the other's waters, a rung a
- * nation climbs by its own will and that only its will leaves (designs/ladder.md).
+ * nation climbs by its own will and that only its will leaves (designs/ladder.md); and quarantine: its
+ * ships inspect the other's energy shipping and turn it back, short of war (orders.ts blockade).
  */
-export const FOOTING = { calm: 0, watchful: 1, ready: 2, pressure: 3 } as const;
+export const FOOTING = { calm: 0, watchful: 1, ready: 2, pressure: 3, quarantine: 4 } as const;
 export type Footing = (typeof FOOTING)[keyof typeof FOOTING];
 /** Each footing's name, by its value. */
 export const FOOTING_NAMES = Object.keys(FOOTING) as readonly (keyof typeof FOOTING)[];

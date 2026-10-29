@@ -102,6 +102,12 @@ const CLASS_KIT: Readonly<Record<string, Exclude<KitKind, 'lift'>>> = {
 
 /** v1 platforms that are coast guard hulls (sourced in v1 to the DoD China Military Power Report 2024). */
 const WHITE_HULLS = new Set(['ccg_cutter', 'ccg_patrol']);
+/**
+ * People of each nation's coast guard, outside its navy's share of the armed forces. sourced: "As of 2017,
+ * China's 17,000-plus CCG personnel crewed 225 ships of over five hundred tons ... and at least another
+ * 1,050 vessels confined to closer waters" (Erickson, Hickey and Holst, Naval War College Review 72.2, 2019).
+ */
+const COAST_GUARD_PEOPLE: Readonly<Record<string, number>> = { CHN: 17_000 };
 
 /** Magazine each munition kind fills, following goods.json's munition types; nuclear rounds, bombs, shells, short-range and air-to-air missiles stay out. */
 const MUNITION_MAG: Readonly<Record<string, Magazine>> = {
@@ -307,7 +313,7 @@ for (const s of SOURCES) {
       const moved = RELOCATE[e.name] ? `; moved from ${e.base.name} to ${at.name}: ${RELOCATE[e.name].why}` : '';
       const d = draft(e.nation, e.name, s.parent, armOf(e.kind, domains), at.lon, at.lat, at.name, {
         kit, magazine, label: 'sourced', weight: e.personnel, crew: crew * 3, ...(whiteHulls && { whiteHulls }),
-        source: `v1 orbat/${s.file} (${e.source ?? s.cite}), based at ${e.base.name}; kit as v1 lists it, people scaled to world.json${moved}`,
+        source: `v1 orbat/${s.file} (${e.source ?? s.cite}), based at ${e.base.name}; kit as v1 lists it, ${whiteHulls ? 'people its share by crew of the coast guard\'s sourced total' : 'people scaled to world.json'}${moved}`,
       });
       if (d) drafts.push(d);
     }
@@ -400,7 +406,9 @@ for (const owner of world.owners) {
   const total = owner.facts.armedForces ?? otherTotal(owner.id);
   if (!mine.some((d) => !d.onlyAtWar) && total) mine = coarse(owner, total);
   // The yardstick counts the forces in the box; those at home off the map take the same scale per service.
-  const counted = mine.filter((d) => !d.onlyAtWar && !d.home);
+  // A coast guard is not its navy: its rows share their own sourced total by their kit's crew.
+  const guards = mine.filter((d) => d.whiteHulls);
+  const counted = mine.filter((d) => !d.onlyAtWar && !d.home && !d.whiteHulls);
   for (const arm of ARMS) {
     const ratio = calibrate(counted.filter((d) => d.arm === arm));
     for (const d of mine) if (d.home && d.arm === arm) d.weight ??= d.crew * ratio;
@@ -422,6 +430,7 @@ for (const owner of world.owners) {
     for (const d of home) people.set(d, Math.round(scale * (byAirframe ? d.kit.aircraft ?? 0 : d.weight!)));
     scaleBy.push(`${owner.id} ${arm} ${scale.toFixed(2)}${byAirframe ? ' per airframe' : 'x'}`);
   }
+  if (guards.length) apportion(guards.map((d) => d.crew), COAST_GUARD_PEOPLE[owner.id]).forEach((n, i) => people.set(guards[i], n));
   for (const d of mine) {
     const { weight, crew: _, ...row } = d;
     rows.push({ ...row, people: people.get(d) ?? Math.round(weight ?? 0) });
@@ -437,7 +446,7 @@ const ordered = rows.map(({ owner, name, parent, arm, region, people, kit, magaz
 
 const labels = {
   rows: 'one row per named formation: v1 orbat entries (sourced, kit and lift as v1 lists them by its platform catalog), plus labelled guess rows for gaps; the US and Russian rows at home stand in their off-map home region (homes.py), chosen as AT_HOME lists (guess)',
-  people: 'measured: each owner\'s people per service (army = troops, fleet = ships, air = planes in world.json forces) shared out to its rows, army and fleet by v1 personnel (rows v1 gives none get their kit\'s crew at the ratio the service\'s other rows show), air by airframes; owners without world.json forces share their active personnel fact the same way; rows flagged onlyAtWar are civilians outside the totals',
+  people: 'measured: each owner\'s people per service (army = troops, fleet = ships, air = planes in world.json forces) shared out to its rows, army and fleet by v1 personnel (rows v1 gives none get their kit\'s crew at the ratio the service\'s other rows show), air by airframes; owners without world.json forces share their active personnel fact the same way; rows flagged onlyAtWar are civilians outside the totals; coast guard rows (whiteHulls) share their nation\'s sourced coast guard total (COAST_GUARD_PEOPLE) by their kit\'s crew, outside the navy\'s',
   kit: 'armour = tanks, IFVs, APCs and armoured recon; artillery = guns and rocket launchers; airDefence = SAM and gun air-defence systems; aircraft = all airframes and helicopters; warships = carriers, surface combatants, amphibious ships and submarines; lift = capacity.troops of naval hulls',
   magazine: 'rounds in the loadouts of the formation\'s platforms plus v1 extra magazines: interceptors = SAM and ABM rounds, missiles = conventional ballistic, cruise and anti-ship rounds',
   whiteHulls: 'sourced: the coast guard hulls v1 lists for the row (cutters and patrol ships, after the DoD China Military Power Report 2024); only coast guard rows carry it',
