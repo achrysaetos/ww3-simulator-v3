@@ -773,7 +773,7 @@ class Game {
   private escortsIn(b: number): string {
     const w = this.sim.world, g = w.geo, p = this.sim.player;
     const there = g.owners.map((_, x) => x).filter((x) => x !== b && x !== p && watersOf(g)[b].some((z) => believed(w, this.sim.tally, p, z, x, TALLY.sailors) >= 1));
-    return there.length ? `; ${there.map((x) => g.owners[x].name).join(' and ')} ${there.length > 1 ? 'have' : 'has'} ships in its waters` : '';
+    return there.length ? `; ${there.map((x) => g.owners[x].name).join(' and ')} ${there.length > 1 ? 'have' : 'has'} ships in ${g.owners[b].name}'s waters` : '';
   }
 
   private blockade(group: Group, from: number[], coast: number, share: number, quarantine = false) {
