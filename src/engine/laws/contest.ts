@@ -80,10 +80,11 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
       it.reason = 'the place changed hands before the gift arrived';
       continue;
     }
-    // A move to its side's ground that the enemy has taken since is over: nobody marches on into it unordered.
-    if (it.verb === 'move' && s.holder[to] >= 0 && atWar(s, O, it.owner, s.holder[to])) {
+    // A move whose way runs onto ground the enemy has taken since is over: nobody marches on into it unordered.
+    const cut = it.verb === 'move' ? path.slice(it.at + 1).find((r) => s.holder[r] >= 0 && atWar(s, O, it.owner, s.holder[r])) : undefined;
+    if (cut !== undefined) {
       it.status = 'impossible';
-      it.reason = `${g.regions[to].name} fell before they got there`;
+      it.reason = cut === to ? `${g.regions[to].name} fell before they got there` : `the way to ${g.regions[to].name} was cut at ${g.regions[cut].name}`;
       continue;
     }
     if (leg && it.carry[FORCE.troops] <= 0) {
@@ -269,18 +270,15 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
       sides.push(o);
       // Fleets fire missiles from their own magazines every day they fight, as far as those hold.
       if (g.regions[r].kind === 'sea') fire(g, s, o, fleetsAt(s, t, O, r, o), FORM.missiles, P.missilesPerSailor * forcesAt(t, O, r, o, TALLY.sailors), packLimit(LIMIT.enemy, worstEnemy), rx);
-      const total = forceTotal(t, O, r, o);
+      // On land the troops hold the line: airmen and sailors in port share the losses but not the fight.
+      const total = forceTotal(t, O, r, o), fighters = g.regions[r].kind === 'sea' ? total : forcesAt(t, O, r, o, TALLY.troops);
       // A side worn down by its losses and still outmatched does not fight to the last man: it falls
       // back onto friendly ground, or goes aboard its fleet off the district as far as the berths and
       // the beach allow, losing some of its forces on the way; whoever cannot get away surrenders.
       // Fresh enemy reserves behind the enemy's front counter-attack and pursue, so a beaten side
       // loses more falling back from a deep enemy than from one with nothing left to send.
       const forms = formsAt(t, O, r, o);
-      // Troops on ground the enemy holds where their side has pushed no way across it are cut off,
-      // not attacking: outmatched, they do not hold out behind the line.
-      let cut = holder >= 0 && atWar(s, O, o, holder);
-      for (let b = 0; b < O && cut; b++) if (friendly(s, O, o, b) && s.push[r * O + b] > 0) cut = false;
-      if ((t.readiness[r * O + o] < P.breakReadiness || P.attrition * hostile >= total || cut) && str[o] < hostile) {
+      if ((t.readiness[r * O + o] < P.breakReadiness || P.attrition * hostile >= fighters) && str[o] < hostile) {
         const out = wayOut(g, s, t, P, r, o, moves);
         let fresh = 0;
         for (let b = 0; b < O; b++) if (b !== o && str[b] > 0 && atWar(s, O, o, b)) fresh += depthOf(g, t, P, r, b);
@@ -323,7 +321,7 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
       const loss = Math.min(total, P.attrition * hostile);
       losses += loss;
       // Losses shake a force: readiness falls with the share of it lost today, and recovers in quiet.
-      const shock = P.shock * (loss / Math.max(total, 1));
+      const shock = P.shock * (loss / Math.max(fighters, 1));
       for (const i of forms) s.forms.readiness[i] = Math.max(0, s.forms.readiness[i] - shock);
       // Every formation there loses its share; kit less where it is well protected, and all of it once nobody is left to man it.
       rx.begin(LAW.battle, r, loss, packLimit(LIMIT.enemy, worstEnemy));
