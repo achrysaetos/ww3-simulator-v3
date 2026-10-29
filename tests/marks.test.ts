@@ -65,4 +65,23 @@ describe('marks that stay', () => {
     w.s.amount[siteCell(w.g, plant.id)] = 0.6;
     expect(plume(), 'over half its condition').toBe(0);
   });
+
+  // Catches two voices on screen saying the same words: on day 19 of this war Zhongli and Nangan both answer the rally.
+  it('never puts the same words in two voices', () => {
+    const sim = createSim(raw, sites, { seed: 1 });
+    const g = sim.world.geo;
+    const o = (iso: string) => g.owners.findIndex((x) => x.iso === iso), r = (name: string) => g.regions.find((x) => x.name === name)!.id;
+    sim.player = o('CHN');
+    sim.order({ owner: o('CHN'), origin: 'will', act: { verb: 'take', forms: sim.pick(o('CHN'), r('Quanzhou'), 'army'), to: r('Taipei') } });
+    sim.player = o('TWN');
+    const memory = new Memory(sim), seen = new Uint8Array(g.regions.length);
+    let spoke = 0;
+    for (let d = 0; d < 24; d++) {
+      for (const rep of sim.advance(1)) memory.record(sim, rep, seen);
+      const words = gatherMarks(sim, seen, memory).filter((m) => m.kind === 'voice').map((m) => m.text.split('\n')[0]);
+      expect(new Set(words).size, `day ${sim.world.state.day}: ${words.join(' / ')}`).toBe(words.length);
+      spoke += words.length;
+    }
+    expect(spoke, 'the war gives voices').toBeGreaterThan(0);
+  }, 120_000);
 });

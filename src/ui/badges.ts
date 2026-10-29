@@ -3,7 +3,7 @@
 
 import { FADE_DAYS, LOOK, believed, lastLook, type Look } from '../engine/knowledge';
 import { EQUIP, FORCE, STANCE, type Geography, type World } from '../engine/world';
-import { MAX_FORMATIONS, formationName, formationParent, kitOf as kitHeld, peopleOf, unitCount, type Tally } from '../engine/formations';
+import { MAX_FORMATIONS, firesSalvos, formationName, formationParent, kitOf as kitHeld, peopleOf, unitCount, type Tally } from '../engine/formations';
 import { POSTURES, type PostureName } from '../engine/postures';
 import { coastsOf } from '../engine/laws/shared';
 import { INK, OWNER_INK, SANS } from './paint';
@@ -283,10 +283,11 @@ function tokenScale(total: number): number {
   return Math.min(1.15, Math.max(0.75, 1 + 0.3 * Math.log10(total / 5000)));
 }
 
-/** What its token shows: a ship or a carrier, a jet, or for an army the kit it holds most of, weighted by what each piece does. */
+/** What its token shows: a ship or a carrier, a jet, a launcher for rocket forces alone, or for an army the kit it holds most of, weighted by what each piece does. */
 function kitOf(w: World, gr: Group): Kit {
   if (gr.arm === 'air') return 'jet';
   if (gr.arm === 'fleet') return /carrier/i.test(gr.name) ? 'carrier' : 'ship';
+  if (gr.forms.length && gr.forms.every((i) => firesSalvos(w.state, i))) return 'rocket';
   let armour = 0, guns = 0, sams = 0;
   for (const i of gr.forms) {
     armour += kitHeld(w.geo, w.state, i, EQUIP.armour);
