@@ -726,7 +726,8 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
     list.push(['supplied', `${Math.round(sup * 100)}%`, sup < 0.5 ? 'bad' : sup < 0.95 ? 'warn' : 'ok']);
     const meeting = named ? meetingWho(sim, u.owner, u.forms) : [];
     if (meeting.length) {
-      const ready = u.forms.reduce((a, i) => a + f.readiness[i] * peopleOf(g, s, i), 0) / Math.max(1, strength);
+      const people = u.forms.reduce((a, i) => a + peopleOf(g, s, i), 0);
+      const ready = u.forms.reduce((a, i) => a + f.readiness[i] * peopleOf(g, s, i), 0) / Math.max(1, people);
       list.push([`ready, meeting ${meeting.map((x) => `${g.owners[x].name}'s patrols`).join(' and ')}`, `${Math.round(ready * 100)}%`, 'warn']);
     }
   }
