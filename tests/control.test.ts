@@ -36,7 +36,7 @@ describe('ground held by degrees', () => {
     expect(s.holder[keelung]).toBe(chn);
 
     setForce(sim, taipei, twn, FORCE.troops, 60_000);
-    expect(sim.order({ owner: twn, origin: 'will', act: { verb: 'take', from: taipei, to: keelung, share: 1, arm: 'army' } }).ok).toBe(true);
+    expect(sim.order({ owner: twn, origin: 'will', act: { verb: 'take', forms: sim.pick(twn, taipei, 'army'), to: keelung } }).ok).toBe(true);
     let fought = -1, day = 0;
     const back = fallsIn(sim, keelung, 60, (rep) => {
       day++;
