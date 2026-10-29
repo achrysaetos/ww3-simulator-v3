@@ -181,7 +181,7 @@ describe('the ladder, untouched over two years', () => {
     expect(story.steps.map((x) => `${x.w.rung}>${x.w.to}:${x.w.why}`), 'seed 10: deterred, quarantined, escorted, stood down').toEqual(['press>quarantine:unbacked', 'quarantine>floor:escorted']);
     expect(story.escorts.has(usa), 'seed 10: US ships escort the tankers').toBe(true);
     expect(lifted.w.backers.map((x) => x.b), 'seed 10: the escorts China names').toContain(usa);
-    expect(lifted.text, 'seed 10: the stand-down line').toMatch(/lifts its quarantine of you.*escort your tankers/);
+    expect(lifted.text, 'seed 10: the stand-down line').toMatch(/^China lifts its quarantine of you and stands down its forces at Quanzhou: United States' ships and yours escort your tankers through its cordon\.$/);
 
     const downs = runs.flatMap((r) => r.downs.map((x) => ({ seed: r.seed, end: r.days, ...x })));
     expect(downs.length, 'presses China stood down').toBeGreaterThan(0);

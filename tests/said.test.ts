@@ -58,7 +58,8 @@ describe('what nations say', () => {
   }, 120_000);
 
   it('a claimant that stands down says why, only to a player who could see it gather', () => {
-    const sim = createSim(raw, sites, { seed: 10 });
+    // Seed 11's press is deterred under QUARANTINE_ODDS (tools/crises.ts); seed 10's becomes a quarantine.
+    const sim = createSim(raw, sites, { seed: 11 });
     const g = sim.world.geo, o = (iso: string) => g.owners.findIndex((x) => x.iso === iso);
     const chn = o('CHN'), twn = o('TWN');
     sim.player = twn;
@@ -66,7 +67,7 @@ describe('what nations say', () => {
     expect(sayWord(sim.world, sim.tally, quiet, twn), 'unseen, no toast').toBeNull();
     let down: Word | undefined;
     for (let d = 0; d < 210 && !down; d++) down = sim.advance(1)[0].words.find((x) => x.kind === 'step' && x.owner === chn);
-    expect(down, 'China stands down in the seeded crisis').toMatchObject({ kind: 'standdown', toward: twn, why: 'deterred' });
+    expect(down, 'China stands down in the seeded crisis').toMatchObject({ kind: 'step', rung: 'press', to: 'floor', toward: twn, why: 'deterred' });
     const toast = sayWord(sim.world, sim.tally, down!, twn);
     expect(toast).toMatch(/^China stands down its forces at \S+: United States would fight (in full|with air strikes from its bases), so the sea and air near your land would not be its own\.$/);
     expect(toast).not.toMatch(ADVICE);

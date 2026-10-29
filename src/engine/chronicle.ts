@@ -449,11 +449,19 @@ function stepWords(g: Geography, w: StepWord, p: number): string {
   const forces = w.from >= 0 ? ` its forces at ${g.regions[w.from].name}` : '';
   const why = w.why === 'home' ? 'too few of its people back a war'
     : w.why === 'window' ? `it pressed for ${months} months without seeing its moment to strike`
-    : w.why === 'escorted' ? `${list(w.backers.map((x) => whose(x.b)))} ships escort ${its} tankers through its cordon`
+    : w.why === 'escorted' ? `${escortWords(g, w, p)} escort ${its} tankers through its cordon`
     : w.rung === 'quarantine' ? `${list(fight)} over the quarantine`
     : fight.length ? `${list(fight)}, so the sea and air near ${near} would not be its own` : `the sea and air near ${near} are no longer its own`;
   if (w.rung === 'quarantine') return `${who} lifts its quarantine of ${rival}${forces ? ` and stands down${forces}` : ''}: ${why}.`;
   return `${who} ${forces ? `stands down${forces}` : `stands down from its claim on ${rival}`}: ${why}.`;
+}
+
+/** Whose ships broke a quarantine: its friends', then the rival's own. */
+function escortWords(g: Geography, w: StepWord, p: number): string {
+  const friends = w.backers.filter((x) => x.b !== w.toward).map((x) => (x.b === p ? 'your' : owns(g.owners[x.b].name)));
+  const own = w.backers.some((x) => x.b === w.toward), mine = w.toward === p;
+  if (!friends.length) return `${mine ? 'your' : 'its'} own ships`;
+  return `${list(friends)} ships${own ? (mine ? ' and yours' : ' and its own') : ''}`;
 }
 
 /** A name's possessive: Taiwan's, the United States'. */
