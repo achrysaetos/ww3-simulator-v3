@@ -5,6 +5,7 @@ import { FORCE, FORM, KIND, cell, depthKm, formCell } from '../src/engine/world'
 import { NAMING, formationName, formationsAt, peopleOf } from '../src/engine/formations';
 import { unrestIn } from '../src/engine/laws/shared';
 import { why } from '../src/engine/why';
+import { panelHtml } from '../src/ui/panel';
 import { raw, sites } from '../tools/data';
 import { clearForces, setForce } from '../tools/setup';
 
@@ -88,6 +89,8 @@ describe('screens and resistance', () => {
     const w = thin.sim.world, lead = formationsAt(w.state.forms, thin.seoul, w.geo.owners.findIndex((o) => o.iso === 'PRK'), [FORCE.troops])[0];
     const steps = why(w, thin.sim.tally, thin.sim.params, thin.sim.causes, thin.sim.report(), thin.sim.intents, formCell(w.geo, lead, FORM.people));
     expect(steps.map((x) => x.text).join(' ')).toMatch(/people resist; the garrison of .* is short of/);
+    thin.sim.player = w.state.holder[thin.seoul];
+    expect(panelHtml(thin.sim, thin.seoul, -1)).toMatch(/Unrest<\/span><span class="bad">[\d.,]+[km]? resisters; your garrison of [\d.,]+k? is short of the [\d.,]+k it needs</);
 
     const strong = run(2 * thin.unrest.needed);
     expect(strong.unrest.short).toBe(0);

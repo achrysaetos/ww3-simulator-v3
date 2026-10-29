@@ -22,7 +22,7 @@ export function peopleLaws(g: Geography, s: State, t: Tally, P: Params, prev: Da
     const pp = people(s, r);
     if (pp <= 0) continue;
 
-    // Resistance makes no battle: nobody stands to fight it, it bleeds a garrison too small to hold the people down.
+    // Nobody stands to fight it, so it makes no battle.
     const unrest = unrestIn(g, s, P, r);
     if (unrest && unrest.short > 0 && unrest.garrison >= DEAD) {
       rx.begin(LAW.resistance, r, P.resistLoss * unrest.short * unrest.garrison, packLimit(LIMIT.occupied, r));

@@ -12,7 +12,7 @@ Ground changes hands by degrees, not in one flip. The engine keeps, for each lan
 
 ## The rule behind it (engine)
 
-In each land district where troops at war with its holder stand, the strongest such side pushes. It goes 12.5 km a day where nobody holds the district (defenders under 300 strength, or under 8% of the attackers), 3 km a day at even odds up to 25 km a day at 3 to 1, and the defender wins ground back at up to 3 km a day where it is the stronger. A side that leaves a district loses 3 km of push there a day. Peace clears every push between the two. So an empty Keelung falls the day after troops land, and a defended Changdo takes a week or more.
+In each land district where troops at war with its holder stand, the strongest such side pushes. It goes 12.5 km a day where nobody holds the district (defenders under 300 strength, or under 8% of the attackers), 3 km a day at even odds up to 25 km a day at 3 to 1, and the defender wins ground back at up to 3 km a day where it is the stronger. A side that leaves a district loses 3 km of push there a day. An occupied district with none of its occupier's troops left goes back to its own nation's people at 3 km a day, with no battle (see [Screens and unrest](./occupation.md)). Peace clears every push between the two. So an empty Keelung falls the day after troops land, and a defended Changdo takes a week or more.
 
 ## How to get to it (user POV)
 

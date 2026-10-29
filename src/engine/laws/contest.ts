@@ -551,7 +551,6 @@ export function controlLaws(g: Geography, s: State, t: Tally, P: Params, intents
       if (forcesAt(t, O, r, b, TALLY.troops) > 0) str[b] = strengthOf(g, s, t, P, r, b);
       if (str[b] > 0 && (lead < 0 || str[b] > str[lead])) lead = b;
     }
-    // Occupied ground its occupier has left goes back to its own nation's people, who need no troops to retake it.
     const home = g.homeOwner[r];
     let rising = lead < 0 && home >= 0 && home !== h && atWar(s, O, h, home);
     for (let o = 0; o < O && rising; o++) if (friendly(s, O, o, h) && forcesAt(t, O, r, o, TALLY.troops) > 0) rising = false;

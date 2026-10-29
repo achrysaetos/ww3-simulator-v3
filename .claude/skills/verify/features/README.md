@@ -38,6 +38,7 @@ This directory is the maintained source for verifying what a player can do on th
 - [Motion](./motion.md) covers formations moving along their paths, landings as boats, sorties, strike flashes, fronts and captures, and what pausing stops.
 - [Postures](./postures.md) covers each token's posture mark, switching it with one click, and the counter-attacks, patrols and support strikes postures give at war.
 - [Fronts](./fronts.md) covers ground held by degrees: a front drawn inside a district as far as a side has pushed across it, the ground behind it hatched, and the line moving day by day.
+- [Screens and unrest](./occupation.md) covers the screen a move leaves on held ground next to the enemy, and resistance under an occupier: the unrest line, the garrison it bleeds and the ground that goes back when nobody holds it.
 - [Flows](./flows.md) covers cargo particles on the sea lanes, supply particles to the fronts, and a blockade stopping traffic.
 - [People dots](./people-dots.md) covers the dots that show where civilians live, and how they thin out where people die, flee or are called up.
 - [Drag orders](./drag-order.md) covers dragging forces to move or take, the verb ring for momentous takes, toasts, and the order playing out.
