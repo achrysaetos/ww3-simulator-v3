@@ -12,7 +12,7 @@ import { createSim, type Opened, type Sim } from '../engine/sim';
 import { allSites, type RawWorld } from '../engine/snapshot';
 import type { RawGoods } from '../engine/goods';
 import type { RawOrbat } from '../engine/formations';
-import { BUILD, BUILDS, COMMIT, EQUIP_KINDS, FORM, KIND, SETTING, SETTINGS, STANCE, formCell, gdp0, type BuildKind, type EquipKind, type SiteBuildKind, type World } from '../engine/world';
+import { BUILD, BUILDS, COMMIT, EQUIP_KINDS, FORCE, FORM, KIND, SETTING, SETTINGS, STANCE, formCell, gdp0, type BuildKind, type EquipKind, type SiteBuildKind, type World } from '../engine/world';
 import { national } from '../engine/beliefs';
 import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, lastLook, sight, siteSeen, workSeen } from '../engine/knowledge';
 import { DONE, progress } from '../engine/sites';
@@ -1314,7 +1314,9 @@ class Game {
     for (const b of el.querySelectorAll<HTMLButtonElement>('button[data-pullback]')) b.addEventListener('click', () => {
       const r = battle(b.dataset.pullback).region, out = wayOut(g, s, this.sim.tally, this.sim.params, r, p);
       const to = !out ? -1 : out.fleet < 0 ? out.to : homePort(this.sim.world, this.sim.intents, p, out.fleet);
-      const res = to >= 0 ? this.will({ verb: 'move', forms: this.sim.pick(p, r, out!.fleet < 0 ? 'all' : 'army'), to }) : null;
+      // Everyone of the player's in the fight goes, whatever order brought them there.
+      const forms = formationsAt(s.forms, r, p, out && out.fleet >= 0 ? [FORCE.troops] : undefined).map((i) => ({ slot: i, gen: s.forms.gen[i] }));
+      const res = to >= 0 ? this.will({ verb: 'move', forms, to }) : null;
       const doing = out && out.fleet >= 0 ? `Re-embarking at ${g.regions[r].name} onto ${formationName(g, s.forms, out.fleet)}, home to ${g.regions[to].name}` : `Falling back from ${g.regions[r].name} to ${g.regions[to]?.name}`;
       this.toast(res?.ok ? `${doing}.` : `Cannot pull back from ${g.regions[r].name}${res && !res.ok ? `: ${res.reason}` : ''}.`, 'order');
       this.dirty = true;

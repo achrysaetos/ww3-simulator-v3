@@ -7,7 +7,7 @@ import { FORCE, MAX_FORMATIONS, STANCE } from '../src/engine/world';
 import { TALLY, formationsAt } from '../src/engine/formations';
 import { postureOf, type PostureName } from '../src/engine/postures';
 import { raw, sites } from '../tools/data';
-import { forces, setForce } from '../tools/setup';
+import { forces, recount, setForce } from '../tools/setup';
 
 function war(habits: boolean) {
   const sim = createSim(raw, sites, { habits });
@@ -118,8 +118,8 @@ describe('counter', () => {
 });
 
 describe('patrol', () => {
-  it('sails at enemy warships seen in the next waters that it matches', () => {
-    const { sim, g, s, f, chn, twn, set } = war(false);
+  /** A Taiwanese fleet in port, a Chinese squadron of half its crews in the next waters, and both fleets' sides at war. */
+  function squadron(sim: Sim, g: Sim['world']['geo'], f: Sim['world']['state']['forms'], chn: number, twn: number) {
     const fleet = [...Array(MAX_FORMATIONS).keys()].find((i) => f.alive[i] && f.owner[i] === twn && f.arm[i] === FORCE.ships && g.regions[f.region[i]].kind === 'land')!;
     const port = f.region[fleet];
     let zone = -1;
@@ -128,11 +128,41 @@ describe('patrol', () => {
       if (g.regions[n].kind === 'sea') zone = n;
     }
     setForce(sim, zone, chn, FORCE.ships, 0.5 * forces(sim, port, twn, TALLY.sailors));
+    return { port, zone };
+  }
+  /** o's planes at the port, enough to outnumber any enemy air base by two to one over the zone beside it. */
+  const airCover = (sim: Sim, o: number, port: number) => setForce(sim, port, o, FORCE.planes, 1_000_000);
+
+  // Catches a patrol that reads odds without the enemy's air, and one that never sails.
+  it('sails at enemy warships seen in the next waters that it matches, once enemy air in reach does not cover them', () => {
+    const { sim, g, s, f, chn, twn, set } = war(false);
+    const { port, zone } = squadron(sim, g, f, chn, twn);
     expect(set(twn, formationsAt(f, port, twn, [FORCE.ships]), 'patrol').ok).toBe(true);
+    sim.advance(2);
+    expect(sim.intents.filter((it) => it.owner === twn)).toEqual([]);
+    airCover(sim, twn, port);
     sim.advance(2);
     const sortie = sim.intents.find((it) => it.owner === twn);
     expect(sortie).toMatchObject({ origin: 'posture', verb: 'move' });
     expect(sortie!.path[sortie!.path.length - 1]).toBe(zone);
     expect(s.stance[chn * g.owners.length + twn]).toBe(STANCE.war);
+  }, 60_000);
+
+  // Catches a patrol that stays to be sunk by a squadron that outweighs it.
+  it('a patrol at sea facing a squadron it does not match makes for port, and leaves the fight', () => {
+    const { sim, g, f, chn, twn, set } = war(false);
+    const { port, zone } = squadron(sim, g, f, chn, twn);
+    airCover(sim, twn, port);
+    const mine = formationsAt(f, port, twn, [FORCE.ships]);
+    for (const i of mine) f.region[i] = zone;
+    recount(sim);
+    setForce(sim, zone, chn, FORCE.ships, 3 * forces(sim, zone, twn, TALLY.sailors));
+    expect(set(twn, mine, 'patrol').ok).toBe(true);
+    sim.advance(2);
+    const home = sim.intents.find((it) => it.owner === twn && it.origin === 'posture');
+    expect(home?.path[0]).toBe(zone);
+    expect(g.regions[home!.path[home!.path.length - 1]].kind).toBe('land');
+    sim.advance(3);
+    expect(forces(sim, zone, twn, TALLY.sailors)).toBe(0);
   }, 60_000);
 });
