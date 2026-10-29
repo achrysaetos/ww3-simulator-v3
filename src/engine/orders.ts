@@ -8,7 +8,7 @@ import { AIM, aimRefusal, type AimVerb } from './aims';
 import { sayReasons, type Reason } from './will/stakes';
 import {
   BUILD, BUILDS, COMMIT, EQUIP_KINDS, EQUIP_NAMES, FORCE, GOOD, GOODS, SITE_BUILDS, STANCE, SETTINGS,
-  type BuildKind, type Commit, type EquipKind, type Geography, type SiteBuildKind, type State, type World,
+  type BuildKind, type Commit, type EquipKind, type Footing, type Geography, type SiteBuildKind, type State, type World,
 } from './world';
 import { buildTerms } from './build';
 import { effectivePorts, isBuilt, progress, siteWord, slotOf } from './sites';
@@ -53,7 +53,12 @@ export type Act =
    */
   | { readonly verb: 'enter'; readonly against: number; readonly level: Exclude<Commit, 0>; readonly beside?: number; readonly reasons: readonly Reason[] }
   /** Build something in a region the owner holds, paid from its treasury over the build time (build.ts). */
-  | { readonly verb: 'build'; readonly at: number; readonly what: BuildKind };
+  | { readonly verb: 'build'; readonly at: number; readonly what: BuildKind }
+  /**
+   * Stand at a footing toward a nation at peace with it, for a reason (will/will.ts WHY). A rise is a
+   * public warning and a fall a stand-down, both in the day's words (report.words).
+   */
+  | { readonly verb: 'footing'; readonly toward: number; readonly footing: Footing; readonly why: number };
 
 export interface Order {
   readonly owner: number;
@@ -548,6 +553,16 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       if (!(act.usd > 0)) return { ok: false, reason: 'nothing to give' };
       const warmer = giveMoney(g, s, a, b, act.usd);
       return { ok: true, note: `${Math.round(s.favour[b * O + a] * 100)}% of its people now view you favourably, ${(warmer * 100).toFixed(1)} points more` };
+    }
+    case 'footing': {
+      const i = order.owner * O + act.toward;
+      if (act.toward === order.owner || s.stance[i] !== STANCE.peace) return { ok: false, reason: 'a footing is toward a nation at peace' };
+      if (s.footing[i] === act.footing) return { ok: false, reason: 'already at that footing' };
+      const rise = act.footing > s.footing[i];
+      s.footing[i] = act.footing;
+      s.why[i] = act.why;
+      s.footingDay[i] = s.day;
+      return { ok: true, note: rise ? `warns ${g.owners[act.toward].name}` : `stands down toward ${g.owners[act.toward].name}` };
     }
     case 'produce': {
       const kind = act.kind;
