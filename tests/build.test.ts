@@ -67,7 +67,7 @@ describe('building', () => {
     const { g, s, chn } = struck;
     const base = g.regions.filter((r) => s.holder[r.id] === chn && forces(struck.sim, r.id, chn, TALLY.airmen) > 0)
       .sort((a, b) => kmToPoint(g, a.id, site.lon, site.lat) - kmToPoint(g, b.id, site.lon, site.lat))[0].id;
-    const res = struck.sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', from: base, to: at, site: slot } });
+    const res = struck.sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: struck.sim.pick(chn, base, 'air'), to: at, site: slot } });
     expect(res.ok).toBe(true);
     struck.sim.advance(20);
     calm.sim.advance(20);

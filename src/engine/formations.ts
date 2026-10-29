@@ -10,11 +10,12 @@
 // rest of the state. A dead slot has alive 0 and empty cells, and is reused.
 
 import {
-  EQUIP_KINDS, FORM, FORM_KINDS, MAX_FORMATIONS, ROUNDS, USED_UP, formCell, kitForm,
+  EQUIP_KINDS, FORCE, FORM, FORM_KINDS, MAX_FORMATIONS, ROUNDS, USED_UP, formCell, kitForm,
   type EquipKind, type FormKind, type Geography, type Label, type State,
 } from './world';
 import { LAW, unasked, type Reactions } from './reactions';
 import { KIT } from './kit';
+import type { Arm, Intent } from './orders';
 
 export { MAX_FORMATIONS };
 
@@ -219,33 +220,49 @@ function shareEstablishment(f: Formations, i: number, j: number, share: number) 
 }
 
 /**
- * Split `people` off formation i as a detachment, with its share of everything it holds, outside the
- * day's step: an order picking part of a place (pickShare). Returns the detachment.
+ * Inside the step: each claim's people move from formation i to a new detachment beside it, as one
+ * reaction per claim, so the split has a cause. The claims are on what i holds before the day's
+ * reactions apply (its rounds and stores less what earlier draws ask), and are cut down in proportion
+ * if together they ask for more than it has.
+ * Returns the detachments, one per claim.
  */
-export function split(g: Geography, s: State, i: number, people: number): number {
-  const p = peopleOf(g, s, i), share = p > 0 ? Math.min(1, people / p) : 0;
-  const j = sibling(g, s, i);
-  shareEstablishment(s.forms, i, j, share);
-  const a = s.amount, ci = formCell(g, i, 0), cj = formCell(g, j, 0);
-  for (let k = 0; k < FORM_KINDS; k++) {
-    const x = a[ci + k] * share;
-    a[cj + k] = x;
-    a[ci + k] -= x;
-  }
-  return j;
+export function splitOff(g: Geography, s: State, i: number, claims: readonly number[], limit: number, rx: Reactions): number[] {
+  const f = s.forms, a = s.amount, ci = formCell(g, i, 0), p = a[ci + FORM.people];
+  const asked = claims.reduce((x, c) => x + c, 0), scale = p > 0 && asked > p ? p / asked : 1;
+  const full = f.full[i], kitFull = f.kitFull.slice(i * FORM_KINDS, (i + 1) * FORM_KINDS);
+  const holds = Array.from({ length: FORM_KINDS }, (_, k) => holdsToday(s, rx, ci + k, k));
+  return claims.map((c) => {
+    const share = p > 0 ? Math.min(1, (c * scale) / p) : 0;
+    const j = sibling(g, s, i);
+    f.full[j] = full * share;
+    f.full[i] -= full * share;
+    for (let k = 0; k < FORM_KINDS; k++) {
+      f.kitFull[j * FORM_KINDS + k] = kitFull[k] * share;
+      f.kitFull[i * FORM_KINDS + k] -= kitFull[k] * share;
+    }
+    rx.begin(LAW.move, f.region[i], share, limit);
+    const cj = formCell(g, j, 0);
+    for (let k = 0; k < FORM_KINDS; k++) {
+      if (holds[k] <= 0) continue;
+      rx.term(ci + k, -holds[k]);
+      rx.term(cj + k, holds[k]);
+    }
+    return j;
+  });
 }
 
 /**
  * Inside the step: `share` of everything formation i holds moves to a new detachment beside it, as one
- * reaction, so the split has a cause. Returns the detachment.
+ * reaction, so the split has a cause. `held` is the share of it i keeps once today's other splits
+ * apply, which its establishment and its unasked rounds and stores already count. Returns the detachment.
  */
-export function detach(g: Geography, s: State, i: number, share: number, limit: number, rx: Reactions): number {
+export function detach(g: Geography, s: State, i: number, share: number, limit: number, rx: Reactions, held = 1): number {
   const j = sibling(g, s, i);
-  shareEstablishment(s.forms, i, j, share);
+  shareEstablishment(s.forms, i, j, held > 0 ? share / held : 0);
   rx.begin(LAW.move, s.forms.region[i], share, limit);
   const ci = formCell(g, i, 0), cj = formCell(g, j, 0);
   for (let k = 0; k < FORM_KINDS; k++) {
-    const x = holdsToday(s, rx, ci + k, k);
+    const x = k >= USED_UP ? (held > 0 ? unasked(s.amount, rx, ci + k) / held : 0) : s.amount[ci + k];
     if (x <= 0) continue;
     rx.term(ci + k, -x);
     rx.term(cj + k, x);
@@ -301,34 +318,54 @@ export function formationsAt(f: Formations, region: number, owner: number, arms?
   return out;
 }
 
+/** A formation as an order names it: its slot and generation, and with `people` only that many of it, split off when the order sets out. */
+export type FormRef = { readonly slot: number; readonly gen: number; readonly people?: number };
+
+/** The formation kinds (FORCE arms) each Arm sends. */
+export const ARM_KINDS: Record<Arm, readonly number[]> = {
+  all: [FORCE.troops, FORCE.ships, FORCE.planes],
+  fleet: [FORCE.ships],
+  army: [FORCE.troops],
+  air: [FORCE.planes],
+  landing: [FORCE.troops, FORCE.ships],
+};
+
+/** The people a ref sends: all of the formation, or the part it names. */
+export const refPeople = (g: Geography, s: State, r: FormRef) => r.people ?? peopleOf(g, s, r.slot);
+
 /**
- * Whole formations making up `share` of what the owner has of one arm in a region, splitting a
- * detachment off the last so the total is exact. The share is of everything there, but formations in
- * `busy` (already on the way somewhere) are not taken, so two orders never send the same people.
- * Smallest first, so a part of a place goes as its small units, and big formations stay whole.
+ * The formations making up `share` of each of the arm's kinds an owner has in a region, as refs: whole
+ * formations, smallest first so big ones stay whole, and a part of the last so the total is exact. The
+ * share is of everything there, but people already on their way (in a live order, or claimed by one
+ * and not yet split off) are not picked, so two orders never send the same people. Nothing is split here.
  */
-export function pickShare(g: Geography, s: State, t: Tally, region: number, owner: number, arm: number, share: number, busy: ReadonlySet<number>): number[] {
-  const all = formationsAt(s.forms, region, owner, [arm]);
-  const p = (i: number) => peopleOf(g, s, i);
-  const here = all.filter((i) => !busy.has(i));
-  const idle = here.reduce((a, i) => a + p(i), 0);
-  let want = Math.min(idle, Math.max(0, Math.min(1, share)) * all.reduce((a, i) => a + p(i), 0));
-  if (want <= 0) return [];
-  if (want >= idle * (1 - 1e-9)) return here;
-  here.sort((a, b) => p(a) - p(b) || a - b);
-  const out: number[] = [];
-  for (const i of here) {
-    if (want <= 0) break;
-    if (p(i) <= want * (1 + 1e-9)) {
-      out.push(i);
-      want -= p(i);
-    } else {
-      out.push(split(g, s, i, want));
-      tallyOf(g, s, t);
-      want = 0;
-    }
+export function pickForms(w: { readonly geo: Geography; readonly state: State }, intents: readonly Intent[], owner: number, region: number, arm: Arm, share: number): FormRef[] {
+  const g = w.geo, s = w.state, f = s.forms, busy = new Set<number>(), claimed = new Map<number, number>();
+  for (const it of intents) {
+    if (it.owner !== owner || it.status !== 'moving') continue;
+    for (const i of it.forms) busy.add(i);
+    for (const r of it.split) claimed.set(r.slot, (claimed.get(r.slot) ?? 0) + (r.people ?? 0));
   }
-  return out;
+  const want0 = share > 0 ? Math.min(1, share) : 0;
+  return ARM_KINDS[arm].flatMap((kind) => {
+    const all = formationsAt(f, region, owner, [kind]);
+    const free = (i: number) => (busy.has(i) ? 0 : Math.max(0, peopleOf(g, s, i) - (claimed.get(i) ?? 0)));
+    const ref = (i: number, people: number): FormRef => (people < peopleOf(g, s, i) * (1 - 1e-9) ? { slot: i, gen: f.gen[i], people } : { slot: i, gen: f.gen[i] });
+    const here = all.filter((i) => free(i) > 0);
+    const idle = here.reduce((a, i) => a + free(i), 0);
+    let want = Math.min(idle, want0 * all.reduce((a, i) => a + peopleOf(g, s, i), 0));
+    if (want <= 0) return [];
+    if (want >= idle * (1 - 1e-9)) return here.map((i) => ref(i, free(i)));
+    here.sort((a, b) => free(a) - free(b) || a - b);
+    const out: FormRef[] = [];
+    for (const i of here) {
+      if (want <= 0) break;
+      const take = Math.min(free(i), want);
+      out.push(ref(i, take >= free(i) * (1 - 1e-9) ? free(i) : take));
+      want -= take;
+    }
+    return out;
+  });
 }
 
 /** Below this many people a formation is gone: what it still holds joins another of its kind there, or is abandoned. */

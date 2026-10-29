@@ -5,12 +5,12 @@
 //   npx tsx tools/fuzz.ts [games] [days] [--seed N] [--verbose]
 
 import { createSim, type Sim } from '../src/engine/sim';
-import type { Act, Order } from '../src/engine/orders';
+import type { Act, FormRef, Order } from '../src/engine/orders';
 import { AIM } from '../src/engine/aims';
 import { KIND, SETTINGS, STANCE, cell, seatHolder, peopleIn } from '../src/engine/world';
 import { raw, sites } from './data';
 import { forces } from './setup';
-import { TALLY, type TallyKind } from '../src/engine/formations';
+import { MAX_FORMATIONS, TALLY, type TallyKind } from '../src/engine/formations';
 
 
 /** mulberry32: small, seedable, and the same on every machine. */
@@ -44,13 +44,15 @@ function randomOrder(sim: Sim, r: Rng, owner: number): Order {
   };
   const share = junk ? r.pick([NaN, -1, 0, 7, Infinity]) : r.pick([0.25, 0.5, 1]);
   const nation = junk ? r.pick([-1, O, owner]) : r.int(O);
+  const arm = r.pick(['all', 'army', 'fleet', 'air', 'landing'] as const);
+  const forms: FormRef[] = junk ? r.pick([[{ slot: -1, gen: 0 }], [{ slot: MAX_FORMATIONS, gen: 0 }], [{ slot: 0, gen: 0, people: NaN }], [{ slot: 0, gen: 1.5 }], []]) : sim.pick(owner, from, arm, share);
   const acts: Act[] = [
-    { verb: 'take', from, to: near(from), share, arm: r.pick(['all', 'army', 'fleet', 'air', 'landing'] as const) },
-    { verb: 'move', from, to: near(from), share },
-    { verb: 'give', from, to: near(from), share },
-    { verb: 'strike', from, to: near(from) },
-    { verb: 'blockade', from, coast: near(from) },
-    { verb: 'hold', at: from },
+    { verb: 'take', forms, to: near(from) },
+    { verb: 'move', forms, to: near(from) },
+    { verb: 'give', forms, to: near(from) },
+    { verb: 'strike', forms: junk ? forms : sim.pick(owner, from, 'air', share), to: near(from) },
+    { verb: 'blockade', forms: junk ? forms : sim.pick(owner, from, 'fleet', share), coast: near(from) },
+    { verb: 'hold', forms },
     { verb: 'peace', with: nation },
     { verb: 'trade', with: nation, open: r.next() < 0.5 },
     { verb: 'change', setting: junk ? r.pick([-1, SETTINGS, 1.5]) : r.int(SETTINGS), value: junk ? r.pick([NaN, -5, Infinity]) : s.setting[owner * SETTINGS] * (0.5 + r.next() * 1.5) },
@@ -82,6 +84,8 @@ function broken(sim: Sim, prev: { stance: Int8Array }, ordered: boolean, capture
     if (forces(sim, c.region, c.to, TALLY.troops) <= 0) out.push(`${g.regions[c.region].name} taken by ${g.owners[c.to].iso} with no troops there`);
   }
   for (const it of sim.intents) if ([...it.carry, ...it.kit].some((x) => !Number.isFinite(x) || x < 0)) out.push(`intent ${it.id} carries ${it.carry} and kit ${it.kit}`);
+  // Every move set going had a plan: when its first and last troops arrive, in that order.
+  for (const it of sim.intents) if (it.verb !== 'strike' && !(Number.isFinite(it.eta.first) && Number.isFinite(it.eta.last) && it.issuedDay <= it.eta.first && it.eta.first <= it.eta.last)) out.push(`intent ${it.id} has no arrival estimate (${it.eta.first} to ${it.eta.last})`);
   return out;
 }
 

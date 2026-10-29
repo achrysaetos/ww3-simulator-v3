@@ -60,7 +60,7 @@ export const SCENARIOS: Record<string, Scenario> = {
       const taipei = g.regions.find((r) => r.name === 'Taipei')!;
       const taichung = g.regions.find((r) => r.name === 'Taichung') ?? taipei;
       for (const [i, r] of fujian.entries()) {
-        const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'take', from: r.id, to: (i % 2 ? taichung : taipei).id, share: 1 } });
+        const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'take', forms: sim.pick(chn, r.id, 'landing'), to: (i % 2 ? taichung : taipei).id } });
         console.log(`take from ${r.name}: ${res.ok ? 'ok ' + (res.intent?.path.length ?? 0) + ' steps' : res.reason}`);
       }
     },
@@ -73,7 +73,7 @@ export const SCENARIOS: Record<string, Scenario> = {
       const bases = g.regions.filter((r) => s.holder[r.id] === chn && forces(sim, r.id, chn, TALLY.airmen) > 0 && r.lon > 110 && r.lat < 32);
       const targets = ['Taipei', 'New Taipei', 'Taichung', 'Kaohsiung'].map((n) => g.regions.find((r) => r.name === n)!.id);
       bases.forEach((b, i) => {
-        const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', from: b.id, to: targets[i % targets.length] } });
+        const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, b.id, 'air'), to: targets[i % targets.length] } });
         console.log(`strike from ${b.name}: ${res.ok ? 'ok' : res.reason}`);
       });
     },
@@ -85,7 +85,7 @@ export const SCENARIOS: Record<string, Scenario> = {
       const g = sim.world.geo, s = sim.world.state, prk = owner(sim, 'PRK');
       const seoul = g.regions.find((r) => r.name === 'Seoul')!;
       const border = g.regions.filter((r) => s.holder[r.id] === prk && r.lat < 39.2);
-      border.forEach((r) => sim.order({ owner: prk, origin: 'will', act: { verb: 'take', from: r.id, to: seoul.id, share: 1 } }));
+      border.forEach((r) => sim.order({ owner: prk, origin: 'will', act: { verb: 'take', forms: sim.pick(prk, r.id, 'landing'), to: seoul.id } }));
     },
   },
 };
@@ -98,7 +98,7 @@ function blockade(sim: Sim, usePort: (r: number) => boolean) {
     .sort((a, b) => sim.world.geo.regions[a].lat - sim.world.geo.regions[b].lat)
     .filter((r) => sim.world.geo.regions[r].lon > 115 && sim.world.geo.regions[r].lat < 32 && usePort(r));
   // Every zone touching Taiwan gets an equal part of the fleets of China's eastern and southern ports.
-  for (const from of ports) for (const to of zones) sim.order({ owner: chn, origin: 'will', act: { verb: 'move', from, to, share: 1 / zones.length, arm: 'fleet' } });
+  for (const from of ports) for (const to of zones) sim.order({ owner: chn, origin: 'will', act: { verb: 'move', forms: sim.pick(chn, from, 'fleet', 1 / zones.length), to } });
 }
 
 function summary(sim: Sim, iso: string, rep: DayReport, day: number) {

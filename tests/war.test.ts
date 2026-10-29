@@ -31,7 +31,7 @@ describe('a blockade', () => {
   it('closes most of Taiwan\'s trade within three weeks and starts a war', () => {
     const { sim, chn, twn, id } = china();
     for (const port of ['Quanzhou', 'Shanghai', 'Zhanjiang']) {
-      expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id(port), coast: id('Kaohsiung') } }).ok).toBe(true);
+      expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms: sim.pick(chn, id(port), 'fleet'), coast: id('Kaohsiung') } }).ok).toBe(true);
     }
     expect(stance(sim, chn, twn)).toBe(STANCE.war);
     const reports = sim.advance(21);
@@ -43,7 +43,7 @@ describe('a blockade', () => {
     const g = sim.world.geo, s = sim.world.state;
     const energy = () => g.regions.reduce((a, r) => a + (s.holder[r.id] === twn && r.kind === 'land' ? s.amount[cell(r.id, KIND.gas)] : 0), 0);
     const e0 = energy();
-    for (const port of ['Quanzhou', 'Shanghai', 'Zhanjiang']) sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id(port), coast: id('Kaohsiung') } });
+    for (const port of ['Quanzhou', 'Shanghai', 'Zhanjiang']) sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms: sim.pick(chn, id(port), 'fleet'), coast: id('Kaohsiung') } });
     sim.advance(90);
     expect(energy() / e0).toBeLessThan(0.75);
   }, 60_000);
@@ -52,7 +52,7 @@ describe('a blockade', () => {
 describe('peace', () => {
   it('needs both sides: an offer alone keeps the war', () => {
     const { sim, chn, twn, id } = china();
-    sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id('Quanzhou'), coast: id('Kaohsiung') } });
+    sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms: sim.pick(chn, id('Quanzhou'), 'fleet'), coast: id('Kaohsiung') } });
     const offer = sim.order({ owner: chn, origin: 'will', act: { verb: 'peace', with: twn } });
     expect(offer.ok).toBe(true);
     expect(stance(sim, chn, twn)).toBe(STANCE.war);
@@ -67,7 +67,7 @@ describe('an air strike', () => {
     const target = id('Taichung'), s = sim.world.state;
     clearForces(sim, target);
     const cap0 = s.amount[cell(target, KIND.capacity)];
-    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', from: airBase(sim, target), to: target } }).ok).toBe(true);
+    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, airBase(sim, target), 'air'), to: target } }).ok).toBe(true);
     sim.advance(10);
     expect(s.amount[cell(target, KIND.capacity)]).toBeLessThan(cap0 * 0.98);
     expect(sim.intents.some((i) => i.verb === 'strike' && i.status === 'striking')).toBe(true);
@@ -77,7 +77,7 @@ describe('an air strike', () => {
 describe('a landing', () => {
   it('ends one way or another within a month instead of fighting forever', () => {
     const { sim, chn, id } = china();
-    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'take', from: id('Quanzhou'), to: id('Taipei'), share: 1, arm: 'army' } }).ok).toBe(true);
+    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'take', forms: sim.pick(chn, id('Quanzhou'), 'army'), to: id('Taipei') } }).ok).toBe(true);
     const reports = sim.advance(45);
     const stillFighting = reports.slice(-5).some((r) => r.battles.some((b) => g(sim).regions[b.region].name === 'Zhongli'));
     const landing = sim.intents.find((i) => i.owner === chn && i.origin === 'will')!;
@@ -129,7 +129,7 @@ describe('a gift', () => {
     const sent = tallied(sim, base, usa, TALLY.airmen);
     const field = id('Taichung');
     const before = tallied(sim, field, twn, TALLY.airmen);
-    expect(sim.order({ owner: usa, origin: 'will', act: { verb: 'give', from: base, to: field, share: 1, arm: 'air' } }).ok).toBe(true);
+    expect(sim.order({ owner: usa, origin: 'will', act: { verb: 'give', forms: sim.pick(usa, base, 'air'), to: field } }).ok).toBe(true);
     sim.advance(10);
     expect(tallied(sim, field, twn, TALLY.airmen)).toBeCloseTo(before + sent, 0);
     expect(tallied(sim, field, usa, TALLY.airmen)).toBe(0);
@@ -140,7 +140,7 @@ describe('a gift', () => {
     const { sim, chn, id } = china();
     const g = sim.world.geo;
     const usa = g.owners.findIndex((o) => o.iso === 'USA');
-    sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id('Quanzhou'), coast: id('Kaohsiung') } });
+    sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms: sim.pick(chn, id('Quanzhou'), 'fleet'), coast: id('Kaohsiung') } });
     sim.advance(30);
     // Taiwan's own strikes on the blockade, flown on what US imagery shows it, cost it planes, so count what the gifts delivered.
     const delivered = sim.intents.filter((i) => i.owner === usa && i.verb === 'give' && i.status === 'arrived').reduce((a, i) => a + i.carry[FORCE.planes], 0);
@@ -210,7 +210,7 @@ describe('a gift in flight', () => {
     const jpn = g.owners.findIndex((o) => o.iso === 'JPN');
     const base = g.regions.find((r) => g.homeOwner[r.id] === jpn && tallied(sim, r.id, jpn, TALLY.airmen) > 0)!.id;
     const field = id('Taichung');
-    const gift = sim.order({ owner: jpn, origin: 'will', act: { verb: 'give', from: base, to: field, share: 1, arm: 'air' } });
+    const gift = sim.order({ owner: jpn, origin: 'will', act: { verb: 'give', forms: sim.pick(jpn, base, 'air'), to: field } });
     expect(gift.ok).toBe(true);
     s.holder[field] = chn;
     sim.advance(10);
@@ -267,7 +267,7 @@ describe('an occupied city', () => {
 
   it('draws reserves to its edges even with an enemy fleet offshore', () => {
     const { sim, chn, twn, id, g, s, r } = occupy();
-    sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id('Quanzhou'), coast: r } });
+    sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms: sim.pick(chn, id('Quanzhou'), 'fleet'), coast: r } });
     const edges: number[] = [];
     for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
       const l = g.links[g.adjLink[k]], n = l.a === r ? l.b : l.a;
@@ -319,7 +319,7 @@ describe('the treasury', () => {
 
   it('leaves the player\'s war budget to the player', () => {
     const { sim, chn, id } = china();
-    sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id('Quanzhou'), coast: id('Kaohsiung') } });
+    sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms: sim.pick(chn, id('Quanzhou'), 'fleet'), coast: id('Kaohsiung') } });
     const base = (sim.world.geo.owners[chn].facts.militaryUsd?.value ?? 0) / 365;
     sim.order({ owner: chn, origin: 'will', act: { verb: 'change', setting: SETTING.militaryBudget, value: 3 * base } });
     sim.advance(14);
@@ -340,8 +340,9 @@ describe('the treasury', () => {
 describe('a second order for the same forces', () => {
   it('redirects them instead of splitting them between two orders', () => {
     const { sim, chn, id } = china();
-    const first = sim.order({ owner: chn, origin: 'will', act: { verb: 'take', from: id('Quanzhou'), to: id('Taichung'), share: 1, arm: 'army' } });
-    const second = sim.order({ owner: chn, origin: 'will', act: { verb: 'take', from: id('Quanzhou'), to: id('Taipei'), share: 1, arm: 'army' } });
+    const forms = sim.pick(chn, id('Quanzhou'), 'army');
+    const first = sim.order({ owner: chn, origin: 'will', act: { verb: 'take', forms, to: id('Taichung') } });
+    const second = sim.order({ owner: chn, origin: 'will', act: { verb: 'take', forms, to: id('Taipei') } });
     if (!first.ok || !second.ok) throw new Error('both orders should be accepted');
     expect(first.intent?.status).toBe('cancelled');
     expect(second.intent?.status).toBe('moving');
@@ -409,7 +410,7 @@ describe('politics', () => {
       const chn = iso(sim, 'CHN'), twn = iso(sim, 'TWN');
       sim.player = twn;
       const id = (name: string) => g.regions.find((r) => r.name === name)!.id;
-      for (const port of ['Quanzhou', 'Shanghai', 'Zhanjiang']) sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id(port), coast: id('Kaohsiung') } });
+      for (const port of ['Quanzhou', 'Shanghai', 'Zhanjiang']) sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms: sim.pick(chn, id(port), 'fleet'), coast: id('Kaohsiung') } });
       // Read the table a few days after the fall: later, war with the US can bring China's government down too.
       let toppled = false;
       for (let d = 0; d < 40 && !toppled; d++) toppled = sim.advance(1)[0].politics.some((e) => e.owner === twn && e.kind === 'toppled');

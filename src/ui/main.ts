@@ -18,10 +18,10 @@ import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, lastLook, sight, siteSeen, workSeen 
 import { DONE, progress } from '../engine/sites';
 import { aBuild, buildTerms, buildWord } from '../engine/build';
 import type { DayReport } from '../engine/report';
-import { buildRefusal, noLift, planRoute, seaLift, type Act, type Arm, type Issued } from '../engine/orders';
+import { buildRefusal, plan, type Act, type Arm, type FormRef, type Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { commandsFor, type Commands } from './commands';
-import { START_READINESS, TALLY, forceTotal, forcesAt, formationName, formationsAt, garrisonOf, peopleOf, tallyOf, type TallyKind } from '../engine/formations';
+import { ARM_KINDS, START_READINESS, TALLY, forceTotal, forcesAt, formationName, formationsAt, garrisonOf, peopleOf, tallyOf, type TallyKind } from '../engine/formations';
 import { aimOf, aimRefusal } from '../engine/aims';
 import { liveBattles, reservesFor } from '../engine/battles';
 import { fallBack } from '../engine/laws/contest';
@@ -544,22 +544,24 @@ class Game {
     const nation = g.owners[holder]?.name ?? '';
     const part = share < 1 ? `${Math.round(share * 100)}% of ` : '';
     const give: RingItem = { label: `Give ${part}these forces to ${nation}`, run: () => this.send('give', group, from, to, group.arm, share) };
-    const lift = group.arm === 'army' ? this.liftFor(from, to, share) : null;
-    const lifted = lift && lift.lift < lift.troops ? ` · ships lift ${fmt(lift.lift)} of ${fmt(lift.troops)}` : '';
-    if (holder >= 0 && holder !== p && stance === STANCE.ally) {
-      return { tag: `Station at ${name} or give${size}${lifted}`, war: false, drop: asks([{ label: `Move to ${name}`, run: () => this.send('move', group, from, to, group.arm, share) }, give, cancel]) };
-    }
     const foreign = holder >= 0 && holder !== p;
     const hostileAtSea = holder < 0 && group.arm === 'air' && this.enemiesAt(to);
+    const ally = foreign && stance === STANCE.ally;
+    // A fleet onto a foreign coast blockades and a wing onto hostile ground strikes: neither travels a plan.
+    const lift = ally || (!foreign && !hostileAtSea) || group.arm === 'army' ? this.planFor(group, from, to, share) : null;
+    const lifted = lift?.ok ? lift.text : '';
+    if (ally) {
+      return { tag: `Station at ${name} or give${size}${lifted}`, war: false, drop: asks([{ label: `Move to ${name}`, run: () => this.send('move', group, from, to, group.arm, share) }, give, cancel]) };
+    }
     if (!foreign && !hostileAtSea) {
-      if (lift?.refusal) return { tag: capitalise(lift.refusal), war: false, drop: () => this.toast(`Cannot move to ${name}: ${lift.refusal}.`, 'order') };
+      if (lift && !lift.ok) return { tag: capitalise(lift.refusal), war: false, drop: () => this.toast(`Cannot move to ${name}: ${lift.refusal}.`, 'order') };
       return { tag: `Move to ${name}${size}${lifted}`, war: false, drop: () => this.send('move', group, from, to, group.arm, share) };
     }
     const act: RingItem = group.arm === 'fleet' ? { label: `Blockade ${nation}'s coast`, run: () => this.blockade(group, from, to, share) }
       : group.arm === 'air' ? { label: `Strike ${name}`, run: () => this.strike(group, from, to, share) }
         : { label: `Take ${name}`, run: () => this.send('take', group, from, to, 'army', share) };
     const friend = !hostileAtSea && stance !== STANCE.war && this.friendOf(holder);
-    if (lift?.refusal) return { tag: capitalise(lift.refusal), war: false, drop: () => this.toast(`Cannot ${friend ? 'give' : 'take'} ${name}: ${lift.refusal}.`, 'order') };
+    if (lift && !lift.ok) return { tag: capitalise(lift.refusal), war: false, drop: () => this.toast(`Cannot ${friend ? 'give' : 'take'} ${name}: ${lift.refusal}.`, 'order') };
     if (hostileAtSea || stance === STANCE.war) return { tag: `${act.label}${size}${lifted}`, war: false, drop: act.run };
     const war: RingItem = { label: `${act.label} (war with ${nation})`, danger: true, run: act.run };
     return friend
@@ -577,29 +579,46 @@ class Game {
   }
 
   /**
-   * For an army that must sail to `to`: the troops that would put to sea, how many the ships where
-   * they stand lift in one wave, and why none can go when no ships are there and none can march.
-   * Null when they all march.
+   * The plan the drag would set going, in the tag's words: when the forces arrive or come ashore and
+   * where, how many the ships lift, and the ground left bare behind them. Every place the group stands
+   * in has its own route; the tag gives the earliest and latest arrival. A refusal when none can go.
    */
-  private liftFor(from: readonly number[], to: number, share: number): { troops: number; lift: number; refusal: string | null } | null {
-    const w = this.sim.world, g = w.geo, s = w.state, t = this.sim.tally, P = this.sim.params, p = this.sim.player;
-    let troops = 0, lift = 0, sailing = false, marching = false, refusal: string | null = null;
+  private planFor(group: Group, from: readonly number[], to: number, share: number): { ok: true; text: string } | { ok: false; refusal: string } {
+    const w = this.sim.world, g = w.geo, P = this.sim.params, p = this.sim.player;
+    let first = Infinity, last = -Infinity, beach = -1, troops = 0, lifted = 0, refusal = '', bound = '', stuck = 0;
+    const bare: string[] = [];
     for (const r of from) {
-      const { arm, path } = planRoute(g, s, t, p, r, to, 'army');
-      if (!path) continue;
-      const l = seaLift(g, t, P, p, r, path, arm, share);
-      if (!l) { marching = true; continue; }
-      sailing = true;
-      if (l.lift < P.minLanding) { refusal ??= noLift(g, t, p, r); continue; }
-      troops += l.troops;
-      lift += l.lift;
+      const pl = plan(w, P, this.sim.intents, p, this.refsAt(group, r, group.arm, share), to);
+      if ('refusal' in pl) { refusal ||= pl.refusal; stuck++; continue; }
+      if (pl.arrival.first < first) bound = pl.arrival.bound;
+      first = Math.min(first, pl.arrival.first);
+      last = Math.max(last, pl.arrival.last);
+      if (beach < 0) beach = pl.beach;
+      troops += pl.troops;
+      lifted += pl.lifted;
+      for (const x of pl.screens) bare.push(x.people > 0 ? `leaves ${fmt(x.people)} to screen ${g.regions[x.region].name}` : `leaves ${g.regions[x.region].name} empty`);
     }
-    if (!sailing) return null;
-    return { troops, lift, refusal: marching || lift > 0 ? null : refusal };
+    if (!Number.isFinite(first)) return { ok: false, refusal };
+    const day = (d: number) => dateOf(d).replace(/ \d{4}$/, '');
+    const when = first === last ? day(first) : `first ${day(first)}, last ${day(last)}`;
+    const pace = bound === 'road' ? ', the roads set the pace' : bound === 'beach' ? ', the beach sets the pace' : '';
+    const where = beach < 0 ? ` · arrives ${when}${pace}` : beach === to ? ` · ashore ${when}${pace}` : ` · lands at ${g.regions[beach].name}, in ${g.regions[to].name} ${when}${pace}`;
+    const short = lifted < troops * 0.99 ? ` · ships lift ${fmt(lifted)} of ${fmt(troops)}` : '';
+    const left = stuck ? ` · ${stuck} of ${from.length} places cannot go` : '';
+    return { ok: true, text: `${where}${short}${bare.length ? ` · ${bare.join(', ')}` : ''}${left}` };
+  }
+
+  /**
+   * The formations a drag sends from one place: the group's own there, or, with a part picked (keys 1
+   * to 9) or none named, that share of the place's forces of the arm.
+   */
+  private refsAt(group: Group, r: number, arm: Arm, share: number): FormRef[] {
+    const f = this.sim.world.state.forms, own = group.forms.filter((i) => f.region[i] === r);
+    return own.length && share >= 1 ? own.map((i) => ({ slot: i, gen: f.gen[i] })) : this.sim.pick(this.sim.player, r, arm, share);
   }
 
   private strikeSite(group: Group, place: Place, share: number) {
-    const { sent, reason, note } = this.orders(group.regions.map((r) => ({ verb: 'strike', from: r, to: place.site.region, site: place.siteId, share: this.partOf(group, r, share) })));
+    const { sent, reason, note } = this.orders(group.regions.map((r) => ({ verb: 'strike', forms: this.refsAt(group, r, 'air', share), to: place.site.region, site: place.siteId })));
     this.toast(sent ? `Air wings striking ${place.site.name} every day${note ? `: ${note}` : ''}.` : `Cannot strike ${place.site.name}: ${reason}.`, 'order');
     this.dirty = true;
   }
@@ -633,36 +652,22 @@ class Game {
 
   private strike(group: Group, from: number[], to: number, share: number) {
     const name = this.sim.world.geo.regions[to].name;
-    const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'strike', from: r, to, share: this.partOf(group, r, share) })));
+    const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'strike', forms: this.refsAt(group, r, 'air', share), to })));
     this.toast(sent ? `Air wings striking ${name} every day${note ? `: ${note}` : ''}.` : `Cannot strike ${name}: ${reason}.`, 'order');
     this.dirty = true;
   }
 
   private blockade(group: Group, from: number[], coast: number, share: number) {
     const g = this.sim.world.geo;
-    const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'blockade', from: r, coast, share: this.partOf(group, r, share) })));
+    const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'blockade', forms: this.refsAt(group, r, 'fleet', share), coast })));
     this.toast(sent ? `Fleet sailing to blockade ${g.owners[this.sim.world.state.holder[coast]].name}: ${note}.` : `Cannot blockade: ${reason}.`, 'order');
     this.dirty = true;
   }
 
-  /**
-   * The share of a region's forces of the group's arm that the group's formations hold there, or the
-   * share asked for when the player has picked a part of it (keys 1 to 9) or it is known only by sightings.
-   */
-  private partOf(group: Group, r: number, share: number): number {
-    if (!group.forms.length || share < 1) return share;
-    const f = this.sim.world.state.forms, here = forcesAt(this.sim.tally, this.sim.world.geo.owners.length, r, group.owner, ARM_FORCE[group.arm]);
-    const held = group.forms.reduce((a, i) => a + (f.region[i] === r ? peopleOf(this.sim.world.geo, this.sim.world.state, i) : 0), 0);
-    return here > 0 ? Math.min(1, held / here) : 0;
-  }
-
   /** One order per region of the dragged group, naming its formations there; the toast says how many set off. */
   private send(verb: 'move' | 'take' | 'give', group: Group, from: number[], to: number, arm: Arm = 'all', share = 1) {
-    const g = this.sim.world.geo, f = this.sim.world.state.forms;
-    const acts = from.map((r): Act => {
-      const formations = share < 1 ? [] : group.forms.filter((i) => f.region[i] === r);
-      return formations.length ? { verb, from: r, to, share: 1, arm, formations } : { verb, from: r, to, share, arm };
-    });
+    const g = this.sim.world.geo;
+    const acts = from.map((r): Act => ({ verb, forms: this.refsAt(group, r, arm, share), to }));
     const { sent, reason, note } = this.orders(acts);
     const left = sent < from.length ? ` ${from.length - sent} of ${from.length} places could not go: ${reason}.` : '';
     const doing = { move: 'Moving to', take: 'Taking', give: 'Sending a gift to' }[verb];
@@ -1253,13 +1258,13 @@ class Game {
     for (const b of el.querySelectorAll<HTMLButtonElement>('button[data-commit]')) b.addEventListener('click', () => {
       const r = battle(b.dataset.commit).region, from = reservesFor(g, s, this.sim.tally, p, r);
       const verb = s.holder[r] === p ? 'move' : 'take';
-      const sent = from.filter((v) => this.will({ verb, from: v, to: r, share: 1, arm: 'army' }).ok);
+      const sent = from.filter((v) => this.will({ verb, forms: this.sim.pick(p, v, 'army'), to: r }).ok);
       this.toast(sent.length ? `Reserves from ${sent.map((v) => g.regions[v].name).join(', ')} march on ${g.regions[r].name}.` : `No reserves could set off for ${g.regions[r].name}.`, 'order');
       this.dirty = true;
     });
     for (const b of el.querySelectorAll<HTMLButtonElement>('button[data-pullback]')) b.addEventListener('click', () => {
       const r = battle(b.dataset.pullback).region, to = fallBack(g, s, this.sim.tally, r, p);
-      const res = to >= 0 ? this.will({ verb: 'move', from: r, to, share: 1, arm: 'all' }) : null;
+      const res = to >= 0 ? this.will({ verb: 'move', forms: this.sim.pick(p, r), to }) : null;
       this.toast(res?.ok ? `Falling back from ${g.regions[r].name} to ${g.regions[to].name}.` : `Cannot pull back from ${g.regions[r].name}${res && !res.ok ? `: ${res.reason}` : ''}.`, 'order');
       this.dirty = true;
     });
@@ -1413,7 +1418,10 @@ class Game {
       },
       setSpeed: (d: number) => this.setSpeed(d),
       advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.advanced(); this.seen = sight(this.sim.world, this.sim.tally, this.sim.player); this.dirty = true; this.renderPanel(); },
-      order: (verb: 'move' | 'take' | 'give', from: string, to: string, arm?: Arm) => this.send(verb, { ...NO_GROUP, owner: this.sim.player }, [byName(from)], byName(to), arm),
+      order: (verb: 'move' | 'take' | 'give', from: string, to: string, arm: Arm = 'all') => {
+        const r = byName(from), forms = formationsAt(this.sim.world.state.forms, r, this.sim.player, ARM_KINDS[arm]);
+        this.send(verb, { ...NO_GROUP, owner: this.sim.player, forms }, [r], byName(to), arm);
+      },
       badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, age: gr.age, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1, command: gr.command >= 0 ? this.commands.name[gr.command] : '', name: gr.name, forms: gr.forms.length })),
       /** The real number of a nation's forces of one kind in a region (0 troops, 1 ships, 2 planes), to check what the player is shown against. */
       truth: (name: string, iso: string, kind = 0) => forcesAt(this.sim.tally, g.owners.length, byName(name), g.owners.findIndex((o) => o.iso === iso), kind as TallyKind),

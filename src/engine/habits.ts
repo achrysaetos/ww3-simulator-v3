@@ -18,23 +18,25 @@
 // fight only in their theatre. A nation in a limited war strikes from where it may fly and sends its
 // fleets to break a blockade of its side's lanes, nothing more.
 
-import { TALLY, strikeMissiles, type Tally, type TallyKind } from './formations';
+import { TALLY, pickForms, strikeMissiles, type Tally, type TallyKind } from './formations';
 import { seaStateIn } from './season';
 import { AIM, LANDING_KM, LANDING_SEASON, claims, type AimVerb } from './aims';
 import { kmToPoint } from './sites';
 import { seedOf } from './beliefs';
 import { counterMeasures } from './statecraft';
 import { distanceKm, fightingWeight, linkBetween } from './laws/shared';
-import { throughput } from './laws/contest';
 import type { Params } from './rules';
 import type { DayReport } from './report';
-import type { Intent, Order } from './orders';
+import { hopCapacity, type Arm, type Intent, type Order } from './orders';
 import { plan } from './plans';
 import { RESERVE } from './goods';
 import { RAID_DAYS, read, type Reading } from './will/read';
 import { BLOCKADE_SHUT, SUE_FORCES, forcesLost, hasAirBase, invades, seen, siege, stake, theatre } from './will/stakes';
 import { ATTACK_ODDS, REVIEW_DAYS, press } from './will/will';
 import { COMMIT, FORCE, GOOD, GOODS, KIND, ROUNDS, SETTING, SETTINGS, STANCE, commitment, debtYears, type Commit, type Geography, type State, type World, peopleIn } from './world';
+
+/** What a habit order sends: the formations making up `share` of an arm's forces at a place that are not already on the way. */
+const pick = (rd: Reading, r: number, arm: Arm, share = 1) => pickForms(rd.w, rd.intents, rd.o, r, arm, share);
 
 // Every constant below is a guess: judgement about how governments behave, not data.
 
@@ -319,7 +321,7 @@ function retake(v: View, out: Order[]) {
     });
     if (!from.length || str < RETAKE_ODDS * Math.max(v.enemies[r], 1)) continue;
     for (const n of from) {
-      out.push({ owner: v.owner, origin: 'habit', act: { verb: 'take', from: n, to: r, share: ATTACK_SHARE, arm: 'army' } });
+      out.push({ owner: v.owner, origin: 'habit', act: { verb: 'take', forms: pick(v.rd, n, 'army', ATTACK_SHARE), to: r } });
       v.committed.add(n);
     }
     v.incoming.set(r, str);
@@ -371,7 +373,7 @@ function defend(v: View, out: Order[]) {
       if (left <= 0) break;
       if (!v.rd.safePath(q, r, 'army')) continue;
       const send = spare.get(q)!;
-      out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', from: q, to: r, share: send / v.own(q, TALLY.troops), arm: 'army' } });
+      out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', forms: pick(v.rd, q, 'army', send / v.own(q, TALLY.troops)), to: r } });
       spare.delete(q);
       left -= send;
     }
@@ -398,7 +400,7 @@ function breakBlockade(v: View, out: Order[]) {
     }
   }
   if (worst < 0) return;
-  for (const r of fleets) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', from: r, to: worst, share: RESERVE_SHARE, arm: 'fleet' } });
+  for (const r of fleets) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', forms: pick(v.rd, r, 'fleet', RESERVE_SHARE), to: worst } });
 }
 
 /**
@@ -435,7 +437,7 @@ function airSupport(v: View, out: Order[], full: boolean) {
       if (distanceKm(v.g, r, t) > v.P.airRangeKm || v.airDefence(t) >= planes) continue;
       if (best < 0 || worth(t) > worth(best)) best = t;
     }
-    if (best >= 0) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'strike', from: r, to: best } });
+    if (best >= 0) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'strike', forms: pick(v.rd, r, 'air'), to: best } });
   }
   if (full) forward(v, targets, striking, out);
 }
@@ -454,7 +456,7 @@ function forward(v: View, targets: readonly number[], striking: ReadonlySet<numb
     if (g.regions[r].kind !== 'land' || !v.canFlyFrom(r) || v.enemies[r] > 0 || !reaches(r) || !hasAirBase(g, r)) continue;
     if (best < 0 || distanceKm(g, hub, r) < distanceKm(g, hub, best)) best = r;
   }
-  if (best >= 0) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', from: hub, to: best, share: 1, arm: 'air' } });
+  if (best >= 0) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', forms: pick(v.rd, hub, 'air', 1), to: best } });
 }
 
 /**
@@ -525,7 +527,7 @@ function blockade(v: View, e: number, out: Order[]) {
     if (port < 0 || v.own(r, TALLY.sailors) > v.own(port, TALLY.sailors)) port = r;
   }
   if (port < 0 || v.own(port, TALLY.sailors) * v.P.shipWeight < BLOCKADE_ODDS * navy) return;
-  out.push({ owner: v.owner, origin: 'habit', act: { verb: 'blockade', from: port, coast: capital } });
+  out.push({ owner: v.owner, origin: 'habit', act: { verb: 'blockade', forms: pick(v.rd, port, 'fleet'), coast: capital } });
 }
 
 /**
@@ -545,7 +547,7 @@ function clearSeas(v: View, e: number, out: Order[]) {
     if (enemy > most && strength >= BLOCKADE_ODDS * enemy && !v.incoming.has(z)) { most = enemy; target = z; }
   }
   if (target < 0) return;
-  for (const r of fleets) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', from: r, to: target, share: RESERVE_SHARE, arm: 'fleet' } });
+  for (const r of fleets) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', forms: pick(v.rd, r, 'fleet', RESERVE_SHARE), to: target } });
   v.sailing = true;
 }
 
@@ -561,13 +563,13 @@ function attack(v: View, e: number, out: Order[]): boolean {
       if (v.busy.has(n) || v.committed.has(n) || !v.friendlyGround(n) || v.own(n, TALLY.troops) <= 0) return;
       // A garrison facing other enemy troops keeps them, and a column that could not cross in a month stays.
       if (v.threat(n) - v.enemyTroops[r] > v.friendTroops[n] * (1 - ATTACK_SHARE)) return;
-      if (v.own(n, TALLY.troops) * ATTACK_SHARE > ATTACK_DAYS * throughput(g, s, v.P, linkBetween(g, n, r))) return;
+      if (v.own(n, TALLY.troops) * ATTACK_SHARE > ATTACK_DAYS * hopCapacity(g, s, v.P, linkBetween(g, n, r))) return;
       from.push(n);
       str += v.own(n, TALLY.troops) * ATTACK_SHARE;
     });
     if (!from.length || str < ATTACK_ODDS * Math.max(v.enemies[r], 1)) continue;
     for (const n of from) {
-      out.push({ owner: v.owner, origin: 'habit', act: { verb: 'take', from: n, to: r, share: ATTACK_SHARE, arm: 'army' } });
+      out.push({ owner: v.owner, origin: 'habit', act: { verb: 'take', forms: pick(v.rd, n, 'army', ATTACK_SHARE), to: r } });
       v.committed.add(n);
     }
     v.incoming.set(r, str);
@@ -629,7 +631,7 @@ function land(v: View, e: number, out: Order[]) {
     return;
   }
   for (const r of sources) {
-    out.push({ owner: v.owner, origin: 'habit', act: { verb: 'take', from: r, to: best, share: 1, arm: 'landing' } });
+    out.push({ owner: v.owner, origin: 'habit', act: { verb: 'take', forms: pick(v.rd, r, 'landing', 1), to: best } });
     v.committed.add(r);
   }
   v.incoming.set(best, carried);
@@ -644,7 +646,7 @@ function gatherLift(v: View, port: number, out: Order[]) {
   for (let r = 0; r < g.regions.length; r++) {
     if (r === port || g.regions[r].kind !== 'land' || s.holder[r] !== v.owner || v.busy.has(r) || v.committed.has(r)) continue;
     if (v.own(r, TALLY.sailors) * v.P.shipWeight < MIN_SEND || v.threat(r) > 0 || distanceKm(g, r, port) <= LANDING_KM) continue;
-    out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', from: r, to: port, share: 1, arm: 'fleet' } });
+    out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', forms: pick(v.rd, r, 'fleet', 1), to: port } });
   }
   v.sailing = true;
 }
@@ -669,7 +671,7 @@ function punish(v: View, e: number, out: Order[]) {
     if (use > spare) break;
     const k = targets.findIndex((t) => kmToPoint(g, r, t.lon, t.lat) <= P.airRangeKm && v.airDefence(t.region) < planes);
     if (k < 0) continue;
-    out.push({ owner: o, origin: 'habit', act: { verb: 'strike', from: r, to: targets[k].region, site: targets[k].id } });
+    out.push({ owner: o, origin: 'habit', act: { verb: 'strike', forms: pick(v.rd, r, 'air'), to: targets[k].region, site: targets[k].id } });
     targets.splice(k, 1);
     spare -= use;
   }
@@ -817,7 +819,7 @@ function aid(rd: Reading): Order[] {
       if (g.regions[r].kind !== 'land' || planes(r, o) < MIN_GIFT) continue;
       if (base < 0 || distanceKm(g, r, field) < distanceKm(g, base, field)) base = r;
     }
-    if (base >= 0) out.push({ owner: o, origin: 'habit', act: { verb: 'give', from: base, to: field, share: AID_SHARE, arm: 'air' } });
+    if (base >= 0) out.push({ owner: o, origin: 'habit', act: { verb: 'give', forms: pick(rd, base, 'air', AID_SHARE), to: field } });
   }
   return out;
 }

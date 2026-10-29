@@ -51,17 +51,17 @@ const WARS: Record<string, () => Sim> = {
     const { sim, r, once, o } = game();
     const s = sim.world.state, O = sim.world.geo.owners.length;
     const from = sim.world.geo.regions.find((x) => s.holder[x.id] === o('TWN') && forcesAt(sim.tally, O, x.id, o('TWN'), TALLY.airmen) > 0)!.id;
-    once('TWN', { verb: 'strike', from, to: r('Quanzhou') });
+    once('TWN', { verb: 'strike', forms: sim.pick(o('TWN'), from, 'air'), to: r('Quanzhou') });
     return sim;
   },
   'South Korea attacks Kaesong': () => {
-    const { sim, r, once, nextTo } = game();
-    once('KOR', { verb: 'take', from: nextTo('KOR', 'Kaesong'), to: r('Kaesong'), share: 0.5, arm: 'army' });
+    const { sim, r, once, nextTo, o } = game();
+    once('KOR', { verb: 'take', forms: sim.pick(o('KOR'), nextTo('KOR', 'Kaesong'), 'army', 0.5), to: r('Kaesong') });
     return sim;
   },
   'China blockades Taiwan': () => {
-    const { sim, r, once } = game();
-    once('CHN', { verb: 'blockade', from: r('Quanzhou'), coast: r('Kaohsiung') });
+    const { sim, r, once, o } = game();
+    once('CHN', { verb: 'blockade', forms: sim.pick(o('CHN'), r('Quanzhou'), 'fleet'), coast: r('Kaohsiung') });
     return sim;
   },
 };

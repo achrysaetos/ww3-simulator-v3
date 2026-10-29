@@ -42,7 +42,7 @@ describe('equipment', () => {
     expect(g.adjStart[from + 1] > g.adjStart[from]).toBe(true);
     setKit(from, twn, EQUIP.armour, 200);
     setKit(from, twn, EQUIP.artillery, 80);
-    const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'move', from, to, share: 0.5, arm: 'army' } });
+    const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'move', forms: sim.pick(twn, from, 'army', 0.5), to } });
     expect(res.ok).toBe(true);
     sim.advance(10);
     expect(res.ok && res.intent?.status).toBe('arrived');
@@ -60,7 +60,7 @@ describe('equipment', () => {
     setForce(sim, to, chn, FORCE.troops, 1_000);
     s.holder[to] = chn;
     setKit(from, twn, EQUIP.armour, 300);
-    const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'take', from, to, share: 1, arm: 'army' } });
+    const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'take', forms: sim.pick(twn, from, 'army'), to } });
     expect(res.ok).toBe(true);
     sim.advance(20);
     expect(s.holder[to]).toBe(twn);
@@ -119,7 +119,7 @@ describe('an air strike', () => {
     setKit(target, twn, EQUIP.airDefence, airDefence);
     s.amount[cell(target, KIND.arms)] = 1e6;
     const cap0 = s.amount[cell(target, KIND.capacity)], planes0 = forces(sim, base, chn, TALLY.airmen);
-    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', from: base, to: target } }).ok).toBe(true);
+    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, base, 'air'), to: target } }).ok).toBe(true);
     sim.advance(days);
     return {
       capacityLost: 1 - s.amount[cell(target, KIND.capacity)] / cap0,

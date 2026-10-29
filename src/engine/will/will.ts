@@ -7,13 +7,15 @@
 // press drags on, and then lets a year pass before it presses again. No dice: runs differ by what the
 // world does to polls and forces.
 
-import { TALLY } from '../formations';
+import { TALLY, pickForms } from '../formations';
 import { AIM, LANDING_KM, claims } from '../aims';
 import { distanceKm, linkBetween } from '../laws/shared';
-import type { Order } from '../orders';
+import type { Arm, Order } from '../orders';
 import { KIND, STANCE, type State, type World } from '../world';
 import type { Reading } from './read';
 import { CONSENT_WAR, opening, type Opening } from './stakes';
+
+const pick = (rd: Reading, r: number, arm: Arm, share = 1) => pickForms(rd.w, rd.intents, rd.o, r, arm, share);
 
 /** Days between one nation's reviews; nations review on different days. A guess. */
 export const REVIEW_DAYS = 7;
@@ -84,14 +86,14 @@ function pressing(rd: Reading): Press | null {
   const from = staging(rd, at);
   if (from < 0) return null;
   if (held <= REVIEW_DAYS) {
-    return step('gather', rd.reserves(from).map((r) => ({ owner: o, origin: 'habit', act: { verb: 'move', from: r, to: from, share: BUILDUP_SHARE, arm: 'army' } })));
+    return step('gather', rd.reserves(from).map((r) => ({ owner: o, origin: 'habit', act: { verb: 'move', forms: pick(rd, r, 'army', BUILDUP_SHARE), to: from } })));
   }
   if (held < PREP_DAYS || op.odds < OPEN_ODDS || odds(rd, at) < ATTACK_ODDS) return null;
   for (const x of rd.obstacles({ verb: 'take', at })) {
     if (x.key === 'warships' && x.against < x.value) return null;
     if (x.key === 'weather' && !x.open) return null;
   }
-  return step('strike', [{ owner: o, origin: 'habit', act: { verb: 'take', from, to: at, share: 1, arm: linkBetween(g, from, at) >= 0 ? 'army' : 'all' } }]);
+  return step('strike', [{ owner: o, origin: 'habit', act: { verb: 'take', forms: pick(rd, from, linkBetween(g, from, at) >= 0 ? 'army' : 'all'), to: at } }]);
 }
 
 /**

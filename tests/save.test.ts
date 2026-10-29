@@ -9,8 +9,8 @@ function war(): Sim {
   const g = sim.world.geo, id = (name: string) => g.regions.find((r) => r.name === name)!.id;
   const chn = g.owners.findIndex((o) => o.iso === 'CHN');
   sim.player = chn;
-  for (const port of ['Quanzhou', 'Shanghai']) sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', from: id(port), coast: id('Kaohsiung') } });
-  sim.order({ owner: chn, origin: 'will', act: { verb: 'take', from: id('Quanzhou'), to: id('Kaohsiung'), share: 0.5 } });
+  for (const port of ['Quanzhou', 'Shanghai']) sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms: sim.pick(chn, id(port), 'fleet'), coast: id('Kaohsiung') } });
+  sim.order({ owner: chn, origin: 'will', act: { verb: 'take', forms: sim.pick(chn, id('Quanzhou'), 'landing', 0.5), to: id('Kaohsiung') } });
   const twn = g.owners.findIndex((o) => o.iso === 'TWN');
   sim.order({ owner: twn, origin: 'will', act: { verb: 'build', at: id('New Taipei'), what: 'terminal' } });
   sim.order({ owner: chn, origin: 'will', act: { verb: 'build', at: id('Shanghai'), what: 'factory' } });
@@ -20,8 +20,8 @@ function war(): Sim {
 /** Orders given on day 96, so the save at day 100 catches them part way. */
 function lateOrders(sim: Sim) {
   const g = sim.world.geo, id = (name: string) => g.regions.find((r) => r.name === name)!.id;
-  sim.order({ owner: sim.player, origin: 'will', act: { verb: 'strike', from: id('Quanzhou'), to: id('Kaohsiung') } });
-  sim.order({ owner: sim.player, origin: 'will', act: { verb: 'move', from: id('Shanghai'), to: id('Quanzhou'), share: 0.3 } });
+  sim.order({ owner: sim.player, origin: 'will', act: { verb: 'strike', forms: sim.pick(sim.player, id('Quanzhou'), 'air'), to: id('Kaohsiung') } });
+  sim.order({ owner: sim.player, origin: 'will', act: { verb: 'move', forms: sim.pick(sim.player, id('Shanghai'), 'all', 0.3), to: id('Quanzhou') } });
 }
 
 function resume(sim: Sim, file: unknown) {

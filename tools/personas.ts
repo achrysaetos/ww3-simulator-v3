@@ -110,7 +110,7 @@ function gatherAll(g: Game, hub: number) {
   for (const r of g.g.regions) {
     if (r.id === hub || g.s.holder[r.id] !== g.me) continue;
     for (const [arm, f] of [['army', FORCE.troops], ['fleet', FORCE.ships], ['air', FORCE.planes]] as const) {
-      if (g.force(r.id, g.me, f) > 0) g.sim.order({ owner: g.me, origin: 'will', act: { verb: 'move', from: r.id, to: hub, share: 1, arm } });
+      if (g.force(r.id, g.me, f) > 0) g.sim.order({ owner: g.me, origin: 'will', act: { verb: 'move', forms: g.sim.pick(g.me, r.id, arm), to: hub } });
     }
   }
 }
@@ -124,8 +124,8 @@ const PERSONAS: Record<string, Persona> = {
       gatherAll(g, hub);
       g.step(60);
       const stacked = g.force(hub, g.me, FORCE.troops);
-      g.order({ verb: 'take', from: hub, to: tp, share: 1 });
-      g.order({ verb: 'strike', from: hub, to: tp });
+      g.order({ verb: 'take', forms: g.sim.pick(g.me, hub, 'landing'), to: tp });
+      g.order({ verb: 'strike', forms: g.sim.pick(g.me, hub, 'air'), to: tp });
       g.step(60);
       const fell = g.taken.get(tp);
       return {
@@ -143,7 +143,7 @@ const PERSONAS: Record<string, Persona> = {
       gatherAll(g, hub);
       g.step(60);
       const stacked = g.force(hub, g.me, FORCE.troops);
-      g.order({ verb: 'take', from: hub, to: seoul, share: 1, arm: 'army' });
+      g.order({ verb: 'take', forms: g.sim.pick(g.me, hub, 'army'), to: seoul });
       g.step(60);
       const fell = g.taken.get(seoul);
       return {
@@ -158,8 +158,8 @@ const PERSONAS: Record<string, Persona> = {
     plan: 'Everything in the Eastern and Southern theatres lands straight on Taipei on day 1, with every wing in range striking it',
     play() {
       const g = new Game('CHN'), tp = g.r('Taipei'), twn = g.o('TWN');
-      for (const r of straitPorts(g)) g.order({ verb: 'take', from: r, to: tp, share: 1 });
-      for (const r of g.bases(FORCE.planes, tp, 1150)) g.order({ verb: 'strike', from: r, to: tp });
+      for (const r of straitPorts(g)) g.order({ verb: 'take', forms: g.sim.pick(g.me, r, 'landing'), to: tp });
+      for (const r of g.bases(FORCE.planes, tp, 1150)) g.order({ verb: 'strike', forms: g.sim.pick(g.me, r, 'air'), to: tp });
       let fell = -1;
       for (let d = 0; d < 120 && fell < 0; d++) { g.step(); if (g.s.holder[tp] === g.me) fell = g.day; }
       g.step(Math.max(0, 120 - g.day));
@@ -177,8 +177,8 @@ const PERSONAS: Record<string, Persona> = {
     plan: 'Taiwan lands every port\'s forces on Fuzhou and Xiamen and strikes the Fujian bases',
     play() {
       const g = new Game('TWN'), fz = g.r('Fuzhou'), xm = g.g.regions.find((r) => /Xiamen/.test(r.name))?.id ?? g.r('Quanzhou');
-      g.bases(FORCE.ships, fz).forEach((r, i) => g.order({ verb: 'take', from: r, to: i % 2 ? xm : fz, share: 1 }));
-      for (const r of g.bases(FORCE.planes, fz, 1150)) g.order({ verb: 'strike', from: r, to: fz });
+      g.bases(FORCE.ships, fz).forEach((r, i) => g.order({ verb: 'take', forms: g.sim.pick(g.me, r, 'landing'), to: i % 2 ? xm : fz }));
+      for (const r of g.bases(FORCE.planes, fz, 1150)) g.order({ verb: 'strike', forms: g.sim.pick(g.me, r, 'air'), to: fz });
       const heldDays = new Map<number, number>();
       for (let d = 0; d < 150; d++) { g.step(); for (const r of [fz, xm]) if (g.s.holder[r] === g.me) heldDays.set(r, (heldDays.get(r) ?? 0) + 1); }
       const longest = Math.max(0, ...heldDays.values());
@@ -198,8 +198,8 @@ const PERSONAS: Record<string, Persona> = {
     plan: 'Every North Korean army south of Pyongyang drives on Seoul at once, artillery-style strikes on Seoul from every base in range',
     play() {
       const g = new Game('PRK'), seoul = g.r('Seoul'), prk = g.me;
-      for (const r of g.held(prk).filter((r) => g.g.regions[r].lat < 39.3 && g.force(r, prk, FORCE.troops) > 0)) g.order({ verb: 'take', from: r, to: seoul, share: 1, arm: 'army' });
-      for (const r of g.bases(FORCE.planes, seoul, 400)) g.order({ verb: 'strike', from: r, to: seoul });
+      for (const r of g.held(prk).filter((r) => g.g.regions[r].lat < 39.3 && g.force(r, prk, FORCE.troops) > 0)) g.order({ verb: 'take', forms: g.sim.pick(g.me, r, 'army'), to: seoul });
+      for (const r of g.bases(FORCE.planes, seoul, 400)) g.order({ verb: 'strike', forms: g.sim.pick(g.me, r, 'air'), to: seoul });
       g.step(90);
       const lost = g.reports.reduce((a, r) => a + r.battles.reduce((b, x) => b + x.losses, 0), 0);
       const battleDays = g.reports.filter((r) => r.battles.length).length;
@@ -220,7 +220,7 @@ const PERSONAS: Record<string, Persona> = {
     play() {
       const g = new Game('CHN'), twn = g.o('TWN');
       const cities = g.held(twn).sort((a, b) => peopleIn(g.s, b) - peopleIn(g.s, a));
-      g.bases(FORCE.planes, g.r('Taichung'), 1150).forEach((r, i) => g.order({ verb: 'strike', from: r, to: cities[i % cities.length] }));
+      g.bases(FORCE.planes, g.r('Taichung'), 1150).forEach((r, i) => g.order({ verb: 'strike', forms: g.sim.pick(g.me, r, 'air'), to: cities[i % cities.length] }));
       const p0 = g.homePeople(twn), out0 = untouched(1).output(twn);
       g.step(365);
       const base = untouched(365), killed = base.homePeople(twn) - g.homePeople(twn);
@@ -243,7 +243,7 @@ const PERSONAS: Record<string, Persona> = {
       const g = new Game('CHN'), twn = g.o('TWN');
       const coasts = g.held(twn).filter((r) => g.g.regions[r].ports > 0);
       // A real strangler keeps the ring closed: every month the ships back in port sail out again.
-      const ring = () => g.bases(FORCE.ships, g.r('Taipei'), 1500).forEach((p, i) => g.order({ verb: 'blockade', from: p, coast: coasts[i % coasts.length] }));
+      const ring = () => g.bases(FORCE.ships, g.r('Taipei'), 1500).forEach((p, i) => g.order({ verb: 'blockade', forms: g.sim.pick(g.me, p, 'fleet'), coast: coasts[i % coasts.length] }));
       ring();
       g.order({ verb: 'trade', with: twn, open: false });
       const p0 = g.homePeople(twn), calm = untouched(365);
@@ -279,7 +279,7 @@ const PERSONAS: Record<string, Persona> = {
     play() {
       const g = new Game('CHN'), twn = g.o('TWN');
       const small = g.held(twn).sort((a, b) => peopleIn(g.s, a) - peopleIn(g.s, b)).find((r) => g.g.regions[r].ports > 0 || true)!;
-      for (const r of straitPorts(g).slice(0, 4)) g.order({ verb: 'take', from: r, to: small, share: 1 });
+      for (const r of straitPorts(g).slice(0, 4)) g.order({ verb: 'take', forms: g.sim.pick(g.me, r, 'landing'), to: small });
       let frozen = -1;
       for (let d = 0; d < 180 && frozen < 0; d++) {
         g.step();
@@ -325,8 +325,8 @@ const PERSONAS: Record<string, Persona> = {
       const run = (split: boolean) => {
         const g = new Game('KOR'), py = g.r('Kaesong');
         const fronts = g.held(g.me).filter((r) => g.g.regions[r].lat > 37.4 && g.force(r, g.me, FORCE.troops) > 0);
-        if (split) for (let i = 0; i < 20; i++) for (const r of fronts) g.order({ verb: 'take', from: r, to: py, share: 0.05, arm: 'army' });
-        else for (const r of fronts) g.order({ verb: 'take', from: r, to: py, share: 1, arm: 'army' });
+        if (split) for (let i = 0; i < 20; i++) for (const r of fronts) g.order({ verb: 'take', forms: g.sim.pick(g.me, r, 'army', 0.05), to: py });
+        else for (const r of fronts) g.order({ verb: 'take', forms: g.sim.pick(g.me, r, 'army'), to: py });
         g.step(90);
         return { g, taken: [...g.taken.values()].filter((x) => x.to === g.me).length, lost: g.forces(g.o('PRK'), FORCE.troops) };
       };
@@ -344,12 +344,12 @@ const PERSONAS: Record<string, Persona> = {
     play() {
       const g = new Game('JPN'), twn = g.o('TWN'), chn = g.o('CHN'), jpn = g.me;
       const p0 = g.forces(twn, FORCE.planes), j0 = g.forces(jpn, FORCE.planes);
-      for (const r of g.bases(FORCE.planes, g.r('Taipei'))) g.order({ verb: 'give', from: r, to: g.r('Taipei'), share: 0.5, arm: 'air' });
+      for (const r of g.bases(FORCE.planes, g.r('Taipei'))) g.order({ verb: 'give', forms: g.sim.pick(g.me, r, 'air', 0.5), to: g.r('Taipei') });
       g.step(20);
       const p1 = g.forces(twn, FORCE.planes), sent = j0 - g.forces(jpn, FORCE.planes);
       g.sim.player = chn;
       const tp = g.r('Taipei');
-      for (const r of g.g.regions.filter((x) => g.s.holder[x.id] === chn && g.force(x.id, chn, FORCE.planes) > 0 && g.km(x.id, tp) < 1150)) g.order({ verb: 'strike', from: r.id, to: tp }, chn);
+      for (const r of g.g.regions.filter((x) => g.s.holder[x.id] === chn && g.force(x.id, chn, FORCE.planes) > 0 && g.km(x.id, tp) < 1150)) g.order({ verb: 'strike', forms: g.sim.pick(chn, r.id, 'air'), to: tp }, chn);
       g.step(60);
       return {
         game: g,
@@ -367,8 +367,8 @@ const PERSONAS: Record<string, Persona> = {
     play() {
       const g = new Game('CHN'), usa = g.o('USA'), jpn = g.o('JPN');
       const naha = g.r('Naha');
-      for (const r of straitPorts(g).slice(0, 6)) g.order({ verb: 'take', from: r, to: naha, share: 1 });
-      g.bases(FORCE.planes, g.r('Taipei'), 1150).forEach((r, i) => g.order({ verb: 'strike', from: r, to: i % 2 ? g.r('Taipei') : naha }));
+      for (const r of straitPorts(g).slice(0, 6)) g.order({ verb: 'take', forms: g.sim.pick(g.me, r, 'landing'), to: naha });
+      g.bases(FORCE.planes, g.r('Taipei'), 1150).forEach((r, i) => g.order({ verb: 'strike', forms: g.sim.pick(g.me, r, 'air'), to: i % 2 ? g.r('Taipei') : naha }));
       const usStart = g.forces(usa, FORCE.planes) + g.forces(usa, FORCE.ships);
       g.step(120);
       const usStrikes = g.reports.reduce((a, r) => a + r.strikes.filter((x) => x.owner === usa).length, 0);

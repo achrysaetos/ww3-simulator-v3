@@ -65,7 +65,7 @@ describe('formations', () => {
     const twn = iso('TWN'), brigade = named('542nd Armored Brigade'), from = f.region[brigade];
     const before = people(brigade), standing = forces(sim, from, twn, TALLY.troops);
     const to = neighbour(w, from, twn);
-    const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'move', from, to, share: 0, arm: 'army', formations: [brigade] } });
+    const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'move', forms: [{ slot: brigade, gen: f.gen[brigade] }], to } });
     expect(res.ok).toBe(true);
     sim.advance(10);
     expect(res.ok && res.intent?.status).toBe('arrived');
@@ -86,19 +86,32 @@ describe('formations', () => {
     expect(gap()).toBeLessThan(1e-6);
   }, 30_000);
 
-  it('split for a share: whole units and one detachment go, and the detachment rejoins its unit when the order is called off', () => {
-    const w = world(), { sim, f, iso, named, gap } = w;
+  it('split for a share: whole units and part of one go, the part splits off as a reaction and sets out at once, and rejoins its unit when it comes back', () => {
+    const w = world(), { sim, f, g, iso, named, gap } = w;
     const twn = iso('TWN'), from = f.region[named('542nd Armored Brigade')];
     const to = neighbour(w, from, twn);
     const before = formationsAt(f, from, twn, [FORCE.troops]).length, total = forces(sim, from, twn, TALLY.troops);
-    const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'move', from, to, share: 0.3, arm: 'army' } });
+    const forms = sim.pick(twn, from, 'army', 0.3);
+    const partial = forms.filter((r) => r.people !== undefined);
+    expect(partial).toHaveLength(1);
+    const name = formationName(g, f, partial[0].slot);
+    const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'move', forms, to } });
     expect(res.ok).toBe(true);
     if (!res.ok || !res.intent) return;
     expect(res.intent.carry[FORCE.troops]).toBeCloseTo(total * 0.3, 3);
-    expect(formationsAt(f, from, twn, [FORCE.troops]).length).toBe(before + 1);
-    sim.order({ owner: twn, origin: 'will', act: { verb: 'hold', at: from } });
-    sim.advance(1);
     expect(formationsAt(f, from, twn, [FORCE.troops]).length).toBe(before);
+    sim.advance(1);
+    const sent = res.intent.forms;
+    expect(sent.reduce((a, i) => a + peopleOf(g, w.s, i), 0)).toBeCloseTo(total * 0.3, 0);
+    expect(formationName(g, f, partial[0].slot)).toBe(`Detachment of ${name}`);
+    expect(formationsAt(f, from, twn, [FORCE.troops]).some((i) => formationName(g, f, i) === name)).toBe(true);
+    expect(forces(sim, from, twn, TALLY.troops)).toBeCloseTo(total * 0.7, 0);
+    expect(gap()).toBeLessThan(1e-6);
+    const back = sim.order({ owner: twn, origin: 'will', act: { verb: 'move', forms: sent.map((i) => ({ slot: i, gen: f.gen[i] })), to: from } });
+    expect(back.ok).toBe(true);
+    sim.advance(10);
+    expect(formationsAt(f, from, twn, [FORCE.troops]).length).toBe(before);
+    expect(forces(sim, from, twn, TALLY.troops)).toBeCloseTo(total, -2);
     expect(gap()).toBeLessThan(1e-6);
   }, 30_000);
 
@@ -120,7 +133,7 @@ describe('formations', () => {
     expect(tankArmour).toBeGreaterThan(100);
 
     const to = neighbour(w, at, twn);
-    const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'move', from: at, to, share: 0, arm: 'army', formations: [infantry] } });
+    const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'move', forms: [{ slot: infantry, gen: f.gen[infantry] }], to } });
     expect(res.ok).toBe(true);
     sim.advance(10);
     expect(f.region[infantry]).toBe(to);

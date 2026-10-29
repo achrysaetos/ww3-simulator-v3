@@ -42,7 +42,7 @@ describe('what a nation knows', () => {
       if (wingThere) setForce(sim, from, twn, FORCE.planes, 1);
       sim.player = twn;
       const live = sight(sim.world, sim.tally, twn)[from], before = believed(sim.world, sim.tally, twn, from, chn, TALLY.troops);
-      expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'move', from, to, share: 1, arm: 'army' } }).ok).toBe(true);
+      expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'move', forms: sim.pick(chn, from, 'army'), to } }).ok).toBe(true);
       sim.advance(20);
       return { live, before, gone: forces(sim, from, chn, TALLY.troops), after: believed(sim.world, sim.tally, twn, from, chn, TALLY.troops), look: lastLook(sim.world, twn, from) };
     };
@@ -71,7 +71,7 @@ describe('what a nation knows', () => {
         setForce(sim, zone, chn, FORCE.ships, 0);
       }
       const missiles0 = heldBy(g, s, twn, FORM.missiles);
-      const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'strike', from: base, to: zone } });
+      const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'strike', forms: sim.pick(twn, base, 'air'), to: zone } });
       expect(res.ok).toBe(true);
       const day1 = sim.advance(1)[0].strikes.filter((x) => x.owner === twn && x.to === zone);
       const fired = missiles0 - heldBy(g, s, twn, FORM.missiles);
@@ -100,7 +100,7 @@ describe('what a nation knows', () => {
     setForce(sim, zone, chn, FORCE.ships, 5_000);
     sim.player = twn;
     sim.advance(5);
-    const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'strike', from: base, to: zone } });
+    const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'strike', forms: sim.pick(twn, base, 'air'), to: zone } });
     expect(res.ok).toBe(false);
     expect(res.ok ? '' : res.reason).toMatch(/has not seen .* for 5 days/);
   }, 60_000);

@@ -27,7 +27,7 @@ module.exports = async ({ page, game, shot, log }) => {
   assert(fuzhou, 'the Fuzhou army badge is in view');
   log('ships at Fuzhou', await game(() => window.game.truth('Fuzhou', 'CHN', 1)), 'troops', await game(() => window.game.truth('Fuzhou', 'CHN', 0)));
   const partTag = await dragTo(fuzhou, 'Zhongli', 'partial-lift');
-  assert(/^Take Zhongli · all [\d.]+k troops · ships lift [\d.]+k of [\d.]+k · means war$/.test(partTag), 'the tag says how many the ships at Fuzhou lift');
+  assert(/^Take Zhongli · all [\d.]+k troops · ashore \d{1,2} [A-Z][a-z]{2} · ships lift [\d.]+k? of [\d.]+k( · \d+ of \d+ places cannot go)? · means war$/.test(partTag), 'the tag says how many the ships at Fuzhou lift');
   const ring = await page.locator('#ring').innerText();
   log('ring:', ring.replace(/\n/g, ' | '));
   assert(ring.startsWith('Take Zhongli (war with Taiwan)'), 'the ring leads with the take the drag implied');
@@ -54,7 +54,8 @@ module.exports = async ({ page, game, shot, log }) => {
     await game(() => window.game.zoomToPoint(118.5, 26.8, 60));
     await page.waitForTimeout(150);
     const fleet = await badgeOf('fleet', port);
-    assert(fleet, `a Chinese fleet badge covers ${port}`);
+    // The landing took Quanzhou's ships as its lift; they stay in the strait.
+    if (!fleet) { log(`no idle fleet at ${port}`); continue; }
     const tag = await dragTo(fleet, 'Kaohsiung', `blockade-from-${port}`);
     assert(/^Blockade Taiwan's coast/.test(tag), 'the tag says the fleet will blockade');
     if (await page.locator('#ring').isVisible()) await page.locator('#ring button.danger').click();
@@ -75,11 +76,11 @@ module.exports = async ({ page, game, shot, log }) => {
   log('ships at Quanzhou', ships, 'troops', await game(() => window.game.truth('Quanzhou', 'CHN', 0)));
   const intentsBefore = await game(() => window.game.sim.intents.length);
   const tag = await dragTo(army, 'Taichung', 'no-ships');
-  assert.strictEqual(tag, 'No ships at Quanzhou to carry them; your fleets are at sea', 'before letting go, the tag says nobody can carry the army');
+  assert(/^No ships at \w+ to carry them; your fleets are at sea$/.test(tag), 'before letting go, the tag says nobody can carry the army');
   assert(!(await page.locator('#ring').isVisible()), 'letting go opens no ring');
   const refused = (await toasts()).pop();
   log('toast:', refused);
-  assert.strictEqual(refused, 'Cannot take Taichung: no ships at Quanzhou to carry them; your fleets are at sea.', 'the toast gives the true reason');
+  assert.strictEqual(refused, `Cannot take Taichung: ${tag.replace(/^N/, 'n')}.`, 'the toast gives the reason the tag gave');
   const made = await game((n) => window.game.sim.intents.slice(n).length, intentsBefore);
   assert.strictEqual(made, 0, 'no order was made: nothing happened');
 

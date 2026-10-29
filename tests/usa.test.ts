@@ -46,7 +46,7 @@ describe('a US base', () => {
     const us0 = planes(kadena.region, 'USA'), jp0 = planes(kadena.region, 'JPN');
     const from = basesInRange(sim, kadena.lon, kadena.lat);
     expect(from.length).toBeGreaterThan(0);
-    for (const b of from) expect(sim.order({ owner: sim.player, origin: 'will', act: { verb: 'strike', from: b, to: kadena.region, site: kadena.id } }).ok).toBe(true);
+    for (const b of from) expect(sim.order({ owner: sim.player, origin: 'will', act: { verb: 'strike', forms: sim.pick(sim.player, b, 'air'), to: kadena.region, site: kadena.id } }).ok).toBe(true);
     expect(stance('USA', 'CHN')).toBe(STANCE.war);
     expect(commit('USA', 'CHN')).toBe(COMMIT.full);
     expect(stance('JPN', 'CHN')).toBe(STANCE.war);
@@ -59,7 +59,7 @@ describe('a US base', () => {
     const { sim, site, o } = game('KOR');
     const kadena = site('Kadena Air Base');
     const from = basesInRange(sim, kadena.lon, kadena.lat);
-    const res = sim.order({ owner: o('KOR'), origin: 'will', act: { verb: 'strike', from: from[0], to: kadena.region, site: kadena.id } });
+    const res = sim.order({ owner: o('KOR'), origin: 'will', act: { verb: 'strike', forms: sim.pick(o('KOR'), from[0], 'air'), to: kadena.region, site: kadena.id } });
     expect(res.ok).toBe(false);
   });
 });
@@ -142,7 +142,7 @@ describe('the United States decides whether to fight for South Korea', () => {
     const { sim, stance, commit, until, g, o } = game('KOR');
     const py = g.regions.find((r) => r.name === 'Pyongyang')!, suwon = g.regions.find((r) => r.name === 'Suwon')!;
     const from = basesInRange(sim, py.lon, py.lat)[0];
-    expect(sim.order({ owner: o('KOR'), origin: 'will', act: { verb: 'strike', from, to: py.id } }).ok).toBe(true);
+    expect(sim.order({ owner: o('KOR'), origin: 'will', act: { verb: 'strike', forms: sim.pick(o('KOR'), from, 'air'), to: py.id } }).ok).toBe(true);
     expect(stance('KOR', 'CHN')).toBe(STANCE.peace);
     expect(until(() => stance('KOR', 'CHN') === STANCE.war, 8)).toBeGreaterThan(0);
     expect(stance('USA', 'CHN')).toBe(STANCE.peace);
@@ -150,7 +150,7 @@ describe('the United States decides whether to fight for South Korea', () => {
     expect(stance('USA', 'CHN')).toBe(STANCE.peace);
     sim.player = o('CHN');
     expect(forces(sim, suwon.id, o('USA'), TALLY.troops)).toBeGreaterThan(0);
-    for (const b of basesInRange(sim, suwon.lon, suwon.lat)) sim.order({ owner: o('CHN'), origin: 'will', act: { verb: 'strike', from: b, to: suwon.id } });
+    for (const b of basesInRange(sim, suwon.lon, suwon.lat)) sim.order({ owner: o('CHN'), origin: 'will', act: { verb: 'strike', forms: sim.pick(o('CHN'), b, 'air'), to: suwon.id } });
     expect(until(() => stance('USA', 'CHN') === STANCE.war, 7)).toBeGreaterThan(0);
     expect(commit('USA', 'CHN')).toBe(COMMIT.full);
   }, 120_000);
