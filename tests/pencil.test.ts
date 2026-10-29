@@ -82,8 +82,8 @@ describe('the pencil', () => {
 });
 
 describe('the chronicle', () => {
-  // Catches the same surrender told again each day as its stragglers give up.
-  it('tells a surrender at a place once, not again for those who give up there in the days after', () => {
+  // Catches the same surrender told again each day as its stragglers give up, and a later surrender there left untold.
+  it('tells a surrender at a place once, not again for those who give up there the day after', () => {
     const sim = createSim(raw, sites, { habits: false });
     const g = sim.world.geo, s = sim.world.state;
     const iso = (c: string) => g.owners.findIndex((o) => o.iso === c);
@@ -100,5 +100,8 @@ describe('the chronicle', () => {
     sim.advance(1);
     tellDay(sim.world, sim.tally, sim.params, sim.causes, sim.intents, { ...sim.report(), surrenders: [{ ...gave!, prisoners: 676 }] }, twn, null, new Set());
     expect(told(), 'the stragglers a day later make no second line').toBe(1);
+    sim.advance(9);
+    tellDay(sim.world, sim.tally, sim.params, sim.causes, sim.intents, { ...sim.report(), surrenders: [{ ...gave!, prisoners: 3000 }] }, twn, null, new Set());
+    expect(told(), 'a surrender there ten days on is told').toBe(2);
   }, 60_000);
 });
