@@ -620,7 +620,7 @@ function changeHands(s: State, O: number, r: number, from: number, to: number) {
 const seaWeight = (g: Geography, s: State, i: number) => (s.forms.arm[i] === FORCE.ships ? 1 : s.forms.arm[i] === FORCE.planes ? 0.5 : 0) * peopleOf(g, s, i);
 
 /** b's formations that meet foreign forces in sea zone z: its wings on defend within meetKm and its fleets on patrol in z or next to it. */
-function meeters(g: Geography, s: State, P: Params, b: number, z: number): number[] {
+export function meeters(g: Geography, s: State, P: Params, b: number, z: number): number[] {
   const f = s.forms, out: number[] = [];
   for (let i = 0; i < MAX_FORMATIONS; i++) {
     if (!f.alive[i] || f.owner[i] !== b) continue;
