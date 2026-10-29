@@ -33,8 +33,12 @@ export interface DayReport {
   readonly made: Float64Array; // per owner x EQUIP_KINDS, heavy equipment its arms works made today
   readonly shares: Float64Array; // per owner x 3 (backing, war, loyalty), the share of the people on the home land it holds as the day begins; -1 where it holds none
   readonly captures: { region: number; from: number; to: number; order: number }[];
-  /** Each region fought over today: the owners fighting, each one's strength as the day began, and those that fell back. */
+  /** Each region fought over today: the owners fighting, each one's strength as the day began, and those that fell back or went aboard. */
   readonly battles: { region: number; sides: number[]; str: number[]; fell: number[]; losses: number }[];
+  /** A beaten side's formations that went aboard its fleet off the district (slots, as of tonight), to be taken home. */
+  readonly evacuations: { region: number; zone: number; owner: number; fleet: number; forms: number[]; people: number }[];
+  /** A beaten side with no way off the field: its people taken prisoner by `by`, its kit abandoned, its formations ended. */
+  readonly surrenders: { region: number; owner: number; by: number; prisoners: number; names: string[] }[];
   /** Each strike today; `site` is the site aimed at or -1, and `hit` is false when nothing it could damage was left. */
   readonly strikes: { from: number; to: number; site: number; owner: number; damage: number; hit: boolean }[];
   /** Intents that stopped being live today: arrived, or ended with a reason. */
@@ -143,6 +147,8 @@ export function emptyReport(g: Geography): DayReport {
     network: new Int32Array(buf, at, R).fill(-1),
     captures: [],
     battles: [],
+    evacuations: [],
+    surrenders: [],
     strikes: [],
     ended: [],
     politics: [],

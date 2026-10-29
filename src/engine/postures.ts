@@ -49,9 +49,10 @@ const PATROL_ODDS = 1;
  */
 export function standing(w: World, t: Tally, P: Params, intents: readonly Intent[], report: DayReport, o: number): Order[] {
   const g = w.geo, s = w.state, f = s.forms, O = g.owners.length;
+  const out = evacuations(w, intents, report, o);
   let war = false;
   for (let b = 0; b < O && !war; b++) war = s.stance[o * O + b] === STANCE.war;
-  if (!war || s.fellDay[o] >= 0) return [];
+  if (!war || s.fellDay[o] >= 0) return out;
   const rd = read(w, t, o, report, intents, P);
   const busy = new Set<number>(), striking = new Set<number>();
   for (const it of rd.intents) {
@@ -65,11 +66,42 @@ export function standing(w: World, t: Tally, P: Params, intents: readonly Intent
     if (!f.alive[i] || f.owner[i] !== o || f.posture[i] === 0 || busy.has(i)) continue;
     (by[f.arm[i]][f.region[i]] ??= []).push(i);
   }
-  const out: Order[] = [];
   counter(rd, by[FORCE.troops], out);
   patrol(rd, by[FORCE.ships], out);
   support(rd, by[FORCE.planes], striking, out);
   return out;
+}
+
+/**
+ * Evacuation: troops aboard o's fleets at sea that no order is taking anywhere (yesterday's beaten
+ * landings, and any left aboard), sail home with the fleet that carries them, to the port its landing
+ * sailed from or else the nearest port o holds. Every nation's, at war or not, so nobody stays at sea.
+ */
+function evacuations(w: World, intents: readonly Intent[], report: DayReport, o: number): Order[] {
+  const g = w.geo, f = w.state.forms, carried = new Set<number>();
+  for (const it of intents) if (it.owner === o && it.status === 'moving') for (const i of it.forms) carried.add(i);
+  const sailing = new Set(carried);
+  for (const e of report.evacuations) if (e.owner === o) for (const i of e.forms) carried.delete(i);
+  const aboard = new Map<number, number[]>();
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    const k = f.aboard[i];
+    if (!f.alive[i] || f.owner[i] !== o || k < 0 || carried.has(i) || g.regions[f.region[i]].kind !== 'sea') continue;
+    aboard.set(k, [...(aboard.get(k) ?? []), i]);
+  }
+  const out: Order[] = [];
+  for (const [fleet, troops] of aboard) {
+    // A fleet on an order sails it.
+    if (sailing.has(fleet)) continue;
+    const home = homePort(w, intents, o, fleet);
+    if (home >= 0) out.push({ owner: o, origin: 'posture', act: { verb: 'move', forms: refs(f, [...troops, fleet]), to: home } });
+  }
+  return out;
+}
+
+/** Where o's fleet takes troops it carries home: back to the port its last landing sailed from, or else the nearest port o holds. */
+export function homePort(w: World, intents: readonly Intent[], o: number, fleet: number): number {
+  const it = [...intents].reverse().find((x) => x.owner === o && x.beach >= 0 && x.forms.includes(fleet));
+  return it && w.state.holder[it.path[0]] === o ? it.path[0] : nearestPort(w, o, w.state.forms.region[fleet]);
 }
 
 const refs = (f: Formations, slots: readonly number[]): FormRef[] => slots.map((i) => ({ slot: i, gen: f.gen[i] }));
@@ -130,23 +162,69 @@ function counter(rd: Reading, at: readonly number[][], out: Order[]) {
 
 /**
  * Patrol: the patrol fleets standing in one place sail together at the strongest enemy squadron seen
- * in the next waters that they match PATROL_ODDS to one. One in their own waters they fight there.
+ * in the next waters that they match PATROL_ODDS to one by fighting weight, where no enemy air base
+ * in reach could cover it. A patrol already at sea fights an enemy squadron there on the same odds,
+ * and otherwise makes for the nearest port its side holds.
  */
 function patrol(rd: Reading, at: readonly number[][], out: Order[]) {
-  const { w, o } = rd, g = w.geo, s = w.state, enemies = enemiesOf(s, g.owners.length, o);
+  const { w, o, P } = rd, g = w.geo, s = w.state, enemies = enemiesOf(s, g.owners.length, o);
+  const cover = new Map<number, boolean>();
+  const fair = (z: number, own: number) => {
+    const enemy = enemyAt(rd, enemies, z).weight;
+    if (own < PATROL_ODDS * enemy) return false;
+    if (!cover.has(z)) cover.set(z, covered(rd, enemies, z));
+    return !cover.get(z);
+  };
   for (let r = 0; r < at.length; r++) {
     const here = at[r];
     if (!here) continue;
-    if (g.regions[r].kind === 'sea' && enemyAt(rd, enemies, r).sailors >= 1) continue;
-    const own = people(rd, here);
+    const own = P.shipWeight * people(rd, here);
+    if (g.regions[r].kind === 'sea' && enemyAt(rd, enemies, r).sailors >= 1) {
+      const port = fair(r, own) ? -1 : nearestPort(w, o, r);
+      if (port >= 0) out.push({ owner: o, origin: 'posture', act: { verb: 'move', forms: refs(s.forms, here), to: port } });
+      continue;
+    }
     let best = -1, most = 0;
     neighbours(g, r, (z) => {
       if (g.regions[z].kind !== 'sea') return;
       const seen = enemyAt(rd, enemies, z).sailors;
-      if (seen >= 1 && own >= PATROL_ODDS * seen && seen > most) { most = seen; best = z; }
+      if (seen >= 1 && seen > most && fair(z, own)) { most = seen; best = z; }
     });
     if (best >= 0) out.push({ owner: o, origin: 'posture', act: { verb: 'move', forms: refs(s.forms, here), to: best } });
   }
+}
+
+/**
+ * Whether an enemy air base in reach of sea zone z holds more planes, as seen, than o's side has over
+ * and beside it: the reading a support wing makes before it strikes (`support`, `airDefence`), made
+ * from the other side. A squadron under such cover is a fight with the enemy's air force too.
+ */
+function covered(rd: Reading, enemies: readonly number[], z: number): boolean {
+  const g = rd.w.geo, s = rd.w.state, O = g.owners.length;
+  const planes = (x: number) => {
+    let p = 0;
+    for (let b = 0; b < O; b++) if (b === rd.o || s.stance[rd.o * O + b] === STANCE.ally) p += rd.forces(b, x, TALLY.airmen);
+    return p;
+  };
+  let defence = planes(z);
+  neighbours(g, z, (n) => { defence += 0.5 * planes(n); });
+  for (let x = 0; x < g.regions.length; x++) {
+    if (distanceKm(g, x, z) > rd.P.airRangeKm) continue;
+    for (const b of enemies) if (rd.forces(b, x, TALLY.airmen) > defence && canFlyFrom(g, s, b, x)) return true;
+  }
+  return false;
+}
+
+/** The port o holds nearest to r, or -1. */
+function nearestPort(w: World, o: number, r: number): number {
+  const g = w.geo, s = w.state;
+  let best = -1, km = Infinity;
+  for (const x of g.regions) {
+    if (x.kind !== 'land' || x.ports <= 0 || s.holder[x.id] !== o) continue;
+    const d = distanceKm(g, r, x.id);
+    if (d < km) { km = d; best = x.id; }
+  }
+  return best;
 }
 
 /**

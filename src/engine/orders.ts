@@ -258,15 +258,21 @@ export function plan(w: World, P: Params, intents: readonly Intent[], owner: num
   if (m.troops && !leg && g.regions[to].kind === 'sea') return { refusal: 'troops cannot stay at sea; send the fleets' };
   const lift: FormRef[] = [];
   if (leg) {
-    const named = new Set(live.map((r) => r.slot)), busy = busySlots(intents, owner);
-    for (let i = 0; i < MAX_FORMATIONS; i++) {
-      if (f.alive[i] && f.owner[i] === owner && f.region[i] === from && f.arm[i] === FORCE.ships && !named.has(i) && !busy.has(i) && holds(g, s, i, FORM.lift) > 0) lift.push({ slot: i, gen: f.gen[i] });
-    }
+    // The port's idle fleets carry them; from a beach on enemy ground, the fleets standing off it.
+    // The ships of an order carrying these troops are theirs to sail on.
+    const named = new Set(live.map((r) => r.slot)), busy = busySlots(intents.filter((it) => !it.forms.some((i) => named.has(i))), owner);
+    const idle = (at: number) => {
+      for (let i = 0; i < MAX_FORMATIONS; i++) {
+        if (f.alive[i] && f.owner[i] === owner && f.region[i] === at && f.arm[i] === FORCE.ships && !named.has(i) && !busy.has(i) && holds(g, s, i, FORM.lift) > 0) lift.push({ slot: i, gen: f.gen[i] });
+      }
+    };
+    idle(from);
+    if (!lift.length && !live.some((r) => f.arm[r.slot] === FORCE.ships) && s.holder[from] >= 0 && atWar(s, g.owners.length, owner, s.holder[from])) idle(path[1]);
   }
   const sent = [...live, ...lift];
   const berths = leg ? sent.reduce((a, r) => a + (f.arm[r.slot] === FORCE.ships ? holds(g, s, r.slot, FORM.lift) * refPeople(g, s, r) / Math.max(peopleOf(g, s, r.slot), 1e-9) : 0), 0) : 0;
   if (leg && berths <= 0) return { refusal: noLift(g, s, owner, from) };
-  const movers = sent.map((r, k): Walker => ({ arm: f.arm[r.slot], kin: k, people: refPeople(g, s, r), hop: 0, km: 0, aboard: f.aboard[r.slot] >= 0 }));
+  const movers = sent.map((r, k): Walker => ({ arm: f.arm[r.slot], kin: k, people: refPeople(g, s, r), hop: Math.max(0, path.indexOf(f.region[r.slot])), km: 0, aboard: f.aboard[r.slot] >= 0 }));
   const arrival = estimate(g, s, P, owner, path, leg, berths, movers, s.day);
   if (!Number.isFinite(arrival.first)) return { refusal: `it would take more than ${PLAN_DAYS / 365} years to get there` };
   return {
@@ -549,7 +555,7 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       const p = plan(w, P, intents.filter((it) => !over.has(it)), order.owner, forms, act.to);
       if ('refusal' in p) return { ok: false, reason: p.refusal };
       const sent = [...forms, ...p.lift].filter((r) => s.forms.alive[r.slot] && s.forms.gen[r.slot] === r.gen && s.forms.owner[r.slot] === order.owner);
-      const redirected = leave(intents, over, sent);
+      const redirected = leave(intents, p.lift.length ? takenOver(g, s, intents, order, sent) : over, sent);
       let note = act.verb === 'give' ? `${g.owners[recipient].name} takes them on arrival`
         : redirected ? redirected.verb === act.verb ? `redirected from ${g.regions[redirected.to].name}` : `took the forces on their way to ${g.regions[redirected.to].name}` : '';
       if (act.verb === 'take') {
@@ -565,7 +571,7 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
         carry, kit, forms: sent.filter((r) => r.people === undefined).map((r) => r.slot), split: sent.filter((r) => r.people !== undefined),
         beach: p.beach, eta: p.arrival, status: 'moving', reason: '', issuedDay: s.day,
       };
-      for (const i of intent.forms) { s.forms.hop[i] = 0; s.forms.km[i] = 0; }
+      for (const i of intent.forms) { s.forms.hop[i] = Math.max(0, p.path.indexOf(s.forms.region[i])); s.forms.km[i] = 0; }
       intents.push(intent);
       return { ok: true, intent, note };
     }

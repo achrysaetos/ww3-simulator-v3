@@ -17,7 +17,7 @@ import { kitSvg, type Kit } from './kit';
 import { OWNER_INK, fmt } from './paint';
 import { typesOf } from '../engine/arsenal';
 import { battlesOf, liveBattles, reservesFor, sideOf, strengths, type Battle, type Beat } from '../engine/battles';
-import { fallBack } from '../engine/laws/contest';
+import { wayOut } from '../engine/laws/contest';
 import { foodNeed, fuelNeed, sourceOf } from '../engine/laws/supply';
 import { voicesHtml } from './voices';
 import { friendly } from '../engine/laws/shared';
@@ -784,14 +784,15 @@ export function battlesHtml(sim: Sim, shown = 3): string {
     const inkOf = (side: 0 | 1) => OWNER_INK[g.owners[b.sides[side]].iso] ?? '#485866';
     const last = b.beats[b.beats.length - 1];
     const reserves = reservesFor(g, s, sim.tally, p, b.region).reduce((a, v) => a + forcesAt(sim.tally, O, v, p, TALLY.troops), 0);
-    const back = fallBack(g, s, sim.tally, b.region, p);
+    const out = wayOut(g, s, sim.tally, sim.params, b.region, p);
+    const back = !out ? 'No way off the field: beaten here, they would surrender' : out.fleet < 0 ? `Fall back to ${g.regions[out.to].name}` : `Re-embark onto ${formationName(g, s.forms, out.fleet)} and sail home`;
     return `<div class="battle" data-battle="${b.id}"><div class="head"><span class="k">Battle · day ${s.day - b.started + 1}</span><button class="v" data-zoom="${b.region}">${g.regions[b.region].name}</button></div>`
       + `<div class="bar"><i style="width:${(share * 100).toFixed(1)}%;background:${inkOf(me)}"></i><i style="background:${inkOf(them)}"></i></div>`
       + `<div class="sides"><span>${g.owners[b.sides[me]].name} ${fmt(troops(b, me))}</span><span>${fmt(troops(b, them))} ${g.owners[b.sides[them]].name}</span></div>`
       + `<div class="kitrow"><span>${kit(b, me, inkOf(me))}</span><span>${kit(b, them, inkOf(them))}</span></div>`
       + `<div class="odds">Odds ${oddsText(st[me], st[them])}</div>${last ? `<div class="beat">${beatText(sim, b, last)}</div>` : ''}`
       + `<div class="calls"><button data-commit="${b.id}"${reserves >= 1 ? '' : ' disabled'} title="${reserves >= 1 ? 'Send your troops from the quiet districts next to it' : 'No quiet district of yours next to it has troops'}">Commit reserve${reserves >= 1 ? ` · ${fmt(reserves)}` : ''}</button>`
-      + `<button data-pullback="${b.id}"${back >= 0 ? '' : ' disabled'} title="${back >= 0 ? `Fall back to ${g.regions[back].name}` : 'Nowhere safe to fall back to'}">Pull back</button></div></div>`;
+      + `<button data-pullback="${b.id}"${out ? '' : ' disabled'} title="${back}">Pull back</button></div></div>`;
   });
   return cards.join('') + (live.length > shown ? `<div class="more">and ${live.length - shown} more battles</div>` : '');
 }

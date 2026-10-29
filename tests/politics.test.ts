@@ -67,7 +67,7 @@ describe('beliefs at the start', () => {
 
 describe('a war\'s casualties', () => {
   it('wear down support for it over months, by the log of the dead and wounded (Mueller): a twin with no casualty aversion keeps more', () => {
-    const real = play('invade-taiwan', 150, 'TWN'), twin = play('invade-taiwan', 150, 'TWN', { mueller: 0 });
+    const real = play('strike-taiwan', 150, 'TWN'), twin = play('strike-taiwan', 150, 'TWN', { mueller: 0 });
     expect(real.s.casualties[real.o('TWN')]).toBeGreaterThan(10_000);
     expect(real.war[149]).toBeLessThan(real.war[29] - 0.05);
     expect(real.war[149]).toBeLessThan(twin.war[149] - 0.05);

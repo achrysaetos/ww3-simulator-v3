@@ -12,7 +12,7 @@ import { createSim, type Opened, type Sim } from '../engine/sim';
 import { allSites, type RawWorld } from '../engine/snapshot';
 import type { RawGoods } from '../engine/goods';
 import type { RawOrbat } from '../engine/formations';
-import { BUILD, BUILDS, COMMIT, EQUIP_KINDS, FORM, KIND, SETTING, SETTINGS, STANCE, formCell, gdp0, type BuildKind, type EquipKind, type SiteBuildKind, type World } from '../engine/world';
+import { BUILD, BUILDS, COMMIT, EQUIP_KINDS, FORCE, FORM, KIND, SETTING, SETTINGS, STANCE, formCell, gdp0, type BuildKind, type EquipKind, type SiteBuildKind, type World } from '../engine/world';
 import { national } from '../engine/beliefs';
 import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, lastLook, sight, siteSeen, workSeen } from '../engine/knowledge';
 import { DONE, progress } from '../engine/sites';
@@ -24,10 +24,10 @@ import { commandsFor, type Commands } from './commands';
 import { ARM_KINDS, START_READINESS, TALLY, forceTotal, forcesAt, formationName, formationsAt, garrisonOf, peopleOf, pickForms, tallyOf, type TallyKind } from '../engine/formations';
 import { aimOf, aimRefusal } from '../engine/aims';
 import { liveBattles, reservesFor } from '../engine/battles';
-import { fallBack } from '../engine/laws/contest';
+import { wayOut } from '../engine/laws/contest';
 import { fillStore } from '../engine/laws/supply';
 import { ARMS, ARM_FORCE, THEATRE_K, TOKEN_H, TOKEN_W, anchorsFor, drawBadges, echelonOf, groupForces, postureMark, postureOfGroup, type Anchors, type BadgeArm, type Group } from './badges';
-import { POSTURES, POSTURE_SAYS } from '../engine/postures';
+import { POSTURES, POSTURE_SAYS, homePort } from '../engine/postures';
 import { buildDots, drawDots, type Dots } from './dots';
 import { COAST, INK, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, drawOrders, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
 import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, beatText, deliveredText, flagSvg, chip, dateOf, lanesAt, panelHtml, placeHtml, seasonOf, settingLabel, unitHtml, worksAdd, type UnitPick } from './panel';
@@ -922,6 +922,16 @@ class Game {
       const place = g.regions[ev.region].name;
       this.toast(ev.done ? `The ${ev.kind === 'arms' ? 'new arms works' : buildWord(ev.kind)} at ${place} ${ev.kind === 'arms' ? 'are' : 'is'} open: ${worksAdd(this.sim, ev.kind, 1)}.` : `Work on ${aBuild(ev.kind)} at ${place} stopped: the ground was lost.`, ev.done ? 'order' : 'event');
     }
+    const names = (all: readonly string[]) => { const xs = [...new Set(all)]; return xs.length > 3 ? `${xs.slice(0, 3).join(', ')} and ${xs.length - 3} more` : xs.join(' and '); };
+    for (const e of rep.surrenders) {
+      if (p >= 0 && e.owner !== p && e.by !== p) continue;
+      this.toast(`${e.owner === p ? 'Your' : `${g.owners[e.owner].name}'s`} ${names(e.names)} surrendered at ${g.regions[e.region].name}: ${fmt(e.prisoners)} taken prisoner by ${e.by === p ? 'your forces' : g.owners[e.by].name}, their kit abandoned.`);
+      if (this.speed > 1) this.setSpeed(1);
+    }
+    for (const e of rep.evacuations) {
+      if (p >= 0 && e.owner !== p) continue;
+      this.toast(`Beaten at ${g.regions[e.region].name}, ${fmt(e.people)} ${e.owner === p ? 'of your troops' : `${g.owners[e.owner].name} troops`} went aboard ${formationName(g, s.forms, e.fleet)} to sail home.`);
+    }
     for (const c of rep.captures) {
       if (p < 0 || c.from === p || c.to === p || this.seen[c.region]) {
         this.toast(`${g.regions[c.region].name} taken by ${g.owners[c.to].name}${c.from >= 0 ? ` from ${g.owners[c.from].name}` : ''}.`);
@@ -1303,9 +1313,13 @@ class Game {
       this.dirty = true;
     });
     for (const b of el.querySelectorAll<HTMLButtonElement>('button[data-pullback]')) b.addEventListener('click', () => {
-      const r = battle(b.dataset.pullback).region, to = fallBack(g, s, this.sim.tally, r, p);
-      const res = to >= 0 ? this.will({ verb: 'move', forms: this.sim.pick(p, r), to }) : null;
-      this.toast(res?.ok ? `Falling back from ${g.regions[r].name} to ${g.regions[to].name}.` : `Cannot pull back from ${g.regions[r].name}${res && !res.ok ? `: ${res.reason}` : ''}.`, 'order');
+      const r = battle(b.dataset.pullback).region, out = wayOut(g, s, this.sim.tally, this.sim.params, r, p);
+      const to = !out ? -1 : out.fleet < 0 ? out.to : homePort(this.sim.world, this.sim.intents, p, out.fleet);
+      // Everyone of the player's in the fight goes, whatever order brought them there.
+      const forms = formationsAt(s.forms, r, p, out && out.fleet >= 0 ? [FORCE.troops] : undefined).map((i) => ({ slot: i, gen: s.forms.gen[i] }));
+      const res = to >= 0 ? this.will({ verb: 'move', forms, to }) : null;
+      const doing = out && out.fleet >= 0 ? `Re-embarking at ${g.regions[r].name} onto ${formationName(g, s.forms, out.fleet)}, home to ${g.regions[to].name}` : `Falling back from ${g.regions[r].name} to ${g.regions[to]?.name}`;
+      this.toast(res?.ok ? `${doing}.` : `Cannot pull back from ${g.regions[r].name}${res && !res.ok ? `: ${res.reason}` : ''}.`, 'order');
       this.dirty = true;
     });
   }
