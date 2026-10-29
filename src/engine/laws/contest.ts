@@ -819,24 +819,32 @@ export function meeters(g: Geography, s: State, P: Params, b: number, z: number)
 }
 
 /**
- * Presence: forces of a nation at peace in another nation's waters (shared.ts intrudes), weighed as sea
- * control weighs them. Where the nation whose waters they are meets them, with wings on defend within
+ * Presence: forces of a nation at peace in another nation's waters (shared.ts intrudes), and its
+ * aircraft flying missions over them, weighed as sea control weighs them. Where the nation whose waters they are meets them, with wings on defend within
  * meetKm or fleets on patrol in the zone or next to it, it pays meetUsd per 1,000 weight met, and the
  * formations that meet them tire: each one's load is the intruding weight it met over the weight meeting
  * it, summed over zones, which readinessDrift reads. Unmet presence costs nothing. Each day is added to
  * the week's sums in State.pressed. Returns the loads, or null on a day with no presence.
  */
-export function presenceLaws(g: Geography, s: State, t: Tally, P: Params, report: DayReport, rx: Reactions): Float64Array | null {
+export function presenceLaws(g: Geography, s: State, t: Tally, P: Params, intents: readonly Intent[], report: DayReport, rx: Reactions): Float64Array | null {
   const O = g.owners.length, coasts = coastsOf(g);
+  // Aircraft flying a mission over a zone are there as much as a carrier's standing in it.
+  const flown = new Map<number, number>();
+  for (const it of intents) {
+    if (it.verb !== 'fly' || it.status !== 'flying' || isSalvo(s, it) || !coasts[it.path[1]].length) continue;
+    const k = it.path[1] * O + it.owner;
+    flown.set(k, (flown.get(k) ?? 0) + aircraftCarried(g, s, it));
+  }
   let load: Float64Array | null = null;
   for (let z = 0; z < g.regions.length; z++) {
     if (!coasts[z].length) continue;
     for (let x = 0; x < O; x++) {
-      const c = (z * O + x) * TALLY_KINDS, weight = t.amount[c + TALLY.sailors] + (0.25 * P.planeWeight * t.amount[c + TALLY.aircraft]) / P.shipWeight;
+      const c = (z * O + x) * TALLY_KINDS, over = flown.get(z * O + x) ?? 0;
+      const weight = t.amount[c + TALLY.sailors] + (0.25 * P.planeWeight * (t.amount[c + TALLY.aircraft] + over)) / P.shipWeight;
       if (weight <= 0) continue;
       for (const b of coasts[z]) {
         if (!intrudes(g, s, x, b, z)) continue;
-        let aircraft = 0, ships = 0;
+        let aircraft = over, ships = 0;
         for (const i of formsAt(t, O, z, x)) {
           aircraft += holds(g, s, i, FORM.aircraft);
           ships += holds(g, s, i, FORM.warships) + whiteHulls(g, s, i);

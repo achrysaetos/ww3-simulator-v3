@@ -100,7 +100,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   moveLaws(g, s, t, P, intents, rx, prev.supplied, sc.moves);
   battleLaws(g, s, t, P, intents, report, rx, sc.moves);
   strikeLaws(g, s, t, P, sky, report, rx);
-  const met = presenceLaws(g, s, t, P, report, rx);
+  const met = presenceLaws(g, s, t, P, intents, report, rx);
 
   ration(g, s, sc);
   readSupply(g, s, P, sc.supply, report.supplied);

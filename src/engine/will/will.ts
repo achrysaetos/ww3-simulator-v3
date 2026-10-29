@@ -10,7 +10,7 @@
 // press drags on, and then lets a year pass before it presses again. No dice: runs differ by what the
 // world does to polls and forces.
 
-import { NAMING, TALLY, aircraftCarried, peopleOf, pickForms, whiteHulls, type FormRef, type Tally } from '../formations';
+import { NAMING, TALLY, aircraftCarried, holds, peopleOf, pickForms, whiteHulls, type FormRef, type Tally } from '../formations';
 import { STREAM, noise } from '../noise';
 import { AIM, LANDING_KM, claims, type AimVerb } from '../aims';
 import { seedOf } from '../beliefs';
@@ -19,7 +19,7 @@ import { distanceKm, intrudes, linkBetween, watersOf } from '../laws/shared';
 import type { Params } from '../rules';
 import type { DayReport, StandDown, Word } from '../report';
 import type { Arm, Intent, Order } from '../orders';
-import { COMMIT, FOOTING, FOOTING_NAMES, FORCE, KIND, MAX_FORMATIONS, SETTING, SETTINGS, STANCE, commitment, debtYears, peopleIn, type Commit, type Footing, type State, type World } from '../world';
+import { COMMIT, FOOTING, FOOTING_NAMES, FORCE, FORM, KIND, MAX_FORMATIONS, SETTING, SETTINGS, STANCE, commitment, debtYears, peopleIn, type Commit, type Footing, type State, type World } from '../world';
 import { POSTURES, canFlyFrom, postureOf, type PostureName } from '../postures';
 import { RAID_DAYS, read, type Reading, type RivalSeen } from './read';
 import { BLOCKADE_SHUT, CONSENT_WAR, SUE_FORCES, THEATRE_KM, forcesLost, opening, seen, siege, stake, theatre, type Opening } from './stakes';
@@ -196,8 +196,8 @@ function atWarWithAnyone(s: State, O: number, o: number): boolean {
 
 // ---------------------------------------------------------------------------------------------
 // Pressure: a nation standing at pressure toward another keeps its coast guard on patrol in that
-// nation's waters (designs/ladder.md 2.1). The patrol is an ordinary move; the presence law makes it
-// bite. Aircraft over the same waters wait for cover missions (designs/air.md A3).
+// nation's waters (designs/ladder.md 2.1). The patrol is an ordinary move, and its aircraft an
+// ordinary cover mission over the same waters; the presence law makes both bite.
 
 /** Coast guard hulls in one patrol: Taiwan's coast guard drove four Chinese coast guard ships out of Kinmen's waters (sourced, RFA, 24 March 2025). */
 const PATROL_HULLS = 4;
@@ -209,6 +209,11 @@ const PATROL_HULLS = 4;
  * claim on the rival (guess).
  */
 const PATROLS = { standing: 1, pressing: 2 } as const;
+/**
+ * Aircraft a day over each zone a patrol keeps: Taiwan's defence ministry counted 3,070 PLA aircraft in
+ * its air defence zone in 2024, about 8.4 a day (sourced, Taiwan National Security Bureau, January 2025).
+ */
+const AIR_PATROL = 8.4;
 
 /**
  * Orders that bring o's coast guard patrols in each nation's waters to what its footing calls for: at
@@ -253,8 +258,39 @@ function patrol(rd: Reading): Order[] {
       const home = commands.find((j) => f.nameOf[j] === f.nameOf[i]);
       if (home !== undefined) orders.push(move([{ slot: i, gen: f.gen[i] }], f.region[home]));
     }
+    orders.push(...airPatrol(rd, want, waters));
   }
   return orders;
+}
+
+/**
+ * Over each zone its patrols keep in b's waters, AIR_PATROL aircraft of its nearest wing in reach fly a
+ * cover mission; a mission over a zone no longer kept comes home.
+ */
+function airPatrol(rd: Reading, want: readonly number[], waters: readonly number[]): Order[] {
+  const { w, o, P } = rd, g = w.geo, s = w.state, f = s.forms, out: Order[] = [];
+  const kept = new Set<number>(), flying = new Set<number>();
+  for (const it of rd.intents) {
+    if (it.verb !== 'fly' || it.status !== 'flying') continue;
+    for (const i of it.forms) flying.add(i);
+    if (it.origin !== 'habit' || !waters.includes(it.path[1])) continue;
+    if (want.includes(it.path[1]) && !kept.has(it.path[1])) kept.add(it.path[1]);
+    else out.push({ owner: o, origin: 'habit', act: { verb: 'hold', forms: it.forms.map((i) => ({ slot: i, gen: f.gen[i] })) } });
+  }
+  for (const z of want) {
+    if (kept.has(z)) continue;
+    let wing = -1;
+    for (let i = 0; i < MAX_FORMATIONS; i++) {
+      if (!f.alive[i] || f.owner[i] !== o || f.arm[i] !== FORCE.planes || flying.has(i) || !canFlyFrom(g, s, o, f.region[i])) continue;
+      if (holds(g, s, i, FORM.aircraft) < AIR_PATROL || distanceKm(g, f.region[i], z) > P.airRangeKm) continue;
+      if (wing < 0 || distanceKm(g, f.region[i], z) < distanceKm(g, f.region[wing], z)) wing = i;
+    }
+    if (wing < 0) continue;
+    flying.add(wing);
+    const people = (AIR_PATROL / holds(g, s, wing, FORM.aircraft)) * peopleOf(g, s, wing);
+    out.push({ owner: o, origin: 'habit', act: { verb: 'fly', forms: [{ slot: wing, gen: f.gen[wing], people }], to: z } });
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------
