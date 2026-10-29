@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
 import { WHY } from '../src/engine/will/will';
+import { read } from '../src/engine/will/read';
+import { opening } from '../src/engine/will/stakes';
 import { TALLY, forcesAt } from '../src/engine/formations';
 import { COMMIT, STANCE } from '../src/engine/world';
 import type { Order } from '../src/engine/orders';
@@ -72,20 +74,22 @@ describe('wars end', () => {
     }, 600_000);
   }
 
-  it('China takes a standing Taiwanese offer within two reviews of the US entering in full, its aim out of reach', () => {
+  it('China fights on past a standing Taiwanese offer once the US is in full with its forces from home, its odds still above backing down, and the war ends stalled', () => {
     const { sim, s, O, o, once } = game(7);
-    const chn = o('CHN'), twn = o('TWN');
+    const chn = o('CHN'), twn = o('TWN'), g = sim.world.geo;
     while (s.stance[chn * O + twn] !== STANCE.war && s.day < 730) sim.advance(1);
     expect(s.started[chn * O + twn], 'China started the war').toBe(1);
     once('TWN', { verb: 'peace', with: chn });
-    sim.advance(28);
-    expect(s.stance[chn * O + twn], 'China fights on while the US fights only from the air').toBe(STANCE.war);
-    expect(s.commit[o('USA') * O + chn]).toBeLessThan(COMMIT.full);
-    once('USA', { verb: 'enter', against: chn, level: COMMIT.full, beside: twn, reasons: [] });
+    while (s.commit[o('USA') * O + chn] !== COMMIT.full && s.day < 1460) sim.advance(1);
     const entered = s.day;
-    while (s.stance[chn * O + twn] === STANCE.war && s.day - entered < 28) sim.advance(1);
+    const home = g.regions.find((r) => r.kind === 'home' && g.homeOwner[r.id] === o('USA'))!.id;
+    const atHome = () => s.forms.alive.some((alive, i) => alive && s.forms.owner[i] === o('USA') && s.forms.region[i] === home);
+    while (atHome() && s.day - entered < 60) sim.advance(1);
+    expect(atHome(), 'the US forces at home have all arrived').toBe(false);
+    const odds = opening(read(sim.world, sim.tally, chn, sim.report(), sim.intents, sim.params), twn, g.capital[twn], 'take').odds;
+    expect(odds, "China's sea and air odds around Taipei with the US in full").toBeGreaterThanOrEqual(1.6);
+    while (s.stance[chn * O + twn] === STANCE.war && s.day - entered < 400) sim.advance(1);
     expect(s.stance[chn * O + twn]).toBe(STANCE.peace);
-    expect(s.day - entered, 'days from the US entering in full to peace').toBeLessThanOrEqual(14);
-    expect(s.why[chn * O + twn]).toBe(WHY.reach);
+    expect(s.why[chn * O + twn]).toBe(WHY.stalled);
   }, 300_000);
 });
