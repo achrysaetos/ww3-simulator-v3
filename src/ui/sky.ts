@@ -46,6 +46,13 @@ function enemyLead(sim: Sim, r: number): number {
   return best;
 }
 
+/**
+ * measured: the wash's own ink where a nation's map ink is too close to the sea to read on it. The US
+ * slate (#5d7491) washed over the sea at full strength sits 14 CIELAB units from the plain sea and
+ * keeps its hue; this indigo sits 19, as far as China's red does, and leans off the sea's cyan.
+ */
+const SKY_INK: Record<string, string> = { USA: '#46508a' };
+
 /** guess: how strongly a held sky's wash shows at its heart, from just held to held outright. */
 const WASH = [0.16, 0.32] as const;
 /** guess: how far the wash's edge feathers out, in map units (about 50 km), so a sea zone's grid square never shows. */
@@ -68,7 +75,8 @@ export function drawSky(ctx: CanvasRenderingContext2D, scratch: readonly [HTMLCa
   const sc = solid.getContext('2d')!;
   sc.setTransform(t.a * SHRINK, 0, 0, t.d * SHRINK, t.e * SHRINK, t.f * SHRINK);
   for (const z of held) {
-    sc.fillStyle = OWNER_INK[g.owners[z.owner].iso] ?? '#555';
+    const iso = g.owners[z.owner].iso;
+    sc.fillStyle = SKY_INK[iso] ?? OWNER_INK[iso] ?? '#555';
     sc.globalAlpha = WASH[0] + (WASH[1] - WASH[0]) * Math.min(1, (z.share - hold) / (1 - hold));
     sc.fill(shapes.paths[z.region]);
   }
