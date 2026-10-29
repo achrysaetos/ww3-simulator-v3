@@ -261,6 +261,7 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
     seasoned ??= seasonedAt(g, s);
     for (let o = 0; o < O; o++) if (str[o] > 0) str[o] *= 1 + P.veteranBonus * Math.min(1, seasoned[r * O + o] / P.veteranDays);
     const sides: number[] = [], fell: number[] = [], lost: number[] = [];
+    let fought = 0;
     for (let o = 0; o < O; o++) {
       if (str[o] <= 0) continue;
       let hostile = 0, worstEnemy = -1, worstStr = 0;
@@ -320,6 +321,7 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
         continue;
       }
       const loss = Math.min(total, P.attrition * hostile);
+      fought += loss;
       // Losses shake a force: readiness falls with the share of it lost today, and recovers in quiet.
       const shock = P.shock * (loss / Math.max(fighters, 1));
       for (const i of forms) s.forms.readiness[i] = Math.max(0, s.forms.readiness[i] - shock);
@@ -327,12 +329,13 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
       rx.begin(LAW.battle, r, loss, packLimit(LIMIT.enemy, worstEnemy));
       lossTerms(g, s, forms, 1 / total, loss >= total, rx);
     }
-    // Civilians in the fighting's way die with it, in the belt it is fought across: those evacuated are not there.
-    const civilians = peopleIn(s, r), inWay = P.battleKill * Math.min(1, P.battleBandKm / depthKm(g, r));
-    if (g.regions[r].kind === 'land' && holder >= 0 && civilians > 0) {
+    // Civilians die with the fighting, as many as the troops where they crowd as close as a city's
+    // streets, fewer where they are spread thin or have been evacuated.
+    const civilians = peopleIn(s, r), dense = Math.min(1, civilians / Math.max(g.regions[r].areaKm2, 1) / P.denseKm2);
+    if (g.regions[r].kind === 'land' && holder >= 0 && civilians > 0 && fought > 0) {
       let by = -1;
       for (const o of sides) if (atWar(s, O, o, holder) && (by < 0 || str[o] > str[by])) by = o;
-      rx.begin(LAW.battle, r, inWay * civilians, packLimit(LIMIT.enemy, Math.max(by, 0)));
+      rx.begin(LAW.battle, r, Math.min(civilians, P.civiliansPerLoss * dense * fought), packLimit(LIMIT.enemy, Math.max(by, 0)));
       for (const k of COHORTS) rx.term(cell(r, k), -s.amount[cell(r, k)] / civilians);
       carryBeliefs(rx, s, r, 1);
     }

@@ -50,7 +50,9 @@ describe('battles', () => {
     expect(b.lost[0]).toBeGreaterThan(1000);
     expect(b.lost[1]).toBeGreaterThan(100);
     expect(b.lost[0], 'the war began with this battle').toBeCloseTo(s.casualties[chn], -1);
-    expect(b.lost[1]).toBeCloseTo(s.casualties[twn], -1);
+    const civilians = s.casualties[twn] - b.lost[1];
+    expect(civilians, 'Taiwan\'s casualties beyond its forces are Kinmen\'s civilians killed in the fighting').toBeGreaterThan(0);
+    expect(civilians, 'no more than one for each soldier lost there').toBeLessThanOrEqual(sim.params.civiliansPerLoss * (b.lost[0] + b.lost[1]));
 
     const fresh = createSim(raw, sites, { habits: false });
     const opened = fresh.open(mid);
