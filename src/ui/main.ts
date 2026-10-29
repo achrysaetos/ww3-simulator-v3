@@ -1036,18 +1036,8 @@ class Game {
         ctx.fill(this.shapes.paths[r.id]);
       }
     }
-    // Built-up land close in, clipped to the land in view (clipping to every outline costs more than the layer).
-    const t0 = performance.now(), built = cityShare(this.k), view = this.viewBox();
-    const dark = built > 0 ? this.marksToday().filter((m) => m.kind === 'blackout').map((m) => m.region) : [];
-    if (built > 0) {
-      const land = new Path2D();
-      for (const r of g.regions) {
-        const [x0, y0, x1, y1] = this.shapes.bounds[r.id];
-        if (r.kind !== 'sea' && x1 >= view[0] && x0 <= view[2] && y1 >= view[1] && y0 <= view[3]) land.addPath(this.shapes.paths[r.id]);
-      }
-      drawUrban(ctx, this.urban, this.k, view, land, dark.map((r) => this.shapes.paths[r]));
-    }
-    this.cityDrawn = { share: built, dark, ms: performance.now() - t0 };
+    const t0 = performance.now(), dark = this.drawBuilt(ctx, this.k, this.viewBox());
+    this.cityDrawn = { share: cityShare(this.k), dark, ms: performance.now() - t0 };
     // Districts in a fine dotted rule, firmer as the map zooms in; nations in a dash and dot.
     ctx.lineWidth = 0.5 * px;
     ctx.strokeStyle = `rgba(72,88,102,${Math.min(0.42, Math.max(0.14, 0.14 + (this.k - 100) / 1500)).toFixed(2)})`;
@@ -1095,6 +1085,24 @@ class Game {
     ctx.strokeStyle = COAST;
     for (const r of land) ctx.stroke(this.shapes.paths[r.id]);
     return c;
+  }
+
+  /**
+   * Built-up land at scale k inside `box` (world x0, y0, x1, y1), clipped to the land there rather than
+   * to every outline, which costs more than the layer. Returns the districts drawn dark.
+   */
+  private drawBuilt(ctx: CanvasRenderingContext2D, k: number, box: readonly [number, number, number, number]): number[] {
+    if (cityShare(k) <= 0) return [];
+    const g = this.sim.world.geo, land = new Path2D(), inBox = new Set<number>();
+    for (const r of g.regions) {
+      const [x0, y0, x1, y1] = this.shapes.bounds[r.id];
+      if (r.kind === 'sea' || x1 < box[0] || x0 > box[2] || y1 < box[1] || y0 > box[3]) continue;
+      land.addPath(this.shapes.paths[r.id]);
+      inBox.add(r.id);
+    }
+    const dark = this.marksToday().filter((m) => m.kind === 'blackout' && inBox.has(m.region)).map((m) => m.region);
+    drawUrban(ctx, this.urban, k, box, land, dark.map((r) => this.shapes.paths[r]));
+    return dark;
   }
 
   /** The day's marks as the player's nation knows them, gathered once a day. */
@@ -1339,6 +1347,7 @@ class Game {
         ctx.drawImage(this.relief, x0, y0, x1 - x0, y1 - y0);
         ctx.globalCompositeOperation = 'source-over';
       }
+      this.drawBuilt(ctx, lens.k, box);
       ctx.lineWidth = 1.5 * px;
       ctx.strokeStyle = COAST;
       for (const r of land) ctx.stroke(this.shapes.paths[r.id]);

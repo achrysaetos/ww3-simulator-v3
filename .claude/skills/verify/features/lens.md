@@ -5,7 +5,7 @@ One round inset in the map's bottom-left corner (`src/ui/lens.ts`, drawn by `ren
 ## Sub-features
 
 - `lens-open`. While the player's side fights a battle, the lens stands at the bottom-left, 208 px across, with the district's name on its rim. It frames the battle's district at 70% of its width, at most 2,600 px a degree (guesses).
-- `lens-layers`. Inside: land in its holder's tint, the inked coast and relief, district rules, people dots, the front pushed into the district with the hatch behind it (the same `Fronts` object as the map, so the same share), the pencil road with the beach ticked, places, and the tokens of both sides as the player knows them, at 80% of their map size. No names, no wash.
+- `lens-layers`. Inside: land in its holder's tint, the inked coast and relief, built-up land (city.md), district rules, people dots, the front pushed into the district with the hatch behind it (the same `Fronts` object as the map, so the same share), the pencil road with the beach ticked, places, and the tokens of both sides as the player knows them, at 80% of their map size. No names, no wash.
 - `lens-pick`. Picking another battle's line in the margin, or clicking a fought district on the map, moves the card and the lens to that battle.
 - `lens-fly`. Clicking the lens flies the view over 0.9 s to the district at the lens's scale. A drag that starts on the lens does nothing, so no token hidden under it is picked up.
 - `lens-aside`. The lens steps aside while the map already shows the district at three quarters of the lens's scale or closer with the district in view, and stands again when zoomed back out.
