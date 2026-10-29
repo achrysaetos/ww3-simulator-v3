@@ -9,6 +9,7 @@ import { SCENARIOS } from '../tools/scenario';
 import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
 import { forces } from '../tools/setup';
+import { warPostures } from './war-postures';
 
 function world(params: Partial<Params> = {}, habits = true, seed = 0) {
   const sim = createSim(raw, sites, { params, habits, seed });
@@ -24,11 +25,12 @@ function world(params: Partial<Params> = {}, habits = true, seed = 0) {
   return { sim, g, s, O, o, share, set, troops, civilians };
 }
 
-/** Plays a scenario from tools/scenario for some days, recording the watched nation's shares each day. */
-function play(name: string, days: number, iso: string, params: Partial<Params> = {}) {
+/** Plays a scenario from tools/scenario for some days, recording the watched nation's shares each day; `fighting` nations take their war postures. */
+function play(name: string, days: number, iso: string, params: Partial<Params> = {}, fighting: string[] = []) {
   const w = world(params), sc = SCENARIOS[name];
   w.sim.player = w.o(sc.player);
   sc.setup(w.sim);
+  warPostures(w.sim, ...fighting);
   const war: number[] = [], backing: number[] = [], calmWar: number[] = [], events: string[] = [];
   for (let d = 1; d <= days; d++) {
     sc.daily?.(w.sim, d);
@@ -67,7 +69,7 @@ describe('beliefs at the start', () => {
 
 describe('a war\'s casualties', () => {
   it('wear down support for it over months, by the log of the dead and wounded (Mueller): a twin with no casualty aversion keeps more', () => {
-    const real = play('invade-taiwan', 150, 'TWN'), twin = play('invade-taiwan', 150, 'TWN', { mueller: 0 });
+    const real = play('invade-taiwan', 150, 'TWN', {}, ['TWN']), twin = play('invade-taiwan', 150, 'TWN', { mueller: 0 }, ['TWN']);
     expect(real.s.casualties[real.o('TWN')]).toBeGreaterThan(10_000);
     expect(real.war[149]).toBeLessThan(real.war[29] - 0.05);
     expect(real.war[149]).toBeLessThan(twin.war[149] - 0.05);
