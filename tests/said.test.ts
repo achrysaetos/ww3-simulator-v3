@@ -62,10 +62,10 @@ describe('what nations say', () => {
     const g = sim.world.geo, o = (iso: string) => g.owners.findIndex((x) => x.iso === iso);
     const chn = o('CHN'), twn = o('TWN');
     sim.player = twn;
-    const quiet: Word = { kind: 'standdown', owner: chn, why: 'deterred', toward: twn, at: g.capital[twn], from: g.regions.find((x) => x.name === 'Quanzhou')!.id, days: 50, backers: [] };
+    const quiet: Word = { kind: 'step', rung: 'press', to: 'floor', owner: chn, why: 'deterred', toward: twn, at: g.capital[twn], from: g.regions.find((x) => x.name === 'Quanzhou')!.id, days: 50, backers: [] };
     expect(sayWord(sim.world, sim.tally, quiet, twn), 'unseen, no toast').toBeNull();
     let down: Word | undefined;
-    for (let d = 0; d < 210 && !down; d++) down = sim.advance(1)[0].words.find((x) => x.kind === 'standdown' && x.owner === chn);
+    for (let d = 0; d < 210 && !down; d++) down = sim.advance(1)[0].words.find((x) => x.kind === 'step' && x.owner === chn);
     expect(down, 'China stands down in the seeded crisis').toMatchObject({ kind: 'standdown', toward: twn, why: 'deterred' });
     const toast = sayWord(sim.world, sim.tally, down!, twn);
     expect(toast).toMatch(/^China stands down its forces at \S+: United States would fight (in full|with air strikes from its bases), so the sea and air near your land would not be its own\.$/);

@@ -16,9 +16,10 @@ import { AIM, LANDING_KM, claims, type AimVerb } from '../aims';
 import { seedOf } from '../beliefs';
 import { answer, quarantined } from '../statecraft';
 import { distanceKm, intrudes, linkBetween, watersOf } from '../laws/shared';
+import { turnedBack } from '../laws/sea';
 import { ENERGY } from '../goods';
 import type { Params } from '../rules';
-import type { DayReport, StandDown, Word } from '../report';
+import type { DayReport, Step, Word } from '../report';
 import type { Arm, Intent, Order } from '../orders';
 import { COMMIT, FOOTING, FOOTING_NAMES, FORCE, FORM, GOODS, KIND, MAX_FORMATIONS, SETTING, SETTINGS, STANCE, commitment, debtYears, peopleIn, type Commit, type Footing, type State, type World } from '../world';
 import { POSTURES, canFlyFrom, postureOf, type PostureName } from '../postures';
@@ -35,6 +36,10 @@ export const REVIEW_DAYS = 7;
 const OPEN_ODDS = 2;
 /** Odds under which a pressing claimant stands down: below OPEN_ODDS, so one reading's wobble does not start and stop a crisis. A guess. */
 const BACKDOWN_ODDS = 1.4;
+/** Odds, under BACKDOWN_ODDS, down to which a deterred claimant quarantines its rival's energy instead of standing down. A guess, tuned by tools/crises.ts (designs/ladder.md 3). */
+const QUARANTINE_ODDS = 1.3;
+/** Share of the rival's energy shipping a quarantine turns back under which, two reviews in, escorts have broken it. A guess. */
+const QUARANTINE_HOLDS = 0.5;
 /** Land odds, as a nation has seen them, at which a claimant starts preparing to take its rival's land. A guess. */
 const PREPARE_ODDS = 1.5;
 /** Days a claimant holds its aim, preparing, before it may strike: enough for the rival and others to see it coming. A guess. */
@@ -48,8 +53,8 @@ const BUILDUP_SHARE = 0.5;
 /** Centre to centre, an island this close across one sea zone is in sight of the shore: Kinmen lies 57 km from Quanzhou, Matsu 126 km from Fuzhou, Taiwan itself 230 km and more. A guess. */
 const SHORT_CROSSING_KM = 100;
 
-/** Why a press did what it did: it saw an opening, gathered, struck, or dropped the aim because the place is already its own, the opening closed, the press dragged on or its people stopped backing a war. */
-export type PressWhy = 'opening' | 'gather' | 'strike' | 'held' | 'deterred' | 'window' | 'home';
+/** Why a press did what it did: it saw an opening, gathered, quarantined, struck, or dropped the aim because the place is already its own or for one of the stand-down whys (report.ts Step). */
+export type PressWhy = 'opening' | 'gather' | 'quarantine' | 'strike' | 'held' | Step['why'];
 
 /** One review's step in pressing a claim: why, against whom, where, the opening as read, and the orders it gives. */
 export interface Press {
@@ -81,33 +86,89 @@ export function press(rd: Reading): Press | null {
   return best;
 }
 
-/** A claimant holding its aim: gathers on its first review, then strikes, stands down or waits. */
+/**
+ * A claimant holding its aim: gathers on its first review, then strikes, waits, or steps down. A press
+ * whose opening closes quarantines the rival's energy instead of standing down while the odds hold at
+ * QUARANTINE_ODDS and the backers it reads would not fight a quarantine. A quarantine climbs to war once
+ * the openings for a landing and for the blockade that begins it are back, its escorts weighed as
+ * attacked (stakes.ts ownRow); it is lifted once escorts break it, a backer would fight it, its people
+ * stop backing a war or the press drags on. Every step down lands on the floor and starts the cooldown.
+ */
 function pressing(rd: Reading): Press | null {
-  const { w, o } = rd, g = w.geo, s = w.state;
+  const { w, o } = rd, g = w.geo, s = w.state, O = g.owners.length;
   const at = s.aimAt[o], e = s.holder[at], held = s.day - s.aimDay[o];
   const drop: Order = { owner: o, origin: 'habit', act: { verb: 'aim', aim: null, at: -1 } };
   if (e < 0 || e === o) return { why: 'held', against: e, at, opening: { odds: Infinity, backers: [] }, orders: [drop] };
-  const op = theOpening(rd, e, BACKDOWN_ODDS);
-  const step = (why: PressWhy, orders: readonly Order[]): Press => ({ why, against: e, at, opening: op, orders });
-  const down = (why: StandDown['why']) => {
-    const backers = why === 'deterred' ? op.backers.map((x) => ({ b: x.b, level: x.stake.level === COMMIT.full ? COMMIT.full : COMMIT.limited })) : [];
-    const said: Order = { ...drop, act: { verb: 'aim', aim: null, at: -1, down: { why, toward: e, at, from: staging(rd, at), days: held, backers } } };
-    return step(why, [said, ...homeward(rd)]);
-  };
+  const op = theOpening(rd, e, QUARANTINE_ODDS), rung = s.footing[o * O + e] === FOOTING.quarantine ? 'quarantine' : 'press';
+  const go = (why: PressWhy, orders: readonly Order[]): Press => ({ why, against: e, at, opening: op, orders });
+  const floor: Order = { owner: o, origin: 'habit', act: { verb: 'footing', toward: e, footing: g.floor[o * O + e] as Footing, why: WHY.ladder } };
+  const ladder = (to: Step['to'], why: Step['why'], backers: Step['backers']): Step => ({ rung, to, why, toward: e, at, from: staging(rd, at), days: held, backers });
+  const down = (why: Step['why'], backers: Step['backers'] = []) =>
+    go(why, [{ ...drop, act: { verb: 'aim', aim: null, at: -1, step: ladder('floor', why, backers) } }, ...(rung === 'quarantine' ? [floor] : []), ...homeward(rd)]);
   if (rd.poll(o, KIND.war) < CONSENT_WAR) return down('home');
-  if (op.odds < BACKDOWN_ODDS) return down('deterred');
+  if (rung === 'quarantine') {
+    const deterring = quarantineBackers(rd, e, false).filter((x) => x.level >= COMMIT.limited);
+    if (deterring.length) return down('deterred', deterring);
+    if (s.day - s.footingDay[o * O + e] >= 2 * REVIEW_DAYS && turnedBack(g, s, rd.report, e) < QUARANTINE_HOLDS) return down('escorted', escorts(rd, e));
+  } else if (op.odds < BACKDOWN_ODDS) {
+    const backers = op.odds >= QUARANTINE_ODDS && byEnergySea(g, e) ? quarantineBackers(rd, e, true) : null;
+    const forms = coastGuard(rd);
+    if (!backers || backers.some((x) => x.level >= COMMIT.limited) || !forms.length) return down('deterred', deterredBy(op));
+    return go('quarantine', [
+      { owner: o, origin: 'habit', act: { verb: 'footing', toward: e, footing: FOOTING.quarantine, why: WHY.ladder, step: ladder('quarantine', 'unbacked', backers) } },
+      { owner: o, origin: 'habit', act: { verb: 'blockade', forms, coast: g.capital[e], quarantine: true } },
+    ]);
+  }
   if (held > PRESS_DAYS) return down('window');
   const from = staging(rd, at);
   if (from < 0) return null;
   if (held <= REVIEW_DAYS) {
-    return step('gather', rd.reserves(from).map((r) => ({ owner: o, origin: 'habit', act: { verb: 'move', forms: parts(rd, r, BUILDUP_SHARE), to: from } })));
+    return go('gather', rd.reserves(from).map((r) => ({ owner: o, origin: 'habit', act: { verb: 'move', forms: parts(rd, r, BUILDUP_SHARE), to: from } })));
   }
   if (held < PREP_DAYS || op.odds < OPEN_ODDS || odds(rd, at) < ATTACK_ODDS) return null;
+  if (rung === 'quarantine' && opening(rd, e, g.capital[e], 'blockade', OPEN_ODDS).odds < OPEN_ODDS) return null;
   for (const x of rd.obstacles({ verb: 'take', at })) {
     if (x.key === 'warships' && x.against < x.value) return null;
     if (x.key === 'weather' && !x.open) return null;
   }
-  return step('strike', [{ owner: o, origin: 'habit', act: { verb: 'take', forms: pick(rd, from, linkBetween(g, from, at) >= 0 ? 'army' : 'all'), to: at } }]);
+  const take: Order = { owner: o, origin: 'habit', act: { verb: 'take', forms: pick(rd, from, linkBetween(g, from, at) >= 0 ? 'army' : 'all'), to: at } };
+  return go('strike', rung === 'quarantine' ? [floor, take] : [take]);
+}
+
+/** The nations a closed opening reads as fighting for the rival, at their level. */
+const deterredBy = (op: Opening): Step['backers'] => op.backers.map((x) => ({ b: x.b, level: x.stake.level === COMMIT.full ? COMMIT.full : COMMIT.limited }));
+
+/** Each ally and partner of e, with what it has at stake against o over a quarantine of e as o reads it: supposed, or as it stands. */
+function quarantineBackers(rd: Reading, e: number, supposed: boolean): Step['backers'] {
+  const { w, o } = rd, g = w.geo, s = w.state, O = g.owners.length, out: { b: number; level: Commit }[] = [];
+  const suppose = supposed ? { act: 'quarantine' as const, by: o, on: e, place: g.capital[e], days: CROSSING_DAYS } : undefined;
+  for (let b = 0; b < O; b++) {
+    if (b === o || b === e || s.stance[o * O + b] === STANCE.ally || !(s.stance[e * O + b] === STANCE.ally || g.partners[b * O + e])) continue;
+    out.push({ b, level: stake(rd, b, o, suppose).level });
+  }
+  return out;
+}
+
+/** e and its friends whose ships o sees in the zones of e's waters where o's own ships stand: the escorts through its cordon. */
+function escorts(rd: Reading, e: number): Step['backers'] {
+  const { w, o } = rd, O = w.geo.owners.length, cordon = watersOf(w.geo)[e].filter((z) => rd.own(z, TALLY.sailors) > 0);
+  return w.geo.owners.map((_, x) => x).filter((x) => x !== o && (x === e || friends(rd, x, e) || w.state.stance[x * O + e] === STANCE.ally) && cordon.some((z) => rd.forces(x, z, TALLY.sailors) > 0))
+    .map((b) => ({ b, level: COMMIT.none }));
+}
+
+/** Whether e buys energy by sea: an import lane to its land carries crude, fuel, gas or coal. */
+function byEnergySea(g: World['geo'], e: number): boolean {
+  return g.lanes.some((l) => l.purpose === 'import' && g.homeOwner[l.to] === e && ENERGY.some((x, k) => x > 0 && g.goods.laneShare[l.id * GOODS + k] > 0));
+}
+
+/** SEND_SHARE of each of o's coast guard commands not already under way: the ships a quarantine sends. */
+function coastGuard(rd: Reading): FormRef[] {
+  const { w, o } = rd, g = w.geo, s = w.state, f = s.forms, busy = new Set(rd.intents.filter((it) => it.status === 'moving').flatMap((it) => it.forms));
+  const out: FormRef[] = [];
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    if (f.alive[i] && f.owner[i] === o && f.naming[i] === NAMING.def && whiteHulls(g, s, i) >= 2 * PATROL_HULLS && !busy.has(i)) out.push({ slot: i, gen: f.gen[i], people: SEND_SHARE * peopleOf(g, s, i) });
+  }
+  return out;
 }
 
 /**
@@ -301,9 +362,9 @@ function airPatrol(rd: Reading, want: readonly number[], waters: readonly number
 /**
  * Why a nation stands where it does toward another (State.why): the gathering behind its footing, or
  * the branch of peace by which it offered or accepted peace (peace below; fallen is a new government's
- * offer).
+ * offer); ladder is a claimant's own step to a quarantine or back to its floor, said by its step word.
  */
-export const WHY = { none: 0, buildup: 1, suing: 2, quiet: 3, done: 4, reach: 5, stalled: 6, fallen: 7, pressure: 8, quarantine: 9 } as const;
+export const WHY = { none: 0, buildup: 1, suing: 2, quiet: 3, done: 4, reach: 5, stalled: 6, fallen: 7, pressure: 8, quarantine: 9, ladder: 10 } as const;
 
 /** Days a footing holds after it last changed before it may fall: one gathering's ebb does not stand a nation down at once. A guess. */
 export const COOL_DAYS = 30;
@@ -329,7 +390,7 @@ export type Level = (typeof FOOTING_NAMES)[number] | 'pressing' | 'limited' | 'f
 
 export function level(s: State, O: number, o: number, b: number): Level {
   if (s.stance[o * O + b] === STANCE.war) return s.commit[o * O + b] === COMMIT.full ? 'full' : 'limited';
-  if (s.aim[o] === AIM.take && s.aimAt[o] >= 0 && s.holder[s.aimAt[o]] === b) return 'pressing';
+  if (s.footing[o * O + b] !== FOOTING.quarantine && s.aim[o] === AIM.take && s.aimAt[o] >= 0 && s.holder[s.aimAt[o]] === b) return 'pressing';
   return FOOTING_NAMES[s.footing[o * O + b]];
 }
 

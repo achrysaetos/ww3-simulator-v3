@@ -6,7 +6,7 @@
 
 import { AIM, aimRefusal, type AimVerb } from './aims';
 import { sayReasons, type Reason } from './will/stakes';
-import type { StandDown } from './report';
+import type { Step } from './report';
 import {
   BUILD, BUILDS, COMMIT, EQUIP_KINDS, FOOTING, EQUIP_NAMES, FORCE, FORM, GOOD, GOODS, SITE_BUILDS, STANCE, SETTINGS, depthKm,
   type BuildKind, type Commit, type EquipKind, type Footing, type Geography, type SiteBuildKind, type State, type World,
@@ -42,8 +42,8 @@ export type Act =
   | { readonly verb: 'posture'; readonly forms: readonly FormRef[]; readonly posture: PostureName }
   /** Set the kind of heavy equipment the nation's arms works make, or -1 for whatever its army is furthest short of. */
   | { readonly verb: 'produce'; readonly kind: EquipKind | -1 }
-  /** Set what the nation's will aims at, or with no aim drop it; a claimant standing down says why in the day's words (report.words). */
-  | { readonly verb: 'aim'; readonly aim: AimVerb | null; readonly at: number; readonly down?: StandDown }
+  /** Set what the nation's will aims at, or with no aim drop it; a claimant stepping down to its floor says why in the day's words (report.words). */
+  | { readonly verb: 'aim'; readonly aim: AimVerb | null; readonly at: number; readonly step?: Step }
   | { readonly verb: 'change'; readonly setting: number; readonly value: number }
   /** Offer peace on current lines, or accept one standing; `why` (will/will.ts WHY) is kept in State.why for the pair. */
   | { readonly verb: 'peace'; readonly with: number; readonly why?: number }
@@ -62,9 +62,10 @@ export type Act =
   | { readonly verb: 'build'; readonly at: number; readonly what: BuildKind }
   /**
    * Stand at a footing toward a nation at peace with it, for a reason (will/will.ts WHY). A rise is a
-   * public warning and a fall a stand-down, both in the day's words (report.words).
+   * public warning and a fall a stand-down, both in the day's words (report.words); a claimant whose
+   * press becomes a quarantine says why with `step`.
    */
-  | { readonly verb: 'footing'; readonly toward: number; readonly footing: Footing; readonly why: number };
+  | { readonly verb: 'footing'; readonly toward: number; readonly footing: Footing; readonly why: number; readonly step?: Step };
 
 export interface Order {
   readonly owner: number;

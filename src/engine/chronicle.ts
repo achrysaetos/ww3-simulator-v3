@@ -5,7 +5,7 @@
 // it stood that day.
 // The lines say what is true and never what to do.
 
-import type { DayReport, PressureWord, QuarantineWord, StandDownWord, Word } from './report';
+import type { DayReport, PressureWord, QuarantineWord, StepWord, Word } from './report';
 import { watersOf } from './laws/shared';
 import type { Intent } from './orders';
 import type { Params } from './rules';
@@ -127,7 +127,7 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
     // Momentous for the player: what is said to it, an entry beside it, and a warning given over a gathering against its land.
     const onYou = word.kind === 'enter' ? word.beside === p : word.kind === 'footing' && word.footing !== FOOTING.calm && (word.seen?.for === p || (word.why === WHY.quarantine && quarantined(g, s, word.owner, word.toward) === p));
     const big = word.kind !== 'pressure' && word.kind !== 'quarantine' && (word.toward === p || onYou);
-    write(s, text, big, word.kind === 'footing' && word.seen ? word.seen.from : word.kind === 'standdown' ? word.from : word.kind === 'requisition' ? word.at : word.kind === 'pressure' ? pressedZone(g, s, word.owner, word.toward)
+    write(s, text, big, word.kind === 'footing' && word.seen ? word.seen.from : word.kind === 'step' ? (word.rung === 'press' && word.to === 'floor' ? word.from : g.capital[word.toward]) : word.kind === 'requisition' ? word.at : word.kind === 'pressure' ? pressedZone(g, s, word.owner, word.toward)
       : word.kind === 'quarantine' || (word.kind === 'footing' && word.footing === FOOTING.quarantine) ? g.capital[word.toward] : g.capital[word.owner]);
   }
   if (p >= 0) {
@@ -349,18 +349,20 @@ export function sawWords(g: Geography, p: number, speaker: number, seen: RivalSe
   return `it has seen ${forcesWords(seen)} gather at ${g.regions[seen.from].name}, across from ${whose}, up from the ${fmt(seen.before)} it usually sees there`;
 }
 
-/** A word as the player hears it, or null when it is not the player's to hear. A claim stood down from is heard only by a player who could see the claimant's forces gather, as the panel's press line. */
+/** A word as the player hears it, or null when it is not the player's to hear. A claim stood down from is heard only by a player who could see the claimant's forces gather, as the panel's press line; a quarantine is announced. */
 export function sayWord(world: World, t: Tally, w: Word, p: number): string | null {
   const g = world.geo, s = world.state;
   const name = (x: number) => (x === p ? 'you' : g.owners[x].name);
   const who = g.owners[w.owner].name;
-  if (w.kind === 'standdown') {
+  if (w.kind === 'step') {
     if (!concerns(g, s, p, w.owner) && !concerns(g, s, p, w.toward)) return null;
-    if (p >= 0 && !gathering(world, t, p, w.owner, 'watch')) return null;
-    return standDownWords(g, w, p);
+    if (w.rung === 'press' && w.to === 'floor' && p >= 0 && !gathering(world, t, p, w.owner, 'watch')) return null;
+    return stepWords(g, w, p);
   }
   if (w.kind === 'footing') {
     if (!concerns(g, s, p, w.owner) && !concerns(g, s, p, w.toward)) return null;
+    // A claimant's own steps on the ladder are said by its step word.
+    if (w.why === WHY.ladder) return null;
     if (w.footing === FOOTING.calm) return `${who} stands down toward ${name(w.toward)}.`;
     const theirs = w.toward === p ? 'your' : owns(g.owners[w.toward].name);
     if (w.footing === FOOTING.pressure) return `${who} presses ${name(w.toward)}: its coast guard and aircraft patrol ${theirs} waters.`;
@@ -432,17 +434,26 @@ function atWarWords(g: Geography, b: number, p: number): string {
   return `${g.owners[b].name} is at war with you${claims(g, b, p) ? `: its constitution claims your land` : ''}.`;
 }
 
-/** A claimant's stand-down: where it had gathered, and the reason as it read it. */
-function standDownWords(g: Geography, w: StandDownWord, p: number): string {
+/** A claimant's step on the ladder: its quarantine and the reading behind it, or its stand-down, where it had gathered, and the reason as it read it. */
+function stepWords(g: Geography, w: StepWord, p: number): string {
   const who = g.owners[w.owner].name, rival = w.toward === p ? 'you' : g.owners[w.toward].name;
-  const where = w.from >= 0 ? `stands down its forces at ${g.regions[w.from].name}` : `stands down from its claim on ${rival}`;
+  const whose = (x: number) => (x === p ? 'your' : owns(g.owners[x].name)), its = w.toward === p ? 'your' : 'its';
+  const nations = list(w.backers.map((x) => (x.b === p ? 'you' : g.owners[x.b].name)));
+  if (w.to === 'quarantine') {
+    const read = nations ? `it reads that ${nations} would not fight a quarantine` : `a landing is out of its reach, and a quarantine is not war`;
+    return `${who} quarantines ${whose(w.toward)} energy shipping: ${read}. Its coast guard inspects the tankers bound for ${its} ports and turns them back; food and other goods pass.`;
+  }
   const months = Math.round(w.days / 30);
   const near = w.toward === p ? 'your land' : g.owners[w.toward].name;
-  const fight = w.backers.map((x) => `${g.owners[x.b].name} would fight ${x.level === COMMIT.full ? 'in full' : 'with air strikes from its bases'}`);
+  const fight = w.backers.map((x) => `${x.b === p ? 'you' : g.owners[x.b].name} would fight ${x.level === COMMIT.full ? 'in full' : 'with air strikes from its bases'}`);
+  const forces = w.from >= 0 ? ` its forces at ${g.regions[w.from].name}` : '';
   const why = w.why === 'home' ? 'too few of its people back a war'
     : w.why === 'window' ? `it pressed for ${months} months without seeing its moment to strike`
+    : w.why === 'escorted' ? `${list(w.backers.map((x) => whose(x.b)))} ships escort ${its} tankers through its cordon`
+    : w.rung === 'quarantine' ? `${list(fight)} over the quarantine`
     : fight.length ? `${list(fight)}, so the sea and air near ${near} would not be its own` : `the sea and air near ${near} are no longer its own`;
-  return `${who} ${where}: ${why}.`;
+  if (w.rung === 'quarantine') return `${who} lifts its quarantine of ${rival}${forces ? ` and stands down${forces}` : ''}: ${why}.`;
+  return `${who} ${forces ? `stands down${forces}` : `stands down from its claim on ${rival}`}: ${why}.`;
 }
 
 /** A name's possessive: Taiwan's, the United States'. */

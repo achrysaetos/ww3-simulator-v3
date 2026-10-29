@@ -74,8 +74,8 @@ export type StakeRow = 'own' | 'treaty' | 'invaded' | 'bombed' | 'blockaded' | '
 export interface Reason { readonly row: StakeRow; readonly value: number; readonly for: number; readonly place: number }
 export interface Stake { readonly total: number; readonly level: Commit; readonly will: number; readonly reasons: readonly Reason[] }
 
-/** Something that has not happened, weighed as if it had: a prediction. */
-export interface Supposition { readonly act: 'take' | 'blockade'; readonly by: number; readonly on: number; readonly place: number; readonly days: number }
+/** Something that has not happened, weighed as if it had: a prediction. A quarantine is weighed as a blockade whose ships fire on nobody. */
+export interface Supposition { readonly act: 'take' | 'blockade' | 'quarantine'; readonly by: number; readonly on: number; readonly place: number; readonly days: number }
 
 /** One weighing: whose eyes, whose stake, against whom. */
 interface Ask {
@@ -305,7 +305,7 @@ function bombing(q: Ask, v: number): number[] {
  */
 function blockadeMonths(q: Ask, v: number): number {
   const p = q.suppose, g = q.rd.w.geo, s = q.rd.w.state, O = g.owners.length;
-  if (p && p.act === 'blockade' && p.by === q.a && p.on === v) return p.days / 30;
+  if (p && p.act !== 'take' && p.by === q.a && p.on === v) return p.days / 30;
   if (quarantines(s, O, q.a, v)) return turnedBack(g, s, q.rd.report, v) >= BLOCKADE_SHUT ? (s.day - s.footingDay[q.a * O + v]) / 30 : 0;
   return siege(q.rd, q.a, v).closed >= BLOCKADE_SHUT && s.warStart[v] >= 0 ? (s.day - s.warStart[v]) / 30 : 0;
 }
