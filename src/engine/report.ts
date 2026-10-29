@@ -49,6 +49,11 @@ export interface DayReport {
   readonly builders: Float64Array;
   /** Construction finished today, or stopped because the region changed hands. */
   readonly builds: BuildEvent[];
+  /**
+   * Per sea zone and intruder: forces of a nation at peace in another's waters today (laws/contest
+   * presenceLaws), their weight, aircraft and ships, and whether the nation whose waters they are met them.
+   */
+  readonly presence: Presence[];
   /** What nations said in public today: each change of footing, each claim stood down from with its reason, and each war entered or widened with its reasons. */
   readonly words: Word[];
 }
@@ -58,7 +63,10 @@ export interface DayReport {
  * (will/will.ts WHY says why) or, at calm, a stand-down; on entering a war against it, or fighting it
  * further, the reasons the enter order named (will/stakes.ts), beside the nation they were for or -1.
  */
-export type Word = FootingWord | EnterWord | StandDownWord;
+export type Word = FootingWord | EnterWord | StandDownWord | PressureWord;
+export interface Presence { readonly zone: number; readonly by: number; readonly on: number; readonly weight: number; readonly aircraft: number; readonly ships: number; readonly met: boolean; readonly usd: number }
+/** A week of one nation's forces in another's waters, as the nation whose waters they are counted them: aircraft and ships a day summed over the week, how many it met, and what meeting them cost it. */
+export interface PressureWord { readonly kind: 'pressure'; readonly owner: number; readonly toward: number; readonly aircraft: number; readonly ships: number; readonly met: number; readonly usd: number }
 export interface FootingWord { readonly kind: 'footing'; readonly owner: number; readonly toward: number; readonly footing: Footing; readonly why: number; readonly seen: RivalSeen | null }
 /**
  * Why a claimant stood down from pressing its claim on `toward` at `at`, and where it had gathered
@@ -159,6 +167,7 @@ export function emptyReport(g: Geography): DayReport {
     politics: [],
     builders: new Float64Array(R),
     builds: [],
+    presence: [],
     words: [],
   };
 }

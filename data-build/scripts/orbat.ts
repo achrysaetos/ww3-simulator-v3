@@ -23,6 +23,8 @@ interface OrbatRow {
   label: Label;
   source: string;
   onlyAtWar?: true;
+  /** Coast guard hulls: a white-hull formation patrols other nations' waters at peace. */
+  whiteHulls?: number;
 }
 
 const ROOT = resolve(import.meta.dirname, '../..');
@@ -97,6 +99,9 @@ const CLASS_KIT: Readonly<Record<string, Exclude<KitKind, 'lift'>>> = {
   carrier: 'warships', amphibious: 'warships', cruiser: 'warships', destroyer: 'warships', frigate: 'warships', corvette: 'warships',
   ssn: 'warships', ssk: 'warships', ssgn: 'warships', ssbn: 'warships',
 };
+
+/** v1 platforms that are coast guard hulls (sourced in v1 to the DoD China Military Power Report 2024). */
+const WHITE_HULLS = new Set(['ccg_cutter', 'ccg_patrol']);
 
 /** Magazine each munition kind fills, following goods.json's munition types; nuclear rounds, bombs, shells, short-range and air-to-air missiles stay out. */
 const MUNITION_MAG: Readonly<Record<string, Magazine>> = {
@@ -196,8 +201,9 @@ const ALIASES = ((await import(resolve(V1, 'orbat/aliases.ts'))) as { ALIASES: R
 const platform = new Map(catalog.platforms.map((p) => [p.id, p]));
 const munition = new Map(catalog.munitions.map((m) => [m.id, m]));
 
-function kitOf(e: V1Entry): { kit: OrbatRow['kit']; magazine: OrbatRow['magazine']; crew: number; domains: Record<string, number> } {
+function kitOf(e: V1Entry): { kit: OrbatRow['kit']; magazine: OrbatRow['magazine']; crew: number; domains: Record<string, number>; whiteHulls?: number } {
   const kit: OrbatRow['kit'] = {};
+  let whiteHulls = 0;
   const magazine = { interceptors: 0, missiles: 0 };
   const domains: Record<string, number> = {};
   let crew = 0;
@@ -209,6 +215,7 @@ function kitOf(e: V1Entry): { kit: OrbatRow['kit']; magazine: OrbatRow['magazine
     const p = platform.get(ALIASES[raw] ?? raw);
     if (!p) throw new Error(`${e.nation} ${e.name}: unknown platform ${raw}`);
     crew += p.crew * n;
+    if (WHITE_HULLS.has(p.id)) whiteHulls += n;
     const k = CLASS_KIT[p.class];
     if (k) kit[k] = (kit[k] ?? 0) + n;
     if (p.class !== 'infantry' && p.class !== 'truck') domains[p.domain] = (domains[p.domain] ?? 0) + n;
@@ -216,7 +223,7 @@ function kitOf(e: V1Entry): { kit: OrbatRow['kit']; magazine: OrbatRow['magazine
     for (const l of p.loadout) addRounds(l.munition, l.count * n);
   }
   for (const [id, n] of Object.entries(e.extraMagazine ?? {})) addRounds(id, n);
-  return { kit, magazine, crew, domains };
+  return { kit, magazine, crew, domains, ...(whiteHulls && { whiteHulls }) };
 }
 
 /** v1's kind, or for strategic and logistics units the domain most of their kit belongs to. */
@@ -268,7 +275,7 @@ const RELOCATE: Readonly<Record<string, { name: string; lon: number; lat: number
 const FAR_KM = 300;
 const dropped: string[] = [];
 
-function draft(owner: string, name: string, parent: string, arm: Arm, lon: number, lat: number, base: string, rest: Pick<Draft, 'kit' | 'magazine' | 'label' | 'source' | 'weight'> & { crew?: number; onlyAtWar?: true }): Draft | undefined {
+function draft(owner: string, name: string, parent: string, arm: Arm, lon: number, lat: number, base: string, rest: Pick<Draft, 'kit' | 'magazine' | 'label' | 'source' | 'weight' | 'whiteHulls'> & { crew?: number; onlyAtWar?: true }): Draft | undefined {
   const { region, moved } = place(owner, arm, lon, lat);
   if (arm !== 'fleet' && moved > FAR_KM && !runsOffMap(owner)) {
     dropped.push(`${owner} ${name} (${base}, ${moved} km from the nearest land region)`);
@@ -288,7 +295,7 @@ for (const s of SOURCES) {
       if (!owners.has(e.nation) || e.kind === 'space' || (s.keep && !s.keep(e) && home < 0)) continue;
       const at = RELOCATE[e.name] ?? e.base;
       if (home < 0 && !onMap(at.lon, at.lat) && !runsOffMap(e.nation)) continue;
-      const { kit, magazine, crew, domains } = kitOf(e);
+      const { kit, magazine, crew, domains, whiteHulls } = kitOf(e);
       if (home >= 0) {
         drafts.push({
           owner: e.nation, name: e.name, parent: AT_HOME[e.nation].parent, arm: armOf(e.kind, domains), region: home, crew: crew * 3, kit, magazine, label: 'sourced',
@@ -299,7 +306,7 @@ for (const s of SOURCES) {
       }
       const moved = RELOCATE[e.name] ? `; moved from ${e.base.name} to ${at.name}: ${RELOCATE[e.name].why}` : '';
       const d = draft(e.nation, e.name, s.parent, armOf(e.kind, domains), at.lon, at.lat, at.name, {
-        kit, magazine, label: 'sourced', weight: e.personnel, crew: crew * 3,
+        kit, magazine, label: 'sourced', weight: e.personnel, crew: crew * 3, ...(whiteHulls && { whiteHulls }),
         source: `v1 orbat/${s.file} (${e.source ?? s.cite}), based at ${e.base.name}; kit as v1 lists it, people scaled to world.json${moved}`,
       });
       if (d) drafts.push(d);
@@ -421,11 +428,11 @@ for (const owner of world.owners) {
   }
 }
 
-const ordered = rows.map(({ owner, name, parent, arm, region, people, kit, magazine, label, source, onlyAtWar }) => ({
+const ordered = rows.map(({ owner, name, parent, arm, region, people, kit, magazine, label, source, onlyAtWar, whiteHulls }) => ({
   owner, name, parent, arm, region, people,
   kit: Object.fromEntries((['armour', 'artillery', 'airDefence', 'aircraft', 'warships', 'lift'] as const).filter((k) => kit[k]).map((k) => [k, kit[k]])),
   magazine,
-  label, source, ...(onlyAtWar && { onlyAtWar }),
+  label, source, ...(onlyAtWar && { onlyAtWar }), ...(whiteHulls && { whiteHulls }),
 }));
 
 const labels = {
@@ -433,6 +440,7 @@ const labels = {
   people: 'measured: each owner\'s people per service (army = troops, fleet = ships, air = planes in world.json forces) shared out to its rows, army and fleet by v1 personnel (rows v1 gives none get their kit\'s crew at the ratio the service\'s other rows show), air by airframes; owners without world.json forces share their active personnel fact the same way; rows flagged onlyAtWar are civilians outside the totals',
   kit: 'armour = tanks, IFVs, APCs and armoured recon; artillery = guns and rocket launchers; airDefence = SAM and gun air-defence systems; aircraft = all airframes and helicopters; warships = carriers, surface combatants, amphibious ships and submarines; lift = capacity.troops of naval hulls',
   magazine: 'rounds in the loadouts of the formation\'s platforms plus v1 extra magazines: interceptors = SAM and ABM rounds, missiles = conventional ballistic, cruise and anti-ship rounds',
+  whiteHulls: 'sourced: the coast guard hulls v1 lists for the row (cutters and patrol ships, after the DoD China Military Power Report 2024); only coast guard rows carry it',
   region: 'the region holding the base point (geometry.json); land for army and air, a port or the sea for fleets, otherwise the nearest such region as each row\'s source says',
 };
 // One row a line, so a rebuild's diff shows which formations changed.

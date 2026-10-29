@@ -14,11 +14,11 @@ import { NAMING, TALLY, peopleOf, pickForms, type FormRef, type Tally } from '..
 import { AIM, LANDING_KM, claims, type AimVerb } from '../aims';
 import { seedOf } from '../beliefs';
 import { counterMeasures } from '../statecraft';
-import { distanceKm, linkBetween } from '../laws/shared';
+import { coastsOf, distanceKm, intrudes, linkBetween } from '../laws/shared';
 import type { Params } from '../rules';
 import type { DayReport, StandDown, Word } from '../report';
 import type { Arm, Intent, Order } from '../orders';
-import { COMMIT, FOOTING, FORCE, KIND, MAX_FORMATIONS, SETTING, SETTINGS, STANCE, commitment, debtYears, peopleIn, type Commit, type Footing, type State, type World } from '../world';
+import { COMMIT, FOOTING, FOOTING_NAMES, FORCE, KIND, MAX_FORMATIONS, SETTING, SETTINGS, STANCE, commitment, debtYears, peopleIn, type Commit, type Footing, type State, type World } from '../world';
 import { POSTURES, postureOf, type PostureName } from '../postures';
 import { RAID_DAYS, read, type Reading, type RivalSeen } from './read';
 import { BLOCKADE_SHUT, CONSENT_WAR, SUE_FORCES, THEATRE_KM, forcesLost, opening, seen, siege, stake, theatre, type Opening } from './stakes';
@@ -202,7 +202,7 @@ function atWarWithAnyone(s: State, O: number, o: number): boolean {
  * the branch of peace by which it offered or accepted peace (peace below; fallen is a new government's
  * offer).
  */
-export const WHY = { none: 0, buildup: 1, suing: 2, quiet: 3, done: 4, reach: 5, stalled: 6, fallen: 7 } as const;
+export const WHY = { none: 0, buildup: 1, suing: 2, quiet: 3, done: 4, reach: 5, stalled: 6, fallen: 7, pressure: 8 } as const;
 
 /** Days a footing holds after it last changed before it may fall: one gathering's ebb does not stand a nation down at once. A guess. */
 export const COOL_DAYS = 30;
@@ -218,12 +218,12 @@ const MIN_SEND = 2000;
 const CROSSING_DAYS = 30;
 
 /** Where o stands toward b, in one word: at war (limited or full), pressing a claim on b, or its footing. */
-export type Level = 'calm' | 'watchful' | 'ready' | 'pressing' | 'limited' | 'full';
+export type Level = (typeof FOOTING_NAMES)[number] | 'pressing' | 'limited' | 'full';
 
 export function level(s: State, O: number, o: number, b: number): Level {
   if (s.stance[o * O + b] === STANCE.war) return s.commit[o * O + b] === COMMIT.full ? 'full' : 'limited';
   if (s.aim[o] === AIM.take && s.aimAt[o] >= 0 && s.holder[s.aimAt[o]] === b) return 'pressing';
-  return (['calm', 'watchful', 'ready'] as const)[s.footing[o * O + b]];
+  return FOOTING_NAMES[s.footing[o * O + b]];
 }
 
 /**
@@ -240,13 +240,16 @@ export function react(rd: Reading): Order[] {
   for (let b = 0; b < O; b++) {
     const i = o * O + b;
     if (b === o || s.stance[i] !== STANCE.peace || sameCamp(rd, b)) continue;
-    // Once above calm, a footing holds while a smaller rise is still there: one count's wobble does not stand it down.
     let now = s.footing[i] as Footing;
+    // A rung above ready is the nation's own pressure on b, which only its will leaves.
+    if (now > FOOTING.ready) { tense = true; continue; }
+    // Once above calm, a footing holds while a smaller rise is still there: one count's wobble does not stand it down.
     const answer = answering(rd, b), seen = answer ? null : rd.gathering(b);
-    const want: Footing = seen ? FOOTING.ready : answer ? FOOTING.calm
-      : rd.gathering(b, now === FOOTING.calm ? 'watch' : 'still') ? Math.max(now, FOOTING.watchful) as Footing : FOOTING.calm;
+    const rising = rd.gathering(b, now === FOOTING.calm ? 'watch' : 'still'), pressed = !seen && !rising && inWaters(rd, b);
+    const want: Footing = seen ? FOOTING.ready : pressed ? Math.max(now, FOOTING.watchful) as Footing : answer ? FOOTING.calm
+      : rising ? Math.max(now, FOOTING.watchful) as Footing : FOOTING.calm;
     if (want > now || (want < now && s.day - s.footingDay[i] >= COOL_DAYS)) {
-      out.push({ owner: o, origin: 'habit', act: { verb: 'footing', toward: b, footing: want, why: want === FOOTING.calm ? WHY.none : WHY.buildup } });
+      out.push({ owner: o, origin: 'habit', act: { verb: 'footing', toward: b, footing: want, why: want === FOOTING.calm ? WHY.none : pressed ? WHY.pressure : WHY.buildup } });
       eased ||= want === FOOTING.calm;
       now = want;
     }
@@ -268,16 +271,26 @@ export function react(rd: Reading): Order[] {
 }
 
 /**
- * Whether b's forces near o are an answer to o: b stands above calm toward o or a friend of o, or
- * stood down from it within COOL_DAYS and is sending its forces home. Footings are public: their
- * warnings and budgets are.
+ * Whether b's forces near o are an answer to o: b stands watchful or ready toward o or a friend of o,
+ * or stood down from it within COOL_DAYS and is sending its forces home. Pressure is no answer. Footings
+ * are public: their warnings and budgets are.
  */
 function answering(rd: Reading, b: number): boolean {
   const { w, o } = rd, s = w.state, O = w.geo.owners.length;
   for (let x = 0; x < O; x++) {
     if (x !== o && !friends(rd, o, x)) continue;
     const i = b * O + x;
-    if (s.footing[i] !== FOOTING.calm || (s.footingDay[i] >= 0 && s.day - s.footingDay[i] < COOL_DAYS)) return true;
+    if (s.footing[i] === FOOTING.watchful || s.footing[i] === FOOTING.ready || (s.footing[i] === FOOTING.calm && s.footingDay[i] >= 0 && s.day - s.footingDay[i] < COOL_DAYS)) return true;
+  }
+  return false;
+}
+
+/** Whether o sees b's forces in its waters today: its coast radar and patrols watch them live. */
+function inWaters(rd: Reading, b: number): boolean {
+  const { w, o } = rd, g = w.geo, coasts = coastsOf(g);
+  for (let z = 0; z < g.regions.length; z++) {
+    if (!coasts[z].includes(o) || !intrudes(g, w.state, b, o, z)) continue;
+    if (rd.forces(b, z, TALLY.sailors) + rd.forces(b, z, TALLY.airmen) > 0) return true;
   }
   return false;
 }
