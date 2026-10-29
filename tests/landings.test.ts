@@ -101,6 +101,21 @@ describe('beaten landings', () => {
     expect(strandedAtSea(sim)).toBe('');
   }, 60_000);
 
+  // Catches a landing's lift left at sea for good once nobody is left for it to carry home.
+  it('the lift of a landing that ended with nobody aboard sails home to the port it sailed from', () => {
+    const w = landing(), { sim, g, s, f, chn, q, jinhu, flotilla, landing: it } = w;
+    for (let d = 0; d < 10 && forces(sim, jinhu, chn, TALLY.troops) <= 0; d++) sim.advance(1);
+    expect(forces(sim, jinhu, chn, TALLY.troops)).toBeGreaterThan(0);
+    setForce(sim, jinhu, chn, FORCE.troops, 0);
+    setForce(sim, q, chn, FORCE.troops, 0);
+    sim.advance(1);
+    expect(it.status).toBe('impossible');
+    expect(g.regions[f.region[flotilla]].kind).toBe('sea');
+    const due = s.day + 5;
+    while (s.day < due && f.region[flotilla] !== q) sim.advance(1);
+    expect(g.regions[f.region[flotilla]].name).toBe('Quanzhou');
+  }, 60_000);
+
   // Catches a Pull back that a battle pins in place, and one that cannot find the ships off the beach.
   it('pull back from a beach sails home on the landing\'s own ships, before the side breaks', () => {
     const w = landing(), { sim, s, f, chn, twn, q, jinhu } = w;

@@ -156,7 +156,8 @@ export function standing(w: World, t: Tally, P: Params, intents: readonly Intent
 /**
  * Evacuation: troops aboard o's fleets at sea that no order is taking anywhere (yesterday's beaten
  * landings, and any left aboard), sail home with the fleet that carries them, to the port its landing
- * sailed from or else the nearest port o holds. Every nation's, at war or not, so nobody stays at sea.
+ * sailed from or else the nearest port o holds. So does the lift of a landing that ended at sea with
+ * nobody left aboard. Every nation's, at war or not, so nobody stays at sea.
  */
 function evacuations(w: World, intents: readonly Intent[], report: DayReport, o: number): Order[] {
   const g = w.geo, f = w.state.forms, carried = new Set<number>();
@@ -168,6 +169,12 @@ function evacuations(w: World, intents: readonly Intent[], report: DayReport, o:
     const k = f.aboard[i];
     if (!f.alive[i] || f.owner[i] !== o || k < 0 || carried.has(i) || g.regions[f.region[i]].kind !== 'sea') continue;
     aboard.set(k, [...(aboard.get(k) ?? []), i]);
+  }
+  const last = new Map<number, Intent>();
+  for (const it of intents) if (it.owner === o) for (const i of it.forms) last.set(i, it);
+  for (const [i, it] of last) {
+    if (it.beach < 0 || it.status !== 'impossible' || !f.alive[i] || f.owner[i] !== o || f.arm[i] !== FORCE.ships || g.regions[f.region[i]].kind !== 'sea') continue;
+    if (!aboard.has(i)) aboard.set(i, []);
   }
   const out: Order[] = [];
   for (const [fleet, troops] of aboard) {
