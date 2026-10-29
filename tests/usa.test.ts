@@ -6,6 +6,7 @@ import { SCENARIOS } from '../tools/scenario';
 import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
 import { forces } from '../tools/setup';
+import type { DayReport } from '../src/engine/report';
 
 function game(player = 'CHN') {
   const sim = createSim(raw, sites);
@@ -35,10 +36,10 @@ function basesInRange(sim: Sim, lon: number, lat: number): number[] {
     .sort((a, b) => forces(sim, b.id, me, TALLY.airmen) - forces(sim, a.id, me, TALLY.airmen)).map((r) => r.id);
 }
 
-/** US strike orders flown from Japanese soil so far. */
-const strikesFromJapan = (sim: Sim) => {
+/** US strikes flown from Japanese soil over the days of these reports. */
+const strikesFromJapan = (sim: Sim, days: readonly DayReport[]) => {
   const g = sim.world.geo, usa = g.owners.findIndex((x) => x.iso === 'USA'), jpn = g.owners.findIndex((x) => x.iso === 'JPN');
-  return sim.intents.filter((i) => i.owner === usa && i.verb === 'strike' && g.homeOwner[i.path[0]] === jpn).length;
+  return days.flatMap((r) => r.strikes).filter((x) => x.owner === usa && g.homeOwner[x.from] === jpn).length;
 };
 
 describe('a US base', () => {
@@ -122,8 +123,7 @@ describe('Japan decides whether US bases on its soil may be used', () => {
     expect(stance('JPN', 'CHN')).toBe(STANCE.peace);
     expect(until(() => stance('JPN', 'CHN') === STANCE.war, 8)).toBeGreaterThan(0);
     expect(commit('JPN', 'CHN')).toBe(COMMIT.limited);
-    sim.advance(30);
-    expect(strikesFromJapan(sim)).toBeGreaterThan(0);
+    expect(strikesFromJapan(sim, sim.advance(30))).toBeGreaterThan(0);
     expect(stance('KOR', 'CHN')).toBe(STANCE.peace);
   }, 60_000);
 
@@ -132,9 +132,9 @@ describe('Japan decides whether US bases on its soil may be used', () => {
     for (const r of g.regions) if (g.homeOwner[r.id] === o('JPN')) s.amount[cell(r.id, KIND.war)] = 0.3 * peopleIn(s, r.id);
     SCENARIOS['invade-taiwan'].setup(sim);
     expect(until(() => commit('USA', 'CHN') === COMMIT.full, 30)).toBeGreaterThan(0);
-    sim.advance(30);
+    const days = sim.advance(30);
     expect(stance('JPN', 'CHN')).toBe(STANCE.peace);
-    expect(strikesFromJapan(sim)).toBe(0);
+    expect(strikesFromJapan(sim, days)).toBe(0);
   }, 60_000);
 });
 
