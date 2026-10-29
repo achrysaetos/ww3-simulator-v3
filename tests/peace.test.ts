@@ -1,8 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
 import { WHY } from '../src/engine/will/will';
-import { read } from '../src/engine/will/read';
-import { opening } from '../src/engine/will/stakes';
 import { TALLY, forcesAt } from '../src/engine/formations';
 import { COMMIT, STANCE } from '../src/engine/world';
 import type { Order } from '../src/engine/orders';
@@ -26,7 +24,7 @@ function game(seed = 1) {
   return { sim, g, s, O, o, r, once, troops };
 }
 
-/** The wars of will.test's first test, and seed 7's crisis, which China presses into a war on Wuqiu. */
+/** The wars of will.test's first test, and a Chinese landing on Taiwan. */
 const WARS: Record<string, () => Sim> = {
   'Taiwan strikes Quanzhou': () => {
     const { sim, g, s, O, o, r, once } = game();
@@ -47,7 +45,11 @@ const WARS: Record<string, () => Sim> = {
     once('CHN', { verb: 'blockade', forms: sim.pick(o('CHN'), r('Quanzhou'), 'fleet'), coast: r('Kaohsiung') });
     return sim;
   },
-  'seed 7: China presses its claim into a war': () => game(7).sim,
+  'China lands on Taiwan': () => {
+    const { sim, o, r, once } = game();
+    once('CHN', { verb: 'take', forms: sim.pick(o('CHN'), r('Quanzhou'), 'army'), to: r('Taipei') });
+    return sim;
+  },
 };
 
 describe('wars end', () => {
@@ -74,22 +76,19 @@ describe('wars end', () => {
     }, 600_000);
   }
 
-  it('China fights on past a standing Taiwanese offer once the US is in full with its forces from home, its odds still above backing down, and the war ends stalled', () => {
-    const { sim, s, O, o, once } = game(7);
-    const chn = o('CHN'), twn = o('TWN'), g = sim.world.geo;
-    while (s.stance[chn * O + twn] !== STANCE.war && s.day < 730) sim.advance(1);
+  it('China takes a standing Taiwanese offer within two reviews of the US entering in full, its aim out of reach', () => {
+    const { sim, s, O, o, r, once } = game();
+    const chn = o('CHN'), twn = o('TWN');
+    once('CHN', { verb: 'take', forms: sim.pick(chn, r('Quanzhou'), 'army'), to: r('Taipei') });
     expect(s.started[chn * O + twn], 'China started the war').toBe(1);
     once('TWN', { verb: 'peace', with: chn });
-    while (s.commit[o('USA') * O + chn] !== COMMIT.full && s.day < 1460) sim.advance(1);
+    while (s.commit[o('USA') * O + chn] !== COMMIT.full && s.day < 60) sim.advance(1);
+    expect(s.stance[chn * O + twn], 'China fights on until the US fights in full').toBe(STANCE.war);
+    expect(s.commit[o('USA') * O + chn]).toBe(COMMIT.full);
     const entered = s.day;
-    const home = g.regions.find((r) => r.kind === 'home' && g.homeOwner[r.id] === o('USA'))!.id;
-    const atHome = () => s.forms.alive.some((alive, i) => alive && s.forms.owner[i] === o('USA') && s.forms.region[i] === home);
-    while (atHome() && s.day - entered < 60) sim.advance(1);
-    expect(atHome(), 'the US forces at home have all arrived').toBe(false);
-    const odds = opening(read(sim.world, sim.tally, chn, sim.report(), sim.intents, sim.params), twn, g.capital[twn], 'take').odds;
-    expect(odds, "China's sea and air odds around Taipei with the US in full").toBeGreaterThanOrEqual(1.6);
-    while (s.stance[chn * O + twn] === STANCE.war && s.day - entered < 400) sim.advance(1);
+    while (s.stance[chn * O + twn] === STANCE.war && s.day - entered < 28) sim.advance(1);
     expect(s.stance[chn * O + twn]).toBe(STANCE.peace);
-    expect(s.why[chn * O + twn]).toBe(WHY.stalled);
+    expect(s.day - entered, 'days from the US entering in full to peace').toBeLessThanOrEqual(14);
+    expect(s.why[chn * O + twn]).toBe(WHY.reach);
   }, 300_000);
 });

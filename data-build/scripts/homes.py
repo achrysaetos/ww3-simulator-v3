@@ -13,8 +13,9 @@ import math
 
 from us_forces import geometry_locator
 
-# Where ferry flights land on the way: Hawaii and Guam on the southern route, Alaska on the northern.
-HICKAM, ANDERSEN, ELMENDORF = ("Hickam", -157.92, 21.32), ("Andersen", 144.93, 13.58), ("Elmendorf", -149.80, 61.25)
+# Where ferry flights land on the way: Alaska, on the shortest great circles to Japan and Korea, so no
+# wing's route runs on through sea zones where it would stand overnight.
+ELMENDORF = ("Elmendorf", -149.80, 61.25)
 
 # Each home stands at the place its forces set out from; each route lists the waypoints it runs through,
 # ending at a point on the map that `to` locates (a sea zone, a land region, or the owner's outside region).
@@ -31,8 +32,7 @@ HOMES = [
             "kind": "air", "to": ("land", lon, lat), "via": [("San Diego", -117.16, 32.72), *stops, (base, lon, lat)],
             "why": f"aircraft ferry to {base} with tankers, landing at {' and '.join(x[0] for x in stops)}",
         } for base, lon, lat, stops in [
-            ("Kadena", 127.77, 26.35, [HICKAM, ANDERSEN]),
-            ("Iwakuni", 132.25, 34.15, [ELMENDORF]), ("Yokota", 139.35, 35.75, [ELMENDORF]), ("Misawa", 141.37, 40.70, [ELMENDORF]),
+            ("Kadena", 127.77, 26.35, [ELMENDORF]), ("Iwakuni", 132.25, 34.15, [ELMENDORF]), ("Yokota", 139.35, 35.75, [ELMENDORF]), ("Misawa", 141.37, 40.70, [ELMENDORF]),
             ("Osan", 127.03, 37.09, [ELMENDORF]), ("Kunsan", 126.62, 35.90, [ELMENDORF]),
         ]],
     },

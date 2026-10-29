@@ -8,6 +8,7 @@
 // its treaty, and a nation that fights only for a treaty fights only in its theatre (theatre()).
 
 import { claims } from '../aims';
+import { POLL_MOE } from '../beliefs';
 import { TALLY, peopleOf } from '../formations';
 import { distanceKm } from '../laws/shared';
 import { restOf } from '../sites';
@@ -373,9 +374,9 @@ export interface Opening { readonly odds: number; readonly backers: readonly Bac
  * The reader's odds in the theatre of `place` against e, were it to do `act` to e there: its sea and air
  * weight within air range of the place over e's and that of each nation it predicts would fight for e,
  * at the level stake() predicts through the reader's eyes, or that it already fights the reader at
- * if higher (stances and commitments are public). A nation fighting in full counts what is there and
- * what it has at home off the map that would come within air range inside HORIZON; a limited one only
- * what is there; one that stays out, nothing. Backers are the nations it predicts would fight, with their reasons. Once the
+ * if higher (stances and commitments are public). What is there counts as far as it is likely to fight
+ * at all, and what it has at home off the map that would come within air range inside HORIZON as far as
+ * it is likely to fight in full (likely); one that stays out counts nothing. Backers are the nations it predicts would fight, with their reasons. Once the
  * odds fall under `floor` it stops counting: they are then at most what it returns.
  */
 export function opening(rd: Reading, e: number, place: number, act: Supposition['act'], floor = 0): Opening {
@@ -393,13 +394,27 @@ export function opening(rd: Reading, e: number, place: number, act: Supposition[
   for (let b = 0; b < O && ours >= floor * theirs; b++) {
     const fighting = s.stance[o * O + b] === STANCE.war ? s.commit[b * O + o] : COMMIT.none;
     if (b === o || b === e || s.stance[o * O + b] === STANCE.ally || !(fighting || s.stance[e * O + b] === STANCE.ally || g.partners[b * O + e])) continue;
-    const st = stake(rd, b, o, suppose), level = Math.max(st.level, fighting);
-    if (level === COMMIT.none) continue;
+    const st = stake(rd, b, o, suppose);
+    if (Math.max(st.level, fighting) === COMMIT.none) continue;
     backers.push({ b, stake: st });
-    theirs += weight(b) + (level === COMMIT.full ? arriving(rd, b, place) : 0);
+    const total = fighting === COMMIT.full ? FULL_STAKE : Math.max(st.total, fighting === COMMIT.limited ? LIMITED_STAKE : 0);
+    theirs += weight(b) * likely(total, LIMITED_STAKE) + arriving(rd, b, place) * likely(total, FULL_STAKE);
   }
   return { odds: theirs > 0 ? ours / theirs : Infinity, backers };
 }
+
+/**
+ * The stake a backer's reasons lose when its public's war support falls by a poll's margin under consent:
+ * how far under a threshold a stake read through someone else's eyes may still be over it.
+ */
+const DOUBT = (FULL_STAKE * POLL_MOE.value) / CONSENT_WAR;
+
+/**
+ * How likely a backer whose stake reads `total` is to fight at the level whose threshold is `at`, as a
+ * rival reckons it: certain at or over it, nil a poll's margin (DOUBT) under it, and in between in
+ * proportion. A public a point under consent then moves the odds a little, not from full to limited.
+ */
+const likely = (total: number, at: number) => Math.max(0, Math.min(1, 1 + (total - at) / DOUBT));
 
 const ranges = new WeakMap<Geography, Map<string, readonly number[]>>();
 

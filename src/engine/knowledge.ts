@@ -387,7 +387,7 @@ function refresh(g: Geography, s: State, t: Tally, sc: Scratch, o: number) {
 
 /**
  * Today's looks, taken at the end of the day so tomorrow's decisions read them: what each nation
- * sees, the strikes it flew, and every SPY_DAYS an estimate of each armed nation's missiles. Only
+ * sees, the strikes it flew, where forces sent from a home off the map now stand, and every SPY_DAYS an estimate of each armed nation's missiles. Only
  * nations that keep their picture record looks, their own and their allies' and partners'.
  */
 export function look(g: Geography, s: State, t: Tally, intents: readonly Intent[], player: number) {
@@ -415,6 +415,14 @@ export function look(g: Geography, s: State, t: Tally, intents: readonly Intent[
     if (it.verb !== 'strike' || it.status !== 'striking') continue;
     see(g, s, t, sc, it.owner, it.path[1], LOOK.strike, day);
     raided(g, s, sc, it, day);
+  }
+  // Forces that set out from a home are followed by the same satellites and press to where they go.
+  for (const it of intents) {
+    if (it.verb !== 'move' || (it.status !== 'moving' && it.status !== 'arrived') || g.regions[it.path[0]].kind !== 'home') continue;
+    for (const i of it.forms) {
+      if (!s.forms.alive[i] || g.regions[s.forms.region[i]].kind === 'home') continue;
+      for (let o = 0; o < O; o++) if (pic.watching[o]) see(g, s, t, sc, o, s.forms.region[i], LOOK.open, day);
+    }
   }
   for (let o = 0; o < O; o++) {
     if (!pic.watching[o]) continue;
