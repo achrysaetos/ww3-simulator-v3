@@ -419,6 +419,8 @@ export function airLaws(g: Geography, s: State, t: Tally, P: Params, intents: In
       raids.push({ it, base, target, km, strikes, salvo, planes: 0, sortie: rounds / P.missilesPerSortie, weight: 0, byFighters: 0, byLaunchers: 0 });
       continue;
     }
+    // A patrol flown at peace meets no one in the air: presence reckons it (presenceLaws), the sky does not.
+    if (!inNationAtWar(s, O, o)) continue;
     const sortie = planes * g.quality[o] * t.readiness[base * O + o] * (1 - P.sortieBase * (1 - regionShare(g, s, base, 'airbase')));
     raids.push({ it, base, target, km, strikes, salvo, planes, sortie, weight: sortie * (1 - (P.stationFalloff * km) / P.airRangeKm), byFighters: 0, byLaunchers: 0 });
   }
