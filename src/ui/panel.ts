@@ -37,11 +37,6 @@ import { reservistsLeft } from '../engine/laws/convert';
 import { seaState, seasonWord } from '../engine/season';
 import { BOYCOTT, LEDGER, STATECRAFT, bans, favourSource, sells } from '../engine/statecraft';
 
-/** Where the nation stands toward the others, under its stance: the face of its will. */
-function footingLine(sim: Sim, b: number): string {
-  return `<p class="intel"><span>Footing</span>${standingLines(sim, b).join(' ')}</p>`;
-}
-
 /** How the player's nation came to know something and how long ago, as a phrase: 'seen 3 days ago by patrols and radar'. */
 export function seenWhen(how: Look, age: number): string {
   const when = age <= 0 ? 'today' : age === 1 ? 'yesterday' : `${age} days ago`;
@@ -250,6 +245,11 @@ function intelLine(sim: Sim, b: number): string {
   const forces = forcesWords(seen);
   const when = seen.age <= 1 ? 'seen today' : `last seen ${seen.age} days ago`;
   return `<p class="intel"><span>Intelligence</span>${forces} gathered at ${g.regions[seen.from].name}, across from your ${g.regions[seen.at].name}, up from the ${fmt(seen.before)} you usually see there; ${when}. Confidence ${seen.confidence}.</p>`;
+}
+
+/** Where the nation stands toward the others, under its stance: the face of its will. */
+function footingLine(sim: Sim, b: number): string {
+  return `<p class="intel"><span>Footing</span>${standingLines(sim, b).join(' ')}</p>`;
 }
 
 /**
