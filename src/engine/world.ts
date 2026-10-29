@@ -263,6 +263,14 @@ export type Stance = (typeof STANCE)[keyof typeof STANCE];
 export const COMMIT = { none: 0, limited: 1, full: 2 } as const;
 export type Commit = (typeof COMMIT)[keyof typeof COMMIT];
 
+/**
+ * How a nation at peace stands toward another, by what it has seen of it (will/will.ts): calm;
+ * watchful once it sees forces gather near its land or land it protects; ready once the gathering is
+ * plain. Each rung brings its acts: a warning, a raised budget, reinforcements, a surge.
+ */
+export const FOOTING = { calm: 0, watchful: 1, ready: 2 } as const;
+export type Footing = (typeof FOOTING)[keyof typeof FOOTING];
+
 /** Owner-level settings: laws and policies. Changed with the `change` verb. */
 /**
  * A nation's standing policies. Relief is the share of output a year paid to households to cover dear
@@ -396,6 +404,10 @@ export interface State {
   readonly aimDay: Int32Array;
   /** Per owner: the kind of heavy equipment its arms works make (EquipKind), or -1 for whichever its army is furthest short of. */
   readonly makes: Int8Array;
+  /** owners x owners: the row nation's footing toward the column nation (FOOTING), the day it last changed, and why (will/will.ts WHY). */
+  readonly footing: Int8Array;
+  readonly footingDay: Int32Array;
+  readonly why: Int8Array;
 }
 
 export interface World {
@@ -468,6 +480,9 @@ export function cloneState(s: State): State {
     aimAt: s.aimAt.slice(),
     aimDay: s.aimDay.slice(),
     makes: s.makes.slice(),
+    footing: s.footing.slice(),
+    footingDay: s.footingDay.slice(),
+    why: s.why.slice(),
     commit: s.commit.slice(),
     front: s.front.slice(),
     push: s.push.slice(),
@@ -511,6 +526,9 @@ export function fingerprint(s: State): string {
   mix(s.aimAt);
   mix(s.aimDay);
   mix(s.makes);
+  mix(s.footing);
+  mix(s.footingDay);
+  mix(s.why);
   mix(s.commit);
   mix(s.front);
   mix(s.push);

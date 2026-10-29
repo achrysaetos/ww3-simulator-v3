@@ -16,7 +16,7 @@ import { watch } from './knowledge';
 import { distanceKm } from './laws/shared';
 import { kmToPoint } from './sites';
 import { openSave, writeSave, type SaveFile, type SimParts } from './save';
-import { BUILD_KINDS, COMMIT, EQUIP_KINDS, SETTINGS, cellCount, cloneState, fingerprint, type World } from './world';
+import { BUILD_KINDS, COMMIT, EQUIP_KINDS, FOOTING, SETTINGS, cellCount, cloneState, fingerprint, type World } from './world';
 
 export interface Sim {
   readonly world: World;
@@ -154,6 +154,9 @@ function malformed(w: World, order: Order): string | null {
     case 'produce': return act.kind === -1 || (Number.isInteger(act.kind) && act.kind >= 0 && act.kind < EQUIP_KINDS) ? null : 'no such equipment';
     case 'aim': return act.aim === null || AIM_VERBS.includes(act.aim) ? (act.aim === null || place(act.at) ? null : 'no such place') : 'no such aim';
     case 'peace': case 'trade': return nation(act.with) ? null : 'no such nation';
+    case 'footing':
+      if (!nation(act.toward)) return 'no such nation';
+      return Object.values(FOOTING).includes(act.footing) && Number.isInteger(act.why) ? null : 'no such footing';
     case 'ban': return nation(act.with) ? (Number.isInteger(act.good) && act.good >= 0 && act.good < BANS ? null : 'no such good') : 'no such nation';
     case 'aid': return nation(act.to) ? (Number.isFinite(act.usd) && act.usd > 0 ? null : 'not a usable amount') : 'no such nation';
     case 'enter':

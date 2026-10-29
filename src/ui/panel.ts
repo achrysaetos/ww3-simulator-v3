@@ -239,7 +239,7 @@ function intelLine(sim: Sim, b: number): string {
   if (!seen) return `<p class="intel"><span>Intelligence</span>No gathering seen across from your land.</p>`;
   const forces = [seen.troops >= 1 ? `${fmt(seen.troops)} troops` : '', seen.sailors >= 1 ? `${fmt(seen.sailors)} sailors on warships` : ''].filter(Boolean).join(' and ');
   const when = seen.age <= 1 ? 'seen today' : `last seen ${seen.age} days ago`;
-  return `<p class="intel"><span>Intelligence</span>${forces} gathered at ${g.regions[seen.from].name}, across from your ${g.regions[seen.at].name}, up from ${fmt(seen.before)} at your first close look; ${when}. Confidence ${seen.confidence}.</p>`;
+  return `<p class="intel"><span>Intelligence</span>${forces} gathered at ${g.regions[seen.from].name}, across from your ${g.regions[seen.at].name}, up from the ${fmt(seen.before)} you usually see there; ${when}. Confidence ${seen.confidence}.</p>`;
 }
 
 /** One nation's bans on another, as a sentence; '' when there are none. */
