@@ -12,7 +12,7 @@ import { dreadOf } from '../engine/laws/change';
 import { GOOD_DEFS } from '../engine/goods';
 import { turnedBack } from '../engine/laws/sea';
 import { EQUIP_LIST } from '../engine/kit';
-import { LOOK, believed, gathering, lastLook, rivalSeen, siteSeen, skySeen, strikesAt, workSeen, type Look } from '../engine/knowledge';
+import { LOOK, believed, gathering, lastLook, rivalSeen, siteSeen, skyPartners, skySeen, strikesAt, workSeen, type Look } from '../engine/knowledge';
 import { read } from '../engine/will/read';
 import { sayReasons, stake } from '../engine/will/stakes';
 import { KIT_WORD, beatText, forcesWords, sawWords, worksAdd } from '../engine/chronicle';
@@ -132,7 +132,8 @@ export function skyWords(sim: Sim, r: number): { words: string; cls: string } | 
   if (ours + theirs <= 0) return null;
   const share = ours / (ours + theirs), hold = sim.params.skyHold, lead = sim.report().skyLead[r];
   const enemy = lead >= 0 && s.stance[p * O + lead] === STANCE.war ? `${g.owners[lead].name}'s` : 'the enemy\'s';
-  if (share >= hold) return { words: `yours, ${theirs <= 0 ? 'none of theirs seen' : oddsText(ours, theirs).replace(/ in your favour$/, '')}`, cls: 'ok' };
+  const joint = lead >= 0 ? skyPartners(sim.world, sim.report(), r, p).map((b) => g.owners[b].name) : [];
+  if (share >= hold) return { words: `yours${joint.length ? ` with ${joint.join(' and ')}` : ''}, ${theirs <= 0 ? 'none of theirs seen' : oddsText(ours, theirs).replace(/ in your favour$/, '')}`, cls: 'ok' };
   if (share <= 1 - hold) return { words: `${enemy}, ${ours <= 0 ? 'none of yours there' : oddsText(ours, theirs).replace(/ against you$/, '')}`, cls: 'bad' };
   return { words: `contested, ${oddsText(ours, theirs)}`, cls: 'warn' };
 }

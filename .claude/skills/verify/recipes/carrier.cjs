@@ -1,7 +1,7 @@
 // play=USA. China strikes Taiwan and the United States enters a limited war beside it. The carrier east of
 // Taiwan shows its air wing as a token of its own; dragged onto the Philippine Sea off Hualien City it
 // says Cover in aircraft; two days on an orbit in the US ink circles the zone, the sky there washes in
-// the US ink, the headline says the air is held, and the fleet has not moved.
+// the US ink, the headline says the air is held by the US and Taiwan, one side, and the fleet has not moved.
 const assert = require('assert');
 const ZONE = 'Philippine Sea off Hualien City';
 
@@ -54,7 +54,7 @@ module.exports = async ({ page, game, shot, log }) => {
   assert.strictEqual(still, at.region, 'the fleet stays where it was: its wing flies from it');
   const lines = (await game(() => window.game.chronicle())).filter((l) => l.text.includes(ZONE)).map((l) => l.text);
   log('chronicle', JSON.stringify(lines));
-  assert(lines.includes(`You now hold the air over the ${ZONE}.`), 'the headline tells the sky won');
+  assert(lines.includes(`You and Taiwan now hold the air over the ${ZONE}.`), 'the headline tells the joint sky won, naming the partner');
   await shot('carrier-cover');
   await game((n) => window.game.zoomTo(n, 140), ZONE);
   await page.waitForTimeout(400);

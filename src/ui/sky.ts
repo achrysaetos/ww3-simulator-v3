@@ -5,6 +5,7 @@
 
 import type { Sim } from '../engine/sim';
 import { skySeen } from '../engine/knowledge';
+import { sameSide } from '../engine/laws/shared';
 import { STANCE } from '../engine/world';
 import type { Shapes } from './shapes';
 import { OWNER_INK } from './paint';
@@ -27,7 +28,7 @@ export function skyHeld(sim: Sim): SkyHeld[] {
   for (let r = 0; r < g.regions.length; r++) {
     const lead = rep.skyLead[r];
     if (lead < 0 || g.regions[r].kind !== 'sea') continue;
-    const mine = lead === p || s.stance[p * O + lead] === STANCE.ally, foe = s.stance[p * O + lead] === STANCE.war;
+    const mine = sameSide(s, O, p, lead), foe = s.stance[p * O + lead] === STANCE.war;
     if (!mine && !foe) continue;
     const { ours, theirs } = skySeen(w, sim.tally, rep, sim.intents, p, r);
     const share = ours / Math.max(ours + theirs, 1e-9);
@@ -44,6 +45,13 @@ function enemyLead(sim: Sim, r: number): number {
   for (let b = 0; b < O; b++) if (s.stance[p * O + b] === STANCE.war && air[r * O + b] > most) { most = air[r * O + b]; best = b; }
   return best;
 }
+
+/**
+ * measured: the wash's own ink where a nation's map ink is too close to the sea to read on it. The US
+ * slate (#5d7491) washed over the sea at full strength sits 14 CIELAB units from the plain sea and
+ * keeps its hue; this indigo sits 19, as far as China's red does, and leans off the sea's cyan.
+ */
+const SKY_INK: Record<string, string> = { USA: '#46508a' };
 
 /** guess: how strongly a held sky's wash shows at its heart, from just held to held outright. */
 const WASH = [0.16, 0.32] as const;
@@ -67,7 +75,8 @@ export function drawSky(ctx: CanvasRenderingContext2D, scratch: readonly [HTMLCa
   const sc = solid.getContext('2d')!;
   sc.setTransform(t.a * SHRINK, 0, 0, t.d * SHRINK, t.e * SHRINK, t.f * SHRINK);
   for (const z of held) {
-    sc.fillStyle = OWNER_INK[g.owners[z.owner].iso] ?? '#555';
+    const iso = g.owners[z.owner].iso;
+    sc.fillStyle = SKY_INK[iso] ?? OWNER_INK[iso] ?? '#555';
     sc.globalAlpha = WASH[0] + (WASH[1] - WASH[0]) * Math.min(1, (z.share - hold) / (1 - hold));
     sc.fill(shapes.paths[z.region]);
   }

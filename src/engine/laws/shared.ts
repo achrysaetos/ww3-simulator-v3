@@ -25,6 +25,13 @@ export const atWar = (s: State, O: number, a: number, b: number) => s.stance[a *
 export const tradeCut = (s: State, O: number, a: number, b: number) =>
   s.stance[a * O + b] === STANCE.war || s.embargo[a * O + b] === 1 || s.embargo[b * O + a] === 1;
 export const friendly = (s: State, O: number, a: number, b: number) => a === b || s.stance[a * O + b] === STANCE.ally;
+/** Whether b fights on a's side in the air: a itself, its ally, or a nation at war with one of a's enemies and not with a. */
+export function sameSide(s: State, O: number, a: number, b: number): boolean {
+  if (friendly(s, O, a, b)) return true;
+  if (atWar(s, O, a, b)) return false;
+  for (let c = 0; c < O; c++) if (atWar(s, O, a, c) && atWar(s, O, b, c)) return true;
+  return false;
+}
 
 const watersCache = new WeakMap<Geography, readonly (readonly number[])[]>();
 

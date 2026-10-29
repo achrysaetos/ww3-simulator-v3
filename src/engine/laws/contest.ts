@@ -7,7 +7,7 @@ import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport, Word } from '../report';
 import { condition, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
 import { postureOf } from '../postures';
-import { atWar, coastsOf, intrudes, linkBetween, skyNeighbours, skyReaches, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, fleetsAt, friendly, inNationAtWar, strengthOf } from './shared';
+import { atWar, coastsOf, intrudes, linkBetween, skyNeighbours, skyReaches, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, fleetsAt, friendly, inNationAtWar, sameSide, strengthOf } from './shared';
 import { carryBeliefs } from '../beliefs';
 import { strikesAt } from '../knowledge';
 
@@ -366,13 +366,13 @@ export interface Sky {
   readonly sites: Float64Array;
 }
 
-/** The share of r's sky o's side holds today against its enemies, 0 to 1: their aircraft and launchers over both sides'. */
+/** The share of r's sky o's side holds today against its enemies, 0 to 1: their aircraft and launchers over both sides'. Its side is its allies and every nation fighting one of its enemies (sameSide). */
 export function skyShare(g: Geography, s: State, sky: Sky, r: number, o: number): number {
   const O = g.owners.length;
   let ours = 0, theirs = 0;
   for (let b = 0; b < O; b++) {
     const x = sky.air[r * O + b] + sky.sam[r * O + b];
-    if (friendly(s, O, o, b)) ours += x;
+    if (sameSide(s, O, o, b)) ours += x;
     else if (atWar(s, O, o, b)) theirs += x;
   }
   return ours + theirs > 0 ? ours / (ours + theirs) : 1;
@@ -494,7 +494,7 @@ export function airLaws(g: Geography, s: State, t: Tally, P: Params, intents: In
         if (kit <= 0) continue;
         let incoming = 0, side = 0, enemy = -1;
         for (const x of raids) if (x.target === r && atWar(s, O, d, x.it.owner)) { incoming += x.sortie; if (enemy < 0) enemy = x.it.owner; }
-        for (let b = 0; b < O; b++) if (friendly(s, O, d, b)) side += sites[r * O + b];
+        for (let b = 0; b < O; b++) if (sameSide(s, O, d, b)) side += sites[r * O + b];
         if (incoming <= 0) continue;
         const batteries: number[] = [];
         const add = (x: number) => { for (const i of formsAt(t, O, x, d)) if (kitOf(g, s, i, EQUIP.airDefence) > 0) batteries.push(i); };
@@ -522,7 +522,7 @@ function fight(g: Geography, s: State, P: Params, sky: Sky, r: number, contribut
     if (mine <= 0) continue;
     let A = 0, B = 0, S = 0, foe = -1, most = 0;
     for (let b = 0; b < O; b++) {
-      if (friendly(s, O, o, b)) A += before[b];
+      if (sameSide(s, O, o, b)) A += before[b];
       else if (atWar(s, O, o, b)) {
         B += before[b];
         S += sam[r * O + b];
