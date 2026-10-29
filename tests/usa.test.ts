@@ -7,6 +7,7 @@ import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
 import { forces } from '../tools/setup';
 import type { DayReport } from '../src/engine/report';
+import { canFlyFrom } from '../src/engine/postures';
 
 function game(player = 'CHN') {
   const sim = createSim(raw, sites);
@@ -117,13 +118,18 @@ describe('the United States decides whether to fight for Taiwan', () => {
 
 describe('Japan decides whether US bases on its soil may be used', () => {
   it('lets them be used once the US fights in full near its shores, and is then a belligerent; Korea, out of range, stays out', () => {
-    const { sim, stance, commit, until } = game();
+    const { sim, stance, commit, until, g, s, o, planes } = game();
+    const bases = g.regions.filter((r) => g.homeOwner[r.id] === o('JPN') && planes(r.id, 'USA') > 0).map((r) => r.id);
+    const usable = () => bases.filter((r) => canFlyFrom(g, s, o('USA'), r)).length;
+    expect(bases.length).toBeGreaterThan(0);
     SCENARIOS['invade-taiwan'].setup(sim);
     expect(until(() => commit('USA', 'CHN') === COMMIT.full, 30)).toBeGreaterThan(0);
     expect(stance('JPN', 'CHN')).toBe(STANCE.peace);
+    expect(usable()).toBe(0);
     expect(until(() => stance('JPN', 'CHN') === STANCE.war, 8)).toBeGreaterThan(0);
     expect(commit('JPN', 'CHN')).toBe(COMMIT.limited);
-    expect(strikesFromJapan(sim, sim.advance(30))).toBeGreaterThan(0);
+    expect(usable()).toBe(bases.length);
+    sim.advance(30);
     expect(stance('KOR', 'CHN')).toBe(STANCE.peace);
   }, 60_000);
 

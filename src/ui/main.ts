@@ -929,7 +929,7 @@ class Game {
     }
     for (const e of rep.evacuations) {
       if (p >= 0 && e.owner !== p) continue;
-      this.toast(`Beaten at ${g.regions[e.region].name}, ${fmt(e.people)} ${e.owner === p ? 'of yours ' : ''}went aboard ${formationName(g, s.forms, e.fleet)} to sail home.`);
+      this.toast(`Beaten at ${g.regions[e.region].name}, ${fmt(e.people)} ${e.owner === p ? 'of your troops' : `${g.owners[e.owner].name} troops`} went aboard ${formationName(g, s.forms, e.fleet)} to sail home.`);
     }
     for (const c of rep.captures) {
       if (p < 0 || c.from === p || c.to === p || this.seen[c.region]) {

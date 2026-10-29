@@ -474,14 +474,17 @@ export function relocate(g: Geography, s: State, moves: Relocations) {
 }
 
 /**
- * Nobody stands at sea on their own: an army or air formation ashore is aboard nothing, and one at sea
- * that is not aboard a fleet standing beside it boards the largest of its owner's fleets there.
+ * Nobody stands at sea on their own: troops aboard a fleet go where it went, an army or air formation
+ * ashore is aboard nothing, and one at sea that is not aboard a fleet standing beside it boards the
+ * largest of its owner's fleets there.
  */
 function board(g: Geography, s: State) {
   const f = s.forms;
   for (let i = 0; i < MAX_FORMATIONS; i++) {
     if (!f.alive[i] || f.arm[i] === FORCE.ships) continue;
-    const r = f.region[i], k = f.aboard[i];
+    const k = f.aboard[i];
+    if (k >= 0 && f.alive[k] && f.owner[k] === f.owner[i] && f.arm[k] === FORCE.ships) f.region[i] = f.region[k];
+    const r = f.region[i];
     if (g.regions[r].kind !== 'sea') { f.aboard[i] = -1; continue; }
     if (k >= 0 && f.alive[k] && f.region[k] === r && f.owner[k] === f.owner[i] && f.arm[k] === FORCE.ships) continue;
     let best = -1, most = -1;

@@ -80,6 +80,7 @@ export function standing(w: World, t: Tally, P: Params, intents: readonly Intent
 function evacuations(w: World, intents: readonly Intent[], report: DayReport, o: number): Order[] {
   const g = w.geo, f = w.state.forms, carried = new Set<number>();
   for (const it of intents) if (it.owner === o && it.status === 'moving') for (const i of it.forms) carried.add(i);
+  const sailing = new Set(carried);
   for (const e of report.evacuations) if (e.owner === o) for (const i of e.forms) carried.delete(i);
   const aboard = new Map<number, number[]>();
   for (let i = 0; i < MAX_FORMATIONS; i++) {
@@ -89,20 +90,17 @@ function evacuations(w: World, intents: readonly Intent[], report: DayReport, o:
   }
   const out: Order[] = [];
   for (const [fleet, troops] of aboard) {
+    // A fleet on an order sails it.
+    if (sailing.has(fleet)) continue;
     const home = homePort(w, intents, o, fleet);
     if (home >= 0) out.push({ owner: o, origin: 'posture', act: { verb: 'move', forms: refs(f, [...troops, fleet]), to: home } });
   }
   return out;
 }
 
-/**
- * Where o's fleet takes troops it carries home: back to the port its landing sailed from, or else the
- * nearest port o holds; -1 while it sails on another order, which it keeps.
- */
+/** Where o's fleet takes troops it carries home: back to the port its last landing sailed from, or else the nearest port o holds. */
 export function homePort(w: World, intents: readonly Intent[], o: number, fleet: number): number {
-  const live = intents.find((x) => x.owner === o && x.status === 'moving' && x.forms.includes(fleet));
-  if (live && live.beach < 0) return -1;
-  const it = live ?? [...intents].reverse().find((x) => x.owner === o && x.beach >= 0 && x.forms.includes(fleet));
+  const it = [...intents].reverse().find((x) => x.owner === o && x.beach >= 0 && x.forms.includes(fleet));
   return it && w.state.holder[it.path[0]] === o ? it.path[0] : nearestPort(w, o, w.state.forms.region[fleet]);
 }
 

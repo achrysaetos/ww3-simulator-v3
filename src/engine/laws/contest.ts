@@ -238,24 +238,24 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
         for (let b = 0; b < O; b++) if (b !== o && str[b] > 0 && atWar(s, O, o, b)) fresh += depthOf(g, t, P, r, b);
         const beaten = fightingWeight(g, P, r, forcesAt(t, O, r, o, TALLY.troops), forcesAt(t, O, r, o, TALLY.sailors), forcesAt(t, O, r, o, TALLY.airmen));
         const retreatLoss = P.retreatLoss * Math.min(P.pursuitMax, 1 + fresh / Math.max(beaten, 1));
-        fell.push(o);
         const away: number[] = [], given: number[] = [];
-        let room = out ? out.room : 0, gone = 0, prisoners = 0;
+        let room = out ? out.room : 0, gone = 0, lifted = 0, prisoners = 0;
         for (const i of forms) {
           const p = peopleOf(g, s, i), aboard = s.forms.arm[i] === FORCE.ships ? 0 : p * (1 - retreatLoss);
-          if (out && aboard <= room) { room -= aboard; away.push(i); gone += p; } else { given.push(i); prisoners += p; }
+          if (out && aboard <= room) { room -= aboard; lifted += aboard; away.push(i); gone += p; } else { given.push(i); prisoners += p; }
         }
         // The formations go whole, under their own names, abandoning kit at the rate they lose people;
         // a surrender gives everything up.
         const limit = packLimit(LIMIT.enemy, worstEnemy);
         if (away.length) {
+          fell.push(o);
           rx.begin(LAW.battle, r, 1, limit);
           lossTerms(g, s, away, retreatLoss, true, rx);
           for (const i of away) {
             moves.push(i, out!.to, o);
             if (out!.fleet >= 0 && s.forms.arm[i] !== FORCE.ships) s.forms.aboard[i] = out!.fleet;
           }
-          if (out!.fleet >= 0) report.evacuations.push({ region: r, zone: out!.to, owner: o, fleet: out!.fleet, forms: away.filter((i) => s.forms.arm[i] !== FORCE.ships), people: gone * (1 - retreatLoss) });
+          if (out!.fleet >= 0 && lifted >= DEAD) report.evacuations.push({ region: r, zone: out!.to, owner: o, fleet: out!.fleet, forms: away.filter((i) => s.forms.arm[i] !== FORCE.ships), people: lifted });
         }
         if (given.length) {
           rx.begin(LAW.battle, r, 1, limit);
@@ -265,7 +265,7 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
         losses += retreatLoss * gone + prisoners;
         // A landing beaten off its beach is over; whoever has not sailed stays in port.
         for (const it of intents) {
-          if (it.owner !== o || it.status !== 'moving' || it.beach !== r) continue;
+          if (it.owner !== o || it.status !== 'moving' || it.beach !== r || !it.forms.some((i) => forms.includes(i))) continue;
           it.status = 'impossible';
           it.reason = `beaten off the beach at ${g.regions[r].name}`;
         }

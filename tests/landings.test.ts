@@ -48,7 +48,7 @@ function untilBroken(w: ReturnType<typeof landing>, days = 20): DayReport {
   for (let d = 0; d < days; d++) {
     const [rep] = w.sim.advance(1);
     expect(strandedAtSea(w.sim)).toBe('');
-    if (rep.battles.some((b) => b.region === w.jinhu && b.fell.includes(w.chn))) return rep;
+    if (rep.battles.some((b) => b.region === w.jinhu && b.fell.includes(w.chn)) || rep.surrenders.some((e) => e.owner === w.chn)) return rep;
   }
   throw new Error('the landing never broke');
 }
