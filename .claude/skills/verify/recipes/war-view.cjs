@@ -19,7 +19,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   };
 
   await game(() => { window.game.order('take', 'Quanzhou', 'Taipei'); window.game.order('take', 'Zhangzhou', 'Kaohsiung'); window.game.advance(40); });
-  // A war to take Taiwan raids nothing by habit, so China's wings in reach strike Taiwan's biggest air base by order.
+  // China is the player here, so its wings strike only by order: those in reach strike Taiwan's biggest air base.
   await game(() => {
     const sim = window.game.sim, g = sim.world.geo, s = sim.world.state, chn = sim.player, twn = g.owners.findIndex((o) => o.iso === 'TWN');
     const base = g.sites.filter((x) => x.kind === 'airbase' && s.holder[x.region] === twn).sort((a, b) => b.size - a.size)[0];

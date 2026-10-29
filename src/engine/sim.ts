@@ -10,7 +10,7 @@ import { createScratch, step, type StepScratch } from './step';
 import { fillStores } from './laws/supply';
 import { MAX_FORMATIONS, pickForms, tallyOf, type Tally } from './formations';
 import { issue, type Arm, type FormRef, type Intent, type Issued, type Order } from './orders';
-import { decide } from './habits';
+import { decide } from './will/will';
 import { POSTURES, standing } from './postures';
 import { watch } from './knowledge';
 import { distanceKm } from './laws/shared';

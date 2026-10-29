@@ -372,9 +372,10 @@ export interface Opening { readonly odds: number; readonly backers: readonly Bac
 /**
  * The reader's odds in the theatre of `place` against e, were it to do `act` to e there: its sea and air
  * weight within air range of the place over e's and that of each nation it predicts would fight for e,
- * at the level stake() predicts through the reader's eyes. A nation fighting in full counts what is
- * there and what it has at home off the map that would come within air range inside HORIZON; a limited
- * one only what is there; one that stays out, nothing. Backers are the nations it predicts would fight, with their reasons. Once the
+ * at the level stake() predicts through the reader's eyes, or that it already fights the reader at
+ * if higher (stances and commitments are public). A nation fighting in full counts what is there and
+ * what it has at home off the map that would come within air range inside HORIZON; a limited one only
+ * what is there; one that stays out, nothing. Backers are the nations it predicts would fight, with their reasons. Once the
  * odds fall under `floor` it stops counting: they are then at most what it returns.
  */
 export function opening(rd: Reading, e: number, place: number, act: Supposition['act'], floor = 0): Opening {
@@ -390,11 +391,12 @@ export function opening(rd: Reading, e: number, place: number, act: Supposition[
   const ours = weight(o);
   let theirs = weight(e);
   for (let b = 0; b < O && ours >= floor * theirs; b++) {
-    if (b === o || b === e || s.stance[o * O + b] === STANCE.ally || !(s.stance[e * O + b] === STANCE.ally || g.partners[b * O + e])) continue;
-    const st = stake(rd, b, o, suppose);
-    if (st.level === COMMIT.none) continue;
+    const fighting = s.stance[o * O + b] === STANCE.war ? s.commit[b * O + o] : COMMIT.none;
+    if (b === o || b === e || s.stance[o * O + b] === STANCE.ally || !(fighting || s.stance[e * O + b] === STANCE.ally || g.partners[b * O + e])) continue;
+    const st = stake(rd, b, o, suppose), level = Math.max(st.level, fighting);
+    if (level === COMMIT.none) continue;
     backers.push({ b, stake: st });
-    theirs += weight(b) + (st.level === COMMIT.full ? arriving(rd, b, place) : 0);
+    theirs += weight(b) + (level === COMMIT.full ? arriving(rd, b, place) : 0);
   }
   return { odds: theirs > 0 ? ours / theirs : Infinity, backers };
 }

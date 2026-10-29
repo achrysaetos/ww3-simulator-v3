@@ -1,8 +1,9 @@
 // How a nation at war fights for what it fights for, against each enemy it fights in full (will.md
-// 4.8). Land its constitution claims it fights to take: a blockade where its fleet outweighs the
-// enemy's, attacks where its troops gather the odds, and a landing in the crossing window, with lift
-// gathered at the staging port before it opens. A war it started without such a claim it fights to make
-// the enemy pay, by paced strikes on bases. Whatever its aim, it wins back land the enemy holds of its
+// 4.8). Land its constitution claims it fights to take: strikes on the enemy's air bases, a blockade
+// where its fleet outweighs the enemy's, attacks where its troops gather the odds, and a landing in
+// strength in the crossing window on the land the enemy's capital stands on, with troops and lift
+// gathered at the staging port before the window opens. A war it started without such a claim it
+// fights to make the enemy pay, by paced strikes on bases. Whatever its aim, it wins back land the enemy holds of its
 // own and of every nation it fights for because that nation was invaded: its counter formations
 // attack such land next to them (postures.ts), and the campaign gathers troops beside it and attacks
 // from there. Everything is read from the nation's picture (read.ts) and given as ordinary orders.
@@ -18,13 +19,14 @@ import { hopCapacity, type Arm, type Order } from '../orders';
 import { RESERVE } from '../goods';
 import type { Reading } from './read';
 import { invades, siege, stake, theatre, BLOCKADE_SHUT } from './stakes';
-import { ATTACK_ODDS } from './will';
-import { COMMIT, FORCE, FORM, ROUNDS, STANCE, type Geography, type State, type World } from '../world';
+import { COMMIT, FORCE, FORM, ROUNDS, STANCE, type Geography, type SiteKind, type State, type World } from '../world';
 /** What a habit order sends: the formations making up `share` of an arm's forces at a place that are not already on the way. */
 const pick = (rd: Reading, r: number, arm: Arm, share = 1) => pickForms(rd.w, rd.intents, rd.o, r, arm, share);
 /** The fleets that fight for the sea: ferries and other fleets with no warships stay in port as lift. */
 const warships = (rd: Reading, r: number, share: number) => pick(rd, r, 'fleet', share).filter((x) => holds(rd.w.geo, rd.w.state, x.slot, FORM.warships) > 0);
 
+/** Local odds a nation wants before it attacks enemy land: the 3:1 rule of thumb for an attack on a prepared defence (Mearsheimer, 1989). */
+export const ATTACK_ODDS = 3;
 /** Share of a reserve garrison sent to a threat; the rest stays home. */
 const RESERVE_SHARE = 0.5;
 /** Smallest group worth sending, in weighted strength; smaller garrisons stay put. */
@@ -39,6 +41,8 @@ const GATHER_SHARE = 0.6;
 const ATTACK_DAYS = 30;
 /** Odds of its fleet against the enemy's navy, as last seen, at which a nation blockades. A guess. */
 const BLOCKADE_ODDS = 2;
+/** Days of waves over which a landing must put its strength ashore: about as long as the defenders beside the beach take to march onto it. A guess. */
+const LANDING_DAYS = 4;
 /** Days over which a nation spreads the munitions it holds above its reserve on a strike campaign. A guess. */
 const PACE_DAYS = 90;
 
@@ -146,10 +150,11 @@ export function aimAgainst(w: World, o: number, e: number): Aim {
 }
 
 /**
- * Campaigns against each enemy it fights in full, with the verbs the player has: for land it claims, a
- * blockade where its fleet outweighs the enemy's, attacks where its troops can gather the odds, and a
- * landing in the crossing window; to make an enemy pay, strikes on its air and naval bases, paced to
- * the munitions it can spare. A nation the war gains nothing in the end talks (peace).
+ * Campaigns against each enemy it fights in full, with the verbs the player has: for land it claims,
+ * strikes on its air bases, a blockade where its fleet outweighs the enemy's, attacks where its troops
+ * can gather the odds, and a landing in the crossing window; to make an enemy pay, strikes on its air
+ * and naval bases. Strikes are paced to the munitions it can spare. A nation the war gains nothing in
+ * the end talks (will.ts peace).
  */
 export function campaign(rd: Reading): Order[] {
   const v = new View(rd), { s, g } = v, O = g.owners.length, out: Order[] = [];
@@ -158,10 +163,11 @@ export function campaign(rd: Reading): Order[] {
     winBack(v, e, out);
     const aim = aimAgainst(v.w, v.owner, e);
     if (aim === 'take') {
+      strikeBases(v, e, ['airbase'], out);
       blockade(v, e, out);
       clearSeas(v, e, out);
       if (!attack(v, e, out)) land(v, e, out);
-    } else if (aim === 'punish') punish(v, e, out);
+    } else if (aim === 'punish') strikeBases(v, e, ['airbase', 'navalbase'], out);
   }
   return out;
 }
@@ -201,18 +207,7 @@ function winBack(v: View, e: number, out: Order[]) {
       v.incoming.set(t, str * ATTACK_SHARE);
       continue;
     }
-    let left = need - v.own(staging, TALLY.troops) - (v.incoming.get(staging) ?? 0);
-    const spare = g.regions.filter((q) => q.id !== staging && v.friendlyGround(q.id) && !v.busy.has(q.id) && !v.committed.has(q.id) &&
-      v.threat(q.id) === 0 && v.own(q.id, TALLY.troops) * RESERVE_SHARE >= MIN_SEND).map((q) => q.id).sort((a, b) => distanceKm(g, a, staging) - distanceKm(g, b, staging));
-    for (const q of spare) {
-      if (left <= 0) break;
-      // Not safePath: a route into an ally's land counts the ally's other land as the enemy's (orders.ts route).
-      if (!v.rd.path(q, staging, 'army')) continue;
-      out.push({ owner: o, origin: 'habit', act: { verb: 'move', forms: pick(v.rd, q, 'army', RESERVE_SHARE), to: staging } });
-      v.committed.add(q);
-      left -= v.own(q, TALLY.troops) * RESERVE_SHARE;
-    }
-    v.incoming.set(staging, (v.incoming.get(staging) ?? 0) + need - Math.max(left, 0));
+    gather(v, staging, need, out);
   }
 }
 
@@ -301,17 +296,24 @@ function attack(v: View, e: number, out: Order[]): boolean {
 }
 
 /**
- * Troops sail from ports within reach to the enemy's most weakly held coast in the crossing window,
- * once the nation's fleets hold the seas off it and the troops its ships can lift gather the odds.
+ * A landing in strength. The beach is the enemy's coast it has looked at, its fleets hold every sea
+ * off, and no friendly ground touches, with the fewest defenders on and beside it as seen; the landing
+ * needs 3:1 over them all, since those beside it march to it faster than a second wave sails. The
+ * nation gathers at its staging port, the one in reach where its troops stand thickest: fleets that
+ * are only lift sail there, and reserves facing no enemy march there until it holds as many troops as
+ * its ships there can put ashore over LANDING_DAYS. In the crossing window, once nothing is still on
+ * its way to the staging port and what the ships in every port in reach can land over LANDING_DAYS
+ * reaches the 3:1, every troop in those ports sails.
  */
 function land(v: View, e: number, out: Order[]) {
   const { g, s } = v;
   if (v.landing) return;
-  let best = -1, sources: number[] = [], carried = 0, short = -1, staging = -1;
+  const main = landOf(g, s, g.capital[e], e);
+  let beach = -1, need = Infinity, seas = 0;
   for (let t = 0; t < g.regions.length; t++) {
-    if (g.regions[t].kind !== 'land' || s.holder[t] !== e || g.homeOwner[t] !== e) continue;
-    // Ground reached over land is for an attack, not a landing.
-    let held = true, seas = 1, coastal = false, overland = false, nearby = 0;
+    if (g.regions[t].kind !== 'land' || s.holder[t] !== e || g.homeOwner[t] !== e || !v.rd.looked(t)) continue;
+    if (beach >= 0 && main.has(beach) && !main.has(t)) continue;
+    let held = true, share = 1, coastal = false, overland = false, nearby = 0;
     v.eachNeighbour(t, (z) => {
       if (g.regions[z].kind === 'land') {
         if (v.friendlyGround(z)) overland = true;
@@ -321,76 +323,104 @@ function land(v: View, e: number, out: Order[]) {
       if (g.regions[z].kind !== 'sea') return;
       coastal = true;
       if (v.enemies[z] > 0 || v.own(z, TALLY.sailors) <= 0) held = false;
-      seas = Math.min(seas, seaStateIn(g, z, s.day).share);
+      share = Math.min(share, seaStateIn(g, z, s.day).share);
     });
+    // Ground reached over land is for an attack, not a landing.
     if (!coastal || overland || !held) continue;
-    // Out of the crossing window the nation still readies the lift for the next one.
-    const window = seas >= LANDING_SEASON;
-    const from: number[] = [];
-    let troops = 0, port = -1;
-    for (let r = 0; r < g.regions.length; r++) {
-      if (g.regions[r].kind !== 'land' || s.holder[r] !== v.owner || v.busy.has(r) || v.committed.has(r)) continue;
-      if (v.own(r, TALLY.troops) <= 0 || distanceKm(g, r, t) > LANDING_KM || !g.regions[r].ports) continue;
-      if (port < 0 || v.own(r, TALLY.troops) > v.own(port, TALLY.troops)) port = r;
-      if (v.own(r, TALLY.sailors) <= 0) continue;
-      from.push(r);
-      // Only as many troops sail as the ships in port can lift through today's seas.
-      troops += Math.min(v.own(r, TALLY.troops) * seas, v.rd.lift(r, t) * seas);
-    }
-    // A beachhead must hold against the troops next to it as well as those on it: they arrive overland
-    // faster than a second wave by sea.
-    const need = Math.max(MIN_SEND, ATTACK_ODDS * (v.enemyTroops[t] + nearby));
-    if (!window || troops < need) {
-      // Troops enough but too few ships: the target waits for the lift to gather.
-      const lift = port >= 0 ? v.rd.lift(port, t) * LANDING_SEASON : 0;
-      if (port >= 0 && v.own(port, TALLY.troops) * LANDING_SEASON >= need && lift < need && (short < 0 || v.enemyTroops[t] < v.enemyTroops[short])) { short = t; staging = port; }
-      continue;
-    }
-    if (best < 0 || v.enemyTroops[t] < v.enemyTroops[best]) { best = t; sources = from; carried = troops; }
+    const want = Math.max(MIN_SEND, ATTACK_ODDS * (v.enemyTroops[t] + nearby));
+    if (want < need || (main.has(t) && !main.has(beach))) { beach = t; need = want; seas = share; }
   }
-  if (best < 0) {
-    if (staging >= 0 && !v.sailing) gatherLift(v, staging, out);
+  if (beach < 0) return;
+  const ports = g.regions.filter((r) => r.kind === 'land' && r.ports && s.holder[r.id] === v.owner && !v.busy.has(r.id) && !v.committed.has(r.id) &&
+    distanceKm(g, r.id, beach) <= LANDING_KM).map((r) => r.id);
+  if (!ports.length) return;
+  const ashore = (r: number, share: number) => Math.min(v.own(r, TALLY.troops), v.rd.lift(r, beach) * share * LANDING_DAYS);
+  const staging = ports.reduce((a, r) => (v.own(r, TALLY.troops) > v.own(a, TALLY.troops) ? r : a));
+  const sources = ports.filter((r) => ashore(r, seas) > 0);
+  if (seas >= LANDING_SEASON && !v.incoming.has(staging) && sources.reduce((a, r) => a + ashore(r, seas), 0) >= need) {
+    for (const r of sources) {
+      out.push({ owner: v.owner, origin: 'habit', act: { verb: 'take', forms: pick(v.rd, r, 'landing', 1), to: beach } });
+      v.committed.add(r);
+    }
+    v.incoming.set(beach, need);
     return;
   }
-  for (const r of sources) {
-    out.push({ owner: v.owner, origin: 'habit', act: { verb: 'take', forms: pick(v.rd, r, 'landing', 1), to: best } });
-    v.committed.add(r);
+  gather(v, staging, Math.max(need, v.rd.lift(staging, beach) * LANDING_SEASON * LANDING_DAYS), out);
+  gatherLift(v, staging, out);
+}
+
+/** The land e holds joined to `at` over land: the island or country a landing there fights on. */
+function landOf(g: Geography, s: State, at: number, e: number): Set<number> {
+  const out = new Set<number>();
+  if (at < 0) return out;
+  const todo = [at];
+  out.add(at);
+  while (todo.length) {
+    const r = todo.pop()!;
+    for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
+      const l = g.links[g.adjLink[k]], n = l.a === r ? l.b : l.a;
+      if (l.kind === 'land' && s.holder[n] === e && !out.has(n)) { out.add(n); todo.push(n); }
+    }
   }
-  v.incoming.set(best, carried);
+  return out;
 }
 
 /**
- * Fleets in its ports beyond a landing's reach, with no enemy near, sail to the port where its troops
- * wait, so the next crossing window finds lift there.
+ * Reserves march to `at` until the troops there and on the way reach `need`: from the nearest ground
+ * facing no enemy, half of each garrison, unless that would take more of the army than GATHER_SHARE.
+ */
+function gather(v: View, at: number, need: number, out: Order[]) {
+  const { g } = v;
+  let army = 0;
+  for (let r = 0; r < g.regions.length; r++) if (v.friendlyGround(r)) army += v.own(r, TALLY.troops);
+  if (need > GATHER_SHARE * army) return;
+  let left = need - v.own(at, TALLY.troops) - (v.incoming.get(at) ?? 0);
+  const spare = g.regions.filter((q) => q.id !== at && v.friendlyGround(q.id) && !v.busy.has(q.id) && !v.committed.has(q.id) &&
+    v.threat(q.id) === 0 && v.own(q.id, TALLY.troops) * RESERVE_SHARE >= MIN_SEND).map((q) => q.id).sort((a, b) => distanceKm(g, a, at) - distanceKm(g, b, at));
+  for (const q of spare) {
+    if (left <= 0) break;
+    // Not safePath: a route into an ally's land counts the ally's other land as the enemy's (orders.ts route).
+    if (!v.rd.path(q, at, 'army')) continue;
+    out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', forms: pick(v.rd, q, 'army', RESERVE_SHARE), to: at } });
+    v.committed.add(q);
+    left -= v.own(q, TALLY.troops) * RESERVE_SHARE;
+  }
+  v.incoming.set(at, (v.incoming.get(at) ?? 0) + need - Math.max(left, 0));
+}
+
+/**
+ * Fleets that are only lift (troop berths and no warships), idle in its ports beyond a landing's reach
+ * with no enemy near, or in seas with no enemy in them, sail to the port where its troops gather, so
+ * the next crossing window finds the berths there.
  */
 function gatherLift(v: View, port: number, out: Order[]) {
-  const { g, s } = v;
+  const { g, s, rd } = v;
   for (let r = 0; r < g.regions.length; r++) {
-    if (r === port || g.regions[r].kind !== 'land' || s.holder[r] !== v.owner || v.busy.has(r) || v.committed.has(r)) continue;
-    if (v.own(r, TALLY.sailors) * v.P.shipWeight < MIN_SEND || v.threat(r) > 0 || distanceKm(g, r, port) <= LANDING_KM) continue;
-    out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', forms: pick(v.rd, r, 'fleet', 1), to: port } });
+    const ashore = g.regions[r].kind === 'land';
+    if (r === port || v.busy.has(r) || v.committed.has(r) || (ashore ? s.holder[r] !== v.owner || v.threat(r) > 0 || distanceKm(g, r, port) <= LANDING_KM : v.enemies[r] > 0)) continue;
+    const forms = pick(rd, r, 'fleet').filter((x) => holds(g, s, x.slot, FORM.lift) > 0 && holds(g, s, x.slot, FORM.warships) === 0);
+    if (forms.length) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', forms, to: port } });
   }
-  v.sailing = true;
 }
 
 /**
- * Idle wings strike the enemy's air and naval bases in reach, the biggest standing first as last seen,
- * as many as the munitions the nation can spare a day allow: what its works make, and what it holds
- * above its reserve spread over a season.
+ * Idle wings strike the enemy's bases of the given kinds in reach, the biggest standing first as last
+ * seen, as many as the munitions the nation can spare a day allow: what its works make, and what it
+ * holds above its reserve spread over a season.
  */
-function punish(v: View, e: number, out: Order[]) {
+function strikeBases(v: View, e: number, kinds: readonly SiteKind[], out: Order[]) {
   const { g, s, P } = v, o = v.owner;
   let spare = munitionsSpare(v);
   if (spare <= 0) return;
   const struck = new Set<number>();
   for (const it of v.rd.intents) if (it.verb === 'strike' && it.status === 'striking' && it.site >= 0) struck.add(it.site);
-  const targets = g.sites.filter((x) => (x.kind === 'airbase' || x.kind === 'navalbase') && s.holder[x.region] === e && !struck.has(x.id) && v.rd.workSeen(x.id) > 0)
+  const targets = g.sites.filter((x) => kinds.includes(x.kind) && s.holder[x.region] === e && !struck.has(x.id) && v.rd.workSeen(x.id) > 0)
     .sort((a, b) => b.size * v.rd.siteSeen(b.id) - a.size * v.rd.siteSeen(a.id) || a.id - b.id);
   for (let r = 0; r < g.regions.length && targets.length; r++) {
     const planes = v.own(r, TALLY.airmen);
     if (planes * P.planeWeight < MIN_SEND || v.striking.has(r) || v.busy.has(r) || !canFlyFrom(g, s, o, r)) continue;
     const use = P.missilesPerSortie * planes * g.quality[o] * v.rd.readiness(r);
-    if (use > spare) break;
+    if (use > spare) continue;
     const k = targets.findIndex((t) => kmToPoint(g, r, t.lon, t.lat) <= P.airRangeKm && airDefence(v.rd, t.region) < planes);
     if (k < 0) continue;
     out.push({ owner: o, origin: 'habit', act: { verb: 'strike', forms: pick(v.rd, r, 'air'), to: targets[k].region, site: targets[k].id } });

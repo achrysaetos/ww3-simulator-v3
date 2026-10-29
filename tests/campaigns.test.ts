@@ -2,9 +2,9 @@ import { describe, expect, it } from 'vitest';
 import { createSim } from '../src/engine/sim';
 import { STANCE } from '../src/engine/world';
 import { seaStateIn } from '../src/engine/season';
-import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
 import { forces } from '../tools/setup';
+import { TALLY, forcesAt } from '../src/engine/formations';
 
 function game() {
   const sim = createSim(raw, sites);
@@ -40,10 +40,14 @@ describe('a war that goes nowhere', () => {
 });
 
 describe('a nation fighting for land its constitution claims', () => {
-  it('blockades it, and lands only in the crossing window where its ships can lift the odds (China after Taiwan strikes Quanzhou)', () => {
-    const { sim, g, s, o, strikeThenWatch } = game();
+  it('strikes its air bases in the first week, blockades it, and lands in strength on its main island only in the crossing window (China after Taiwan strikes Quanzhou)', () => {
+    const { sim, g, s, O, o, r, strikeThenWatch } = game();
     const chn = o('CHN'), twn = o('TWN');
     strikeThenWatch('TWN', 'Quanzhou');
+    const main = new Set([r('Taipei')]);
+    for (const x of main) for (const l of g.links) if (l.kind === 'land' && (l.a === x || l.b === x)) main.add(l.a === x ? l.b : l.a);
+    const ashore = () => [...main].reduce((a, x) => a + forcesAt(sim.tally, O, x, chn, TALLY.troops), 0);
+    let raided = -1, most = 0;
     const shut = (): number => {
       const lanes = g.lanes.filter((l) => s.holder[l.to] === twn);
       return lanes.filter((l) => sim.report().laneOpen[l.id] < 0.5).length / lanes.length;
@@ -51,6 +55,8 @@ describe('a nation fighting for land its constitution claims', () => {
     let blockaded = -1, firstLanding = -1, taken = -1;
     for (let d = 1; d <= 320; d++) {
       const [rep] = sim.advance(1);
+      if (raided < 0 && sim.intents.some((i) => i.owner === chn && i.verb === 'strike' && i.origin === 'habit' && i.site >= 0 && g.sites[i.site].kind === 'airbase')) raided = d;
+      most = Math.max(most, ashore());
       if (blockaded < 0 && shut() >= 0.5) blockaded = d;
       const sail = sim.intents.find((i) => i.owner === chn && i.verb === 'take' && i.issuedDay === s.day - 1 && g.regions[i.path[1]]?.kind === 'sea');
       if (sail && firstLanding < 0) {
@@ -59,6 +65,9 @@ describe('a nation fighting for land its constitution claims', () => {
       }
       if (taken < 0 && rep.captures.some((c) => c.to === chn && g.homeOwner[c.region] === twn)) taken = d;
     }
+    expect(raided, 'day of the first raid on an air base').toBeGreaterThan(0);
+    expect(raided).toBeLessThanOrEqual(7);
+    expect(most, 'most Chinese troops ashore on the island Taipei stands on').toBeGreaterThan(20_000);
     expect(blockaded).toBeGreaterThan(0);
     expect(blockaded).toBeLessThan(60);
     expect(firstLanding).toBeGreaterThan(blockaded);

@@ -1,3 +1,6 @@
+// The will of every nation the player does not inhabit: what it does at its review (the AGENDA, at
+// the end of this file), from what it has seen (read.ts), in the same orders the player gives.
+//
 // Pressing a claim: how a nation at peace comes to start a war of choice. It needs a motive (its
 // constitution claims a rival's land), a public that backs a war, and an opening: the sea and air
 // weight it sees in the theatre over the rival's and that of every nation it predicts would fight for
@@ -8,22 +11,24 @@
 // world does to polls and forces.
 
 import { NAMING, TALLY, peopleOf, pickForms, type FormRef, type Tally } from '../formations';
-import { AIM, LANDING_KM, claims } from '../aims';
+import { AIM, LANDING_KM, claims, type AimVerb } from '../aims';
+import { seedOf } from '../beliefs';
+import { counterMeasures } from '../statecraft';
 import { distanceKm, linkBetween } from '../laws/shared';
 import type { Params } from '../rules';
 import type { DayReport, Word } from '../report';
 import type { Arm, Intent, Order } from '../orders';
-import { COMMIT, FOOTING, FORCE, KIND, MAX_FORMATIONS, SETTING, SETTINGS, STANCE, commitment, debtYears, type Footing, type State, type World } from '../world';
+import { COMMIT, FOOTING, FORCE, KIND, MAX_FORMATIONS, SETTING, SETTINGS, STANCE, commitment, debtYears, peopleIn, type Commit, type Footing, type State, type World } from '../world';
 import { POSTURES, postureOf, type PostureName } from '../postures';
-import { read, type Reading, type RivalSeen } from './read';
-import { CONSENT_WAR, THEATRE_KM, opening, stake, theatre, type Opening } from './stakes';
+import { RAID_DAYS, read, type Reading, type RivalSeen } from './read';
+import { BLOCKADE_SHUT, CONSENT_WAR, SUE_FORCES, THEATRE_KM, forcesLost, opening, seen, siege, stake, theatre, type Opening } from './stakes';
+import { ATTACK_ODDS, aimAgainst, campaign, offCoast } from './campaign';
+import { build } from './build';
 
 const pick = (rd: Reading, r: number, arm: Arm, share = 1) => pickForms(rd.w, rd.intents, rd.o, r, arm, share);
 
 /** Days between one nation's reviews; nations review on different days. A guess. */
 export const REVIEW_DAYS = 7;
-/** Local odds a nation wants before it attacks enemy land: the 3:1 rule of thumb for an attack on a prepared defence (Mearsheimer, 1989). */
-export const ATTACK_ODDS = 3;
 /** Sea and air odds in the theatre, against the rival and its predicted backers, at which a claimant presses: control of the sea and air wants a clear edge. A guess. */
 const OPEN_ODDS = 2;
 /** Odds under which a pressing claimant stands down: below OPEN_ODDS, so one reading's wobble does not start and stop a crisis. A guess. */
@@ -188,8 +193,12 @@ function atWarWithAnyone(s: State, O: number, o: number): boolean {
 // Footing: how a nation at peace stands toward each other nation, from the gatherings it has seen
 // near its land and the land it protects, and what each rung does. Every act is an ordinary order.
 
-/** Why a nation stands where it does toward another (State.why). */
-export const WHY = { none: 0, buildup: 1 } as const;
+/**
+ * Why a nation stands where it does toward another (State.why): the gathering behind its footing, or
+ * the branch of peace by which it offered or accepted peace (peace below; fallen is a new government's
+ * offer).
+ */
+export const WHY = { none: 0, buildup: 1, suing: 2, quiet: 3, done: 4, reach: 5, stalled: 6, fallen: 7 } as const;
 
 /** Days a footing holds after it last changed before it may fall: one gathering's ebb does not stand a nation down at once. A guess. */
 export const COOL_DAYS = 30;
@@ -426,4 +435,337 @@ export function stand(rd: Reading): Order[] {
     changes.set(to, list);
   }
   return [...changes].map(([posture, forms]) => ({ owner: o, origin: 'habit', act: { verb: 'posture', forms, posture } }));
+}
+
+// ---------------------------------------------------------------------------------------------
+// The agenda: what an AI nation does at its review, in order, one row per thing it attends to. Each
+// row reads the nation's picture (read.ts) and gives ordinary orders. A government that has fallen
+// over its crisis sues: rows that would widen or press the war are skipped, and peace is offered.
+
+/** Most orders a campaign or a round of gifts may give at one review, so a nation shifts its forces over weeks, not at once. A guess. */
+const MAX_ORDERS = 8;
+
+/** One thing a nation attends to at its review: whether it runs at peace, at war or both, whether a suing government still does it, and what it orders. */
+interface AgendaRow {
+  readonly at: 'any' | 'peace' | 'war';
+  readonly suing: boolean;
+  act(rd: Reading, suing: boolean): readonly Order[];
+}
+
+const AGENDA: Readonly<Record<string, AgendaRow>> = {
+  aim: { at: 'any', suing: true, act: (rd) => declareAim(rd) },
+  press: { at: 'any', suing: true, act: (rd) => press(rd)?.orders ?? [] },
+  sanctions: { at: 'any', suing: true, act: (rd) => sanctions(rd) },
+  counterMeasures: { at: 'any', suing: true, act: (rd) => counterMeasures(rd.w, rd.o) },
+  enter: { at: 'any', suing: false, act: (rd) => enterWars(rd) },
+  react: { at: 'any', suing: false, act: (rd) => react(rd) },
+  postures: { at: 'any', suing: true, act: (rd) => stand(rd) },
+  build: { at: 'any', suing: true, act: (rd) => build(rd) },
+  aid: { at: 'peace', suing: true, act: (rd) => aid(rd).slice(0, MAX_ORDERS) },
+  peace: { at: 'war', suing: true, act: (rd, suing) => peace(rd, suing) },
+  campaign: { at: 'war', suing: false, act: (rd) => campaign(rd).slice(0, MAX_ORDERS) },
+};
+
+/**
+ * Every nation's orders for the day. A nation that has just lost its government offers every enemy
+ * peace, the player's included: the will outlives its governments, not their first acts. Each AI
+ * nation runs its agenda at its review, and while at war sets its postures daily, so a war begun
+ * yesterday is fought today. The player's nation gets nothing else: its formations act only on the
+ * player's orders and their postures (postures.ts).
+ */
+export function decide(w: World, t: Tally, intents: readonly Intent[], report: DayReport, P: Params, player: number): Order[] {
+  const s = w.state, O = w.geo.owners.length;
+  const orders: Order[] = [];
+  for (const ev of report.politics) if (ev.kind === 'lost' || ev.kind === 'toppled' || ev.kind === 'coup') orders.push(...newGovernment(w, ev.owner, player));
+  for (let o = 0; o < O; o++) {
+    if (o === player) continue;
+    const war = atWarWithAnyone(s, O, o);
+    if ((s.day + o) % REVIEW_DAYS !== 0) {
+      if (war) orders.push(...stand(read(w, t, o, report, intents, P)));
+      continue;
+    }
+    const rd = read(w, t, o, report, intents, P), suing = s.fellDay[o] >= 0;
+    for (const row of Object.values(AGENDA)) {
+      if ((row.at === 'peace' && war) || (row.at === 'war' && !war) || (suing && !row.suing)) continue;
+      orders.push(...row.act(rd, suing));
+    }
+  }
+  return orders;
+}
+
+/**
+ * The aim a nation holds, in the shape the player's will sets: at war in full, to take the capital of
+ * the first enemy whose land it claims, else to protect its own capital; at peace, none but a claim
+ * being pressed. Only a change is ordered.
+ */
+function declareAim(rd: Reading): Order[] {
+  const { w, o } = rd, g = w.geo, s = w.state, O = g.owners.length;
+  let verb: AimVerb | null = null, at = -1;
+  for (let e = 0; e < O && verb !== 'take'; e++) {
+    if (s.stance[o * O + e] !== STANCE.war || s.commit[o * O + e] !== COMMIT.full) continue;
+    if (aimAgainst(w, o, e) === 'take' && g.capital[e] >= 0 && s.holder[g.capital[e]] === e) { verb = 'take'; at = g.capital[e]; }
+    else if (g.capital[o] >= 0 && s.holder[g.capital[o]] === o) { verb = 'protect'; at = g.capital[o]; }
+  }
+  // At peace a take aim is a claim being pressed, which keeps or drops it itself.
+  if (verb === null && s.aim[o] === AIM.take && !atWarWithAnyone(s, O, o)) return [];
+  if ((verb ? AIM[verb] : AIM.none) === s.aim[o] && (verb === null || s.aimAt[o] === at)) return [];
+  return [{ owner: o, origin: 'habit', act: { verb: 'aim', aim: verb, at } }];
+}
+
+/**
+ * A new government offers every enemy peace on current lines. An AI nation's offer also accepts one
+ * already standing; the player's nation only offers, so the player still decides whether to accept.
+ */
+function newGovernment(w: World, o: number, player: number): Order[] {
+  const s = w.state, O = w.geo.owners.length, out: Order[] = [];
+  for (let b = 0; b < O; b++) {
+    if (s.stance[o * O + b] !== STANCE.war || s.offers[o * O + b] || (o === player && s.offers[b * O + o])) continue;
+    out.push({ owner: o, origin: 'habit', act: { verb: 'peace', with: b, why: WHY.fallen } });
+  }
+  return out;
+}
+
+/**
+ * The entry rule, the same for every AI nation: against each nation it is not allied with, what it has
+ * at stake (stakes.ts) brings a limited war (air strikes, and fleets to break a blockade) or a full
+ * one, beside the nation its weightiest reasons are for, and the order names them. Short of a limited
+ * war, it arms a partner (aid).
+ */
+function enterWars(rd: Reading): Order[] {
+  const { w, o } = rd, s = w.state, O = w.geo.owners.length;
+  const out: Order[] = [];
+  for (let a = 0; a < O; a++) {
+    if (a === o || s.stance[o * O + a] === STANCE.ally || !atWarWithAnyone(s, O, a)) continue;
+    const st = stake(rd, o, a), fighting = s.stance[o * O + a] === STANCE.war;
+    if (st.level <= (fighting ? s.commit[o * O + a] : COMMIT.none)) continue;
+    const weight = new Float64Array(O);
+    for (const x of st.reasons) if (x.for !== o && s.stance[o * O + x.for] !== STANCE.war) weight[x.for] += x.value;
+    let beside = -1;
+    for (let v = 0; v < O; v++) if (weight[v] > 0 && (beside < 0 || weight[v] > weight[beside])) beside = v;
+    if (beside < 0 && !fighting) continue;
+    const level = st.level as Exclude<Commit, 0>;
+    out.push({ owner: o, origin: 'habit', act: beside >= 0 ? { verb: 'enter', against: a, level, beside, reasons: st.reasons } : { verb: 'enter', against: a, level, reasons: st.reasons } });
+  }
+  return out;
+}
+
+/** Share of a base's planes given to a partner at war at each review. A guess. */
+const AID_SHARE = 0.1;
+/** Fewest planes at a base worth sending as a gift. A guess. */
+const MIN_GIFT = 20;
+/** Share of its snapshot air force a nation keeps whatever its partners need. A guess. */
+const AID_KEEP = 0.7;
+
+/**
+ * A partner at war gets a share of the planes at the giver's nearest base, flown to the partner's
+ * home airfield with the most planes, as the giver has seen them, and no enemy on it: one gift in the
+ * air at a time, and never below the share of its own air force the giver keeps.
+ */
+function aid(rd: Reading): Order[] {
+  const { w, o } = rd, g = w.geo, s = w.state, O = g.owners.length, R = g.regions.length;
+  const out: Order[] = [];
+  const planes = (r: number, x: number) => rd.forces(x, r, TALLY.airmen);
+  let own = 0;
+  for (let r = 0; r < R; r++) own += planes(r, o);
+  if (own < AID_KEEP * g.planes0[o]) return out;
+  for (let b = 0; b < O; b++) {
+    if (!g.partners[o * O + b] || !atWarWithAnyone(s, O, b)) continue;
+    if (rd.intents.some((it) => it.verb === 'give' && it.recipient === b && it.status === 'moving')) continue;
+    let field = -1;
+    for (let r = 0; r < R; r++) {
+      if (s.holder[r] !== b || g.homeOwner[r] !== b) continue;
+      let hostile = false;
+      for (let e = 0; e < O && !hostile; e++) hostile = s.stance[b * O + e] === STANCE.war && seen(rd, e, r) > 0;
+      if (!hostile && (field < 0 || planes(r, b) > planes(field, b))) field = r;
+    }
+    if (field < 0) continue;
+    // Gifts come from air bases ashore, not from a carrier's deck.
+    let base = -1;
+    for (let r = 0; r < R; r++) {
+      if (g.regions[r].kind !== 'land' || planes(r, o) < MIN_GIFT) continue;
+      if (base < 0 || distanceKm(g, r, field) < distanceKm(g, base, field)) base = r;
+    }
+    if (base >= 0) out.push({ owner: o, origin: 'habit', act: { verb: 'give', forms: pick(rd, base, 'air', AID_SHARE), to: field } });
+  }
+  return out;
+}
+
+/**
+ * A nation stops trading with whoever started a war on one of its partners, and so do its allies.
+ * It trades again once that war is over.
+ */
+function sanctions(rd: Reading): Order[] {
+  const { w, o } = rd, s = w.state, g = w.geo, O = g.owners.length;
+  const partnerAttacked = (x: number, e: number) => {
+    for (let p = 0; p < O; p++) if (p !== e && g.partners[x * O + p] === 1 && s.stance[p * O + e] === STANCE.war && s.started[e * O + p]) return true;
+    return false;
+  };
+  const out: Order[] = [];
+  for (let e = 0; e < O; e++) {
+    if (e === o || s.stance[o * O + e] === STANCE.war) continue;
+    let reason = partnerAttacked(o, e);
+    for (let a = 0; a < O && !reason; a++) reason = a !== o && a !== e && s.stance[o * O + a] === STANCE.ally && partnerAttacked(a, e);
+    if (reason !== (s.embargo[o * O + e] === 1)) out.push({ owner: o, origin: 'habit', act: { verb: 'trade', with: e, open: !reason } });
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Peace: offered or accepted on current lines (the same act), by the first branch that holds. The
+// branch is the peace's why (State.why), so the panel and the tests can say why a war ended.
+
+/** Share of its home people under enemy rule at which a nation sues for peace. A guess. */
+const SUE_LOST = 0.25;
+/** Share of its people backing the war below which a nation sues for peace. A guess. */
+const SUE_WAR = 0.35;
+/**
+ * Days without land changing hands after which a nation the war gains nothing offers or accepts peace
+ * on current lines. In Korea the sides opened talks in July 1951, weeks after the front settled; a
+ * season is a guess.
+ */
+const IDLE_PATIENCE = 120;
+/** The same for a nation holding enemy land, starving the enemy by blockade, or with land to win back: Korea's talks ran two more years. A guess. */
+const HOLD_PATIENCE = 360;
+/** Share of food and energy (added) a blockaded people must go without for the blockade to bite. A guess. */
+const SIEGE_BITES = 0.1;
+
+/**
+ * Peace with each enemy, by the first branch that holds. It sues when it has lost a quarter of its
+ * people to enemy rule, its people have turned against the war, or its government has fallen over
+ * it. The war is quiet when neither side holds the other's land and neither is on the way to or
+ * striking the other. It is done when the nation entered for others and none of them fights on. Its
+ * aim is out of reach when it holds a standing offer, fights to take the enemy's land, and the sea and
+ * air odds it reads in the theatre, counting every nation now fighting it at its commitment, have
+ * fallen under those at which a pressing claimant stands down. It is stalled when no land has changed
+ * hands between them for longer than its patience.
+ */
+function peace(rd: Reading, fallen: boolean): Order[] {
+  const { w, o } = rd, g = w.geo, s = w.state, O = g.owners.length;
+  let home = 0, lost = 0;
+  for (let r = 0; r < g.regions.length; r++) {
+    if (g.homeOwner[r] !== o) continue;
+    const people = peopleIn(s, r);
+    home += people;
+    if (s.holder[r] !== o) lost += people;
+  }
+  const war = warSupport(rd);
+  const suing = fallen || (home > 0 ? lost / home > SUE_LOST || (war >= 0 && war < SUE_WAR) : forcesLost(rd) > SUE_FORCES);
+  const out: Order[] = [];
+  for (let b = 0; b < O; b++) {
+    if (s.stance[o * O + b] !== STANCE.war || s.offers[o * O + b]) continue;
+    const why = suing ? WHY.suing : quiet(rd, b, lost) ? WHY.quiet : done(rd, b) ? WHY.done : outOfReach(rd, b) ? WHY.reach : stalled(rd, b) ? WHY.stalled : WHY.none;
+    if (why !== WHY.none) out.push({ owner: o, origin: 'habit', act: { verb: 'peace', with: b, why } });
+  }
+  return out;
+}
+
+/**
+ * The war is over in all but name when neither side holds the other's land, no enemy stands on
+ * ground of this nation, its allies or the nations it fights beside, or in the seas off it, and no
+ * attack between them is under way: none of its own, and none it has seen raid or fight its side
+ * since the war began or land last changed hands, RAID_DAYS ago or more.
+ */
+function quiet(rd: Reading, b: number, lost: number): boolean {
+  const { w, o } = rd, g = w.geo, s = w.state, O = g.owners.length;
+  const beside = (x: number) => side(s, O, o, x) || (x >= 0 && s.stance[o * O + x] === STANCE.peace && s.stance[x * O + b] === STANCE.war);
+  if (lost > 0 || s.day - s.front[o * O + b] < RAID_DAYS || rd.intents.some((it) => attacking(w, it, (x) => side(s, O, b, x))) ||
+    rd.raids.some((x) => x.by === b && beside(s.holder[x.onto])) || rd.report.battles.some((x) => x.sides.includes(b) && x.sides.some(beside))) return false;
+  for (let r = 0; r < g.regions.length; r++) {
+    const h = s.holder[r], home = g.homeOwner[r];
+    if (home === b && h === o) return false;
+    if (beside(home) && (h !== home || seen(rd, b, r) > 0)) return false;
+    if (g.regions[r].kind === 'sea' && seen(rd, b, r) > 0 && offCoast(g, s, r, beside)) return false;
+    // Its own fleet on station off the enemy's coast is a blockade still at work.
+    if (g.regions[r].kind === 'sea' && rd.own(r, TALLY.sailors) > 0 && offCoast(g, s, r, (x) => x === b)) return false;
+  }
+  return true;
+}
+
+/**
+ * Whether x is in its war with b in its own right: one of them started it, or b entered it beside an
+ * ally that x fights in its own right (China beside North Korea against the South that attacked it).
+ */
+function principal(s: State, O: number, x: number, b: number): boolean {
+  if (s.started[x * O + b] === 1 || s.started[b * O + x] === 1) return true;
+  for (let v = 0; v < O; v++) {
+    if (v !== b && v !== x && s.stance[b * O + v] === STANCE.ally && s.stance[v * O + x] === STANCE.war && (s.started[v * O + x] === 1 || s.started[x * O + v] === 1)) return true;
+  }
+  return false;
+}
+
+/**
+ * Whether o, which entered the war for an ally or partner, is done with it: nobody it entered for
+ * fights on in a war it started or was attacked in, and o has no reason of its own left. Two that both
+ * only entered do not hold each other in it.
+ */
+function done(rd: Reading, b: number): boolean {
+  const { w, o } = rd, s = w.state, O = w.geo.owners.length;
+  return !principal(s, O, o, b) && !standsBy(rd, b) && stake(rd, o, b).level === COMMIT.none;
+}
+
+/** Whether o fights b beside an ally or partner that fights b in its own right. */
+function standsBy(rd: Reading, b: number): boolean {
+  const { w, o } = rd, g = w.geo, s = w.state, O = g.owners.length;
+  if (principal(s, O, o, b)) return false;
+  for (let v = 0; v < O; v++) if (v !== o && s.stance[v * O + b] === STANCE.war && principal(s, O, v, b) && (side(s, O, o, v) || g.partners[o * O + v] === 1)) return true;
+  return false;
+}
+
+/**
+ * Whether the land o fights b for is out of reach: b has offered peace, o's aim is to take b's land,
+ * and its sea and air odds in the theatre of b's capital, as it reads them now, are under those at
+ * which a pressing claimant stands down.
+ */
+function outOfReach(rd: Reading, b: number): boolean {
+  const { w, o } = rd, g = w.geo, s = w.state, O = g.owners.length;
+  if (!s.offers[b * O + o] || aimAgainst(w, o, b) !== 'take' || g.capital[b] < 0) return false;
+  return opening(rd, b, g.capital[b], 'take', BACKDOWN_ODDS).odds < BACKDOWN_ODDS;
+}
+
+/** Whether no land has changed hands between o and b for longer than o's patience, with nobody it stands by still fighting. */
+function stalled(rd: Reading, b: number): boolean {
+  const s = rd.w.state, O = rd.w.geo.owners.length;
+  return !standsBy(rd, b) && s.day - s.front[rd.o * O + b] >= patience(rd, b);
+}
+
+/**
+ * How long a nation fights on while no land changes hands with an enemy. One the war gains nothing
+ * tires first; one holding the enemy's land, starving it by blockade, or with its own land still to
+ * win back holds out longer. Falling backing for the war at home, or for a distant power its losses,
+ * shortens either.
+ */
+function patience(rd: Reading, b: number): number {
+  const { w, o } = rd, g = w.geo, s = w.state;
+  let stake = false;
+  for (let r = 0; r < g.regions.length && !stake; r++) {
+    if (g.regions[r].kind !== 'land') continue;
+    stake = (g.homeOwner[r] === b && s.holder[r] === o) || (g.homeOwner[r] === o && s.holder[r] === b);
+  }
+  const days = stake || starving(rd, b) ? HOLD_PATIENCE : IDLE_PATIENCE;
+  const war = warSupport(rd), seed = seedOf(g, s, o, KIND.war);
+  const will = war >= 0 ? (seed > 0 ? Math.min(1, war / seed) : 1) : Math.max(0, 1 - forcesLost(rd) / SUE_FORCES);
+  return days * will;
+}
+
+/** Whether the nation's fleets close most of b's sea lanes and b's people go hungry or dark: a blockade that bites. */
+function starving(rd: Reading, b: number): boolean {
+  const { closed, hunger, dark } = siege(rd, rd.o, b);
+  return closed >= BLOCKADE_SHUT && hunger + dark > SIEGE_BITES;
+}
+
+/** Share backing the war over the home land the reader still holds, or -1 where it has no people on the map. */
+const warSupport = (rd: Reading) => rd.poll(rd.o, KIND.war);
+
+/** Whether a nation is this one or its ally. */
+function side(s: State, O: number, o: number, x: number): boolean {
+  return x >= 0 && (x === o || s.stance[o * O + x] === STANCE.ally);
+}
+
+/** Whether a live intent of the reader's is an attack on a side: a take, a strike, or a fleet bound for its seas. */
+function attacking(w: World, it: Intent, onSide: (x: number) => boolean): boolean {
+  const { geo: g, state: s } = w;
+  if ((it.status !== 'moving' && it.status !== 'striking') || it.verb === 'give') return false;
+  const to = it.path[it.path.length - 1];
+  if (it.verb === 'move') return g.regions[to].kind === 'sea' && offCoast(g, s, to, onSide);
+  return onSide(s.holder[to]);
 }
