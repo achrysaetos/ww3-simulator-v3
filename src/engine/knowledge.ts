@@ -58,8 +58,9 @@ export interface Picture {
   readonly raidOnto: Int32Array;
   readonly raidSite: Int32Array;
   /**
-   * Per watcher x region: the foreign troops and sailors its first close look there counted (patrol,
-   * radar or strike), -1 before one. What it measures a gathering against (rivalSeen).
+   * Per watcher x region: the foreign troops and sailors it takes as normal there, -1 before its first
+   * close look (patrol, radar or strike) counted them; it then settles toward what it sees while the
+   * watcher is not ready toward the holder. What it measures a gathering against (rivalSeen).
    */
   readonly base: Float32Array;
 }
@@ -552,7 +553,7 @@ export interface RivalSeen {
   readonly for: number;
   readonly troops: number;
   readonly sailors: number;
-  /** The troops and sailors the watcher's first close look there counted. */
+  /** The troops and sailors the watcher takes as normal there (Picture.base). */
   readonly before: number;
   /** Days since the look. */
   readonly age: number;
@@ -608,7 +609,8 @@ function acrossFrom(g: Geography, of: number): readonly (readonly [number, numbe
  * seen most exceed the normal it measures them against (Picture.base), by at least `rise` (RISE), and
  * beyond sight of the shore only with a fleet (FLEET_MIN). Except to keep watching what it already
  * watches (rise 'still'), it must also outnumber those standing on the threatened land opposite: more
- * troops facing a strong garrison are a stand-off, not a threat. Null when it has seen none. It reads what it has seen, never o's intent.
+ * troops facing a strong garrison are a stand-off, not a threat. Null when it has seen none. It reads
+ * what it has seen, never o's intent.
  */
 export function rivalSeen(w: World, t: Tally, watcher: number, o: number, of = watcher, rise: Rise = 'gather'): RivalSeen | null {
   const s = w.state, R = w.geo.regions.length, pic = s.picture, [times, least] = RISE[rise];
