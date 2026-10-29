@@ -47,7 +47,7 @@ import { drawWeather } from './weather';
 import { drawRaidMarks, drawRaids, gatherRaids, markBox, markRaids, orbitAt, type Raid, type RaidMark } from './raids';
 import { downloadSave, pickSave, readAutosave, writeAutosave } from './saves';
 import { drawSky, skyHeld, type SkyHeld } from './sky';
-import { Memory, drawUnder, drawVoices, drawWords, gatherMarks, layoutVoices, layoutWords, placeMarks, tokenBox, STAMP_INK, type Laid, type Mark, type Placed } from './marks';
+import { Memory, drawUnder, drawVoices, drawWords, gatherMarks, layoutVoices, layoutWords, placeMarks, tokenBox, type Laid, type Mark, type Placed } from './marks';
 import { PENCIL_WORDS_K, drawRoutes, pencilOf, pencilStroke, type Pencil } from './pencil';
 
 /** Kilometres per world unit: the projection keeps a degree of latitude as one unit. */
@@ -1141,7 +1141,7 @@ class Game {
     ({ sailing: this.shipsDrawn, waiting: this.shipsWaiting } = drawShipping(ctx, this.shipping, this.flows.sailing, this.flows.block, this.t, px, { x0, y0, x1, y1 }, lit));
     const lanes = drawWar(ctx, this.sim, rep, this.seen, this.shipping, this.flows.block, px);
     this.pencilDrawn = pencilOf(this.sim, this.shapes.centre, new Map(this.convoys.map((c) => [c.id, [c.x, c.y] as const])));
-    const orders = drawRoutes(ctx, this.pencilDrawn, this.shapes.centre, px);
+    const orders = drawRoutes(ctx, this.pencilDrawn, px);
     const building = (p: Place) => p.siteId >= 0 && workSeen(w, this.sim.player, p.siteId) < DONE;
     // Cities lie under the tokens; ports, plants and bases sit on top of them, so a base under its own
     // air wing still shows and can be pressed.
@@ -1155,11 +1155,10 @@ class Game {
     this.marksDrawn = placeMarks(g, this.dayMarks.marks, this.k, (r) => { const c = cities.get(r); return c ? [c.x, c.y] : null; }, this.shapes.centre);
     const marked = drawUnder(ctx, this.marksDrawn, view, (r) => cities.get(r)?.radius ?? 3, this.t);
     const voices = layoutVoices(ctx, this.marksDrawn, view, mapRight());
-    const screen = ([x, y]: readonly [number, number]) => [x * this.k + this.tx, y * this.k + this.ty] as const;
-    const stamped = this.marksDrawn.filter((m) => m.kind === 'stamp' || m.kind === 'order').map((m) => ({ kind: 'stamp' as const, text: m.text, x: m.x * this.k + this.tx, y: m.y * this.k + this.ty, seed: m.region, ink: STAMP_INK }));
+    const stamped = this.marksDrawn.filter((m) => m.kind === 'stamp' || m.kind === 'order').map((m) => ({ kind: 'stamp' as const, text: m.text, x: m.x * this.k + this.tx, y: m.y * this.k + this.ty, seed: m.region }));
     const pencilled = this.k < PENCIL_WORDS_K ? [] : this.pencilDrawn.written.map((w) => {
-      const [x, y] = screen(this.shapes.centre[w.region]);
-      return { kind: w.kind === 'arrival' ? 'stamp' as const : 'note' as const, text: w.text, x, y, seed: w.region, ink: w.kind === 'arrival' ? INK.ink3 : STAMP_INK };
+      const [x, y] = this.shapes.centre[w.region];
+      return { kind: w.kind, text: w.text, x: x * this.k + this.tx, y: y * this.k + this.ty, seed: w.region };
     });
     this.wordsDrawn = layoutWords(ctx, [...stamped, ...pencilled], this.groups.map(tokenBox));
     // A raid's arcs show for its selected target, or for a selected formation it flies from or strikes.
@@ -1608,7 +1607,7 @@ class Game {
         const r = byName(from), forms = formationsAt(this.sim.world.state.forms, r, this.sim.player, ARM_KINDS[arm]);
         this.send(verb, { ...NO_GROUP, owner: this.sim.player, forms }, [r], byName(to), arm);
       },
-      badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, age: gr.age, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1, command: gr.command >= 0 ? this.commands.name[gr.command] : '', name: gr.name, forms: gr.forms.length, posture: gr.posture, mark: gr.posture ? [postureMark(gr).x, postureMark(gr).y] : null, mission: this.mission(gr) })),
+      badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, age: gr.age, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1, command: gr.command >= 0 ? this.commands.name[gr.command] : '', name: gr.name, kit: gr.kit, box: tokenBox(gr), forms: gr.forms.length, posture: gr.posture, mark: gr.posture ? [postureMark(gr).x, postureMark(gr).y] : null, mission: this.mission(gr) })),
       /** The real number of a nation's forces of one kind in a region (0 troops, 1 ships, 2 planes), to check what the player is shown against. */
       truth: (name: string, iso: string, kind = 0) => forcesAt(this.sim.tally, g.owners.length, byName(name), g.owners.findIndex((o) => o.iso === iso), kind as TallyKind),
       /** Setup for a recipe, never a player's path: puts a nation's forces of one kind in a region, as if they had marched there unseen. */

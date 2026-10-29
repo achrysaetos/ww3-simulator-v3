@@ -58,12 +58,15 @@ export function pencilOf(sim: Sim, centre: readonly (readonly [number, number])[
   for (const it of sim.intents) {
     if (it.status !== 'moving' || it.owner !== sim.player || it.origin === 'habit') continue;
     const rear = Math.min(it.at, ...it.forms.map((i) => f.hop[i]));
-    const pts = it.path.slice(rear).map((r) => centre[r]);
+    // A single sea zone between two shores is crossed straight: its centre may lie far out to sea.
+    const sea = (i: number) => g.regions[it.path[i]]?.kind === 'sea';
+    const kept = it.path.map((_, i) => i).filter((i) => i >= rear && (i === rear || !sea(i) || sea(i - 1) || sea(i + 1)));
+    const pts = kept.map((i) => centre[it.path[i]]);
     if (pts.length < 2) continue;
     const now = travelling.get(it.id);
     if (now && rear === it.at) pts[0] = now;
-    const b = it.beach >= 0 ? it.path.indexOf(it.beach) : -1;
-    const beach = b > rear ? shore(centre[it.path[b - 1]], centre[it.beach]) : null;
+    const b = it.beach >= 0 ? kept.indexOf(it.path.indexOf(it.beach)) : -1;
+    const beach = b > 0 ? shore(pts[b - 1], pts[b]) : null;
     const to = it.path[it.path.length - 1];
     routes.push({ intent: it.id, to, pts, posture: it.origin === 'posture', beach });
     if (it.origin === 'posture') continue;
@@ -77,14 +80,14 @@ export function pencilOf(sim: Sim, centre: readonly (readonly [number, number])[
   return { routes, written };
 }
 
-/** The point seven tenths of the way from the sea zone's centre to the beach district's: about where the coast lies. */
-const shore = ([ax, ay]: readonly [number, number], [bx, by]: readonly [number, number]) => ({ x: ax + (bx - ax) * 0.7, y: ay + (by - ay) * 0.7, ang: Math.atan2(by - ay, bx - ax) });
+/** The point four fifths of the way from the road's last point at sea, or its port, to the beach district's centre: about where the coast lies. */
+const shore = ([ax, ay]: readonly [number, number], [bx, by]: readonly [number, number]) => ({ x: ax + (bx - ax) * 0.8, y: ay + (by - ay) * 0.8, ang: Math.atan2(by - ay, bx - ax) });
 
 /** A pencil line through the points: a firm stroke and a fainter one a hair off it, as a soft lead leaves. */
 export function pencilStroke(ctx: CanvasRenderingContext2D, pts: readonly (readonly [number, number])[], px: number, ink = 1) {
   ctx.lineCap = 'round';
   ctx.lineJoin = 'round';
-  for (const [w, alpha, wobble] of [[1.5, 0.8, 0], [0.7, 0.32, 0.8]] as const) {
+  for (const [w, alpha, wobble] of [[1.8, 0.82, 0], [0.8, 0.35, 0.9]] as const) {
     ctx.strokeStyle = `rgba(${GRAPHITE},${(alpha * ink).toFixed(2)})`;
     ctx.lineWidth = w * px;
     ctx.beginPath();
@@ -97,8 +100,8 @@ export function pencilStroke(ctx: CanvasRenderingContext2D, pts: readonly (reado
   }
 }
 
-/** The roads, their arrowheads, the beach ticks and the knots where troops wait; returns the segments drawn. */
-export function drawRoutes(ctx: CanvasRenderingContext2D, pencil: Pencil, centre: readonly (readonly [number, number])[], px: number): number {
+/** The roads, their arrowheads and the beach ticks, under the tokens; returns the segments drawn. The words and knots are set over them by marks.ts. */
+export function drawRoutes(ctx: CanvasRenderingContext2D, pencil: Pencil, px: number): number {
   let segments = 0;
   for (const r of pencil.routes) {
     const ink = r.posture ? POSTURE_INK : 1, pts = r.pts;
@@ -116,7 +119,6 @@ export function drawRoutes(ctx: CanvasRenderingContext2D, pencil: Pencil, centre
     ctx.fill();
     if (r.beach) beachTicks(ctx, r.beach, px, ink);
   }
-  for (const w of pencil.written) if (w.kind === 'knot') knot(ctx, centre[w.region], px);
   return segments;
 }
 
@@ -131,14 +133,5 @@ function beachTicks(ctx: CanvasRenderingContext2D, { x, y, ang }: NonNullable<Ro
     ctx.moveTo(cx - nx, cy - ny);
     ctx.lineTo(cx + nx, cy + ny);
   }
-  ctx.stroke();
-}
-
-/** A loop in the line where troops wait, as a hand turns the pencil round once. */
-function knot(ctx: CanvasRenderingContext2D, [x, y]: readonly [number, number], px: number) {
-  ctx.strokeStyle = `rgba(${GRAPHITE},0.85)`;
-  ctx.lineWidth = 1.3 * px;
-  ctx.beginPath();
-  ctx.ellipse(x, y - 4.5 * px, 4 * px, 4.5 * px, 0, 0, Math.PI * 2);
   ctx.stroke();
 }

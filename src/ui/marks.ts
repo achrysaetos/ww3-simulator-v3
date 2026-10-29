@@ -38,8 +38,8 @@ const MAX_VOICES = 2;
 const THEATRE_K = 45, STRAIT_K = 100, WORDS_K = 250;
 
 const GRAPHITE = '#59616a';
-/** The ink stamps are set in: graphite, never a nation's. */
-export const STAMP_INK = GRAPHITE;
+/** The softer lead an order's arrival is pencilled in before it is made. */
+const PENCIL = '#7d8b96';
 const OCHRE = '#b3762c';
 
 export type MarkKind = 'stamp' | 'order' | 'scar' | 'plume' | 'crater' | 'blackout' | 'queue' | 'crowd' | 'resisters' | 'voice';
@@ -379,15 +379,17 @@ function note(ctx: CanvasRenderingContext2D, text: string, x: number, y: number,
   return { x0: x, y0: y - 7, x1: x + wide, y1: y + 7 };
 }
 
-/** Words set over the tokens: a rubber stamp above its place, or a pencilled note beside it. */
+/**
+ * Words set over the tokens: a rubber stamp above its place where a battle or an order ended, an order's
+ * arrival pencilled in a ruled box above where it was sent, or the stall words beside a knot where troops wait.
+ */
 export interface Words {
-  readonly kind: 'stamp' | 'note';
+  readonly kind: 'stamp' | 'arrival' | 'knot';
   readonly text: string;
   /** The screen point of its place. */
   readonly x: number;
   readonly y: number;
   readonly seed: number;
-  readonly ink: string;
 }
 export interface Laid extends Words { readonly box: Box }
 
@@ -409,7 +411,7 @@ export function layoutWords(ctx: CanvasRenderingContext2D, words: readonly Words
   const out: Laid[] = [], taken = [...avoid];
   for (const word of words) {
     let w = word, lines = w.text.split('\n'), tries: Box[];
-    if (w.kind === 'stamp') {
+    if (w.kind !== 'knot') {
       ctx.font = STAMP_HEAD;
       const tw = ctx.measureText(spaced(lines[0])).width;
       ctx.font = STAMP_FOOT;
@@ -434,28 +436,31 @@ export function drawWords(ctx: CanvasRenderingContext2D, laid: readonly Laid[]) 
   ctx.save();
   ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
   for (const w of laid) {
-    if (w.kind === 'stamp') stamp(ctx, w);
-    else pencilNote(ctx, w);
+    if (w.kind === 'knot') knotNote(ctx, w);
+    else stamp(ctx, w);
   }
   ctx.restore();
 }
 
 const spaced = (t: string) => t.toUpperCase().split('').join(' ');
 
-/** A rubber stamp: two ruled frames round spaced capitals and a line under them, set a little askew. */
-function stamp(ctx: CanvasRenderingContext2D, { text, box, seed, ink }: Laid) {
-  const [head, foot] = text.split('\n');
+/**
+ * A rubber stamp: two ruled frames round spaced capitals and a line under them, set a little askew.
+ * An arrival not yet made is pencilled upright in a single frame, in a softer lead.
+ */
+function stamp(ctx: CanvasRenderingContext2D, { kind, text, box, seed }: Laid) {
+  const [head, foot] = text.split('\n'), done = kind === 'stamp', ink = done ? GRAPHITE : PENCIL;
   const w = box.x1 - box.x0, h = box.y1 - box.y0;
   ctx.save();
   ctx.translate((box.x0 + box.x1) / 2, (box.y0 + box.y1) / 2);
-  ctx.rotate(-0.09 + ((seed * 37) % 7) * 0.012);
+  if (done) ctx.rotate(-0.09 + ((seed * 37) % 7) * 0.012);
   ctx.fillStyle = 'rgba(245,246,244,0.84)';
   ctx.fillRect(-w / 2, -h / 2, w, h);
   ctx.strokeStyle = ink;
-  ctx.lineWidth = 1.2;
+  ctx.lineWidth = done ? 1.2 : 0.9;
   ctx.strokeRect(-w / 2, -h / 2, w, h);
   ctx.lineWidth = 0.5;
-  ctx.strokeRect(-w / 2 + 2, -h / 2 + 2, w - 4, h - 4);
+  if (done) ctx.strokeRect(-w / 2 + 2, -h / 2 + 2, w - 4, h - 4);
   ctx.fillStyle = ink;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -468,12 +473,22 @@ function stamp(ctx: CanvasRenderingContext2D, { text, box, seed, ink }: Laid) {
   ctx.restore();
 }
 
-/** Pencilled words beside a place, on a little paper so they read over the map. */
-function pencilNote(ctx: CanvasRenderingContext2D, { text, box, ink }: Laid) {
+/** The stall words in pencil beside the place, on a little paper, a loop drawn at their head where the road knots. */
+function knotNote(ctx: CanvasRenderingContext2D, { text, box, x, y }: Laid) {
   ctx.fillStyle = 'rgba(245,246,244,0.82)';
   ctx.fillRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+  const lx = box.x0 > x ? box.x0 - 1 : box.x1 + 1, ly = Math.min(Math.max(y, box.y0 + 6), box.y1 - 6);
+  ctx.strokeStyle = GRAPHITE;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.moveTo(x, y);
+  ctx.lineTo(lx, ly);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.ellipse(lx, ly - 4, 3.6, 4.2, 0, 0, Math.PI * 2);
+  ctx.stroke();
   ctx.font = NOTE;
-  ctx.fillStyle = ink;
+  ctx.fillStyle = GRAPHITE;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'top';
   text.split('\n').forEach((l, i) => ctx.fillText(l, box.x0 + 4, box.y0 + 3 + i * 14));
