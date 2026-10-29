@@ -7,14 +7,13 @@
 // press drags on, and then lets a year pass before it presses again. No dice: runs differ by what the
 // world does to polls and forces.
 
-import { NAMING, TALLY, peopleOf, pickForms, type FormRef } from '../formations';
+import { NAMING, TALLY, peopleOf, pickForms, type FormRef, type Tally } from '../formations';
 import { AIM, LANDING_KM, claims } from '../aims';
 import { distanceKm, linkBetween } from '../laws/shared';
 import type { Params } from '../rules';
 import type { DayReport, Word } from '../report';
 import type { Arm, Intent, Order } from '../orders';
 import { COMMIT, FOOTING, FORCE, KIND, SETTING, SETTINGS, STANCE, commitment, debtYears, type Footing, type State, type World } from '../world';
-import type { Tally } from '../formations';
 import { read, type Reading, type RivalSeen } from './read';
 import { CONSENT_WAR, opening, stake, type Opening } from './stakes';
 
@@ -242,7 +241,7 @@ export function react(rd: Reading): Order[] {
     if (seen) out.push(...(hasHome(rd) ? reinforce(rd, seen) : surge(rd, b, seen)));
   }
   // Calm again toward everyone, and pressing nothing, it sends the troops it moved home.
-  if (eased && !tense && s.aim[o] === AIM.none) out.push(...homeward(rd));
+  if (eased && !tense && s.aim[o] === AIM.none && !atWarWithAnyone(s, O, o)) out.push(...homeward(rd));
   return [...out, ...budget(rd, ready)];
 }
 
@@ -278,8 +277,8 @@ const sending = (rd: Reading, r: number) => rd.intents.some((it) => it.status ==
 
 /**
  * Troops toward a gathering against o's own land: to o's land nearest it that a garrison farther off
- * can march to, from the nearest such garrison, half of it, one a review, until as many troops stand
- * there as o has seen gather.
+ * can march to, from the nearest such garrison, half of each of its formations, one garrison a
+ * review, until as many troops stand there as o has seen gather.
  */
 function reinforce(rd: Reading, seen: RivalSeen): Order[] {
   const { w, o } = rd, g = w.geo, s = w.state;
