@@ -1395,14 +1395,16 @@ class Game {
   }
 
   /**
-   * The chronicle under the clock: the newest momentous line of the last few days inked in as the
-   * headline, then the three newest lines, or every line once asked. A line clicked opens its
+   * The chronicle under the clock: the first momentous line of the newest day that had one, in the
+   * last few days, inked in as the headline, then the three newest lines, or every line once asked. A line clicked opens its
    * why-chain under it and brings its place to the middle of the map.
    */
   private renderChronicle() {
     const el = document.getElementById('chronicle')!, s = this.sim.world.state, lines = s.chronicle.lines;
     let head = -1;
     for (let i = lines.length - 1; i >= 0 && s.day - lines[i].day <= HEADLINE_DAYS; i--) if (lines[i].big) { head = i; break; }
+    // Of one day's momentous lines the first leads: the day's words (a war, an entry, a threat) are told before what follows from them.
+    for (let i = head - 1; i >= 0 && head >= 0 && lines[i].day === lines[head].day; i--) if (lines[i].big) head = i;
     const rest: number[] = [];
     for (let i = lines.length - 1; i >= 0 && (this.allLines || rest.length < CHRONICLE_LINES + 1); i--) if (i !== head) rest.push(i);
     const more = lines.length - (head >= 0 ? 1 : 0) - CHRONICLE_LINES;

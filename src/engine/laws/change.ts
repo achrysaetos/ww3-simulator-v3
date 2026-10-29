@@ -110,7 +110,7 @@ function nationTerms(g: Geography, s: State, P: Params): NationTerms {
 }
 
 /**
- * While o threatens a with nuclear use, the people of a, of a's allies and of every nation at war with o
+ * While o threatens a with nuclear use, the people of a, of a's allies and partners and of every nation at war with o
  * back the war `full` (Params.dread) less; where one of them threatens o back, half that (extended deterrence
  * reassures, it does not erase fear). Per owner: the pull and the threatener (-1 for none).
  */
@@ -118,7 +118,7 @@ export function dreadOf(g: Geography, s: State, full: number): { readonly dread:
   const O = g.owners.length, dread = new Float64Array(O), threatener = new Int32Array(O).fill(-1);
   for (let o = 0; o < O; o++) for (let a = 0; a < O; a++) {
     if (s.footing[o * O + a] !== FOOTING.threat) continue;
-    const side = (x: number) => x !== o && (x === a || s.stance[a * O + x] === STANCE.ally || s.stance[x * O + o] === STANCE.war);
+    const side = (x: number) => x !== o && (x === a || s.stance[a * O + x] === STANCE.ally || g.partners[a * O + x] === 1 || s.stance[x * O + o] === STANCE.war);
     let answered = false;
     for (let x = 0; x < O; x++) answered ||= side(x) && s.footing[x * O + o] === FOOTING.threat;
     const d = answered ? full / 2 : full;
