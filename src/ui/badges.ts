@@ -3,7 +3,7 @@
 
 import { FADE_DAYS, LOOK, believed, lastLook, type Look } from '../engine/knowledge';
 import { EQUIP, FORCE, STANCE, type Geography, type World } from '../engine/world';
-import { MAX_FORMATIONS, firesSalvos, formationName, formationParent, kitOf as kitHeld, peopleOf, unitCount, type Tally } from '../engine/formations';
+import { MAX_FORMATIONS, firesSalvos, flies, formationName, formationParent, kitOf as kitHeld, peopleOf, unitCount, type Tally } from '../engine/formations';
 import { POSTURES, type PostureName } from '../engine/postures';
 import { coastsOf } from '../engine/laws/shared';
 import { INK, OWNER_INK, SANS } from './paint';
@@ -149,10 +149,13 @@ export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array
       const command = () => (theatre || (rear[r.id] && s.holder[r.id] === o) ? cmds.of[o * R + r.id] : -1);
       if (known) {
         for (const i of formsAt.get(r.id * O + o) ?? []) {
-          const arm = ARMS[f.arm[i]], c = command();
+          const c = command();
           if (offscreen && c < 0) continue;
-          const [ax, ay] = anchors[arm]?.[r.id] ?? [x, y];
-          parts.push({ r: r.id, o, arm, total: unitCount(g, s, i), sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, how: LOOK.own, age: 0, command: c, form: i, parent: formationParent(g, f, i), active: 0 });
+          // A carrier group shows twice: its fleet, and the air wing it flies.
+          for (const arm of f.arm[i] === FORCE.ships && flies(s, i) ? (['fleet', 'air'] as const) : [ARMS[f.arm[i]]]) {
+            const [ax, ay] = anchors[arm]?.[r.id] ?? [x, y];
+            parts.push({ r: r.id, o, arm, total: unitCount(g, s, i, ARM_FORCE[arm]), sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, how: LOOK.own, age: 0, command: c, form: i, parent: formationParent(g, f, i), active: 0 });
+          }
         }
         continue;
       }

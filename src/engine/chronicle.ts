@@ -235,12 +235,16 @@ function tellRaids(w: World, rep: DayReport, p: number) {
   }
 }
 
+/** A sky neither side holds, in Chronicle.sky: fought over today, with neither at `skyHold`. */
+const CONTESTED = -2;
+
 /**
  * A sea zone's sky changing hands, as the player's nation sees it: told as a headline once the new
  * holder has held it two days running, so a sky won and lost from one day to the next says nothing.
+ * A held sky that turns contested for two days is told too, naming the two nations fighting for it.
  */
 function tellSky(w: World, t: Tally, P: Params, intents: readonly Intent[], rep: DayReport, p: number) {
-  const g = w.geo, s = w.state, O = g.owners.length, hold = w.state.chronicle, won = new Map<number, number[]>();
+  const g = w.geo, s = w.state, O = g.owners.length, hold = w.state.chronicle, won = new Map<number, number[]>(), contested: number[] = [];
   const skyHold = P.skyHold;
   // At peace nobody holds a sky: patrols flown over another's waters fight no one.
   if (!s.stance.subarray(p * O, p * O + O).includes(STANCE.war)) return;
@@ -253,12 +257,20 @@ function tellSky(w: World, t: Tally, P: Params, intents: readonly Intent[], rep:
       else if (share <= 1 - skyHold) {
         let most = -1;
         for (let b = 0; b < O; b++) if (s.stance[p * O + b] === STANCE.war && rep.skyAir[r * O + b] > most) { most = rep.skyAir[r * O + b]; h = b; }
-      }
+      } else h = CONTESTED;
     }
     if (h === hold.sky[r]) { hold.skyNext[r] = h; continue; }
     if (h !== hold.skyNext[r]) { hold.skyNext[r] = h; continue; }
+    const was = hold.sky[r];
     hold.sky[r] = h;
     if (h >= 0) won.set(h, [...(won.get(h) ?? []), r]);
+    else if (h === CONTESTED && was >= 0) contested.push(r);
+  }
+  for (const r of contested) {
+    const lead = rep.skyLead[r], weight = (b: number) => rep.skyAir[r * O + b] + rep.skySam[r * O + b];
+    let foe = -1;
+    for (let b = 0; b < O; b++) if (s.stance[lead * O + b] === STANCE.war && (foe < 0 || weight(b) > weight(foe))) foe = b;
+    if (foe >= 0) write(s, `The air over the ${g.regions[r].name} is contested: ${g.owners[lead].name} against ${g.owners[foe].name}.`, true, r);
   }
   for (const [h, zones] of won) {
     const more = zones.length > 1 ? ` and ${zones.length - 1} more sea zone${zones.length > 2 ? 's' : ''}` : '';

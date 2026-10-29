@@ -748,7 +748,7 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
   const named = u.forms.length > 0;
   // A named formation's card follows it as it moves; a group seen from afar stays where it was seen.
   const regions = named ? [...new Set(u.forms.map((i) => f.region[i]))] : u.regions;
-  const strength = named ? u.forms.reduce((a, i) => a + unitCount(g, s, i), 0) : u.regions.reduce((a, r) => a + at(r), 0);
+  const strength = named ? u.forms.reduce((a, i) => a + unitCount(g, s, i, arm), 0) : u.regions.reduce((a, r) => a + at(r), 0);
   const looks = regions.map((r) => lastLook(w, p, r));
   const exact = named || mine || s.stance[p * O + u.owner] === STANCE.ally || looks.every((l) => l.how === LOOK.own);
   const how = Math.min(...looks.map((l) => l.how)) as Look, age = s.day - Math.min(...looks.map((l) => l.day));
@@ -799,8 +799,8 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
     if (fought.length) parts = `<div class="section">Battles</div>${fought.slice(-LISTED).reverse().map((b) => `<div class="row"><span>${battleLine(sim, b, f.owner[i])}</span><span class="faint">${dateOf(b.ended >= 0 ? b.ended : b.started)}</span></div>`).join('')}`;
   }
   if (u.forms.length > 1) {
-    const rows = [...u.forms].sort((a, b) => unitCount(g, s, b) - unitCount(g, s, a));
-    parts = `<div class="section">Made up of</div>${rows.slice(0, LISTED).map((i) => `<div class="row" tabindex="0" data-form="${i}"><span>${formationName(g, f, i)}</span><span>${fmt(unitCount(g, s, i))}</span></div>`).join('')}`
+    const rows = [...u.forms].sort((a, b) => unitCount(g, s, b, arm) - unitCount(g, s, a, arm));
+    parts = `<div class="section">Made up of</div>${rows.slice(0, LISTED).map((i) => `<div class="row" tabindex="0" data-form="${i}"><span>${formationName(g, f, i)}</span><span>${fmt(unitCount(g, s, i, arm))}</span></div>`).join('')}`
       + (rows.length > LISTED ? `<div class="row"><span class="faint">and ${rows.length - LISTED} more</span><span></span></div>` : '');
   }
   return card + facts(list) + stores + kit + parts;

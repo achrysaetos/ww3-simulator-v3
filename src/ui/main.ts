@@ -22,7 +22,7 @@ import type { DayReport } from '../engine/report';
 import { buildRefusal, plan, type Act, type Arm, type Bound, type FormRef, type Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { commandsFor, type Commands } from './commands';
-import { ARM_KINDS, START_READINESS, berthsAt, firesSalvos, forcesAt, fullMissiles, isSalvo, formationName, formationsAt, garrisonOf, peopleOf, pickForms, tallyOf, type TallyKind } from '../engine/formations';
+import { ARM_KINDS, START_READINESS, armSends, berthsAt, firesSalvos, forcesAt, fullMissiles, isSalvo, formationName, formationsAt, garrisonOf, peopleOf, pickForms, tallyOf, type TallyKind } from '../engine/formations';
 import { aimOf, aimRefusal } from '../engine/aims';
 import { liveBattles, reservesFor } from '../engine/battles';
 import type { Line } from '../engine/chronicle';
@@ -621,7 +621,9 @@ class Game {
     const rockets = this.rockets(group, share), salvo = ` · ${fmt(rockets)} missiles a day`;
     if (site) {
       const holder = s.holder[site.site.region], atWar = s.stance[p * O + holder] === STANCE.war;
-      if (rockets > 0 && (holder === p || s.stance[p * O + holder] === STANCE.ally)) return this.dropAt(group, site.site.region, null, share);
+      // Rocket forces and a carrier's wing never rebase: onto a friendly base they act on its region.
+      const based = rockets > 0 || (group.arm === 'air' && group.forms.length > 0 && group.forms.every((i) => s.forms.arm[i] === FORCE.ships));
+      if (based && (holder === p || s.stance[p * O + holder] === STANCE.ally)) return this.dropAt(group, site.site.region, null, share);
       if (holder === p || s.stance[p * O + holder] === STANCE.ally) {
         const at = site.site.region, from = group.regions.filter((r) => r !== at);
         if (!from.length) return null;
@@ -730,13 +732,13 @@ class Game {
    * to 9) or none named, that share of the place's forces of the arm.
    */
   private refsAt(group: Group, r: number, arm: Arm, share: number): FormRef[] {
-    const f = this.sim.world.state.forms, own = group.forms.filter((i) => f.region[i] === r);
+    const s = this.sim.world.state, f = s.forms, own = group.forms.filter((i) => f.region[i] === r && armSends(s, arm, i));
     if (!own.length) return this.sim.pick(this.sim.player, r, arm, share);
     return share >= 1 ? own.map((i) => ({ slot: i, gen: f.gen[i] })) : pickForms(this.sim.world, this.sim.intents, this.sim.player, r, arm, share, own);
   }
 
   private strikeSite(group: Group, place: Place, share: number) {
-    const arm = group.arm === 'air' ? 'air' : 'army', who = arm === 'air' ? 'Air wings striking' : 'Rocket forces firing on';
+    const arm = group.arm === 'air' ? 'flying' : 'army', who = arm === 'flying' ? 'Air wings striking' : 'Rocket forces firing on';
     const { sent, reason, note } = this.orders(group.regions.map((r) => ({ verb: 'fly', forms: this.refsAt(group, r, arm, share), to: place.site.region, site: place.siteId })));
     this.say(sent ? `${who} ${place.site.name} every day${note ? `: ${note}` : ''}.` : `Cannot strike ${place.site.name}: ${reason}.`);
     this.dirty = true;
@@ -755,7 +757,7 @@ class Game {
   /** The wings fly to a place every day: over hostile ground or enemies they strike it, anywhere else they cover its sky. */
   private fly(group: Group, from: number[], to: number, share: number) {
     const name = this.sim.world.geo.regions[to].name, covers = !this.foreignTo(to) && !strikesAt(this.sim.world, this.sim.tally, this.sim.player, to);
-    const arm = group.arm === 'air' ? 'air' : 'army', who = arm === 'air' ? `Air wings ${covers ? 'covering' : 'striking'}` : 'Rocket forces firing on';
+    const arm = group.arm === 'air' ? 'flying' : 'army', who = arm === 'flying' ? `Air wings ${covers ? 'covering' : 'striking'}` : 'Rocket forces firing on';
     const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'fly', forms: this.refsAt(group, r, arm, share), to })));
     const said = note.replace(/^covering [^,]*(, )?/, '');
     this.say(sent ? `${who} ${name} every day${said ? `: ${said}` : ''}.` : `Cannot ${covers ? 'cover' : 'strike'} ${name}: ${reason}.`);
