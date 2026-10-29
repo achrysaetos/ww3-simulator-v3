@@ -2,53 +2,68 @@
 
 The real world on 1 January 2025, built from sourced data and left to run on its own. You are the will of one nation. East Asia is modelled in depth (China, Taiwan, Japan, both Koreas and the US forces there). The rest of the world is thin.
 
-![A short session as China: a district panel, an aim on Taipei, a blockade and a strike on Taiwan, battles at sea, then the whole of East Asia](docs/media/demo.gif)
+![A short session as China, with an aim on Kinmen, a landing, the lens on the fight ashore, a why-chain, then the whole of East Asia](docs/media/demo.gif)
 
-[Watch the demo video](docs/media/demo.mp4). It runs 83 seconds at real speed with no cuts. The preview above plays it three times faster.
+[Watch the demo video](docs/media/demo.mp4). It runs 77 seconds at real speed with no cuts. The preview above plays it three times faster.
 
 There is no built-in goal. You bring an ambition and the world supplies the pressure. Other nations run on their own habits and decide from what they have seen, not from the truth. Nothing you order is refused for political reasons. Limits arrive as consequences instead, such as lost ships, hungry cities or a public that stops backing the war.
 
 ## Play
 
-The latest build is published at <https://claude.ai/artifact/NhgKFFu1ACmK2pzy5YbwgX>. To run it locally you need Node 22 or newer:
+The latest build is published at <https://claude.ai/artifact/N7KQ2oQ8QnxZibjb4SYhZL>. To run it locally you need Node 22 or newer:
 
 ```bash
 npm install
 npm run dev
 ```
 
-Then open <http://localhost:5173/?play=CHN>. The `play=` code picks your nation (`CHN`, `TWN`, `JPN`, `KOR` or `PRK`), and the picker in the top bar switches it later. Any other code, such as `play=-1`, watches the world with no fog.
+Then open <http://localhost:5173/?play=CHN>. The `play=` code picks your nation (`CHN`, `TWN`, `JPN`, `KOR` or `PRK`), and the picker under the date switches it later. Any other code, such as `play=-1`, watches the world with no fog.
 
 ## How to play
 
-![The Taiwan Strait on 1 January 2025, playing China](docs/media/strait.jpg)
+![The Taiwan Strait in the first days of 2025, playing China](docs/media/strait.jpg)
 
-The map opens on the Taiwan Strait. Your forces are framed tokens with their kit drawn inside. Foreign forces are dashed and faded, because they are drawn as your nation last saw them.
+The map opens on the Taiwan Strait with a help card that names every verb. Your forces are framed tokens with their kit drawn inside. Foreign forces are dashed and faded, because they are drawn as your nation last saw them. The margin on the right holds the clock, your aim, your hand and the chronicle. Nothing else sits over the map.
 
-- **Drag your forces** onto the map. Tanks take ground, ships blockade coasts and jets strike. A tag by the pointer says what letting go will do. While dragging, keys 1 to 9 send that many tenths and 0 sends all. A drag that would start a war asks once before it happens.
-- **Drag your flag** (top right) onto a district to aim at it. On another nation's ground the aim is to take it. On your own it is to protect it.
-- **Click** a city, port, plant, base, district or formation to see what it is and what it can do.
-- **Build** on your own land from the Build line of a district's panel.
-- **Click another nation's land** to trade with it, stop trading or make peace on current lines.
-- **Press Space** to run and pause the clock. The clock slows by itself when a battle starts.
+**Aim.** Drag the flag in the margin onto a district. On another nation's ground the aim is to take it. On your own it is to protect or evacuate it. The margin then lists what stands in the way as your nation sees it, and keeps counting as days pass.
 
-![The panel for Quanzhou: people, beliefs, food, fuel, output, forces, what can be built and the nation's levers](docs/media/district.jpg)
+![The aim on Taipei, listing defenders, warships, air defence, who holds the air and the days to the crossing window, as China has seen them](docs/media/aim.jpg)
 
-Every number in a panel is a real quantity, such as people, days of food and fuel, dollars of output, or troops and kit. Where your nation knows a number exactly, it opens a why-chain that traces a change back to the order, shortage or drift that caused it.
+**Drag a force onto the map** and the obvious thing happens. Troops take ground, or rest when worn. Wings strike, cover a sea or look over a rival's land. Fleets blockade or attack ships. Missile brigades fire on a site. A tag by the pointer says what letting go will do. While dragging, keys 1 to 9 send that many tenths and 0 sends all.
 
-![The aim strip for taking Taipei: defenders, warships, air defence and the crossing window, as China has seen them](docs/media/aim.jpg)
+**Momentous acts ask first** in a ring. That covers war, a quarantine of a nation's energy that is not war, and a nuclear threat, made by dragging your warheads onto a rival.
 
-Your aim is the spine of play. The strip at the top lists what stands in the way as your nation knows it, and keeps counting as days pass.
+![A landing on Kinmen, with the pencil road from the brigade to the beach, stamped with the day the first troops come ashore](docs/media/landing.jpg)
 
-![Twenty days into a war over Taiwan: battle cards at sea, fleets blockading and air wings striking Taichung](docs/media/war.jpg)
+Your orders are drawn in pencil. A road runs to the target with the beach ticked and the arrival date stamped. When the order ends, a stamp says how it ended, and a click on it opens its chronicle line.
 
-Battles fight themselves. You choose where, when and with what. Each battle gets a card with both sides' strength, the odds in words and two calls you can make. You can commit the reserve or pull back.
+![A week into the fight for Jinhu, with the lens at the bottom left, the battle card in the margin, and the dead mourned in Quanzhou and Jinhu](docs/media/lens.jpg)
 
-![A North Korean push on Suwon, playing South Korea: the card counts the tanks, guns and air defence in the fight](docs/media/battle.jpg)
+**Battles fight themselves.** You choose where, when and with what. The margin's card gives both sides' strength, the odds in words and two calls, commit the reserve or pull back. A round lens at the bottom left shows the fight close in. Click it to fly there.
 
-![The whole of East Asia, with each nation's forces at home gathered by command](docs/media/east-asia.jpg)
+![The air war over the strait. China's wings cover the sea, their zones wash in China's ink, and raids cross to Taiwan's air bases](docs/media/air.jpg)
 
-Zoomed out, each nation's forces at home gather into one token per command. Zoom in to see formations, sites and districts.
+The air war shows on the map. A wing dragged onto a sea flies cover there, and its token says so. Whoever holds the air over a zone washes it in their ink, and the chronicle tells you when that changes. Raids and missile salvos leave craters that stay.
+
+![Taiwan under China's quarantine, with the cordon round its waters, with US fleets escorting tankers through it](docs/media/quarantine.jpg)
+
+Nations climb a ladder short of war too. Here China, deterred from a landing, quarantines Taiwan's energy instead. The cordon says how many tankers it turns back, and US ships sail in to escort them.
+
+![North Korea's nuclear threat, stamped on Pyongyang, after a South Korean push north](docs/media/korea.jpg)
+
+Push into North Korea and it may threaten you with its warheads. The threat is a headline and a stamp on Pyongyang. It strikes nothing, but it holds down how much your people and your allies back the war.
+
+**Your hand spends.** The treasury dropped on another nation is a gift. Dropped on your own district it builds, and keys 1 to 7 pick what. Reservists dropped on one of your towns raise a battalion over 30 days.
+
+![Reservists dragged onto Putian, with a battalion already forming at Quanzhou](docs/media/hand.jpg)
+
+**Click** anything to see what it is. Click a chronicle line or a mark on the map to see why it happened. Click another nation's land to trade with it or make peace. **Scroll** to zoom from the whole region down to a city. **Space** runs and pauses the clock, which slows by itself for big moments.
+
+![Xiamen close in, with built-up land, real sites, and the hover line for Houshi power station](docs/media/city.jpg)
+
+Close in, cities show their built-up land and real sites. Hover a site for one line on what it is and how it stands. Struck plants smoke, and cities whose power fails go dark.
+
+Every number in a card is a real quantity, such as people, days of food and fuel, dollars of output, or troops and kit. Where your nation knows a number exactly, it opens a why-chain that traces a change back to the order, shortage or drift that caused it.
 
 ## How the world works
 
@@ -73,7 +88,7 @@ A few rules hold everywhere.
 
 ## Where the numbers come from
 
-The scripts in `data-build/` build the starting world from public sources, and the result is committed in `data-build/out/`. It holds 1,031 land districts, 689 sea zones, 22 nations and outside powers, 5,993 links, 4,860 real sites and 434 named formations (counted from `data-build/out`). The sites are cities, ports, power plants, refineries, airports and naval bases.
+The scripts in `data-build/` build the starting world from public sources, and the result is committed in `data-build/out/`. It holds 1,031 land districts, 689 sea zones, 22 nations and outside powers, 5,998 links, 4,860 real sites and 434 named formations (counted from `data-build/out`). The sites are cities, ports, power plants, refineries, airports and naval bases.
 
 The sources include geoBoundaries (districts), WorldPop (population), the World Bank (economies and age structure), SIPRI (military spending), UN Comtrade and the USDA (trade and food), the WRI Global Power Plant Database, the World Port Index, OurAirports, GeoNames, Wikidata, Natural Earth, NOAA ETOPO1 (relief) and Our World in Data (energy).
 
@@ -101,7 +116,7 @@ This runs the type check, the unit and behaviour tests, an untouched year held a
 
 ## Screenshots and video
 
-`node tools/media.cjs` remakes every image and the video in `docs/media/` from the real game. Start a build first with `.claude/skills/verify/scripts/serve.sh`. It needs Playwright and ffmpeg.
+`node tools/media.cjs` remakes every image and the video in `docs/media/` from the real game. Name shots to remake only those, such as `node tools/media.cjs aim demo`. Start a build first with `.claude/skills/verify/scripts/serve.sh`, and set `PORT` if it is not 4173. It needs Playwright and ffmpeg.
 
 ## Repo map
 
