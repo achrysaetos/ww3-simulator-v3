@@ -64,7 +64,7 @@ describe('equipment', () => {
     expect(res.ok).toBe(true);
     sim.advance(20);
     expect(s.holder[to]).toBe(twn);
-    expect(kit(from, twn, EQUIP.armour)).toBe(0);
+    expect(kit(from, twn, EQUIP.armour)).toBeLessThanOrEqual(sim.params.screenShare * 300 + 1e-6);
     expect(kit(to, twn, EQUIP.armour)).toBeGreaterThan(200);
     expect(kit(to, twn, EQUIP.armour)).toBeLessThanOrEqual(300);
   }, 30_000);

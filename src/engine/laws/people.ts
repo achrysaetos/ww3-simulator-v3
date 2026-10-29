@@ -3,18 +3,17 @@ import { COHORTS, FORCE, FORM, KIND, MAX_FORMATIONS, cell, formCell, seatHolder,
 import { SITE_KINDS, condition, siteSize, standing } from '../sites';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
-import { atWar, isOccupied, people } from './shared';
-import { TALLY, forceTotal, forcesAt, garrisonOf, mixIn, peopleOf, type Tally } from '../formations';
+import { atWar, people, unrestIn } from './shared';
+import { DEAD, forceTotal, lossTerms, peopleOf, type Tally } from '../formations';
 import { carryBeliefs } from '../beliefs';
 
 /**
- * People's simple responses. Under an enemy they are at war with, people loyal to their home nation
- * who back its war take up arms for it. Where a region is fought over, people flee to the calmest
+ * People's simple responses. Under an enemy at war with their own nation, those who resist bleed a
+ * garrison too small to hold them down (unrestIn). Where a region is fought over, people flee to the calmest
  * neighbouring region held by the same holder or by their own nation; where it is starving, to the
  * calmest that is better fed. They go until only those who would never leave remain.
  */
 export function peopleLaws(g: Geography, s: State, t: Tally, P: Params, prev: DayReport, rx: Reactions) {
-  const O = g.owners.length;
   const fought = new Uint8Array(g.regions.length);
   for (const b of prev.battles) fought[b.region] = 1;
   for (let r = 0; r < g.regions.length; r++) {
@@ -23,16 +22,11 @@ export function peopleLaws(g: Geography, s: State, t: Tally, P: Params, prev: Da
     const pp = people(s, r);
     if (pp <= 0) continue;
 
-    if (isOccupied(g, s, r) && home >= 0 && atWar(s, O, home, o)) {
-      const willing = shareOf(s, r, KIND.loyalty) * shareOf(s, r, KIND.war);
-      if (forcesAt(t, O, r, home, TALLY.troops) < P.uprisingCap * pp && willing > 0) {
-        const rate = P.uprising * pp * willing, fighters = garrisonOf(g, s, home, r, FORCE.troops, P.recruitReadiness);
-        mixIn(g, s, fighters, rate, P.recruitReadiness);
-        rx.begin(LAW.uprising, r, rate, packLimit(LIMIT.occupied, r));
-        rx.term(formCell(g, fighters, FORM.people), 1);
-        rx.term(cell(r, KIND.working), -1);
-        carryBeliefs(rx, s, r, 1);
-      }
+    // Resistance makes no battle: nobody stands to fight it, it bleeds a garrison too small to hold the people down.
+    const unrest = unrestIn(g, s, P, r);
+    if (unrest && unrest.short > 0 && unrest.garrison >= DEAD) {
+      rx.begin(LAW.resistance, r, P.resistLoss * unrest.short * unrest.garrison, packLimit(LIMIT.occupied, r));
+      lossTerms(g, s, unrest.forms, 1 / unrest.garrison, false, rx);
     }
 
     if ((fought[r] || prev.foodMet[r] < P.fleeFoodMet) && pp > P.stayShare * reg.people0) {

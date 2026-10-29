@@ -8,11 +8,12 @@ export const people = peopleIn;
 /**
  * Share of its work a region still does while protests and strikes spread against its government:
  * all of it while at least protestLine back the government, down to 1 - protestWork when no one
- * does. People under a foreign holder do not strike against their own government, and a crackdown
- * breaks the strikes up.
+ * does, and a crackdown breaks the strikes up. Under an enemy of their own nation, people work for
+ * the occupier only as far as its garrison holds them down.
  */
 export function workFactor(g: Geography, s: State, P: Params, r: number): number {
-  if (s.holder[r] !== g.homeOwner[r] || setting(s, s.holder[r], SETTING.crackdown) > 0) return 1;
+  if (s.holder[r] !== g.homeOwner[r]) return 1 - (unrestIn(g, s, P, r)?.short ?? 0);
+  if (setting(s, s.holder[r], SETTING.crackdown) > 0) return 1;
   return 1 - (P.protestWork * Math.max(0, P.protestLine - shareOf(s, r, KIND.backing))) / P.protestLine;
 }
 
@@ -113,6 +114,37 @@ export function linkBetween(g: Geography, a: number, b: number): number {
     if ((l.a === a && l.b === b) || (l.a === b && l.b === a)) return id;
   }
   return -1;
+}
+
+/** Resistance under an occupier: who resists, the occupier's troops there, and the share of the garrison it needs that it lacks. */
+export interface Unrest {
+  readonly resisters: number;
+  readonly garrison: number;
+  readonly needed: number;
+  readonly short: number;
+  /** The occupier's side's army formations there. */
+  readonly forms: readonly number[];
+}
+
+/**
+ * Under an enemy at war with their own nation, the people loyal to it who back its war resist: they
+ * strike, hide what they can and raid. The occupier needs garrisonPer troops for each of them to hold
+ * them down. Null where nobody resists.
+ */
+export function unrestIn(g: Geography, s: State, P: Params, r: number): Unrest | null {
+  const h = s.holder[r], home = g.homeOwner[r], O = g.owners.length;
+  if (!isOccupied(g, s, r) || h < 0 || g.regions[r].kind !== 'land' || !atWar(s, O, home, h)) return null;
+  const resisters = people(s, r) * shareOf(s, r, KIND.loyalty) * shareOf(s, r, KIND.war);
+  if (resisters <= 0) return null;
+  const f = s.forms, forms: number[] = [];
+  let garrison = 0;
+  for (let i = 0; i < f.alive.length; i++) {
+    if (!f.alive[i] || f.region[i] !== r || f.arm[i] !== FORCE.troops || !friendly(s, O, h, f.owner[i])) continue;
+    forms.push(i);
+    garrison += s.amount[formCell(g, i, FORM.people)];
+  }
+  const needed = resisters * P.garrisonPer;
+  return { resisters, garrison, needed, short: Math.max(0, 1 - garrison / needed), forms };
 }
 
 /** Held by someone other than the nation whose people live there. */

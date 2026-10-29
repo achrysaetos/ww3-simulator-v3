@@ -3,12 +3,12 @@ import { createSim, type Sim } from '../src/engine/sim';
 import { declareWar, findPath, findSafePath } from '../src/engine/orders';
 import { reservistsLeft } from '../src/engine/laws/convert';
 import { distanceKm } from '../src/engine/laws/shared';
-import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, depthKm, gdp0, shareOf, seatHolder, peopleIn } from '../src/engine/world';
+import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, gdp0, shareOf, seatHolder, peopleIn } from '../src/engine/world';
 import { EQUIP_LIST } from '../src/engine/kit';
 import { TALLY, forceTotal, formationsAt } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
 import { airCover } from '../tools/scenario';
-import { clearForces, kit, recount, setForce, setKit, forces as tallied } from '../tools/setup';
+import { clearForces, kit, setForce, setKit, forces as tallied } from '../tools/setup';
 
 /** China's biggest air wing within range of a target: real bases, wherever the data puts them. */
 function airBase(sim: Sim, target: number): number {
@@ -88,39 +88,6 @@ describe('a landing', () => {
 });
 
 const g = (sim: Sim) => sim.world.geo;
-
-describe('occupation', () => {
-  it('raises fighters for the home nation among people loyal to it who back its war, while the war lasts', () => {
-    const { sim, chn, twn, id } = china();
-    const s = sim.world.state, gg = sim.world.geo, r = id('Taichung');
-    sim.order({ owner: chn, origin: 'will', act: { verb: 'peace', with: twn } });
-    s.stance[chn * gg.owners.length + twn] = s.stance[twn * gg.owners.length + chn] = STANCE.war;
-    for (let o = 0; o < gg.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) setForce(sim, r, o, f, 0);
-    s.holder[r] = chn;
-    const twin = createSim(raw, sites, { habits: false });
-    twin.world.state.amount.set(s.amount);
-    twin.world.state.holder.set(s.holder);
-    twin.world.state.stance.set(s.stance);
-    twin.world.state.amount[cell(r, KIND.loyalty)] = 0;
-    recount(twin);
-    sim.advance(1);
-    twin.advance(1);
-    expect(tallied(sim, r, twn, TALLY.troops)).toBeGreaterThan(0);
-    expect(tallied(twin, r, twn, TALLY.troops)).toBe(0);
-  });
-
-  it('frees a region its occupier has left without a garrison', () => {
-    const { sim, chn, twn, id } = china();
-    const s = sim.world.state, gg = sim.world.geo, r = id('Taichung');
-    s.stance[chn * gg.owners.length + twn] = s.stance[twn * gg.owners.length + chn] = STANCE.war;
-    for (let o = 0; o < gg.owners.length; o++) for (const f of [FORCE.troops, FORCE.ships, FORCE.planes]) setForce(sim, r, o, f, 0);
-    s.holder[r] = chn;
-    sim.advance(1);
-    expect(s.holder[r]).toBe(chn);
-    sim.advance(Math.ceil(depthKm(gg, r) / (sim.params.marchKmPerDay / sim.params.hostileGround)));
-    expect(s.holder[r]).toBe(twn);
-  });
-});
 
 describe('a gift', () => {
   it('hands the forces over on arrival and leaves the giver at peace', () => {

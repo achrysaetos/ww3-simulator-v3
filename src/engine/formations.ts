@@ -132,8 +132,8 @@ export interface FormationDef {
 /** guess: readiness of the snapshot's forces, trained and at peace. */
 export const START_READINESS = 0.8;
 
-/** How a formation got its name: from the snapshot, split off one, or raised in a region. */
-export const NAMING = { def: 0, detachment: 1, garrison: 2 } as const;
+/** How a formation got its name: from the snapshot, split off one, raised in a region, or left behind by one to screen held ground. */
+export const NAMING = { def: 0, detachment: 1, garrison: 2, screen: 3 } as const;
 
 export interface Formations {
   readonly alive: Uint8Array;
@@ -146,7 +146,7 @@ export interface Formations {
   /** Its arm: troops, ships or planes (FORCE). */
   readonly arm: Uint8Array;
   readonly naming: Uint8Array;
-  /** For NAMING.def and detachment: the def index; for garrison: the region it was raised in. */
+  /** For NAMING.def, detachment and screen: the def index; for garrison: the region it was raised in. */
   readonly nameOf: Int32Array;
   /** People at establishment, which recruits and reservists top it up toward. */
   readonly full: Float64Array;
@@ -177,7 +177,8 @@ export function createFormations(): Formations {
 const ARM_WORD = ['garrison', 'fleet', 'air wing'] as const;
 
 /**
- * What the player reads: "179th Combined Arms Brigade", "Detachment of 179th Combined Arms Brigade", "Fuzhou garrison",
+ * What the player reads: "179th Combined Arms Brigade", "Detachment of 179th Combined Arms Brigade", "Screen of 179th
+ * Combined Arms Brigade", "Fuzhou garrison",
  * for troops gathered on foreign ground "Taichung task force", and at sea "East China Sea fleet off Zhoushan".
  */
 export function formationName(g: Geography, f: Formations, i: number): string {
@@ -186,7 +187,7 @@ export function formationName(g: Geography, f: Formations, i: number): string {
     return at.kind === 'sea' ? at.name.replace(at.province, `${at.province} ${word}`) : `${at.name} ${word}`;
   }
   const name = g.formations[f.nameOf[i]].name;
-  return f.naming[i] === NAMING.detachment ? `Detachment of ${name}` : name;
+  return f.naming[i] === NAMING.detachment ? `Detachment of ${name}` : f.naming[i] === NAMING.screen ? `Screen of ${name}` : name;
 }
 
 /** The command a formation belongs to, or ''. */

@@ -1,7 +1,7 @@
 import { type Params } from '../rules';
 import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, FORM, KIND, MAX_FORMATIONS, buildCell, cell, depthKm, formCell, peopleIn, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
 import { KIT } from '../kit';
-import { hopCapacity, legCapacity, loadOf, moveDay, seaLegOf, stallText, stopOf, type Intent, type Walker } from '../orders';
+import { hopCapacity, legCapacity, loadOf, moveDay, screenFor, seaLegOf, stallText, stopOf, type Intent, type Walker } from '../orders';
 import { DEAD, NAMING, TALLY, TALLY_KINDS, detach, forceTotal, forcesAt, formationName, formsAt, holds, kitAt, kitOf, lossTerms, peopleOf, splitOff, type Formations, type Relocations, type Tally } from '../formations';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
@@ -59,7 +59,7 @@ const kinOf = (f: Formations, i: number) => (f.naming[i] === NAMING.garrison ? -
 export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: Intent[], rx: Reactions, supplied: Float64Array, moves: Relocations) {
   const O = g.owners.length, f = s.forms;
   const { forming, part } = formUp(g, s, intents, rx);
-  const left = new Map<number, number>();
+  const left = new Map<number, number>(), off: Departure[] = [];
   for (const it of intents) {
     if (it.status !== 'moving' || forming.has(it)) continue;
     const path = it.path, to = path[path.length - 1];
@@ -136,6 +136,7 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
         return;
       }
       const there = m.aboard ? fleetAt : path[m.hop], last = m.hop === path.length - 1 && !m.aboard;
+      if (there !== f.region[i] && m.arm === FORCE.troops && m.people > 0) off.push({ slot: i, from: f.region[i], owner: it.owner, people: m.people, held: part.get(i) ?? 1, order: it.id });
       f.hop[i] = m.hop;
       f.km[i] = m.km;
       f.aboard[i] = m.aboard ? slots[fleet] : -1;
@@ -165,6 +166,38 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
       it.status = 'impossible';
       it.reason = 'its holder is no longer an enemy';
     }
+  }
+  leaveScreens(g, s, t, P, off, rx);
+}
+
+/** Troops of a move setting out today from where they stood: the formation, and the people of it that go. */
+interface Departure { readonly slot: number; readonly from: number; readonly owner: number; readonly people: number; readonly held: number; readonly order: number }
+
+/**
+ * Where today's moves take a side below a screen's strength on held ground next to the enemy
+ * (orders.ts screenFor), the largest formation setting out leaves a screen behind, split off by a
+ * reaction under its order and standing on hold. A screen setting out leaves none of its own.
+ */
+function leaveScreens(g: Geography, s: State, t: Tally, P: Params, off: readonly Departure[], rx: Reactions) {
+  const O = g.owners.length, f = s.forms, done = new Set<number>();
+  for (const d of off) {
+    const key = d.from * O + d.owner;
+    if (done.has(key)) continue;
+    done.add(key);
+    let staying = 0, leaving = 0, src: Departure | null = null;
+    for (let b = 0; b < O; b++) if (friendly(s, O, d.owner, b)) staying += forcesAt(t, O, d.from, b, TALLY.troops);
+    for (const e of off) {
+      if (e.from !== d.from || !friendly(s, O, d.owner, e.owner)) continue;
+      staying -= e.people;
+      if (e.owner !== d.owner) continue;
+      leaving += e.people;
+      if (f.naming[e.slot] !== NAMING.screen && peopleOf(g, s, e.slot) >= DEAD && (!src || e.people > src.people)) src = e;
+    }
+    const people = src ? Math.min(src.people, screenFor(g, s, P, d.owner, d.from, staying, leaving)) : 0;
+    if (!src || people < DEAD) continue;
+    const j = detach(g, s, src.slot, people / peopleOf(g, s, src.slot), packLimit(LIMIT.order, src.order), rx, src.held);
+    if (f.naming[j] !== NAMING.garrison) f.naming[j] = NAMING.screen;
+    f.posture[j] = 0;
   }
 }
 
@@ -496,6 +529,8 @@ function enemyHeld(g: Geography, s: State, t: Tally, r: number, o: number): numb
  * a stronger defender wins ground back. The district changes hands once the push has crossed it, so
  * an empty port falls in a day and a defended province takes a campaign. A side that has left a
  * district loses its push there at coveredKmPerDay; one no longer at war with the holder loses it at once.
+ * An occupied district with none of its occupier's troops left goes back to its own nation by the
+ * same push at coveredKmPerDay, so an abandoned district returns in a third of its depth in days.
  */
 export function controlLaws(g: Geography, s: State, t: Tally, P: Params, intents: Intent[], report: DayReport) {
   const O = g.owners.length, push = s.push;
@@ -516,6 +551,10 @@ export function controlLaws(g: Geography, s: State, t: Tally, P: Params, intents
       if (forcesAt(t, O, r, b, TALLY.troops) > 0) str[b] = strengthOf(g, s, t, P, r, b);
       if (str[b] > 0 && (lead < 0 || str[b] > str[lead])) lead = b;
     }
+    // Occupied ground its occupier has left goes back to its own nation's people, who need no troops to retake it.
+    const home = g.homeOwner[r];
+    let rising = lead < 0 && home >= 0 && home !== h && atWar(s, O, h, home);
+    for (let o = 0; o < O && rising; o++) if (friendly(s, O, o, h) && forcesAt(t, O, r, o, TALLY.troops) > 0) rising = false;
     // The leading side pushes as one, from the furthest any of its members has got.
     let att = 0, held = 0;
     for (let b = 0; b < O; b++) {
@@ -523,23 +562,29 @@ export function controlLaws(g: Geography, s: State, t: Tally, P: Params, intents
         att += str[b];
         held = Math.max(held, push[row + b]);
         push[row + b] = 0;
-      } else if (push[row + b] > 0) push[row + b] = Math.max(0, push[row + b] - P.coveredKmPerDay);
+      } else if (push[row + b] > 0 && !(rising && b === home)) push[row + b] = Math.max(0, push[row + b] - P.coveredKmPerDay);
     }
-    if (lead < 0) continue;
-    let def = 0;
-    for (let o = 0; o < O; o++) if (friendly(s, O, o, h)) def += strengthOf(g, s, t, P, r, o, true);
-    const empty = def < P.captureRatio * att || def < P.holdFloor;
-    const odds = Math.min(1, Math.max(0, (att / def - 1) / (P.assaultRatio - 1)));
-    const rate = empty ? P.marchKmPerDay / P.hostileGround
-      : att > def ? P.coveredKmPerDay + (P.breakthroughKmPerDay - P.coveredKmPerDay) * odds
-      : -P.coveredKmPerDay * Math.min(1, def / att - 1);
+    let by = lead, rate = P.coveredKmPerDay;
+    if (rising) {
+      by = home;
+      held = push[row + home];
+    } else if (lead < 0) continue;
+    else {
+      let def = 0;
+      for (let o = 0; o < O; o++) if (friendly(s, O, o, h)) def += strengthOf(g, s, t, P, r, o, true);
+      const empty = def < P.captureRatio * att || def < P.holdFloor;
+      const odds = Math.min(1, Math.max(0, (att / def - 1) / (P.assaultRatio - 1)));
+      rate = empty ? P.marchKmPerDay / P.hostileGround
+        : att > def ? P.coveredKmPerDay + (P.breakthroughKmPerDay - P.coveredKmPerDay) * odds
+        : -P.coveredKmPerDay * Math.min(1, def / att - 1);
+    }
     const depth = depthKm(g, r);
-    push[row + lead] = Math.min(depth, Math.max(0, held + rate));
-    if (push[row + lead] < depth) continue;
+    push[row + by] = Math.min(depth, Math.max(0, held + rate));
+    if (push[row + by] < depth) continue;
     push.fill(0, row, row + O);
-    const order = intents.find((it) => it.owner === lead && it.path.includes(r))?.id ?? -1;
-    changeHands(s, O, r, h, lead);
-    report.captures.push({ region: r, from: h, to: lead, order });
+    const order = intents.find((it) => it.owner === by && it.path.includes(r))?.id ?? -1;
+    changeHands(s, O, r, h, by);
+    report.captures.push({ region: r, from: h, to: by, order });
   }
 }
 
