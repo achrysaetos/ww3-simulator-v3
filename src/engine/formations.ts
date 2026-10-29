@@ -173,7 +173,7 @@ export interface FormationDef {
   readonly source: string;
   /** People per coast guard hull for a white-hull formation (orbat whiteHulls), 0 for any other. */
   readonly perHull: number;
-  /** The district it is from (its orbat region, or its owner's capital where that lies outside its own land): where its losses are mourned. */
+  /** The district it is from, where its losses are mourned: its orbat region, or where that is not its owner's own land, its capital or home beyond the map (homeDistrict). */
   readonly home: number;
   /** Civilian ships its owner requisitions at full war (orbat onlyAtWar): where they lie, their crews and troop berths. Not seeded at peace. */
   readonly atWar?: { readonly region: number; readonly people: number; readonly lift: number };
