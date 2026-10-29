@@ -193,8 +193,12 @@ function atWarWithAnyone(s: State, O: number, o: number): boolean {
 // Footing: how a nation at peace stands toward each other nation, from the gatherings it has seen
 // near its land and the land it protects, and what each rung does. Every act is an ordinary order.
 
-/** Why a nation stands where it does toward another (State.why). */
-export const WHY = { none: 0, buildup: 1 } as const;
+/**
+ * Why a nation stands where it does toward another (State.why): the gathering behind its footing, or
+ * the branch of peace by which it offered or accepted peace (peace below; fallen is a new government's
+ * offer).
+ */
+export const WHY = { none: 0, buildup: 1, suing: 2, quiet: 3, done: 4, reach: 5, stalled: 6, fallen: 7 } as const;
 
 /** Days a footing holds after it last changed before it may fall: one gathering's ebb does not stand a nation down at once. A guess. */
 export const COOL_DAYS = 30;
@@ -498,7 +502,7 @@ function newGovernment(w: World, o: number, player: number): Order[] {
   const s = w.state, O = w.geo.owners.length, out: Order[] = [];
   for (let b = 0; b < O; b++) {
     if (s.stance[o * O + b] !== STANCE.war || s.offers[o * O + b] || (o === player && s.offers[b * O + o])) continue;
-    out.push({ owner: o, origin: 'habit', act: { verb: 'peace', with: b } });
+    out.push({ owner: o, origin: 'habit', act: { verb: 'peace', with: b, why: WHY.fallen } });
   }
   return out;
 }
@@ -631,7 +635,8 @@ function peace(rd: Reading, fallen: boolean): Order[] {
   const out: Order[] = [];
   for (let b = 0; b < O; b++) {
     if (s.stance[o * O + b] !== STANCE.war || s.offers[o * O + b]) continue;
-    if (suing || quiet(rd, b, lost) || done(rd, b) || stalled(rd, b)) out.push({ owner: o, origin: 'habit', act: { verb: 'peace', with: b } });
+    const why = suing ? WHY.suing : quiet(rd, b, lost) ? WHY.quiet : done(rd, b) ? WHY.done : outOfReach(rd, b) ? WHY.reach : stalled(rd, b) ? WHY.stalled : WHY.none;
+    if (why !== WHY.none) out.push({ owner: o, origin: 'habit', act: { verb: 'peace', with: b, why } });
   }
   return out;
 }
@@ -660,7 +665,9 @@ function quiet(rd: Reading, b: number, lost: number): boolean {
 
 /** Whether x is in its war with b in its own right: it started it, b attacked it, or b entered the war to fight beside a nation that attacked it. */
 function principal(s: State, O: number, x: number, b: number): boolean {
-  return s.started[x * O + b] === 1 || s.started[b * O + x] === 1;
+  if (s.started[x * O + b] === 1 || s.started[b * O + x] === 1) return true;
+  for (let v = 0; v < O; v++) if (v !== b && v !== x && s.stance[b * O + v] === STANCE.ally && s.stance[v * O + x] === STANCE.war && s.started[v * O + x] === 1) return true;
+  return false;
 }
 
 /**
@@ -679,6 +686,17 @@ function standsBy(rd: Reading, b: number): boolean {
   if (principal(s, O, o, b)) return false;
   for (let v = 0; v < O; v++) if (v !== o && s.stance[v * O + b] === STANCE.war && principal(s, O, v, b) && (side(s, O, o, v) || g.partners[o * O + v] === 1)) return true;
   return false;
+}
+
+/**
+ * Whether the land o fights b for is out of reach: b has offered peace, o's aim is to take b's land,
+ * and its sea and air odds in the theatre of b's capital, as it reads them now, are under those at
+ * which a pressing claimant stands down.
+ */
+function outOfReach(rd: Reading, b: number): boolean {
+  const { w, o } = rd, g = w.geo, s = w.state, O = g.owners.length;
+  if (!s.offers[b * O + o] || aimAgainst(w, o, b) !== 'take' || g.capital[b] < 0) return false;
+  return opening(rd, b, g.capital[b], 'take', BACKDOWN_ODDS).odds < BACKDOWN_ODDS;
 }
 
 /** Whether no land has changed hands between o and b for longer than o's patience, with nobody it stands by still fighting. */

@@ -43,7 +43,8 @@ export type Act =
   /** Set what the nation's will aims at, or with no aim drop it. */
   | { readonly verb: 'aim'; readonly aim: AimVerb | null; readonly at: number }
   | { readonly verb: 'change'; readonly setting: number; readonly value: number }
-  | { readonly verb: 'peace'; readonly with: number }
+  /** Offer peace on current lines, or accept one standing; `why` (will/will.ts WHY) is kept in State.why for the pair. */
+  | { readonly verb: 'peace'; readonly with: number; readonly why?: number }
   | { readonly verb: 'trade'; readonly with: number; readonly open: boolean }
   /** Withhold one good from a nation, or with `good` BOYCOTT stop buying a share of its goods; `on` false lifts it (statecraft.ts). */
   | { readonly verb: 'ban'; readonly with: number; readonly good: number; readonly on: boolean }
@@ -691,6 +692,7 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
     case 'peace': {
       const a = order.owner, b = act.with;
       if (s.stance[a * O + b] !== STANCE.war) return { ok: false, reason: `not at war with ${g.owners[b].name}` };
+      if (act.why !== undefined) s.why[a * O + b] = act.why;
       if (!s.offers[b * O + a]) {
         s.offers[a * O + b] = 1;
         return { ok: true, note: `offered ${g.owners[b].name} peace on current lines` };
