@@ -48,6 +48,7 @@ export const LIMIT = {
   presence: 42, // index: owner whose forces in another nation's waters were met there
   quarantine: 43, // index: lane id whose energy cargo a quarantine turns back
   threat: 44, // index: owner threatening nuclear use against this nation or one it backs
+  evacuated: 45, // index: region whose holder ordered its people out
 } as const;
 export type LimitKind = (typeof LIMIT)[keyof typeof LIMIT];
 export const packLimit = (kind: LimitKind, index: number) => {

@@ -16,7 +16,7 @@
 
 import { type Params } from './rules';
 import { COHORTS, FORM, FORM_KINDS, GOOD, GOODS, KIND, KINDS, STANCE, formBase, peopleIn, type Geography, type State, type World } from './world';
-import type { Intent } from './orders';
+import { restingOf, type Intent } from './orders';
 import { LAW, Reactions, apply, ration, type Causes } from './reactions';
 import { emptyReport, snapshotReport, type DayReport } from './report';
 import { lanesOpen, navalDenial, sayQuarantine } from './laws/sea';
@@ -106,7 +106,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   readSupply(g, s, P, sc.supply, report.supplied);
   apply(g, s, sc, causes);
   readCompletion(g, s, sc, report);
-  readinessDrift(g, s, P, report.supplied, met);
+  readinessDrift(g, s, P, report.supplied, met, new Set(restingOf(s, intents).keys()), new Set(report.battles.map((b) => b.region)));
   relocate(g, s, sc.moves);
   retire(g, s);
   tallyOf(g, s, t);

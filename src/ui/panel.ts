@@ -45,7 +45,7 @@ export function seenWhen(how: Look, age: number): string {
   const when = age <= 0 ? 'today' : age === 1 ? 'yesterday' : `${age} days ago`;
   return how === LOOK.open ? `open sources, ${when}` : `seen ${when} ${HOW_SEEN[how]}`;
 }
-const HOW_SEEN: Readonly<Record<Look, string>> = { 0: '', 1: '', 2: 'by its strikes', 3: 'by patrols and radar', 4: '' };
+const HOW_SEEN: Readonly<Record<Look, string>> = { 0: '', 1: '', 2: 'by its strikes', 3: 'by patrols and radar', 4: 'by a reconnaissance flight', 5: '' };
 
 /** A game day as a calendar date. */
 export function dateOf(day: number): string {

@@ -415,6 +415,8 @@ export interface State {
   readonly building: Int32Array;
   /** Per region: share of its spare farmland turned over to staple crops since food grew dear, 0 to 1. */
   readonly sown: Float64Array;
+  /** Per region: the owner whose order evacuates its people, -1 for none; it holds while that owner holds the region (laws/people). An order, so it is not mixed into the fingerprint: what it does is, through the people it moves. */
+  readonly evacuating: Int16Array;
   /** Per owner: the day its government last fell, while the crisis that brought it down lasts; -1 otherwise. */
   readonly fellDay: Int32Array;
   /** Per owner: the day it requisitioned its civilian ships for war (FormationDef atWar), -1 if never. */
@@ -544,6 +546,7 @@ export function cloneState(s: State): State {
     picture: { day: s.picture.day.slice(), how: s.picture.how.slice(), who: s.picture.who.slice(), amount: s.picture.amount.slice(), site: s.picture.site.slice(), work: s.picture.work.slice(), stock: s.picture.stock.slice(), stockDay: s.picture.stockDay.slice(), watching: s.picture.watching.slice(), raidDay: s.picture.raidDay.slice(), raidBy: s.picture.raidBy.slice(), raidOnto: s.picture.raidOnto.slice(), raidSite: s.picture.raidSite.slice(), base: s.picture.base.slice() },
     building: s.building.slice(),
     sown: s.sown.slice(),
+    evacuating: s.evacuating.slice(),
     fellDay: s.fellDay.slice(),
     requisitioned: s.requisitioned.slice(),
     favour: s.favour.slice(),

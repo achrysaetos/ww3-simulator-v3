@@ -2,7 +2,7 @@
 // seed gives the same world bit for bit and a save carries its seed like any other state.
 
 /** Keeps the streams that share an owner and a day from echoing each other. Picture estimates use a key of 0 or more here. */
-export const STREAM = { stock: -1, poll: -2, belief: -3, favour: -4, patrol: -5 } as const;
+export const STREAM = { stock: -1, poll: -2, belief: -3, favour: -4, patrol: -5, look: -6 } as const;
 
 /** A number in [0, 1) from the seed and four integers. */
 export function noise(seed: number, a: number, b: number, c: number, day: number): number {

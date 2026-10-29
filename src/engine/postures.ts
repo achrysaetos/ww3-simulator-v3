@@ -11,7 +11,7 @@ import { distanceKm, fightingWeight, friendly, landStrength } from './laws/share
 import { read, type Reading } from './will/read';
 import type { Params } from './rules';
 import type { DayReport } from './report';
-import type { FormRef, Intent, Order } from './orders';
+import { REST_BACK, REST_DAYS, restingOf, type FormRef, type Intent, type Order } from './orders';
 
 /** Per arm (FORCE order: army, fleet, air), its postures; the first is every formation's default. */
 export const POSTURES = [['hold', 'counter'], ['port', 'patrol'], ['defend', 'support']] as const;
@@ -130,7 +130,7 @@ const PATROL_ODDS = 1;
  */
 export function standing(w: World, t: Tally, P: Params, intents: readonly Intent[], report: DayReport, o: number): Order[] {
   const g = w.geo, s = w.state, f = s.forms, O = g.owners.length;
-  const out = evacuations(w, intents, report, o);
+  const out = [...evacuations(w, intents, report, o), ...rejoin(w, intents, o)];
   let war = false;
   for (let b = 0; b < O && !war; b++) war = s.stance[o * O + b] === STANCE.war;
   if (!war || s.fellDay[o] >= 0) return out;
@@ -142,6 +142,7 @@ export function standing(w: World, t: Tally, P: Params, intents: readonly Intent
     for (const i of it.forms) busy.add(i);
     for (const r of it.split) busy.add(r.slot);
   }
+  for (const i of restingOf(s, rd.intents).keys()) busy.add(i);
   const by: number[][][] = [[], [], []];
   for (let i = 0; i < MAX_FORMATIONS; i++) {
     if (!f.alive[i] || f.owner[i] !== o || f.posture[i] === 0 || busy.has(i)) continue;
@@ -186,6 +187,25 @@ function evacuations(w: World, intents: readonly Intent[], report: DayReport, o:
     if (home >= 0) out.push({ owner: o, origin: 'posture', act: { verb: 'move', forms: refs(f, [...troops, fleet]), to: home } });
   }
   return out;
+}
+
+/**
+ * Formations of o that have rested, back to REST_BACK or out for REST_DAYS, go back to where their rest
+ * order set out from while their side still holds it, under that order's origin. Every nation's, at
+ * war or not; the move it gives is their latest order, so it is given once.
+ */
+function rejoin(w: World, intents: readonly Intent[], o: number): Order[] {
+  const s = w.state, f = s.forms, O = w.geo.owners.length, latest = new Map<number, Intent>();
+  for (const it of intents) if (it.owner === o && (it.status === 'moving' || it.status === 'arrived')) for (const i of it.forms) latest.set(i, it);
+  const back = new Map<Intent, number[]>();
+  for (const [i, it] of latest) {
+    const from = it.path[0], h = s.holder[from];
+    if (!it.rest || it.status !== 'arrived' || it.path.length < 2 || !f.alive[i] || f.region[i] !== it.path[it.path.length - 1]) continue;
+    if (f.readiness[i] < REST_BACK && s.day - it.issuedDay <= REST_DAYS) continue;
+    if (h < 0 || !friendly(s, O, o, h)) continue;
+    back.set(it, [...(back.get(it) ?? []), i]);
+  }
+  return [...back].map(([it, slots]) => ({ owner: o, origin: it.origin, act: { verb: 'move', forms: refs(f, slots), to: it.path[0] } }));
 }
 
 /** Where o's fleet takes troops it carries home: back to the port its last landing sailed from, or else the nearest port o holds. */

@@ -65,6 +65,7 @@ export const PARAM_DEFS = {
   riskPremium: p(0.05, 'guess', 'extra yearly interest per year of output owed, as lenders grow wary'),
   debtTolerance: p(0.25, 'guess', 'years of output a nation can borrow before it prints money to pay'),
   readinessTauDays: p(20, 'guess', 'days for readiness to recover toward its supplied level'),
+  restTauDays: p(5, 'guess', 'days for readiness to recover toward its supplied level while a formation rests out of the line: sleep, repairs, replacements trained in, a quarter of the time it takes in the line'),
 
   // Flow
   marketShare: p(0.5, 'guess', 'share of the gap to an even spread of days of supply closed per day inside a supply network'),
@@ -138,6 +139,10 @@ export const PARAM_DEFS = {
   sortieAtSea: p(9.8, 'guess', 'people lost by forces at sea, crews and the troops aboard, for each strike sortie that gets through to them, with their ships, berths and rounds in the same share: a hit sinks a hull whole. Argentina\'s aircraft sank six British ships in 1982, about 1,300 crews\' worth, for about 300 sorties that reached the fleet (recalled), about 4 a sortie with bombs that often failed to go off; anti-ship missiles hit harder. The strike rate before sortieCasualties split from it, kept'),
   strikeCapacityUsd: p(5000, 'guess', 'US$ of daily output capacity destroyed per unit of strike damage where no forces stand'),
   flight: p(0.01, 'guess', 'share of people who flee a region each day while it is fought over or starving'),
+  evacShare: p(0.05, 'guess', 'share of the people still in a district who leave it each day while its holder evacuates it: buses, trains and cars on its roads, about half gone in two weeks; Kherson\'s and Mariupol\'s ordered evacuations of 2022 moved most of those who would go within weeks (recalled)'),
+  evacStay: p(0.15, 'guess', 'share of a district\'s people at the start who stay however long it is evacuated: the old, the sick and those who will not leave home; about a fifth of Mariupol\'s people were still there when it fell (recalled)'),
+  battleKill: p(0.0005, 'guess', 'share of the civilians in the fighting\'s way killed or wounded each day a battle is fought in their district; about 8,000 of the 100,000 to 150,000 left in Mariupol died over its 86-day siege in 2022 (Human Rights Watch 2024, recalled)'),
+  battleBandKm: p(20, 'guess', 'depth of the belt a battle is fought across in a district, inside which civilians are in its way; a district shallower than this is fought over whole'),
   stayShare: p(0.4, 'guess', 'share of a region\'s people who stay whatever happens; front-line towns in Ukraine kept roughly a quarter to a half'),
   troopCostUsd: p(60_000, 'guess', 'US$ to raise, train and equip one more soldier'),
   shipCostUsd: p(300_000, 'guess', 'US$ per extra sailor, counting the ship that sailor serves on'),
@@ -157,6 +162,7 @@ export const PARAM_DEFS = {
   strikeKill: p(0.01, 'guess', 'share of a place\'s people killed for each whole of its normal capacity strikes wreck; below the firebombing of Tokyo in March 1945 (about 1.4% killed for 40% burnt), since modern strikes are aimed and cities warned'),
   strikeFloor: p(0.3, 'guess', 'share of a region\'s normal output capacity too dispersed for air strikes to reach'),
   airLoss: p(0.03, 'guess', 'share of its aircraft over a region each side loses a day in an even air fight; the smaller side of two loses more, as Lanchester\'s square law has it'),
+  lookLoss: p(0.3, 'guess', 'share of the aircraft flying a look that launchers far heavier than them bring down: a pair flying low and slow over a defended place to count what stands there, with no escort or jamming; the U-2s lost over the Soviet Union in 1960 and Cuba in 1962 (recalled)'),
   samLoss: p(0.04, 'guess', 'share of the enemy aircraft over a region that launchers as heavy as they are shoot down a day; launchers far heavier take up to this share'),
   stationFalloff: p(0.5, 'guess', 'share of its time over the target a raid loses flying from the far edge of air range: forward bases matter'),
   skyHold: p(2 / 3, 'guess', 'share of a sky\'s aircraft and launchers at which a side holds it: 2 to 1, the odds the will reads for a counter-attack'),
