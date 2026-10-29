@@ -189,7 +189,7 @@ describe('allies join a war', () => {
     expect(joined).toBe(true);
   }, 240_000);
 
-  it('where their reasons are: South Korea takes Pyongyang from a broken North Korean army, China enters for its treaty within 14 days and its troops cross onto the land South Korea holds within 60', () => {
+  it('where their reasons are: South Korea takes Pyongyang from a broken North Korean army, China enters for its treaty within 14 days and its troops cross onto the land South Korea holds once they would carry it, within 180', () => {
     const sim = createSim(raw, sites);
     const g = sim.world.geo, s = sim.world.state, O = g.owners.length, o = (iso: string) => g.owners.findIndex((x) => x.iso === iso);
     const kor = o('KOR'), prk = o('PRK'), chn = o('CHN'), py = g.regions.find((x) => x.name === 'Pyongyang')!.id;
@@ -203,7 +203,7 @@ describe('allies join a war', () => {
     setForce(sim, py, kor, FORCE.troops, 100_000);
     s.holder[py] = kor;
     let entered = -1, crossed = -1;
-    for (let d = 1; d <= 60 && crossed < 0; d++) {
+    for (let d = 1; d <= 180 && crossed < 0; d++) {
       sim.advance(1);
       if (entered < 0 && s.stance[chn * O + kor] === STANCE.war) {
         entered = d;
@@ -215,7 +215,7 @@ describe('allies join a war', () => {
     expect(entered).toBeGreaterThan(0);
     expect(entered).toBeLessThanOrEqual(14);
     expect(crossed).toBeGreaterThan(0);
-  }, 120_000);
+  }, 240_000);
 
   it('with reasons, at a time: Chinese troops land on Taiwan, the US enters in full within a week, and Japan only for its bases once the US fights in full near it', () => {
     const sim = createSim(raw, sites);

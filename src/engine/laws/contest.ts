@@ -80,8 +80,9 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
       it.reason = 'the place changed hands before the gift arrived';
       continue;
     }
-    // A move whose way runs onto ground the enemy has taken since is over: nobody marches on into it unordered.
-    const cut = it.verb === 'move' ? path.slice(it.at + 1).find((r) => s.holder[r] >= 0 && atWar(s, O, it.owner, s.holder[r])) : undefined;
+    // A move whose way runs onto ground the enemy has taken since is over: nobody marches on into it
+    // unordered, the last of its column no more than the first.
+    const cut = it.verb === 'move' ? path.slice(Math.min(...it.forms.map((i) => f.hop[i])) + 1).find((r) => s.holder[r] >= 0 && atWar(s, O, it.owner, s.holder[r])) : undefined;
     if (cut !== undefined) {
       it.status = 'impossible';
       it.reason = cut === to ? `${g.regions[to].name} fell before they got there` : `the way to ${g.regions[to].name} was cut at ${g.regions[cut].name}`;
