@@ -468,7 +468,7 @@ function standDownWords(g: Geography, w: StandDownWord, p: number): string {
 
 /** A name's possessive: Taiwan's, the United States'. */
 const owns = (name: string) => (name.endsWith('s') ? `${name}'` : `${name}'s`);
-/** A nation's name after the start of a sentence: the United States. */
+/** A nation's name inside a sentence, with its article: the United States. */
 const inSentence = (name: string) => (/^(United|Philippines|Netherlands)\b/.test(name) ? `the ${name}` : name);
 const list = (xs: readonly string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 const names = (all: readonly string[]) => { const xs = [...new Set(all)]; return xs.length > 3 ? `${xs.slice(0, 3).join(', ')} and ${xs.length - 3} more` : xs.join(' and '); };

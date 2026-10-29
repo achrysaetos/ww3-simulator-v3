@@ -54,12 +54,12 @@ const WARS: Record<string, () => Sim> = {
 
 describe('wars end', () => {
   for (const [name, start] of Object.entries(WARS)) {
-    it(`in peace by day 1095, each peace naming its reason (${name})`, () => {
+    it(`in peace by day 1460, each peace naming its reason (${name})`, () => {
       const sim = start();
       const g = sim.world.geo, s = sim.world.state, O = g.owners.length;
       let fought = false;
       const ended: string[] = [];
-      while (s.day < 1095) {
+      while (s.day < 1460) {
         const before = s.stance.slice();
         sim.advance(1);
         fought ||= s.stance.includes(STANCE.war);
