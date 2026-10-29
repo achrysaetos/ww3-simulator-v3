@@ -121,8 +121,10 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
   for (const word of rep.words) {
     const text = sayWord(w, t, word, p);
     if (!text) continue;
-    const toYou = word.kind !== 'pressure' && word.kind !== 'quarantine' && (word.toward === p || (word.kind === 'enter' && word.beside === p));
-    write(s, text, toYou, word.kind === 'footing' && word.seen ? word.seen.from : word.kind === 'standdown' ? word.from : word.kind === 'requisition' ? word.at : word.kind === 'pressure' ? pressedZone(g, s, word.owner, word.toward)
+    // Momentous for the player: what is said to it, an entry beside it, and a warning given over a gathering against its land.
+    const onYou = word.kind === 'enter' ? word.beside === p : word.kind === 'footing' && word.footing !== FOOTING.calm && word.seen?.for === p;
+    const big = word.kind !== 'pressure' && word.kind !== 'quarantine' && (word.toward === p || onYou);
+    write(s, text, big, word.kind === 'footing' && word.seen ? word.seen.from : word.kind === 'standdown' ? word.from : word.kind === 'requisition' ? word.at : word.kind === 'pressure' ? pressedZone(g, s, word.owner, word.toward)
       : word.kind === 'quarantine' || (word.kind === 'footing' && word.footing === FOOTING.quarantine) ? g.capital[word.toward] : g.capital[word.owner]);
   }
   if (p >= 0) {
@@ -176,8 +178,6 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
   }
   for (const e of rep.surrenders) {
     if (p >= 0 && e.owner !== p && e.by !== p) continue;
-    // Stragglers giving up the day after their side surrendered at the same place are not told again.
-    if (s.battles.some((b) => b.region === e.region && b.beats.some((x) => x.kind === 'surrender' && b.sides[x.side] === e.owner && x.day === today - 1))) continue;
     write(s, `${e.owner === p ? 'Your' : owns(g.owners[e.owner].name)} ${names(e.names)} surrendered at ${g.regions[e.region].name}: ${fmt(e.prisoners)} taken prisoner by ${e.by === p ? 'your forces' : g.owners[e.by].name}, their kit abandoned.`, false, e.region);
   }
   for (const e of rep.evacuations) {

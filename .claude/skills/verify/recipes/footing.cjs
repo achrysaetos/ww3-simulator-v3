@@ -1,5 +1,6 @@
 // play=CHN. Drag the Eastern Theatre's army onto Quanzhou: Taiwan sees it gather across the strait and warns,
-// the United States warns too, and Taiwan's panel says where it stands toward you and why, in its own numbers.
+// the United States warns too, and Taiwan's panel says where it stands toward you and why, in its own numbers,
+// and the word "ready" stands under Taipei.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   const openTaipei = async () => {
@@ -35,6 +36,10 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   panel = await openTaipei();
   log('panel:', panel.replace(/\n+/g, ' | '));
   assert(/Taiwan has been ready toward you since \d+ \w+ 2025: it has seen .+ gather at /.test(panel), 'Taiwan\'s panel gives its footing and why');
+  await page.waitForTimeout(150);
+  const words = await game(() => window.game.footings());
+  log('footing words:', JSON.stringify(words));
+  assert(words.some((f) => f.owner === 'TWN' && f.word === 'ready'), 'Taiwan\'s capital carries its footing word toward you');
   await shot('taiwan-ready');
   for (let d = 0; d < 10; d++) { await game(() => window.game.advance(1)); told.push(...await game(() => window.game.heard())); }
   await page.click('#panel button.close');

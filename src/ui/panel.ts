@@ -4,7 +4,7 @@
 
 import type { Sim } from '../engine/sim';
 import {
-  BUILDS, BUILD_KINDS, EQUIP, EQUIP_NAMES, FOOTING, FOOTING_NAMES, FORM, GOOD, GOODS, KIND, PRESSED, PRESSED_KINDS, ROUNDS, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, formCell, gdp0, goodKind, kitForm, seatHolder,
+  BUILDS, BUILD_KINDS, EQUIP, EQUIP_NAMES, FOOTING, FORM, GOOD, GOODS, KIND, PRESSED, PRESSED_KINDS, ROUNDS, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, formCell, gdp0, goodKind, kitForm, seatHolder,
   shareOf, peopleIn, siteCell, type Belief, type BuildKind, type EquipKind, type FormKind, type Geography, type SiteBuildKind,
 } from '../engine/world';
 import { POLLS, nationalShares, seedOf } from '../engine/beliefs';
@@ -12,7 +12,6 @@ import { GOOD_DEFS } from '../engine/goods';
 import { turnedBack } from '../engine/laws/sea';
 import { EQUIP_LIST } from '../engine/kit';
 import { LOOK, believed, gathering, lastLook, rivalSeen, siteSeen, skySeen, strikesAt, workSeen, type Look } from '../engine/knowledge';
-import { level } from '../engine/will/will';
 import { read } from '../engine/will/read';
 import { sayReasons, stake } from '../engine/will/stakes';
 import { KIT_WORD, beatText, forcesWords, sawWords, worksAdd } from '../engine/chronicle';
@@ -26,6 +25,7 @@ import { battlesOf, liveBattles, reservesFor, sideOf, strengths, type Battle } f
 import { meeters, wayOut } from '../engine/laws/contest';
 import { foodNeed, fuelNeed, sourceOf } from '../engine/laws/supply';
 import { voicesHtml } from './voices';
+import { levelSeen, lookedWords } from './brackets';
 import { friendly, unrestIn } from '../engine/laws/shared';
 import { LANDING_SEASON, obstacles, type Aim, type AimVerb } from '../engine/aims';
 import { TALLY, aircraftCarried, formsAt, fullMissiles, isSalvo, forcesAt, formationName, formationParent, heldBy, kitAt, kitKind, kitOf, peopleOf, unitCount, type TallyKind } from '../engine/formations';
@@ -265,8 +265,7 @@ function intelLine(sim: Sim, b: number): string {
   const g = sim.world.geo, seen = rivalSeen(sim.world, sim.tally, sim.player, b);
   if (!seen) return `<p class="intel"><span>Intelligence</span>No gathering seen across from your land.</p>`;
   const forces = forcesWords(seen);
-  const when = seen.age <= 1 ? 'seen today' : `last seen ${seen.age} days ago`;
-  return `<p class="intel"><span>Intelligence</span>${forces} gathered at ${g.regions[seen.from].name}, across from your ${g.regions[seen.at].name}, up from the ${fmt(seen.before)} you usually see there; ${when}. Confidence ${seen.confidence}.</p>`;
+  return `<p class="intel"><span>Intelligence</span>${forces} gathered at ${g.regions[seen.from].name}, across from your ${g.regions[seen.at].name}, up from the ${fmt(seen.before)} you usually see there; ${lookedWords(seen.age)}. Confidence ${seen.confidence}.</p>`;
 }
 
 /** Where the nation stands toward the others, under its stance: the face of its will. */
@@ -285,8 +284,7 @@ function standingLines(sim: Sim, b: number): string[] {
   const who = g.owners[b].name, out: string[] = [];
   for (let x = 0; x < O; x++) {
     if (x === b || s.stance[b * O + x] === STANCE.ally) continue;
-    let lv = level(s, O, b, x);
-    if (lv === 'pressing' && p >= 0 && !gathering(w, sim.tally, p, b, 'watch')) lv = FOOTING_NAMES[s.footing[b * O + x]];
+    const lv = levelSeen(sim, b, x);
     if (lv === 'calm') continue;
     if (lv === 'pressure') {
       out.push(pressureLine(sim, b, x));

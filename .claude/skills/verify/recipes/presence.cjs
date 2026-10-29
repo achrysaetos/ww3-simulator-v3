@@ -43,7 +43,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('brackets:', JSON.stringify(brackets));
   assert.strictEqual(brackets.length, 1, 'one bracket');
   assert.strictEqual(brackets[0].owner, 'CHN');
-  assert(brackets[0].zones.length > 0 && brackets[0].zones.includes(line.at), 'the bracket rings the zones China patrolled, the weekly line\'s among them');
+  assert(brackets[0].regions.length > 0 && brackets[0].regions.includes(line.at), 'the bracket rings the zones China patrolled, the weekly line\'s among them');
   assert.strictEqual(brackets[0].lines[0], `China · ${m[1]} ships, ${m[2]} aircraft a day`, 'the bracket counts what the chronicle line counts');
   assert.strictEqual(brackets[0].lines[1], `last week · you met ${m[3]}`);
   await shot('presence-bracket');
