@@ -122,10 +122,10 @@ describe('people under fire', () => {
   it('flee a fought-over region toward their own nation, but not all of them', () => {
     const { sim, chn, id } = china();
     const s = sim.world.state, gg = sim.world.geo, r = id('Zhongli'), twn = gg.owners.findIndex((o) => o.iso === 'TWN');
-    // A landed force as strong as the defenders, so the region stays fought over.
+    // A landed force strong enough to fight the defenders for the region rather than break at once.
     declareWar(s, gg.owners.length, chn, twn);
-    setForce(sim, r, chn, FORCE.troops, 3 * tallied(sim, r, twn, TALLY.troops));
-    for (const e of EQUIP_LIST) setKit(sim, r, chn, e, 3 * kit(sim, r, twn, e));
+    setForce(sim, r, chn, FORCE.troops, 4 * tallied(sim, r, twn, TALLY.troops));
+    for (const e of EQUIP_LIST) setKit(sim, r, chn, e, 4 * kit(sim, r, twn, e));
     sim.advance(120);
     const left = peopleIn(s, r) / gg.regions[r].people0;
     expect(left).toBeLessThan(0.9);

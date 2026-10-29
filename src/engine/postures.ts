@@ -5,9 +5,9 @@
 // handles like any other and the map draws. So nothing moves or fires unless an order or a posture
 // shown on its token says so, for the player and every AI nation alike.
 
-import { FORCE, MAX_FORMATIONS, STANCE, type Geography, type State, type World } from './world';
-import { TALLY, peopleOf, type Formations, type Tally } from './formations';
-import { distanceKm, fightingWeight, friendly } from './laws/shared';
+import { FORCE, FORM, MAX_FORMATIONS, STANCE, formCell, type Geography, type State, type World } from './world';
+import { START_READINESS, TALLY, TALLY_KINDS, peopleOf, type Formations, type Tally, type TallyKind } from './formations';
+import { distanceKm, fightingWeight, friendly, landStrength } from './laws/shared';
 import { read, type Reading } from './will/read';
 import type { Params } from './rules';
 import type { DayReport } from './report';
@@ -32,10 +32,91 @@ export const POSTURE_SAYS: Record<PostureName, string> = {
 };
 
 /**
- * guess: how many times its strength, as seen, a counter-attack wants to gather against the enemy it
+ * guess: how many times its troops, as seen, a counter-attack wants to gather against the enemy it
  * attacks. Half or less is "weaker" by a margin a commander would trust; the habit it replaced used 2.
  */
 const COUNTER_ODDS = 2;
+
+/**
+ * Odds in troops, the way commanders' rules of thumb count them, as odds in fighting strength as
+ * battles weigh it: the defender's edge on its own ground is already in the strength it is reckoned
+ * at (laws/shared strengthOf), so 3:1 in troops is 2:1 in strength.
+ */
+export const inStrength = (P: Params, odds: number) => odds / P.defenderBonus;
+
+/**
+ * Forces as o reckons them, by owner: troops and kit, and readiness weighed by troops. Its own and
+ * its allies' it knows exactly, an enemy's as last seen; a foreign force's readiness, which it cannot
+ * see, it takes as a new formation's. `strength` weighs them as a battle in one region would.
+ */
+export class Force {
+  private readonly by = new Map<number, { a: Float64Array; ready: number }>();
+  constructor(readonly rd: Reading) {}
+
+  private of(b: number) {
+    let x = this.by.get(b);
+    if (!x) this.by.set(b, (x = { a: new Float64Array(TALLY_KINDS), ready: 0 }));
+    return x;
+  }
+
+  /** `share` of b's troops and kit standing in region n. */
+  region(b: number, n: number, share: number): this {
+    const x = this.of(b), rd = this.rd;
+    for (let k = 0; k < TALLY_KINDS; k++) if (k !== TALLY.sailors && k !== TALLY.airmen) x.a[k] += share * rd.forces(b, n, k as TallyKind);
+    x.ready += share * rd.forces(b, n, TALLY.troops) * (b === rd.o ? rd.readiness(n) : START_READINESS);
+    return this;
+  }
+
+  /** o's own formations, whole. */
+  forms(slots: readonly number[]): this {
+    const g = this.rd.w.geo, s = this.rd.w.state, x = this.of(this.rd.o);
+    for (const i of slots) {
+      const p = peopleOf(g, s, i);
+      x.a[TALLY.troops] += p;
+      x.a[TALLY.armour] += s.amount[formCell(g, i, FORM.armour)];
+      x.a[TALLY.artillery] += s.amount[formCell(g, i, FORM.artillery)];
+      x.a[TALLY.airDefence] += s.amount[formCell(g, i, FORM.airDefence)];
+      x.ready += p * s.forms.readiness[i];
+    }
+    return this;
+  }
+
+  get troops(): number {
+    let n = 0;
+    for (const x of this.by.values()) n += x.a[TALLY.troops];
+    return n;
+  }
+
+  /** Their readiness, weighed by troops. */
+  get readiness(): number {
+    let n = 0, r = 0;
+    for (const x of this.by.values()) { n += x.a[TALLY.troops]; r += x.ready; }
+    return n > 0 ? r / n : 0;
+  }
+
+  /**
+   * What they would fight with in region r, by the battle's own weighing (laws/shared strengthOf):
+   * attacking, or holding it; with `troops`, as if the force were scaled to that many, kit and all.
+   */
+  strength(r: number, troops = this.troops, holding = false): number {
+    const g = this.rd.w.geo, scale = this.troops > 0 ? troops / this.troops : 0, a = new Float64Array(TALLY_KINDS);
+    let str = 0;
+    for (const [b, x] of [...this.by].sort((p, q) => p[0] - q[0])) {
+      if (x.a[TALLY.troops] <= 0) continue;
+      for (let k = 0; k < TALLY_KINDS; k++) a[k] = x.a[k] * scale;
+      str += landStrength(g, this.rd.P, r, a, g.quality[b] * (x.ready / x.a[TALLY.troops]), holding);
+    }
+    return str;
+  }
+}
+
+/** The given owners' troops in region r as o has seen them. */
+export function seenAt(rd: Reading, owners: readonly number[], r: number): Force {
+  const f = new Force(rd);
+  for (const b of owners) f.region(b, r, 1);
+  return f;
+}
+
 /** guess: a patrol sails at enemy warships it matches, as seen, one for one. */
 const PATROL_ODDS = 1;
 
@@ -132,8 +213,9 @@ function neighbours(g: Geography, r: number, fn: (n: number, link: number) => vo
 
 /**
  * Counter: where enemy troops, as seen, stand on its side's ground, or hold land of its own nation,
- * the counter formations on its side's ground next to it, over land, attack together when they gather
- * COUNTER_ODDS against them. Those already facing an enemy where they stand fight there instead.
+ * the counter formations on its side's ground next to it, over land, attack together when the
+ * strength they would fight with there reaches COUNTER_ODDS against them: as many of them, the biggest
+ * first, as reach those odds. Those already facing an enemy where they stand fight there instead.
  */
 function counter(rd: Reading, at: readonly number[][], out: Order[]) {
   const { w, o } = rd, g = w.geo, s = w.state, O = g.owners.length, enemies = enemiesOf(s, O, o);
@@ -144,18 +226,27 @@ function counter(rd: Reading, at: readonly number[][], out: Order[]) {
     if (!ours && !lost) continue;
     const enemy = enemyAt(rd, enemies, n);
     if (ours && enemy.troops < 1) continue;
-    const from: number[] = [];
-    let strength = 0;
+    const from: number[] = [], force = new Force(rd);
     neighbours(g, n, (m, link) => {
       const here = at[m];
       if (!here || used.has(m) || g.links[link].kind !== 'land' || s.holder[m] < 0 || !friendly(s, O, o, s.holder[m]) || enemyAt(rd, enemies, m).troops >= 1) return;
       from.push(m);
-      strength += people(rd, here);
+      force.forms(here);
     });
-    if (!from.length || strength < COUNTER_ODDS * Math.max(enemy.weight, 1)) continue;
+    const want = inStrength(rd.P, COUNTER_ODDS) * Math.max(seenAt(rd, enemies, n).strength(n, undefined, !ours), 1);
+    if (!from.length || force.strength(n) < want) continue;
+    // As many formations go as reach the odds, the biggest first; the rest stay where they stand.
+    const sent = new Force(rd), go = new Map<number, number[]>();
+    const each = from.flatMap((m) => at[m].map((i) => ({ m, i }))).sort((a, b) => peopleOf(g, s, b.i) - peopleOf(g, s, a.i) || a.i - b.i);
+    for (const { m, i } of each) {
+      if (sent.troops > 0 && sent.strength(n) >= want) break;
+      sent.forms([i]);
+      go.set(m, [...(go.get(m) ?? []), i]);
+    }
     for (const m of from) {
-      out.push({ owner: o, origin: 'posture', act: { verb: ours ? 'move' : 'take', forms: refs(s.forms, at[m]), to: n } });
       used.add(m);
+      const forms = go.get(m);
+      if (forms) out.push({ owner: o, origin: 'posture', act: { verb: ours ? 'move' : 'take', forms: refs(s.forms, forms), to: n } });
     }
   }
 }

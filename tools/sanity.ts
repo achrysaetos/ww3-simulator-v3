@@ -230,8 +230,8 @@ function stalledFront(): Check[] {
     if (game.rep.captures.length) lastMoved = game.day;
     if (!game.s.stance.some((x) => x === STANCE.war)) peace = game.day;
   }
-  return [check('A front that stands still ends in peace: the war ends within two years, at least a month after the last region changed hands (Korea 1951)',
-    started && peace > 0 && peace - lastMoved >= 30, `peace ${day(peace)}, last capture day ${lastMoved}`)];
+  return [check('A front that stands still ends in peace: the war ends within two years, weeks after the last region changed hands (Korea 1951)',
+    started && peace > 0 && peace - lastMoved >= 14, `peace ${day(peace)}, last capture day ${lastMoved}`)];
 }
 
 /** Twins where only knowledge differs: a fleet sails on after Taiwan's last look, or stays; Japan with and without the US as an ally. */

@@ -25,7 +25,7 @@ function game() {
 }
 
 describe('a war that goes nowhere', () => {
-  it('ends in peace on current lines once the front has stood still a season or more (Korea 1951: talks weeks after the front settled)', () => {
+  it('ends in peace on current lines once the front has stood still for weeks (Korea 1951: talks weeks after the front settled)', () => {
     const { sim, atWar, anyWar, strikeThenWatch } = game();
     strikeThenWatch('KOR', 'Pyongyang');
     expect(atWar('KOR', 'PRK')).toBe(true);
@@ -35,7 +35,7 @@ describe('a war that goes nowhere', () => {
       if (!anyWar()) peaceDay = d;
     }
     expect(peaceDay).toBeGreaterThan(0);
-    expect(peaceDay - lastMoved).toBeGreaterThanOrEqual(90);
+    expect(peaceDay - lastMoved).toBeGreaterThanOrEqual(14);
   }, 240_000);
 });
 

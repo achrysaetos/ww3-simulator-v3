@@ -345,7 +345,7 @@ function estimate(g: Geography, s: State, P: Params, owner: number, path: readon
   let first = Infinity;
   for (let day = start; day - start <= PLAN_DAYS; day++) {
     const ground: Ground = {
-      day, left: new Map(), enemyAt: () => false, pinned: () => false,
+      day, left: new Map(), enemyAt: () => false, assault: () => false, pinned: () => false,
       barred: (r) => s.holder[r] >= 0 && atWar(s, O, owner, s.holder[r]),
       split: (m, _, into) => {
         if (into) return into;
@@ -416,6 +416,8 @@ export interface Ground {
   readonly left: Map<number, number>;
   /** Enemy forces stand there, so the fighting starts at its border. */
   enemyAt(r: number): boolean;
+  /** The order's troops go into r together, as an assault: a take, and enemy forces stand there. */
+  assault(r: number): boolean;
   /** Enemy forces stand there or the enemy holds it: a column stops there for the day. */
   barred(r: number): boolean;
   /** Forces standing there fight where they stand. */
@@ -434,7 +436,9 @@ export const stopOf = (m: Walker, path: readonly number[], leg: SeaLeg | null) =
  * the link's whole day, and waits with the rest: nobody waits for the tail. Troops sailing board at
  * the port up to the day's lift and the beach's passage; on a crossing under half a day's sail they
  * land the same day, on a longer one they stay aboard until they have sailed it and a fleet of the
- * order stands off the beach. Returns the worst wait today, or null.
+ * order stands off the beach. An assault (Ground.assault) is the exception: its troops cross into the
+ * fight together, deployed across the border rather than in a column, once all of the order's are on
+ * the start line. Returns the worst wait today, or null.
  */
 export function moveDay(g: Geography, s: State, P: Params, path: readonly number[], leg: SeaLeg | null, id: number, berths: number, walkers: Walker[], ground: Ground): Stall | null {
   const sea = (r: number) => g.regions[r].kind === 'sea', n = walkers.length;
@@ -472,10 +476,25 @@ export function moveDay(g: Geography, s: State, P: Params, path: readonly number
     if (leg.km <= P.sailKmPerDay / 2) wave(m, go, leg.land, 0, false);
     else wave(m, go, 0, P.sailKmPerDay, true);
   };
+  // Troops go into a fight together: an assault waits on its start line, the district next to the
+  // enemy, for the order's troops still behind, then all of them go in at once across the border.
+  const assaults = new Map<number, boolean>();
+  for (const m of walkers) {
+    if (m.arm !== FORCE.troops || m.people <= 0 || m.aboard || assaults.has(m.hop) || m.hop + 1 >= path.length) continue;
+    const l = linkBetween(g, path[m.hop], path[m.hop + 1]);
+    if (l < 0 || g.links[l].kind !== 'land' || !ground.assault(path[m.hop + 1])) continue;
+    assaults.set(m.hop, !walkers.some((x) => x.arm === FORCE.troops && x.people > 0 && (x.aboard || x.hop < m.hop)));
+  }
   const walk = (m: Walker) => {
     const stop = stopOf(m, path, leg), troops = m.arm === FORCE.troops;
     if (m.hop >= stop || ground.pinned(path[m.hop])) return;
     m.km += m.arm === FORCE.planes ? P.flyKmPerDay : m.arm === FORCE.ships ? P.sailKmPerDay : P.marchKmPerDay;
+    const ready = troops && !m.aboard ? assaults.get(m.hop) : undefined;
+    if (ready !== undefined) {
+      m.km = 0;
+      if (ready) m.hop++;
+      return;
+    }
     for (let first = true; m.hop < stop; first = false) {
       const a = path[m.hop], b = path[m.hop + 1];
       if (!first && (ground.barred(a) || ground.barred(b) || (m.arm !== FORCE.planes && sea(a) !== sea(b)))) break;

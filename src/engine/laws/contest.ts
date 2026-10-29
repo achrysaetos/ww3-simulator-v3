@@ -80,6 +80,14 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
       it.reason = 'the place changed hands before the gift arrived';
       continue;
     }
+    // A move whose way runs onto ground the enemy has taken since is over: nobody marches on into it
+    // unordered, the last of its column no more than the first.
+    const cut = it.verb === 'move' ? path.slice(Math.min(...it.forms.map((i) => f.hop[i])) + 1).find((r) => s.holder[r] >= 0 && atWar(s, O, it.owner, s.holder[r])) : undefined;
+    if (cut !== undefined) {
+      it.status = 'impossible';
+      it.reason = cut === to ? `${g.regions[to].name} fell before they got there` : `the way to ${g.regions[to].name} was cut at ${g.regions[cut].name}`;
+      continue;
+    }
     if (leg && it.carry[FORCE.troops] <= 0) {
       it.status = 'impossible';
       it.reason = lostReason(g, it, supplied[path[0] * O + it.owner]);
@@ -112,6 +120,7 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
     const limit = packLimit(LIMIT.order, it.id), weather = leg && legCapacity(g, s, P, path, leg, berths, s.day).share < 0.9 ? packLimit(LIMIT.weather, it.id) : limit;
     const before = it.stall, stall = moveDay(g, s, P, path, leg, it.id, berths, walkers, {
       day: s.day, left, barred, pinned, enemyAt: (r) => enemyStrength(g, s, t, P, r, it.owner) > 0,
+      assault: (r) => it.verb === 'take' && enemyStrength(g, s, t, P, r, it.owner) > 0,
       split: (m, people, into) => {
         const i = slots[walkers.indexOf(m)], held = part.get(i) ?? 1, p = peopleOf(g, s, i);
         const j = detach(g, s, i, p > 0 ? people / p : 0, leg && m.hop === 0 ? weather : limit, rx, held, into ? slots[walkers.indexOf(into)] : -1);
@@ -227,14 +236,16 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
     standing.length = 0;
     for (const o of warring) {
       const c = (r * O + o) * TALLY_KINDS;
-      if (fightingWeight(g, P, r, t.amount[c], t.amount[c + TALLY.sailors], t.amount[c + TALLY.airmen]) > 0) standing.push(o);
+      if (fightingWeight(g, P, r, t.amount[c], t.amount[c + TALLY.sailors], t.amount[c + TALLY.airmen]) >= DEAD) standing.push(o);
     }
     let pair = false;
     for (let i = 0; i < standing.length && !pair; i++) for (let j = i + 1; j < standing.length; j++) if (atWar(s, O, standing[i], standing[j])) { pair = true; break; }
     if (!pair) continue;
+    // The last few of a formation folding into another (regroupLaws) are no side of their own.
     let present = 0;
     for (let o = 0; o < O; o++) {
-      str[o] = strengthOf(g, s, t, P, r, o);
+      const c = (r * O + o) * TALLY_KINDS;
+      str[o] = fightingWeight(g, P, r, t.amount[c], t.amount[c + TALLY.sailors], t.amount[c + TALLY.airmen]) >= DEAD ? strengthOf(g, s, t, P, r, o) : 0;
       if (str[o] > 0) present++;
     }
     if (present < 2) continue;
@@ -260,14 +271,15 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
       sides.push(o);
       // Fleets fire missiles from their own magazines every day they fight, as far as those hold.
       if (g.regions[r].kind === 'sea') fire(g, s, o, fleetsAt(s, t, O, r, o), FORM.missiles, P.missilesPerSailor * forcesAt(t, O, r, o, TALLY.sailors), packLimit(LIMIT.enemy, worstEnemy), rx);
-      const total = forceTotal(t, O, r, o);
+      // On land the troops hold the line: airmen and sailors in port share the losses but not the fight.
+      const total = forceTotal(t, O, r, o), fighters = g.regions[r].kind === 'sea' ? total : forcesAt(t, O, r, o, TALLY.troops);
       // A side worn down by its losses and still outmatched does not fight to the last man: it falls
       // back onto friendly ground, or goes aboard its fleet off the district as far as the berths and
       // the beach allow, losing some of its forces on the way; whoever cannot get away surrenders.
       // Fresh enemy reserves behind the enemy's front counter-attack and pursue, so a beaten side
       // loses more falling back from a deep enemy than from one with nothing left to send.
       const forms = formsAt(t, O, r, o);
-      if ((t.readiness[r * O + o] < P.breakReadiness || P.attrition * hostile >= total) && str[o] < hostile) {
+      if ((t.readiness[r * O + o] < P.breakReadiness || P.attrition * hostile >= fighters) && str[o] < hostile) {
         const out = wayOut(g, s, t, P, r, o, moves);
         let fresh = 0;
         for (let b = 0; b < O; b++) if (b !== o && str[b] > 0 && atWar(s, O, o, b)) fresh += depthOf(g, t, P, r, b);
@@ -298,18 +310,19 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
           if (prisoners >= DEAD) report.surrenders.push({ region: r, owner: o, by: worstEnemy, prisoners, names: given.map((i) => formationName(g, s.forms, i)) });
         }
         losses += retreatLoss * gone + prisoners;
-        // A landing beaten off its beach is over; whoever has not sailed stays in port.
+        // A landing beaten off its beach, or an attack beaten where it went in, is over: whoever has
+        // not sailed or set out stays where they are, rather than going into the same defeat one by one.
         for (const it of intents) {
-          if (it.owner !== o || it.status !== 'moving' || it.beach !== r || !it.forms.some((i) => forms.includes(i))) continue;
+          if (it.owner !== o || it.status !== 'moving' || !(it.beach === r || it.verb === 'take') || !it.forms.some((i) => forms.includes(i))) continue;
           it.status = 'impossible';
-          it.reason = `beaten off the beach at ${g.regions[r].name}`;
+          it.reason = it.beach === r ? `beaten off the beach at ${g.regions[r].name}` : `beaten back at ${g.regions[r].name}`;
         }
         continue;
       }
       const loss = Math.min(total, P.attrition * hostile);
       losses += loss;
       // Losses shake a force: readiness falls with the share of it lost today, and recovers in quiet.
-      const shock = P.shock * (loss / Math.max(total, 1));
+      const shock = P.shock * (loss / Math.max(fighters, 1));
       for (const i of forms) s.forms.readiness[i] = Math.max(0, s.forms.readiness[i] - shock);
       // Every formation there loses its share; kit less where it is well protected, and all of it once nobody is left to man it.
       rx.begin(LAW.battle, r, loss, packLimit(LIMIT.enemy, worstEnemy));
@@ -549,12 +562,12 @@ export function controlLaws(g: Geography, s: State, t: Tally, P: Params, intents
     for (let b = 0; b < O; b++) {
       str[b] = 0;
       if (!atWar(s, O, h, b)) { push[row + b] = 0; continue; }
-      if (forcesAt(t, O, r, b, TALLY.troops) > 0) str[b] = strengthOf(g, s, t, P, r, b);
+      if (forcesAt(t, O, r, b, TALLY.troops) >= DEAD) str[b] = strengthOf(g, s, t, P, r, b);
       if (str[b] > 0 && (lead < 0 || str[b] > str[lead])) lead = b;
     }
     const home = g.homeOwner[r];
     let rising = lead < 0 && home >= 0 && home !== h && atWar(s, O, h, home);
-    for (let o = 0; o < O && rising; o++) if (friendly(s, O, o, h) && forcesAt(t, O, r, o, TALLY.troops) > 0) rising = false;
+    for (let o = 0; o < O && rising; o++) if (friendly(s, O, o, h) && forcesAt(t, O, r, o, TALLY.troops) >= DEAD) rising = false;
     // The leading side pushes as one, from the furthest any of its members has got.
     let att = 0, held = 0;
     for (let b = 0; b < O; b++) {
@@ -572,11 +585,7 @@ export function controlLaws(g: Geography, s: State, t: Tally, P: Params, intents
     else {
       let def = 0;
       for (let o = 0; o < O; o++) if (friendly(s, O, o, h)) def += strengthOf(g, s, t, P, r, o, true);
-      const empty = def < P.captureRatio * att || def < P.holdFloor;
-      const odds = Math.min(1, Math.max(0, (att / def - 1) / (P.assaultRatio - 1)));
-      rate = empty ? P.marchKmPerDay / P.hostileGround
-        : att > def ? P.coveredKmPerDay + (P.breakthroughKmPerDay - P.coveredKmPerDay) * odds
-        : -P.coveredKmPerDay * Math.min(1, def / att - 1);
+      rate = pushRate(P, att, def);
     }
     const depth = depthKm(g, r);
     push[row + by] = Math.min(depth, Math.max(0, held + rate));
@@ -586,6 +595,18 @@ export function controlLaws(g: Geography, s: State, t: Tally, P: Params, intents
     changeHands(s, O, r, h, by);
     report.captures.push({ region: r, from: h, to: by, order });
   }
+}
+
+/**
+ * Km a day an attacking side pushes across a held district, at its strength against the defenders':
+ * at a march across ground nobody holds (under holdFloor, or captureRatio of the attackers), from
+ * coveredKmPerDay at even odds up to breakthroughKmPerDay at assaultRatio, and backwards where the
+ * defender is the stronger. The will reckons attacks by it too (will/campaign).
+ */
+export function pushRate(P: Params, att: number, def: number): number {
+  if (def < P.captureRatio * att || def < P.holdFloor) return P.marchKmPerDay / P.hostileGround;
+  const odds = Math.min(1, Math.max(0, (att / def - 1) / (P.assaultRatio - 1)));
+  return att > def ? P.coveredKmPerDay + (P.breakthroughKmPerDay - P.coveredKmPerDay) * odds : -P.coveredKmPerDay * Math.min(1, def / att - 1);
 }
 
 /** A region passes to a new holder, and the front between the two has moved today. */

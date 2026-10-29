@@ -51,8 +51,10 @@ describe('magazines', () => {
 describe('stores', () => {
   it('a landing cut off from friendly ground eats its own stores, and starves only once they run out', () => {
     const cutOff = (storeDays: number) => {
-      const { sim, O, chn, region } = war({ storeDays });
+      const { sim, O, chn, twn, region } = war({ storeDays });
       const taichung = region('Taichung');
+      // Defenders about a match for the landing, so it stays in the field, cut off, for the fortnight (measured: neither side breaks before day 13 with ten days of stores).
+      setForce(sim, taichung, twn, FORCE.troops, 15_500);
       setForce(sim, taichung, chn, FORCE.troops, 40_000);
       return sim.advance(14).map((rep) => rep.supplied[taichung * O + chn]);
     };
