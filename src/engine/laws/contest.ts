@@ -243,8 +243,8 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
         const away: number[] = [], given: number[] = [];
         let room = out ? out.room : 0, gone = 0, lifted = 0, prisoners = 0;
         for (const i of forms) {
-          const p = peopleOf(g, s, i), aboard = s.forms.arm[i] === FORCE.ships ? 0 : p * (1 - retreatLoss);
-          if (out && aboard <= room) { room -= aboard; lifted += aboard; away.push(i); gone += p; } else { given.push(i); prisoners += p; }
+          const p = peopleOf(g, s, i), berths = s.forms.arm[i] === FORCE.ships ? 0 : p * (1 - retreatLoss);
+          if (out && berths <= room) { room -= berths; lifted += berths; away.push(i); gone += p; } else { given.push(i); prisoners += p; }
         }
         // The formations go whole, under their own names, abandoning kit at the rate they lose people;
         // a surrender gives everything up.
