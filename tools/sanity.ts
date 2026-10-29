@@ -231,9 +231,9 @@ function stalledFront(): Check[] {
     if (game.rep.captures.length) lastMoved = game.day;
     if (!game.s.stance.some((x) => x === STANCE.war)) peace = game.day;
   }
-  const O = game.g.owners.length, prk = game.o('PRK'), sued = [game.s.why[kor * O + prk], game.s.why[prk * O + kor]].some((x) => x === WHY.suing || x === WHY.fallen);
-  return [check('A front that stands still ends in peace: the war ends within two years, weeks after the last region changed hands (Korea 1951), or at once when a side sues',
-    started && peace > 0 && (sued || peace - lastMoved >= 14), `peace ${day(peace)}, last capture day ${lastMoved}${sued ? ', a side sued' : ''}`)];
+  const O = game.g.owners.length, prk = game.o('PRK'), sued = [game.s.why[kor * O + prk], game.s.why[prk * O + kor]].some((x) => x === WHY.suing || x === WHY.fallen || x === WHY.reach);
+  return [check('A front that stands still ends in peace: the war ends within two years, weeks after the last region changed hands (Korea 1951), or at once when a side sues or a claimant takes a standing offer with its aim out of reach',
+    started && peace > 0 && (sued || peace - lastMoved >= 14), `peace ${day(peace)}, last capture day ${lastMoved}${sued ? ', a side sued or its aim was out of reach' : ''}`)];
 }
 
 /** Twins where only knowledge differs: a fleet sails on after Taiwan's last look, or stays; Japan with and without the US as an ally. */
