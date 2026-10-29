@@ -67,7 +67,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     await game(() => window.game.advance(1));
     const now = await game(() => window.game.heard());
     told.push(...now);
-    warned = now.find((x) => /^United States warns China: it has seen /.test(x)) ?? '';
+    warned = now.find((x) => /^The United States warns China: it has seen /.test(x)) ?? '';
   }
   log('warning:', warned, 'on day', await game(() => window.game.day()));
   assert(/across from your \S+, up from the [\d.,]+[kM]? it usually sees there\.$/.test(warned), 'the US warning names the gathering across from Taiwan and the count it rose from');
@@ -100,7 +100,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   };
   const quarantine = await heardBy(/^China quarantines your energy shipping/, 200);
   log('quarantine:', quarantine, 'on day', await game(() => window.game.day()));
-  assert(/^China quarantines your energy shipping: it reads that United States would not fight a quarantine\. Its coast guard inspects the tankers bound for your ports and turns them back; food and other goods pass\.$/.test(quarantine), 'China says it quarantines instead, and why');
+  assert(/^China quarantines your energy shipping: it reads that the United States would not fight a quarantine\. Its coast guard inspects the tankers bound for your ports and turns them back; food and other goods pass\.$/.test(quarantine), 'China says it quarantines instead, and why');
   assert(!told.some((x) => /^China stands down /.test(x)), 'the press became a quarantine, not a stand-down');
   await game(() => window.game.advance(3));
   await game(() => window.game.zoomTo('Taichung', 45));
@@ -119,21 +119,21 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
 
   const down = await heardBy(/^China lifts its quarantine/, 230);
   log('stand-down:', down, 'on day', await game(() => window.game.day()));
-  assert(/^China lifts its quarantine of you and stands down its forces at Quanzhou: United States' ships( and yours)? escort your tankers through its cordon\.$/.test(down), 'China says it lifts the quarantine, and why');
+  assert(/^China lifts its quarantine of you and stands down its forces at Quanzhou: the United States' ships( and yours)? escort your tankers through its cordon\.$/.test(down), 'China says it lifts the quarantine, and why');
   assert((await game(() => window.game.chronicle())).find((l) => l.text === down).big, 'the lift is momentous');
   await game(() => window.game.zoomTo('Taichung', 45));
   await page.waitForTimeout(400);
   await shot('china-lifts');
 
   const downDay = await game(() => window.game.day());
-  while (!told.includes('United States stands down toward China.') && await game(() => window.game.day()) < downDay + 42) {
+  while (!told.includes('The United States stands down toward China.') && await game(() => window.game.day()) < downDay + 42) {
     await game(() => window.game.advance(1));
     told.push(...await game(() => window.game.heard()));
   }
   log('the US stood down on day', await game(() => window.game.day()), `(${(await game(() => window.game.day())) - downDay} days after China)`);
   const news = [...new Set(told)].filter((x) => /warns|watching|stands down|quarantine|escort|enters the war|is at war/.test(x));
   log('the crisis as told:', news);
-  assert(news.includes('United States stands down toward China.'), 'the US stands down once China has gone home');
+  assert(news.includes('The United States stands down toward China.'), 'the US stands down once China has gone home');
   panel = await openFuzhou();
   log('after the US stands down:', flat(panel));
   assert(/No gathering seen across from your land\./.test(panel) && /FOOTING\s+China presses you: [^.]+\.\s+INTELLIGENCE/i.test(panel), 'back to its floor');

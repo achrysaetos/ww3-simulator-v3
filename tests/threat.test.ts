@@ -57,8 +57,8 @@ describe('nuclear threat: the threat bites through will, not bombs', () => {
     expect(threatDay, 'within one review').toBeLessThanOrEqual(REVIEW + 1);
     expect(s.why[prk * O + kor]).toBe(WHY.nuclear);
     expect(twin.s.footing[prk * O + kor]).not.toBe(FOOTING.threat);
-    const line = s.chronicle.lines.find((l) => l.day === threatDay && /threatens you with nuclear weapons/.test(l.text));
-    expect(line?.big, 'a headline').toBe(true);
+    const line = s.chronicle.lines.find((l) => l.day === s.footingDay[prk * O + kor] && /threatens you with nuclear weapons/.test(l.text));
+    expect(line?.big, 'a headline, dated the day the threat was made').toBe(true);
 
     sim.advance(ASHORE);
     twin.sim.advance(ASHORE);
@@ -84,7 +84,7 @@ describe('nuclear threat: the threat bites through will, not bombs', () => {
     }
     expect(withdrawn - left, 'withdrawn 30 days after the last troops left').toBeGreaterThanOrEqual(THREAT_DAYS);
     expect(withdrawn - left).toBeLessThanOrEqual(THREAT_DAYS + REVIEW + 1);
-    expect(s.chronicle.lines.some((l) => l.day === withdrawn && /withdraws its nuclear threat against you/.test(l.text))).toBe(true);
+    expect(s.chronicle.lines.some((l) => l.day === s.footingDay[prk * O + kor] && /withdraws its nuclear threat against you/.test(l.text))).toBe(true);
   }, 120_000);
 
   it("the player threatens by the order: the rival's war support falls while it stands and recovers once withdrawn; a nation without warheads cannot", () => {

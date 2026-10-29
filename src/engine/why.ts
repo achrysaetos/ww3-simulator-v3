@@ -7,7 +7,7 @@ import { navalDenial, worstZone } from './laws/sea';
 import { TALLY, forcesAt, formationName, type Tally } from './formations';
 import type { Params } from './rules';
 import {
-  BUILDS, BUILD_KINDS, FOOTING, FORM, FORM_KINDS, FORM_NAMES, FORCE_NAMES, GOOD, GOODS, KIND, KINDS, KIND_NAMES, SETTING, SETTINGS, STANCE, beliefIndex, buildBase, cell, formBase, goodKind, shareOf,
+  BUILDS, BUILD_KINDS, FOOTING, FORM, FORM_KINDS, FORM_NAMES, FORCE_NAMES, GOOD, GOODS, KIND, KINDS, KIND_NAMES, SETTING, SETTINGS, STANCE, beliefIndex, buildBase, cap, cell, formBase, goodKind, shareOf,
   siteBase, siteCell, type Belief, type World,
 } from './world';
 import { BUILD_DEFS, aBuild, buildWord } from './build';
@@ -110,7 +110,7 @@ function follow(w: World, t: Tally, P: Params, causes: Causes, report: DayReport
     const delta = causes.delta[c];
     const dir = delta >= 0 ? 'rose' : 'fell';
     const site = causes.site[c];
-    const where = site < R ? g.regions[site].name : g.owners[site - R]?.name ?? '';
+    const where = site < R ? g.regions[site].name : g.owners[site - R]?.the ?? '';
     const ago = s.day - 1 - causes.day[c];
     const when = ago <= 0 ? 'today' : ago === 1 ? 'yesterday' : `${ago} days ago`;
     steps.push({ text: `${capital(name(c))} ${dir} ${when}, mostly through ${LAW_NAMES[law]} in ${where}.`, region: site < R ? site : undefined });
@@ -149,7 +149,7 @@ function explain(w: World, t: Tally, P: Params, report: DayReport, intents: read
       break;
     case LIMIT.exports: {
       const o = lim.index, lost = report.marketsLost[o];
-      steps.push({ text: `${g.owners[o].name}'s exports are ${Math.round((1 - report.exportAccess[o]) * 100)}% cut.` });
+      steps.push({ text: `${g.owners[o].whose} exports are ${Math.round((1 - report.exportAccess[o]) * 100)}% cut.` });
       const banned = exportLoss(g, s, o);
       if (lost - banned > 0.005) steps.push({ text: `Nations at war with it or no longer trading with it used to buy ${Math.round((lost - banned) * 100)}% of them (sourced, UN Comtrade 2023).` });
       if (banned > 0.001) steps.push({ text: `Goods it withholds from other nations, and boycotts of its own, take ${(banned * 100).toFixed(1)}% of them (guess; a boycott stops ${Math.round(STATECRAFT.boycottShare.value * 100)}% of what the boycotting nation bought).` });
@@ -181,24 +181,24 @@ function explain(w: World, t: Tally, P: Params, report: DayReport, intents: read
     }
     case LIMIT.rally: {
       const o = lim.index, since = s.warStart[o];
-      steps.push({ text: `${g.owners[o].name} went to war${since >= 0 ? ` ${s.day - since} days ago` : ''}, and people rallied behind it; rallies fade over months (Mueller 1970).` });
+      steps.push({ text: `${g.owners[o].the} went to war${since >= 0 ? ` ${s.day - since} days ago` : ''}, and people rallied behind it; rallies fade over months (Mueller 1970).` });
       break;
     }
     case LIMIT.casualties: {
       const o = lim.index;
-      steps.push({ text: `${g.owners[o].name} has lost ${fmtCount(s.casualties[o])} people killed or wounded since its war began; support for a war falls with the log of its casualties (Mueller 1973).` });
+      steps.push({ text: `${g.owners[o].the} has lost ${fmtCount(s.casualties[o])} people killed or wounded since its war began; support for a war falls with the log of its casualties (Mueller 1973).` });
       break;
     }
     case LIMIT.lost:
-      steps.push({ text: `Enemies hold land where some of ${g.owners[lim.index].name}'s people live.` });
+      steps.push({ text: `Enemies hold land where some of ${g.owners[lim.index].whose} people live.` });
       break;
     case LIMIT.threat: {
       const o = lim.index, O = g.owners.length, a = g.owners.findIndex((_, x) => s.footing[o * O + x] === FOOTING.threat);
-      steps.push({ text: `${g.owners[o].name} threatens ${a >= 0 ? g.owners[a].name : 'its enemies'} with nuclear weapons (${Math.round(g.warheads[o])} warheads, sourced), and fewer people back a war that could end in one (guess).` });
+      steps.push({ text: `${g.owners[o].the} threatens ${a >= 0 ? g.owners[a].the : 'its enemies'} with nuclear weapons (${Math.round(g.warheads[o])} warheads, sourced), and fewer people back a war that could end in one (guess).` });
       break;
     }
     case LIMIT.won:
-      steps.push({ text: `${g.owners[lim.index].name} holds enemy land, and people take heart from winning.` });
+      steps.push({ text: `${g.owners[lim.index].the} holds enemy land, and people take heart from winning.` });
       break;
     case LIMIT.struck:
       steps.push({ text: `${g.regions[lim.index].name} has been bombed or fought over, and bombing hardens people more often than it breaks them.`, region: lim.index });
@@ -211,7 +211,7 @@ function explain(w: World, t: Tally, P: Params, report: DayReport, intents: read
       break;
     }
     case LIMIT.draft:
-      steps.push({ text: `Fewer answer the call-up in ${g.owners[lim.index].name}: fewer than ${pct(P.draftLine)} back the war.` });
+      steps.push({ text: `Fewer answer the call-up in ${g.owners[lim.index].the}: fewer than ${pct(P.draftLine)} back the war.` });
       break;
     case LIMIT.idle: {
       const r = lim.index, out = unpackLimit(report.outputLimit[r]);
@@ -230,15 +230,15 @@ function explain(w: World, t: Tally, P: Params, report: DayReport, intents: read
       steps.push(unrestIn(g, s, P, lim.index) ? unrestStep(w, P, lim.index) : { text: `${g.regions[lim.index].name} is held by a foreign power.`, region: lim.index });
       break;
     case LIMIT.war:
-      steps.push({ text: `${g.owners[lim.index].name} is at war.` });
+      steps.push({ text: `${g.owners[lim.index].the} is at war.` });
       break;
     case LIMIT.enemy:
-      steps.push({ text: `Forces of ${g.owners[lim.index]?.name ?? 'an enemy'} are fighting here.` });
+      steps.push({ text: `Forces of ${g.owners[lim.index]?.the ?? 'an enemy'} are fighting here.` });
       break;
     case LIMIT.order: {
       const it = intents.find((i) => i.id === lim.index);
       const what = it && it.site >= 0 ? `an air strike on ${g.sites[it.site].name}` : it ? `forces to ${it.verb === 'give' ? 'be given away at' : it.verb} ${g.regions[it.path[it.path.length - 1]].name}` : '';
-      steps.push({ text: it ? `${g.owners[it.owner].name} ordered ${what} on day ${it.issuedDay}.` : `An order moved forces here.` });
+      steps.push({ text: it ? `${g.owners[it.owner].the} ordered ${what} on day ${it.issuedDay}.` : `An order moved forces here.` });
       break;
     }
     case LIMIT.weather: {
@@ -254,28 +254,28 @@ function explain(w: World, t: Tally, P: Params, report: DayReport, intents: read
       const site = g.sites[lim.index], left = condition(g, s, site.id);
       const holder = s.holder[site.region], home = g.homeOwner[site.region];
       steps.push({ text: holder !== home && home >= 0
-        ? `${site.name} is in ${g.owners[holder]?.name ?? 'enemy'} hands.`
+        ? `${site.name} is in ${g.owners[holder]?.the ?? 'enemy'} hands.`
         : `${site.name} (${siteWord(site.kind)}, ${g.regions[site.region].name}) is at ${Math.round(left * 100)}% after damage.`, region: site.region });
       if (holder === home) next = siteCell(g, site.id);
       break;
     }
     case LIMIT.crews:
-      steps.push({ text: `${g.owners[lim.index].name} repairs it as fast as its crews can, about ${Math.round(P.repairPerDay * 1000) / 10}% a day (guess), and its treasury pays.` });
+      steps.push({ text: `${g.owners[lim.index].the} repairs it as fast as its crews can, about ${Math.round(P.repairPerDay * 1000) / 10}% a day (guess), and its treasury pays.` });
       break;
     case LIMIT.network: {
       const root = lim.index;
       const o = s.holder[root];
       const main = mainNetwork(w, report, o);
-      if (main >= 0 && main !== root) steps.push({ text: `It is cut off from the rest of ${g.owners[o].name} and lives on its own stocks.` });
-      else steps.push({ text: `Supplies spread across ${g.owners[o]?.name ?? 'the nation'} toward where they are scarcest.` });
+      if (main >= 0 && main !== root) steps.push({ text: `It is cut off from the rest of ${g.owners[o].the} and lives on its own stocks.` });
+      else steps.push({ text: `Supplies spread across ${g.owners[o]?.the ?? 'the nation'} toward where they are scarcest.` });
       break;
     }
     case LIMIT.trend:
-      steps.push({ text: `This follows ${g.owners[lim.index]?.name ?? 'the nation'}'s real trend (sourced).` });
+      steps.push({ text: `This follows ${g.owners[lim.index]?.whose ?? 'the nation\'s'} real trend (sourced).` });
       break;
     case LIMIT.build: {
       const r = Math.floor(lim.index / BUILDS), kind = BUILD_KINDS[lim.index % BUILDS], def = BUILD_DEFS[kind], o = s.building[lim.index];
-      const who = o >= 0 ? g.owners[o].name : g.owners[s.holder[r]]?.name ?? 'Its holder';
+      const who = o >= 0 ? g.owners[o].the : g.owners[s.holder[r]]?.the ?? 'Its holder';
       const finished = s.amount[buildBase(g) + lim.index] >= DONE;
       steps.push({
         text: `${who} ${finished ? 'built' : 'is building'} ${aBuild(kind)} at ${g.regions[r].name}: about ${Math.round(def.days.value / 30.4)} months of work (${def.days.label}) for $${(def.costUsd.value / 1e9).toFixed(1)}bn (${def.costUsd.label}) from its treasury, with steel, cement, fuel and machinery from the region.`,
@@ -284,49 +284,49 @@ function explain(w: World, t: Tally, P: Params, report: DayReport, intents: read
       break;
     }
     case LIMIT.invest:
-      steps.push({ text: `${g.owners[lim.index].name}'s people and firms invest ${Math.round(g.savings[lim.index] * 100)}% of what they make (sourced); new capacity costs about ${P.rebuildCostYears} years of the output it adds, and old capacity wears out.` });
+      steps.push({ text: `${g.owners[lim.index].whose} people and firms invest ${Math.round(g.savings[lim.index] * 100)}% of what they make (sourced); new capacity costs about ${P.rebuildCostYears} years of the output it adds, and old capacity wears out.` });
       break;
     case LIMIT.budget:
-      steps.push({ text: `${g.owners[lim.index].name} has raised its military budget above peacetime.` });
+      steps.push({ text: `${g.owners[lim.index].the} has raised its military budget above peacetime.` });
       break;
     case LIMIT.training:
-      steps.push({ text: `${g.owners[lim.index].name} cannot train and equip forces any faster, whatever it spends.` });
+      steps.push({ text: `${g.owners[lim.index].the} cannot train and equip forces any faster, whatever it spends.` });
       break;
     case LIMIT.reserves:
-      steps.push({ text: `${g.owners[lim.index].name} is calling up its reservists as fast as they can report.` });
+      steps.push({ text: `${g.owners[lim.index].the} is calling up its reservists as fast as they can report.` });
       break;
     case LIMIT.arms:
-      steps.push({ text: `${g.owners[lim.index].name}'s arms works are making all the equipment they can.` });
+      steps.push({ text: `${g.owners[lim.index].whose} arms works are making all the equipment they can.` });
       break;
     case LIMIT.army:
-      steps.push({ text: `Forces of ${g.owners[lim.index].name} draw their food and fuel from here.` });
+      steps.push({ text: `Forces of ${g.owners[lim.index].the} draw their food and fuel from here.` });
       break;
     case LIMIT.tax: {
       const o = lim.index, rate = s.setting[o * SETTINGS + SETTING.taxRate];
-      steps.push({ text: `${g.owners[o].name} taxes ${pct(rate)} of output, above the ${pct(g.revenueShare[o])} its people are used to; a doubling costs the government about ${pct(P.costTax)} of its backing (guess).` });
+      steps.push({ text: `${g.owners[o].the} taxes ${pct(rate)} of output, above the ${pct(g.revenueShare[o])} its people are used to; a doubling costs the government about ${pct(P.costTax)} of its backing (guess).` });
       break;
     }
     case LIMIT.relief: {
       const o = lim.index;
-      steps.push({ text: `${g.owners[o].name} pays households relief of ${pct(s.setting[o * SETTINGS + SETTING.relief])} of output a year, which covers ${pct(Math.min(1, s.setting[o * SETTINGS + SETTING.relief] / P.reliefFull))} of what dear living and lost work cost them (guess).` });
+      steps.push({ text: `${g.owners[o].the} pays households relief of ${pct(s.setting[o * SETTINGS + SETTING.relief])} of output a year, which covers ${pct(Math.min(1, s.setting[o * SETTINGS + SETTING.relief] / P.reliefFull))} of what dear living and lost work cost them (guess).` });
       break;
     }
     case LIMIT.crackdown:
-      steps.push({ text: `${g.owners[lim.index].name} breaks up protests and strikes by force. People stay home, but while it lasts about ${pct(P.crackdownCost)} fewer of them back the government (guess).` });
+      steps.push({ text: `${g.owners[lim.index].the} breaks up protests and strikes by force. People stay home, but while it lasts about ${pct(P.crackdownCost)} fewer of them back the government (guess).` });
       break;
     case LIMIT.debt:
-      steps.push({ text: `${g.owners[lim.index].name} is in debt and pays interest on it. Past what lenders will take, it prints money and prices rise.` });
+      steps.push({ text: `${g.owners[lim.index].the} is in debt and pays interest on it. Past what lenders will take, it prints money and prices rise.` });
       break;
     case LIMIT.stock:
-      steps.push({ text: `${g.owners[lim.index].name} is buying abroad to cover what it does not make and to keep its stocks full.` });
+      steps.push({ text: `${g.owners[lim.index].the} is buying abroad to cover what it does not make and to keep its stocks full.` });
       break;
     case LIMIT.presence:
-      steps.push({ text: `Forces of ${g.owners[lim.index].name} stood in its waters, and its wings and patrols met them at US$${(P.meetUsd / 1000).toFixed(0)}k a day per 1,000 sailors or ${Math.round((1000 * P.shipWeight) / (0.25 * P.planeWeight))} aircraft (guess).` });
+      steps.push({ text: `Forces of ${g.owners[lim.index].the} stood in its waters, and its wings and patrols met them at US$${(P.meetUsd / 1000).toFixed(0)}k a day per 1,000 sailors or ${Math.round((1000 * P.shipWeight) / (0.25 * P.planeWeight))} aircraft (guess).` });
       break;
     case LIMIT.ban: {
       const o = Math.floor(lim.index / GOODS), k = lim.index % GOODS, O = g.owners.length;
-      const by = g.owners.filter((a) => s.ban[banAt(O, a.id, o, k)]).map((a) => a.name);
-      steps.push({ text: `${by.join(' and ')} no longer ${by.length > 1 ? 'sell' : 'sells'} ${g.owners[o].name} ${GOOD_DEFS[k].name.toLowerCase()}, about ${Math.round(importCut(g, s, o, k) * 100)}% of what it bought abroad; it buys the rest elsewhere at the world price (guess: a seller's ${GOOD_DEFS[k].name.toLowerCase()} go to buyers as its exports go, or as its chips go, sourced).` });
+      const by = g.owners.filter((a) => s.ban[banAt(O, a.id, o, k)]).map((a) => a.the);
+      steps.push({ text: `${by.join(' and ')} no longer ${by.length > 1 ? 'sell' : 'sells'} ${g.owners[o].the} ${GOOD_DEFS[k].name.toLowerCase()}, about ${Math.round(importCut(g, s, o, k) * 100)}% of what it bought abroad; it buys the rest elsewhere at the world price (guess: a seller's ${GOOD_DEFS[k].name.toLowerCase()} go to buyers as its exports go, or as its chips go, sourced).` });
       break;
     }
   }
@@ -344,7 +344,7 @@ function goodsCause(w: World, t: Tally, P: Params, report: DayReport, r: number,
   if (o >= 0 && normal > 0 && s.day > 0) {
     const landed = report.imports[o * GOODS + k] / normal;
     if (landed < 0.9) {
-      steps.push({ text: `${g.owners[o].name} is landing ${Math.round(landed * 100)}% of the ${KIND_NAMES[goodKind(k)]} it normally imports.` });
+      steps.push({ text: `${g.owners[o].the} is landing ${Math.round(landed * 100)}% of the ${KIND_NAMES[goodKind(k)]} it normally imports.` });
       let worst = -1, least = 1;
       for (const lane of g.lanes) {
         if (lane.purpose !== 'import' || s.holder[lane.to] !== o || gd.laneShare[lane.id * GOODS + k] <= 0) continue;
@@ -402,7 +402,7 @@ function laneStep(w: World, t: Tally, P: Params, report: DayReport, laneId: numb
     return -1;
   }
   const navies: string[] = [];
-  for (let o = 0; o < O; o++) if (forcesAt(t, O, z, o, TALLY.sailors) > 0 && s.stance[o * O + s.holder[lane.to]] === 1) navies.push(g.owners[o].name);
+  for (let o = 0; o < O; o++) if (forcesAt(t, O, z, o, TALLY.sailors) > 0 && s.stance[o * O + s.holder[lane.to]] === 1) navies.push(g.owners[o].the);
   steps.push({ text: `Shipping to ${g.regions[lane.to].name} is denied in ${g.regions[z].name}${navies.length ? ` by the navy of ${navies.join(' and ')}` : ''}.`, region: z });
   return -1;
 }
@@ -411,10 +411,10 @@ function laneStep(w: World, t: Tally, P: Params, report: DayReport, laneId: numb
 function quarantineStep(w: World, t: Tally, P: Params, report: DayReport, laneId: number, steps: WhyStep[]) {
   const g = w.geo, s = w.state, O = g.owners.length, lane = g.lanes[laneId], o = s.holder[lane.to];
   const z = worstZone(g, s, laneId, navalDenial(g, s, t, P, report.skyAir).inspected);
-  const by = g.owners.filter((x) => s.footing[x.id * O + o] === FOOTING.quarantine && (z < 0 || forcesAt(t, O, z, x.id, TALLY.sailors) > 0)).map((x) => x.name);
+  const by = g.owners.filter((x) => s.footing[x.id * O + o] === FOOTING.quarantine && (z < 0 || forcesAt(t, O, z, x.id, TALLY.sailors) > 0)).map((x) => x.the);
   const escorts = z < 0 ? 0 : g.owners.reduce((a, x) => a + (x.id === o || s.stance[x.id * O + o] === STANCE.ally || g.partners[x.id * O + o] ? forcesAt(t, O, z, x.id, TALLY.sailors) : 0), 0);
-  const who = by.length ? `${by.join(' and ')}'s quarantine` : 'A quarantine';
-  const where = z < 0 ? '' : ` It inspects tankers in ${g.regions[z].name}, ${escorts >= 1 ? `where ${fmtCount(escorts)} sailors of ${g.owners[o].name} and its friends escort them` : 'where nobody escorts them'}.`;
+  const who = by.length ? cap(`${by.join(' and ')}'s quarantine`) : 'A quarantine';
+  const where = z < 0 ? '' : ` It inspects tankers in ${g.regions[z].name}, ${escorts >= 1 ? `where ${fmtCount(escorts)} sailors of ${g.owners[o].the} and its friends escort them` : 'where nobody escorts them'}.`;
   steps.push({ text: `${who} turns back ${pct(report.laneInspected[laneId])} of the energy cargo bound for ${g.regions[lane.to].name}; food and other goods pass.${where} A zone inspects the share its quarantining ships make of them, the escorts and ${fmtCount(P.inspectFloor)} more (guess).`, region: z >= 0 ? z : lane.to });
 }
 
@@ -436,7 +436,7 @@ export function describeCell(w: World, c: number): string {
   if (c >= fb) {
     const i = Math.floor((c - fb) / FORM_KINDS), k = (c - fb) % FORM_KINDS, f = w.state.forms;
     const what = k === FORM.people ? FORCE_NAMES[f.arm[i]] : FORM_NAMES[k];
-    return `the ${what} of ${g.owners[f.owner[i]].name}'s ${formationName(g, f, i)}`;
+    return `the ${what} of ${g.owners[f.owner[i]].whose} ${formationName(g, f, i)}`;
   }
   if (c >= bb) {
     const r = Math.floor((c - bb) / BUILDS), kind = BUILD_KINDS[(c - bb) % BUILDS];
@@ -451,7 +451,7 @@ export function describeCell(w: World, c: number): string {
   if (holder < g.regions.length) return `${label} in ${g.regions[holder].name}`;
   const o = holder - g.regions.length;
   if (o === g.goods.world) return `${label} on the world market`;
-  return kind === KIND.money ? `${g.owners[o].name}'s treasury` : `${g.owners[o].name}'s ${label}`;
+  return kind === KIND.money ? `${g.owners[o].whose} treasury` : `${g.owners[o].whose} ${label}`;
 }
 
 const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);

@@ -133,10 +133,22 @@ describe('answers to a quarantine: escorts, a chip ban and a tripwire', () => {
     }
     expect(s.stance[usa * O + chn]).toBe(STANCE.peace);
     const lines = s.chronicle.lines.map((l) => l.text);
-    expect(lines).toContain('United States answers your quarantine of Taiwan: it stands ready, and its fleets sail to escort Taiwan\'s tankers through the cordon.');
-    expect(s.chronicle.lines.find((l) => l.text.startsWith('United States answers'))!.big).toBe(true);
+    expect(lines).toContain('The United States answers your quarantine of Taiwan: it stands ready, and its fleets sail to escort Taiwan\'s tankers through the cordon.');
+    expect(s.chronicle.lines.find((l) => l.text.startsWith('The United States answers'))!.big).toBe(true);
     sim.advance(7);
-    expect(lines.concat(s.chronicle.lines.map((l) => l.text)).some((l) => /^Quarantine of Taiwan, week 2: .+ Taiwan's and United States' ships escort its tankers\./.test(l))).toBe(true);
+    expect(lines.concat(s.chronicle.lines.map((l) => l.text)).some((l) => /^Quarantine of Taiwan, week 2: .+ Taiwan's and the United States' ships escort its tankers\./.test(l))).toBe(true);
+  }, 120_000);
+
+  it('told to Taiwan, the US answer reads "China\'s quarantine" and China\'s quarantine ships are not counted again as pressure', () => {
+    const { sim, s, chn, twn } = world(true);
+    sim.player = twn;
+    const from = s.chronicle.lines.length;
+    sim.advance(21);
+    const lines = s.chronicle.lines.slice(from).map((l) => l.text);
+    expect(lines).toContain('The United States answers China\'s quarantine: it stands ready, and its fleets sail to escort your tankers through the cordon.');
+    expect(lines.some((l) => /^Quarantine, week \d+: China turned back/.test(l)), 'the weekly quarantine line').toBe(true);
+    expect(lines.filter((l) => /China's forces in your waters this week/.test(l)), 'no presence line beside it').toEqual([]);
+    expect(s.footing[chn * sim.world.geo.owners.length + twn]).toBe(FOOTING.quarantine);
   }, 120_000);
 
   it('Taiwan bans its chips to China once its favour is under the line, and not without the quarantine', () => {

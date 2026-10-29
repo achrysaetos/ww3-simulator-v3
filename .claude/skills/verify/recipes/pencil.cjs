@@ -2,7 +2,7 @@
 // pencil road runs to Jinhu with the beach ticked and its arrival stamped as the plan gave it
 // (intent.eta). A day on, more troops wait than the lift carries: a knot at Quanzhou carries the stall
 // words. When the order ends, its road goes and a stamp at Jinhu reads how it ended, set where no
-// token covers it. Taiwan's own orders are never drawn. The 614 Brigade, a missile brigade, wears a
+// token covers it, and a click on it opens its chronicle line. Taiwan's own orders are never drawn. The 614 Brigade, a missile brigade, wears a
 // launcher, not a tank.
 const assert = require('assert');
 const date = (day) => new Date(Date.UTC(2025, 0, 1 + day)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -18,6 +18,7 @@ module.exports = async ({ page, game, shot, log }) => {
   await view('Quanzhou', 136);
   const army = (await game(() => window.game.badges())).find((b) => b.owner === 'CHN' && b.arm === 'army' && b.regions.includes('Quanzhou') && b.moving < 0);
   assert(army, 'the Quanzhou army is in view');
+  const atQuanzhou = await game(() => window.game.sim.pick(window.game.sim.player, window.game.regionId('Quanzhou'), 'army', 1).map((r) => r.slot).sort((a, b) => a - b));
   const [jx, jy] = await game(() => window.game.screenPoint('Jinhu'));
   await page.mouse.move(army.x, army.y);
   await page.mouse.down();
@@ -32,6 +33,8 @@ module.exports = async ({ page, game, shot, log }) => {
   await page.waitForTimeout(250);
 
   const order = await game(() => { const it = window.game.sim.intents.filter((i) => i.verb === 'take' && i.origin === 'will' && i.status === 'moving').pop(); return { id: it.id, first: it.eta.first, last: it.eta.last }; });
+  const dragged = await game((i) => { const s = window.game.sim.world.state; return window.game.sim.intents.find((x) => x.id === i).forms.filter((f) => s.forms.arm[f] === 0).sort((a, b) => a - b); }, order.id);
+  assert.deepStrictEqual(dragged, atQuanzhou, 'the drag sends every army formation at Quanzhou, as an order for Quanzhou does, the ones too small to draw too');
   const drawn = await pencil();
   log('ordered:', JSON.stringify(order), JSON.stringify(drawn));
   assert.deepStrictEqual(drawn.routes.map((r) => [r.to, r.posture, r.beach]), [['Jinhu', false, true]], 'one pencil road to Jinhu, the beach ticked');
@@ -47,7 +50,7 @@ module.exports = async ({ page, game, shot, log }) => {
   const waiting = await pencil();
   const knot = waiting.written.find((w) => w.kind === 'knot');
   log('a day on:', JSON.stringify(waiting.written));
-  assert(knot && /^Waiting on lift at Quanzhou: [\d.,]+k? berths for [\d.,]+k? troops$/.test(knot.text), 'a knot at Quanzhou says the troops wait on lift');
+  assert(knot && /^Waiting on lift at Quanzhou: it carries [\d.,]+k? a day; [\d.,]+k? wait$/.test(knot.text), 'a knot at Quanzhou says the troops wait on lift');
   assert(waiting.words.some((w) => w.kind === 'knot' && w.text.replace(/\n/g, ' ') === knot.text), 'the stall words are written beside the knot');
   await shot('knot');
   await view('Jinhu', 300);
@@ -82,6 +85,15 @@ module.exports = async ({ page, game, shot, log }) => {
   log('stamps laid:', JSON.stringify(laid.map((w) => [w.text.split('\n')[0], w.box])));
   assert(laid.length > 0 && laid.every((w) => !tokens.some((t) => overlaps(t, w.box))), 'every stamp sits clear of the tokens');
   await shot('ended');
+  const stamp = laid.find((w) => w.text.startsWith(head));
+  await page.mouse.click((stamp.box.x0 + stamp.box.x1) / 2, (stamp.box.y0 + stamp.box.y1) / 2);
+  await page.waitForTimeout(150);
+  const opened = page.locator('#chronicle .open');
+  const openText = (await opened.count()) ? await opened.first().innerText() : '';
+  log('clicking the stamp opens:', openText);
+  assert((head === 'Taken' ? /^\d+ \w+ Jinhu taken/ : /Jinhu/).test(openText), 'clicking the stamp opens the chronicle line told of Jinhu that day');
+  assert(await opened.first().isVisible(), 'the opened line is in view in the margin');
+  await shot('stamp-opens-line');
 
   await game(() => window.game.zoomToPoint(117.6, 26.3, 260));
   await page.mouse.move(5, 895);

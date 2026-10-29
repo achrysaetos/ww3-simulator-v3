@@ -12,7 +12,7 @@ import { createSim, type Opened, type Sim } from '../engine/sim';
 import { allSites, type RawWorld } from '../engine/snapshot';
 import type { RawGoods } from '../engine/goods';
 import type { RawOrbat } from '../engine/formations';
-import { BUILD, BUILDS, BUILD_KINDS, FOOTING, FORCE, FORM, KIND, SETTING, STANCE, formCell, gdp0, peopleIn, type BuildKind, type EquipKind, type Footing, type SiteBuildKind, type World } from '../engine/world';
+import { BUILD, BUILDS, BUILD_KINDS, FOOTING, FORCE, FORM, KIND, SETTING, STANCE, cap, formCell, gdp0, peopleIn, type BuildKind, type EquipKind, type Footing, type SiteBuildKind, type World } from '../engine/world';
 import { WHY } from '../engine/will/will';
 import { national } from '../engine/beliefs';
 import { ERROR, FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, believed, lastLook, sight, siteSeen, strikesAt, workSeen } from '../engine/knowledge';
@@ -35,7 +35,7 @@ import { buildDots, drawDots, type Dots } from './dots';
 import { buildUrban, cityShare, drawUrban, type Urban } from './city';
 import { drawBrackets, footingWords, intelBrackets, type Bracket, type FootingWord } from './brackets';
 import { cordons, drawCordons, type Cordon } from './cordon';
-import { COAST, INK, NEUTRAL, OWNER_COLOURS, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, namedGroups, type NoteDrawn, AIM_NAMES_KM, LABEL_BUDGET, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
+import { COAST, INK, NEUTRAL, OWNER_COLOURS, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, formationNote, namedGroups, type Box, type NoteDrawn, AIM_NAMES_KM, LABEL_BUDGET, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
 import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, cardBattle, flagSvg, dateOf, handHtml, handOf, lanesAt, nationHtml, offersHtml, panelHtml, placeHtml, placeLine, seasonOf, settingLabel, shortDate, unitHtml, whyHtml, type Hand, type HandDrag, type PlaceNews, type UnitPick } from './panel';
 import { BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
 import { GOOD_DEFS } from '../engine/goods';
@@ -49,7 +49,7 @@ import { drawWeather } from './weather';
 import { drawRaidMarks, drawRaids, gatherRaids, markBox, markRaids, orbitAt, type Raid, type RaidMark } from './raids';
 import { downloadSave, pickSave, readAutosave, writeAutosave } from './saves';
 import { drawSky, skyHeld, type SkyHeld } from './sky';
-import { Memory, drawUnder, drawVoices, drawWords, gatherMarks, layoutVoices, layoutWords, markWords, placeMarks, tokenBox, type Laid, type Mark, type Placed } from './marks';
+import { Memory, drawUnder, drawVoices, drawWords, gatherMarks, layoutVoices, layoutWords, markWords, placeMarks, tokenBox, type Laid, type Mark, type Placed, type Voice } from './marks';
 import { PENCIL_WORDS_K, drawRoutes, pencilOf, pencilStroke, type Pencil } from './pencil';
 import { drawLens, inLens, lensFor, lensTarget, type Lens } from './lens';
 
@@ -132,6 +132,7 @@ class Game {
   private marksDrawn: Placed[] = [];
   private pencilDrawn: Pencil = { routes: [], written: [] };
   private wordsDrawn: Laid[] = [];
+  private voicesDrawn: Voice[] = [];
   private fronts!: Fronts;
   private flows!: Flows;
   private frontsDrawn: ReturnType<Fronts['draw']> = { fronts: 0, contested: [], pushes: [] };
@@ -589,7 +590,22 @@ class Game {
     return -1;
   }
 
-  /** A click picks, in order, a token's posture mark, a raid mark or orbit, a formation, a real place, or the district under the pointer. */
+  /** The chronicle line told of the mark whose words or voice are under the pointer: of its place, nearest the day it happened, a momentous one first. */
+  private markLineAt(px: number, py: number): Line | null {
+    const inside = (b: Box) => px >= b.x0 && px <= b.x1 && py >= b.y0 && py <= b.y1;
+    const word = this.wordsDrawn.find((w) => w.day !== undefined && inside(w.box));
+    const voice = word ? undefined : this.voicesDrawn.find((v) => inside(v.box));
+    const hit = word ? { region: word.seed, day: word.day ?? 0 } : voice ? { region: voice.region, day: voice.day } : null;
+    if (!hit) return null;
+    const { region, day } = hit;
+    let best: Line | null = null;
+    // guess: a momentous line counts as three days nearer, so a stamp opens the capture, not the skirmish after it.
+    const far = (l: Line) => Math.abs(l.day - day) + (l.big ? 0 : 3);
+    for (const l of this.sim.world.state.chronicle.lines) if (l.at === region && (!best || far(l) < far(best))) best = l;
+    return best;
+  }
+
+  /** A click picks, in order, a token's posture mark, a raid mark or orbit, a formation, a mark's words or voice (opening its chronicle line), a real place, or the district under the pointer. */
   private pickAt(px: number, py: number) {
     const marked = this.postureAt(px, py);
     if (marked) return this.switchPosture(marked);
@@ -604,6 +620,15 @@ class Game {
     if (gr) {
       const command = gr.command < 0 ? undefined : { name: this.commands.name[gr.command], whole: this.k < THEATRE_K };
       return this.selectUnit({ owner: gr.owner, arm: gr.arm, regions: gr.regions, command, forms: gr.forms, name: gr.name, kit: gr.kit, echelon: gr.echelon });
+    }
+    const told = this.markLineAt(px, py);
+    if (told) {
+      const lines = this.sim.world.state.chronicle.lines;
+      this.openLine = told;
+      this.allLines ||= lines.indexOf(told) < lines.length - CHRONICLE_LINES;
+      this.renderChronicle();
+      document.querySelector('#chronicle .open')?.scrollIntoView({ block: 'nearest' });
+      return;
     }
     const place = this.placeAt(px, py);
     if (place) return this.selectPlace(place);
@@ -659,20 +684,20 @@ class Game {
         const at = site.site.region, from = group.regions.filter((r) => r !== at);
         if (!from.length) return null;
         const lift = this.planFor(group, from, at, share);
-        if (!lift.ok) return { tag: capitalise(lift.refusal), war: false, drop: () => this.say(`Cannot rebase to ${site.site.name}: ${lift.refusal}.`) };
+        if (!lift.ok) return { tag: cap(lift.refusal), war: false, drop: () => this.say(`Cannot rebase to ${site.site.name}: ${lift.refusal}.`) };
         return { tag: `Rebase to ${site.site.name}${size}${lift.text}`, war: false, drop: () => this.send('move', group, from, at, 'air', share) };
       }
       const strike = () => this.strikeSite(group, site, share);
       return {
         tag: `${rockets > 0 ? 'Fire on' : 'Strike'} ${site.site.name}${rockets > 0 ? salvo : size}${atWar ? '' : ' · means war'}`, war: !atWar,
-        drop: atWar ? strike : asks([{ label: `${rockets > 0 ? 'Fire on' : 'Strike'} ${site.site.name} (war with ${g.owners[holder].name})`, danger: true, run: strike }, cancel]),
+        drop: atWar ? strike : asks([{ label: `${rockets > 0 ? 'Fire on' : 'Strike'} ${site.site.name} (war with ${g.owners[holder].the})`, danger: true, run: strike }, cancel]),
       };
     }
     if (to < 0 || group.regions.every((r) => r === to)) return null;
     const from = group.regions.filter((r) => r !== to);
     const holder = s.holder[to], name = g.regions[to].name;
     const stance = holder >= 0 ? s.stance[p * O + holder] : STANCE.peace;
-    const nation = g.owners[holder]?.name ?? '';
+    const nation = g.owners[holder]?.the ?? '', whose = g.owners[holder]?.whose ?? '';
     const part = share < 1 ? `${Math.round(share * 100)}% of ` : '';
     const give: RingItem = { label: `Give ${part}these forces to ${nation}`, run: () => this.send('give', group, from, to, group.arm, share) };
     const foreign = holder >= 0 && holder !== p;
@@ -686,10 +711,10 @@ class Game {
     // Onto ships of a nation at peace seen at sea, the ring offers the attack, which means war.
     const rival = holder < 0 && (group.arm === 'air' || group.arm === 'fleet') ? this.shipsAt(to) : -1;
     if (rival >= 0) {
-      const them = g.owners[rival].name, verb = group.arm === 'air' ? 'Cover' : 'Move to';
+      const them = g.owners[rival].the, theirs = g.owners[rival].whose, verb = group.arm === 'air' ? 'Cover' : 'Move to';
       const stay: RingItem = { label: `${verb} ${name}`, run: () => (group.arm === 'air' ? this.fly(group, from, to, share) : this.send('move', group, from, to, group.arm, share)) };
-      const attack: RingItem = { label: `Attack ${them}'s ships (war with ${them})`, danger: true, run: () => this.attack(group, from, to, share, rival) };
-      return { tag: `${verb} ${name} or attack ${them}'s ships${size}`, war: false, drop: asks([stay, attack, cancel]) };
+      const attack: RingItem = { label: `Attack ${theirs} ships (war with ${them})`, danger: true, run: () => this.attack(group, from, to, share, rival) };
+      return { tag: `${verb} ${name} or attack ${theirs} ships${size}`, war: false, drop: asks([stay, attack, cancel]) };
     }
     // A wing onto its own side's ground or the sea covers the sky there, unless it has seen enemies there to strike.
     if (group.arm === 'air' && (!foreign || ally) && !strikesAt(w, this.sim.tally, p, to)) {
@@ -703,7 +728,7 @@ class Game {
       return { tag: `Station at ${name} or give${size}${lifted}`, war: false, drop: asks([{ label: `Move to ${name}`, run: () => this.send('move', group, from, to, group.arm, share) }, give, cancel]) };
     }
     if (!foreign && !hostileAtSea) {
-      if (lift && !lift.ok) return { tag: capitalise(lift.refusal), war: false, drop: () => this.say(`Cannot move to ${name}: ${lift.refusal}.`) };
+      if (lift && !lift.ok) return { tag: cap(lift.refusal), war: false, drop: () => this.say(`Cannot move to ${name}: ${lift.refusal}.`) };
       const move = () => this.send('move', group, from, to, group.arm, share);
       // A worn force onto quiet ground of its side may rest there instead, and come back once ready. A
       // force a step under REST_BACK from drift is not worn, and its march stays one drop.
@@ -714,11 +739,11 @@ class Game {
       }
       return { tag: `Move to ${name}${size}${lifted}`, war: false, drop: move };
     }
-    const act: RingItem = group.arm === 'fleet' ? { label: `Blockade ${nation}'s coast`, run: () => this.blockade(group, from, to, share) }
+    const act: RingItem = group.arm === 'fleet' ? { label: `Blockade ${whose} coast`, run: () => this.blockade(group, from, to, share) }
       : group.arm === 'air' ? { label: `Strike ${name}`, run: () => this.fly(group, from, to, share) }
         : { label: `Take ${name}`, run: () => this.send('take', group, from, to, 'army', share) };
     const friend = !hostileAtSea && stance !== STANCE.war && this.friendOf(holder);
-    if (lift && !lift.ok) return { tag: capitalise(lift.refusal), war: false, drop: () => this.say(`Cannot ${friend ? 'give' : 'take'} ${name}: ${lift.refusal}.`) };
+    if (lift && !lift.ok) return { tag: cap(lift.refusal), war: false, drop: () => this.say(`Cannot ${friend ? 'give' : 'take'} ${name}: ${lift.refusal}.`) };
     if (hostileAtSea || stance === STANCE.war) return { tag: `${act.label}${size}${lifted}`, war: false, drop: act.run };
     const war: RingItem = { label: `${act.label} (war with ${nation}${group.arm === 'fleet' ? this.escortsIn(holder) : ''})`, danger: true, run: act.run };
     // A wing onto a nation at peace may only look: a pair of its aircraft over the place for a day, under its air defence.
@@ -727,8 +752,8 @@ class Game {
       return { tag: `Look over or strike ${name}${size} · ${this.lookWords(to)}`, war: false, drop: asks([look, war, cancel]) };
     }
     if (group.arm === 'fleet' && !friend) {
-      const quarantine: RingItem = { label: `Quarantine ${nation}'s energy (not war)`, run: () => this.blockade(group, from, to, share, true) };
-      return { tag: `Quarantine or blockade ${nation}'s coast${size}`, war: false, drop: asks([quarantine, war, cancel]) };
+      const quarantine: RingItem = { label: `Quarantine ${whose} energy (not war)`, run: () => this.blockade(group, from, to, share, true) };
+      return { tag: `Quarantine or blockade ${whose} coast${size}`, war: false, drop: asks([quarantine, war, cancel]) };
     }
     return friend
       ? { tag: `Give to ${nation}${size}${lifted}`, war: false, drop: asks([give, war, cancel]) }
@@ -773,7 +798,7 @@ class Game {
   private attack(group: Group, from: number[], zone: number, share: number, x: number) {
     const g = this.sim.world.geo, arm = group.arm === 'air' ? 'flying' : 'fleet';
     const { sent, reason, note } = this.orders(from.map((r): Act => (arm === 'flying' ? { verb: 'fly', forms: this.refsAt(group, r, arm, share), to: zone, attack: x } : { verb: 'move', forms: this.refsAt(group, r, arm, share), to: zone, attack: x })));
-    this.say(sent ? `Attacking ${g.owners[x].name}'s ships at ${g.regions[zone].name}: ${note}.` : `Cannot attack: ${reason}.`);
+    this.say(sent ? `Attacking ${g.owners[x].whose} ships at ${g.regions[zone].name}: ${note}.` : `Cannot attack: ${reason}.`);
     this.seen = sight(this.sim.world, this.sim.tally, this.sim.player);
     this.dirty = true;
   }
@@ -869,13 +894,13 @@ class Game {
   private escortsIn(b: number): string {
     const w = this.sim.world, g = w.geo, p = this.sim.player;
     const there = g.owners.map((_, x) => x).filter((x) => x !== b && x !== p && watersOf(g)[b].some((z) => believed(w, this.sim.tally, p, z, x, TALLY.sailors) >= 1));
-    return there.length ? `; ${there.map((x) => g.owners[x].name).join(' and ')} ${there.length > 1 ? 'have' : 'has'} ships in ${g.owners[b].name}'s waters` : '';
+    return there.length ? `; ${there.map((x) => g.owners[x].the).join(' and ')} ${there.length > 1 ? 'have' : 'has'} ships in ${g.owners[b].whose} waters` : '';
   }
 
   private blockade(group: Group, from: number[], coast: number, share: number, quarantine = false) {
     const g = this.sim.world.geo, verb = quarantine ? 'quarantine' : 'blockade';
     const { sent, reason, note } = this.orders([{ verb: 'blockade', forms: from.flatMap((r) => this.refsAt(group, r, 'fleet', share)), coast, ...(quarantine && { quarantine }) }]);
-    this.say(sent ? `Fleet sailing to ${verb} ${g.owners[this.sim.world.state.holder[coast]].name}: ${note}.` : `Cannot ${verb}: ${reason}.`);
+    this.say(sent ? `Fleet sailing to ${verb} ${g.owners[this.sim.world.state.holder[coast]].the}: ${note}.` : `Cannot ${verb}: ${reason}.`);
     this.dirty = true;
   }
 
@@ -937,7 +962,7 @@ class Game {
       return { tag: `Aim to ${verb} ${place}`, ok: true, run: aim };
     }
     if (b < 0 || b === p) return { tag: what === 'treasury' ? 'Drop on your own land to build, or on another nation to give' : 'Drop on another nation', ok: false, run: () => {} };
-    const name = g.owners[b].name;
+    const name = g.owners[b].the;
     if (what === 'threat') {
       const on = s.footing[p * O + b] !== FOOTING.threat, footing = on ? FOOTING.threat : g.floor[p * O + b] as Footing;
       const act = () => { const res = this.will({ verb: 'footing', toward: b, footing, why: WHY.nuclear }); this.say(res.ok ? `You ${res.note.replace(/^threatens/, 'threaten').replace(/^withdraws its/, 'withdraw your')}.` : `Cannot threaten ${name}: ${res.reason}.`); this.renderPanel(); this.dirty = true; };
@@ -955,7 +980,7 @@ class Game {
       };
     }
     const k = Number(what.slice(4)), on = !s.ban[banAt(O, p, b, k)];
-    const thing = k === BOYCOTT ? `${name}'s goods` : GOOD_DEFS[k].name.toLowerCase();
+    const thing = k === BOYCOTT ? g.owners[b].whose + ' goods' : GOOD_DEFS[k].name.toLowerCase();
     const tag = k === BOYCOTT ? `${on ? 'Boycott' : 'Buy again'} ${thing}` : on ? `Stop selling ${name} ${thing}` : `Sell ${name} ${thing} again`;
     return {
       tag, ok: true,
@@ -1330,8 +1355,8 @@ class Game {
     const view = { k: this.k, tx: this.tx, ty: this.ty }, cities = this.citiesShown();
     this.marksDrawn = placeMarks(g, this.marksToday(), this.k, (r) => { const c = cities.get(r); return c ? [c.x, c.y] : null; }, this.shapes.centre);
     const marked = drawUnder(ctx, this.marksDrawn, view, (r) => cities.get(r)?.radius ?? 3, this.t);
-    const voices = layoutVoices(ctx, this.marksDrawn, view, mapRight());
-    const stamped = this.marksDrawn.filter((m) => m.kind === 'stamp' || m.kind === 'order').map((m) => ({ kind: 'stamp' as const, text: m.text, x: m.x * this.k + this.tx, y: m.y * this.k + this.ty, seed: m.region }));
+    const voices = this.voicesDrawn = layoutVoices(ctx, this.marksDrawn, view, mapRight());
+    const stamped = this.marksDrawn.filter((m) => m.kind === 'stamp' || m.kind === 'order').map((m) => ({ kind: 'stamp' as const, text: m.text, x: m.x * this.k + this.tx, y: m.y * this.k + this.ty, seed: m.region, day: m.day }));
     const pencilled = this.k < PENCIL_WORDS_K ? [] : this.pencilDrawn.written.map((w) => {
       const [x, y] = this.shapes.centre[w.region];
       return { kind: w.kind, text: w.text, x: x * this.k + this.tx, y: y * this.k + this.ty, seed: w.region };
@@ -1717,7 +1742,7 @@ class Game {
 
   private makePeace(b: number) {
     const res = this.will({ verb: 'peace', with: b });
-    this.say(res.ok ? `${capitalise(res.note)}.` : `Cannot make peace: ${res.reason}.`);
+    this.say(res.ok ? `${cap(res.note)}.` : `Cannot make peace: ${res.reason}.`);
     this.renderPanel();
     this.dirty = true;
   }
@@ -1751,14 +1776,14 @@ class Game {
     panel.querySelector<HTMLButtonElement>('button[data-lift]')?.addEventListener('click', (e) => {
       const b = Number((e.currentTarget as HTMLButtonElement).dataset.lift), g = this.sim.world.geo, p = this.sim.player, O = g.owners.length;
       const res = this.will({ verb: 'footing', toward: b, footing: g.floor[p * O + b] as Footing, why: WHY.none });
-      this.say(res.ok ? `Quarantine of ${g.owners[b].name} lifted: ${res.note}. The fleets stay where they are until moved.` : `Cannot lift the quarantine: ${res.reason}.`);
+      this.say(res.ok ? `Quarantine of ${g.owners[b].the} lifted: ${res.note}. The fleets stay where they are until moved.` : `Cannot lift the quarantine: ${res.reason}.`);
       this.renderPanel();
       this.dirty = true;
     });
     panel.querySelector<HTMLButtonElement>('button[data-trade]')?.addEventListener('click', (e) => {
       const el = e.currentTarget as HTMLButtonElement, b = Number(el.dataset.trade), open = el.dataset.open === '1';
       const res = this.will({ verb: 'trade', with: b, open });
-      const name = this.sim.world.geo.owners[b].name;
+      const name = this.sim.world.geo.owners[b].the;
       this.say(res.ok ? `${open ? 'Trading again with' : 'Stopped trading with'} ${name}: ${res.note}.` : `Cannot change trade with ${name}: ${res.reason}.`);
       this.renderPanel();
       this.dirty = true;
@@ -1792,7 +1817,7 @@ class Game {
     for (const el of panel.querySelectorAll<HTMLButtonElement>('button[data-make]')) {
       el.addEventListener('click', () => {
         const res = this.will({ verb: 'produce', kind: Number(el.dataset.make) as EquipKind | -1 });
-        this.say(res.ok ? `${capitalise(res.note)}.` : `Cannot change what the arms works make: ${res.reason}.`);
+        this.say(res.ok ? `${cap(res.note)}.` : `Cannot change what the arms works make: ${res.reason}.`);
         this.renderPanel();
       });
     }
@@ -1912,7 +1937,7 @@ class Game {
       /** The hand's counts as the margin shows them: treasury, reservists, missiles, interceptors (null for a row the nation does not keep). */
       hand: () => handOf(this.sim).counts,
       /** The formation names drawn in the last frame, in priority order, and the budget they are held to. */
-      labels: () => ({ budget: LABEL_BUDGET, names: this.named.map((gr) => ({ name: gr.name, owner: g.owners[gr.owner].iso, arm: gr.arm, x: gr.sx, y: gr.sy, regions: gr.regions.map((r) => g.regions[r].name) })) }),
+      labels: () => ({ budget: LABEL_BUDGET, names: this.named.map((gr) => ({ name: gr.name, note: formationNote(gr, (b) => this.mission(b)), owner: g.owners[gr.owner].iso, arm: gr.arm, x: gr.sx, y: gr.sy, regions: gr.regions.map((r) => g.regions[r].name) })) }),
       /** The tint a region's land should carry: its holder's, whatever its condition. */
       holderTint: (name: string) => { const h = this.sim.world.state.holder[byName(name)]; return h >= 0 ? OWNER_COLOURS[g.owners[h].iso] ?? NEUTRAL : NEUTRAL; },
       /** Lines drawn in the last frame: raid arcs, denied-lane stubs, the selected port's lane routes and order segments. */
@@ -1987,7 +2012,6 @@ class Game {
   }
 }
 
-const capitalise = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 boot();
 

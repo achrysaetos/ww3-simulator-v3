@@ -423,7 +423,7 @@ export function airLaws(g: Geography, s: State, t: Tally, P: Params, intents: In
       const lost = lookLosses(g, s, t, P, it, planes, rx);
       lookAt(w, t, o, target);
       it.status = 'arrived';
-      it.reason = lost > 0 ? `${g.owners[s.holder[target]].name}'s air defence brought down ${lost === 1 ? 'one' : lost} of the ${Math.round(planes)} aircraft` : '';
+      it.reason = lost > 0 ? `${g.owners[s.holder[target]].whose} air defence brought down ${lost === 1 ? 'one' : lost} of the ${Math.round(planes)} aircraft` : '';
       continue;
     }
     const holder = s.holder[target];

@@ -13,7 +13,7 @@ import { TALLY, heldBy, holds, peopleOf } from '../formations';
 import { distanceKm, watersOf } from '../laws/shared';
 import { turnedBack } from '../laws/sea';
 import { restOf } from '../sites';
-import { COMMIT, FOOTING, FORCE, FORM, KIND, MAX_FORMATIONS, STANCE, peopleIn, type Commit, type Geography, type State } from '../world';
+import { COMMIT, FOOTING, FORCE, FORM, KIND, MAX_FORMATIONS, STANCE, peopleIn, type Commit, type Geography, type Owner, type State } from '../world';
 import type { Reading } from './read';
 
 // Every constant below is a guess unless its note says otherwise.
@@ -93,8 +93,8 @@ interface Ask {
  * full whatever the public thinks; the rows for another nation count as far as the judge's public backs
  * a war (will), and only within reach of the judge's ships and planes.
  */
-const STAKES: Readonly<Record<StakeRow, { readonly find: (q: Ask) => Reason[]; readonly say: (g: Geography, x: Reason, a: string) => string }>> = {
-  own: { find: ownRow, say: (g, x, a) => `${a} attacked its land or forces at ${g.regions[x.place].name}` },
+const STAKES: Readonly<Record<StakeRow, { readonly find: (q: Ask) => Reason[]; readonly say: (g: Geography, x: Reason, a: Owner) => string }>> = {
+  own: { find: ownRow, say: (g, x, a) => `${a.the} attacked its land or forces at ${g.regions[x.place].name}` },
   treaty: {
     // Sourced obligations: US-Japan 1960 Art. 5, US-ROK 1953 Art. III, Sino-DPRK 1961 Art. II, Russia-DPRK 2024
     // Art. 4 each bind a party to an armed attack on the other's territory. The US's home is off the map,
@@ -105,21 +105,21 @@ const STAKES: Readonly<Record<StakeRow, { readonly find: (q: Ask) => Reason[]; r
       const at = attackOn(q, v);
       return at >= 0 ? [{ row: 'treaty', value: FULL_STAKE * weight, for: v, place: at }] : [];
     }),
-    say: (g, x, a) => `its treaty with ${g.owners[x.for].name} binds it: ${a} attacked ${g.regions[x.place].name}`,
+    say: (g, x, a) => `its treaty with ${g.owners[x.for].the} binds it: ${a.the} attacked ${g.regions[x.place].name}`,
   },
   invaded: {
     find: (q) => forOthers(q, false, (v, weight, ally) => {
       const at = invaded(q, q.a, v);
       return at >= 0 ? [{ row: 'invaded', value: INVADED_STAKE * (ally ? ALLY_WEIGHT : 1) * weight, for: v, place: at }] : [];
     }),
-    say: (g, x, a) => `${a}'s troops are ashore at ${g.regions[x.place].name}, ${g.owners[x.for].name}'s land`,
+    say: (g, x, a) => `${a.whose} troops are ashore at ${g.regions[x.place].name}, ${g.owners[x.for].whose} land`,
   },
   bombed: {
     find: (q) => forOthers(q, false, (v, weight, ally) => {
       const raids = bombing(q, v);
       return raids.length ? [{ row: 'bombed', value: Math.min(BOMBING_STAKE, WING_STAKE * raids.length) * (ally ? ALLY_WEIGHT : 1) * weight, for: v, place: raids[0] }] : [];
     }),
-    say: (g, x, a) => `${a}'s air wings bomb ${g.owners[x.for].name}, ${g.regions[x.place].name} among it`,
+    say: (g, x, a) => `${a.whose} air wings bomb ${g.owners[x.for].the}, ${g.regions[x.place].name} among it`,
   },
   blockaded: {
     find: (q) => forOthers(q, false, (v, weight, ally) => {
@@ -129,15 +129,15 @@ const STAKES: Readonly<Record<StakeRow, { readonly find: (q: Ask) => Reason[]; r
       const value = months * (BLOCKADE_MONTH + HUNGER_MONTH * hunger + DARK_MONTH * dark) * (ally ? ALLY_WEIGHT : 1) * weight;
       return value > 0 ? [{ row: 'blockaded', value, for: v, place: q.rd.w.geo.capital[v] }] : [];
     }, (v) => atWar(q, q.a, v) || quarantines(q.rd.w.state, q.rd.w.geo.owners.length, q.a, v)),
-    say: (g, x, a) => `${a}'s blockade or quarantine has shut ${g.owners[x.for].name}'s sea lanes`,
+    say: (g, x, a) => `${a.whose} blockade or quarantine has shut ${g.owners[x.for].whose} sea lanes`,
   },
-  host: { find: hostRow, say: (g, x, a) => `${g.owners[x.for].name} fights in full from its bases, and ${a} fights near its shores at ${g.regions[x.place].name}` },
+  host: { find: hostRow, say: (g, x, a) => `${g.owners[x.for].the} fights in full from its bases, and ${a.the} fights near its shores at ${g.regions[x.place].name}` },
   claim: {
     find: (q) => {
       const g = q.rd.w.geo;
       return claims(g, q.j, q.a) && g.capital[q.a] >= 0 ? [{ row: 'claim', value: FULL_STAKE, for: q.j, place: g.capital[q.a] }] : [];
     },
-    say: (_g, _x, a) => `its constitution claims ${a}'s land`,
+    say: (_g, _x, a) => `its constitution claims ${a.whose} land`,
   },
 };
 
@@ -164,7 +164,7 @@ export function stake(eyes: Reading, judge: number, a: number, suppose?: Supposi
 
 /** The reasons in words, most weighty first, for an order's note. */
 export function sayReasons(g: Geography, a: number, reasons: readonly Reason[]): string {
-  return [...reasons].sort((x, y) => y.value - x.value).map((x) => STAKES[x.row].say(g, x, g.owners[a].name)).join('; ');
+  return [...reasons].sort((x, y) => y.value - x.value).map((x) => STAKES[x.row].say(g, x, g.owners[a])).join('; ');
 }
 
 /**

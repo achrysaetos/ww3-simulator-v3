@@ -15,7 +15,7 @@ import { LAW } from '../engine/reactions';
 import { STRIKE_SEEN_DAYS, lastLook, siteSeen } from '../engine/knowledge';
 import { standing } from '../engine/sites';
 import { friendly, isOccupied, unrestIn } from '../engine/laws/shared';
-import { FOOTING, KIND, shareOf, siteCell, type Geography } from '../engine/world';
+import { FOOTING, KIND, cap, shareOf, siteCell, type Geography } from '../engine/world';
 import { TOKEN_H, TOKEN_W, type Group } from './badges';
 import { project } from './shapes';
 import { said, speaker } from './voices';
@@ -82,7 +82,7 @@ export interface Placed extends Mark {
  * was sent (its token standing there says so). A beaten landing is stamped at its beach.
  */
 export function orderEnd(it: Intent, day: number): { readonly region: number; readonly text: string } | null {
-  const to = it.path[it.path.length - 1], when = shortDate(day), cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+  const to = it.path[it.path.length - 1], when = shortDate(day);
   if (it.status === 'arrived') {
     if (it.verb === 'move' && it.beach < 0) return null;
     const head = it.verb === 'take' ? 'Taken' : it.verb === 'give' ? 'Handed over' : it.beach === to ? 'Ashore' : 'Arrived';
@@ -359,8 +359,8 @@ export function drawUnder(ctx: CanvasRenderingContext2D, marks: readonly Placed[
   return boxes;
 }
 
-/** A voice set out on the screen: its words broken into lines and the box they fill. */
-export interface Voice { readonly lines: readonly string[]; readonly who: string; readonly box: Box }
+/** A voice as laid out, with the mark it came from so a click can open that mark's chronicle line. */
+export interface Voice { readonly lines: readonly string[]; readonly who: string; readonly box: Box; readonly region: number; readonly day: number }
 
 /** Where each voice goes: beside its place, turned to its left when the right would run past `right`. */
 export function layoutVoices(ctx: CanvasRenderingContext2D, marks: readonly Placed[], v: View, right: number): Voice[] {
@@ -374,7 +374,7 @@ export function layoutVoices(ctx: CanvasRenderingContext2D, marks: readonly Plac
     const w = Math.max(quoteW, ctx.measureText(who).width) + 14, h = lines.length * 15 + 16;
     const sx = m.x * v.k + v.tx, sy = m.y * v.k + v.ty;
     const x = sx + 14 + w > right ? sx - 14 - w : sx + 14, y = sy - 10;
-    out.push({ lines, who, box: { x0: x, y0: y, x1: x + w, y1: y + h } });
+    out.push({ lines, who, box: { x0: x, y0: y, x1: x + w, y1: y + h }, region: m.region, day: m.day });
   }
   return out;
 }
@@ -470,6 +470,8 @@ export interface Words {
   readonly x: number;
   readonly y: number;
   readonly seed: number;
+  /** For a mark's words, the day it happened: a click opens the chronicle line told of `seed` then. */
+  readonly day?: number;
 }
 export interface Laid extends Words { readonly box: Box }
 
@@ -569,7 +571,7 @@ export function markWords(marks: readonly Placed[], v: View): Words[] {
   for (const m of [...marks].sort((x, y) => Number(x.kind === 'mourning') - Number(y.kind === 'mourning'))) {
     if (m.kind === 'flight' && told.has(m.region)) continue;
     if (m.kind === 'flight') told.add(m.region);
-    if (m.kind === 'mourning' || m.kind === 'flight') out.push({ kind: m.kind === 'mourning' ? 'mourning' : 'note', text: m.text, x: m.x * v.k + v.tx, y: m.y * v.k + v.ty, seed: m.region });
+    if (m.kind === 'mourning' || m.kind === 'flight') out.push({ kind: m.kind === 'mourning' ? 'mourning' : 'note', text: m.text, x: m.x * v.k + v.tx, y: m.y * v.k + v.ty, seed: m.region, day: m.day });
   }
   return out;
 }

@@ -160,6 +160,9 @@ export function allSites(raw: RawSites, goods: RawGoods): RawSites {
 /** Where imports from the rest of the world enter the box: the approach to the Strait of Malacca. */
 const WORLD_GATEWAY = { lon: 104.75, lat: 4.75 };
 /** guess: share of output that keeps running with export lanes cut, when exports are not known. */
+/** Names that take "the" inside a sentence. */
+const ARTICLED = /^(United|Philippines|Netherlands)\b/;
+
 const DEFAULT_EXPORT_SHARE = 0.2;
 /**
  * Share of a nation's gross exports that is value its own economy added; the rest is imported parts
@@ -198,7 +201,10 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
   });
   if (problems.length) throw new Error(`world.json: ${problems.join('; ')}`);
 
-  const owners: Owner[] = raw.owners.map((o, i) => ({ id: i, iso: o.id, name: o.name, facts: o.facts }));
+  const owners: Owner[] = raw.owners.map((o, i) => {
+    const the = ARTICLED.test(o.name) ? `the ${o.name}` : o.name;
+    return { id: i, iso: o.id, name: o.name, the, whose: the.endsWith('s') ? `${the}'` : `${the}'s`, facts: o.facts };
+  });
   const ownerIndex = new Map(owners.map((o) => [o.iso, o.id]));
   const O = owners.length;
   const R = raw.regions.length;

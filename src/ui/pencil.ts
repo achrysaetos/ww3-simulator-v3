@@ -5,7 +5,7 @@
 
 import type { Sim } from '../engine/sim';
 import { stallText, type Intent } from '../engine/orders';
-import type { Geography } from '../engine/world';
+import { cap, type Geography } from '../engine/world';
 import { shortDate } from './marks';
 
 /** One live order's road as drawn, in world coordinates, from its rearmost wave to where it was sent. */
@@ -36,7 +36,6 @@ export const PENCIL_WORDS_K = 45;
 /** How strongly a posture's road is drawn against one the player gave. */
 const POSTURE_INK = 0.45;
 
-const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** The arrival as the plan gave it when the order was made: the first wave's day, the last's when later, and how late the last now is. */
 function arrivalWords(g: Geography, its: readonly Intent[], today: number): string {
@@ -72,7 +71,7 @@ export function pencilOf(sim: Sim, centre: readonly (readonly [number, number])[
     if (it.origin === 'posture') continue;
     sentTo.set(to, [...(sentTo.get(to) ?? []), it]);
     if (it.stall) {
-      const text = capital(stallText(g, it.stall));
+      const text = cap(stallText(g, it.stall));
       if (!written.some((x) => x.kind === 'knot' && x.text === text)) written.push({ kind: 'knot', region: it.stall.region, text });
     }
   }
