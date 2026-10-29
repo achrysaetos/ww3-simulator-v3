@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createSim, cloneState, type Sim } from '../src/engine/sim';
 import { decide } from '../src/engine/habits';
+import { standing } from '../src/engine/postures';
+import { warPostures } from './war-postures';
 import { read } from '../src/engine/will/read';
 import { sayReasons, stake } from '../src/engine/will/stakes';
 import { COOL_DAYS, REVIEW_DAYS, WHY, level, press, type Press } from '../src/engine/will/will';
@@ -110,16 +112,21 @@ function unseenTwin(sim: Sim, o: number): { w: World; t: Tally; intents: Intent[
 
 describe('the will', () => {
   for (const [name, start] of Object.entries(WARS)) {
-    it(`decides from what it has seen (${name})`, () => {
+    it(`decides, and its postures act, from what it has seen (${name})`, () => {
       const sim = start();
+      warPostures(sim, ...sim.world.geo.owners.map((x) => x.iso));
       sim.advance(DAYS);
       const g = sim.world.geo, O = g.owners.length;
+      const orders = (w: World, t: Tally, intents: Intent[]) => [
+        ...decide(w, t, intents, sim.report(), sim.params, sim.player),
+        ...g.owners.flatMap((_, o) => standing(w, t, sim.params, intents, sim.report(), o)),
+      ];
       let compared = 0;
       for (let d = 0; d < 7; d++) {
-        const real = decide(sim.world, sim.tally, sim.intents, sim.report(), sim.params, sim.player);
+        const real = orders(sim.world, sim.tally, sim.intents);
         for (let o = 0; o < O; o++) {
           const twin = unseenTwin(sim, o);
-          const told = decide(twin.w, twin.t, twin.intents, sim.report(), sim.params, sim.player);
+          const told = orders(twin.w, twin.t, twin.intents);
           expect(told.filter((x) => x.owner === o), `${g.owners[o].iso} on day ${sim.world.state.day}`).toEqual(real.filter((x) => x.owner === o));
           compared += real.filter((x) => x.owner === o).length;
         }

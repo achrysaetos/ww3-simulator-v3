@@ -99,23 +99,25 @@ export function drawWar(ctx: CanvasRenderingContext2D, sim: Sim, rep: DayReport,
 
 /** Days over which an order's arrow fades to its faintest. */
 const ORDER_FADE_DAYS = 20;
+/** How strongly a posture's order is drawn against one the player gave. */
+const POSTURE_INK = 0.45;
 
 /**
  * The player's own orders on the move as thin marching dashes along the rest of their path, fading
- * as the order ages. Habits and foreign orders draw no arrow: their columns already move on the map.
- * Returns the segments drawn.
+ * as the order ages; those its formations' postures gave in a lighter ink. Habits and foreign orders
+ * draw no arrow: their columns already move on the map. Returns the segments drawn.
  */
 export function drawOrders(ctx: CanvasRenderingContext2D, sim: Sim, centre: readonly [number, number][], px: number, t: number, travelling: ReadonlyMap<number, readonly [number, number]>): number {
   const day = sim.world.state.day;
   let segments = 0;
   for (const it of sim.intents) {
-    if (it.status !== 'moving' || it.owner !== sim.player || it.origin !== 'will') continue;
+    if (it.status !== 'moving' || it.owner !== sim.player || it.origin === 'habit') continue;
     const pts: (readonly [number, number])[] = it.path.slice(it.at).map((r) => centre[r]);
     if (pts.length < 2) continue;
     // A group on its way draws the rest of its road from where it is now.
     const now = travelling.get(it.id);
     if (now) pts[0] = now;
-    const fade = Math.max(0.3, 1 - (day - it.issuedDay) / ORDER_FADE_DAYS);
+    const fade = Math.max(0.3, 1 - (day - it.issuedDay) / ORDER_FADE_DAYS) * (it.origin === 'posture' ? POSTURE_INK : 1);
     ctx.strokeStyle = ctx.fillStyle = `rgba(29,41,51,${(0.85 * fade).toFixed(2)})`;
     ctx.lineWidth = 1.6 * px;
     ctx.setLineDash([6 * px, 4 * px]);

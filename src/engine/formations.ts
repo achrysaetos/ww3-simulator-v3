@@ -148,6 +148,8 @@ export interface Formations {
   readonly readiness: Float64Array;
   /** Days of battle its people have lived through, on average: new people dilute it. */
   readonly seasoned: Float32Array;
+  /** What it does when no order says otherwise: an index into its arm's postures (postures.ts), 0 the default. */
+  readonly posture: Uint8Array;
 }
 
 export function createFormations(): Formations {
@@ -155,7 +157,7 @@ export function createFormations(): Formations {
   return {
     alive: new Uint8Array(M), gen: new Uint32Array(M), born: new Int32Array(M), owner: new Int16Array(M), region: new Int32Array(M), arm: new Uint8Array(M),
     naming: new Uint8Array(M), nameOf: new Int32Array(M), full: new Float64Array(M), kitFull: new Float64Array(M * FORM_KINDS),
-    readiness: new Float64Array(M), seasoned: new Float32Array(M),
+    readiness: new Float64Array(M), seasoned: new Float32Array(M), posture: new Uint8Array(M),
   };
 }
 
@@ -193,6 +195,7 @@ export function addFormation(g: Geography, s: State, owner: number, region: numb
   f.naming[i] = naming;
   f.nameOf[i] = nameOf;
   f.full[i] = f.seasoned[i] = 0;
+  f.posture[i] = 0;
   f.readiness[i] = readiness;
   f.kitFull.fill(0, i * FORM_KINDS, (i + 1) * FORM_KINDS);
   s.amount.fill(0, formCell(g, i, 0), formCell(g, i + 1, 0));
@@ -204,6 +207,7 @@ function sibling(g: Geography, s: State, i: number): number {
   const f = s.forms;
   const j = addFormation(g, s, f.owner[i], f.region[i], f.arm[i], f.naming[i] === NAMING.garrison ? NAMING.garrison : NAMING.detachment, f.nameOf[i], f.readiness[i]);
   f.seasoned[j] = f.seasoned[i];
+  f.posture[j] = f.posture[i];
   return j;
 }
 
