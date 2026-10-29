@@ -115,7 +115,7 @@ class Game {
   private convoys: Convoy[] = [];
   private flashesDrawn = 0;
   /** Lines the war layer drew in the last frame: raid arcs, denied-lane segments, order segments. */
-  private linesDrawn = { raids: 0, lanes: 0, orders: 0 };
+  private linesDrawn = { raids: 0, lanes: 0, routes: 0, orders: 0 };
   private weatherDrawn = 0;
   /** Raid marks as last drawn. */
   private raidMarks: RaidMark[] = [];
@@ -1138,7 +1138,7 @@ class Game {
     // A raid's arcs show for its selected target, or for a selected formation it flies from or strikes.
     const sel = this.selected, raids = gatherRaids(this.sim, this.seen, this.shapes.centre);
     const picked = (r: Raid) => r.target === sel || (!!u && (u.regions.includes(r.target) || (u.arm === 'air' && r.byOwner.has(u.owner) && u.regions.some((x) => r.from.has(x)))));
-    this.linesDrawn = { raids: drawRaids(ctx, this.sim, raids, this.shapes.centre, this.k, this.t, picked), lanes, orders };
+    this.linesDrawn = { raids: drawRaids(ctx, this.sim, raids, this.shapes.centre, this.k, this.t, picked), lanes, routes: [...lit].filter((id) => this.shipping.lanes[id]).length, orders };
     this.flashesDrawn = this.flashes.draw(ctx, this.t, px);
     this.raidMarks = markRaids(raids, this.k, picked);
     drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, this.shown, this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty)));
@@ -1506,25 +1506,15 @@ class Game {
       },
       /** The player's nation's latest look at a region: days ago, and how (LOOK: 1 open sources, 2 strike, 3 patrols and radar, 4 own ground). */
       look: (name: string) => { const l = lastLook(this.sim.world, this.sim.player, byName(name)); return { age: this.sim.world.state.day - l.day, how: l.how }; },
-      /**
-       * Flow particles drawn in the last frame: cargo on the sea lanes by the nation holding each lane's
-       * port, supply on the roads to the fronts, and how many lanes a hostile fleet is stopping.
-       */
+      /** Supply particles drawn in the last frame on the roads to the fronts, and where a hostile fleet stops a lane's traffic. */
       flows: () => {
-        const byNation: Record<string, number> = {};
-        let cargo = 0;
-        this.flows.drawnCargo.forEach((n, id) => {
-          const h = this.sim.world.state.holder[g.lanes[id].to], iso = h >= 0 ? g.owners[h].iso : 'none';
-          byNation[iso] = (byNation[iso] ?? 0) + n;
-          cargo += n;
-        });
         const stops = [...this.flows.block].flatMap((d, id) => {
           const L = this.shipping.lanes[id];
           if (!L || d === Infinity) return [];
           const [x, y] = pointAt(L, d);
           return [{ lane: id, x: x * this.k + this.tx, y: y * this.k + this.ty }];
         });
-        return { cargo, byNation, supply: this.flows.drawnSupply, stops };
+        return { supply: this.flows.drawnSupply, stops };
       },
       /** Front segments drawn in the last frame, and the names of the regions drawn contested. */
       fronts: () => ({
@@ -1534,7 +1524,7 @@ class Game {
       }),
       /** Strike flashes drawn in the last frame. */
       flashes: () => this.flashesDrawn,
-      /** Lines the war layer drew in the last frame: raid arcs, denied-lane segments and order segments. */
+      /** Lines drawn in the last frame: raid arcs, denied-lane stubs, the selected port's lane routes and order segments. */
       lines: () => ({ ...this.linesDrawn }),
       weather: () => this.weatherDrawn,
       /** Raid marks as last drawn: each target's screen point, the strike orders and planes it bundles, its targets, and whether it is selected. */

@@ -173,8 +173,6 @@ export interface LanePath {
 export interface Shipping {
   /** By lane id; undefined for lanes with no sea leg (overland pipelines and rail). */
   readonly lanes: readonly (LanePath | undefined)[];
-  /** Every lane's track, each shared stretch once. */
-  readonly routes: Path2D;
 }
 
 /** Merchant ships per world unit of a coastal lane, before blockades. */
@@ -192,7 +190,6 @@ const SHIPS_FULL_K = 100;
 
 /** `harbour(r, toward)` is where a lane meets land region r coming from the point `toward`. */
 export function buildShipping(g: Geography, centre: readonly [number, number][], harbour: (r: number, toward: readonly [number, number]) => [number, number]): Shipping {
-  const routes = new Path2D(), drawn = new Set<string>();
   const importLanes = new Float64Array(g.owners.length);
   for (const l of g.lanes) if (l.purpose === 'import' && g.homeOwner[l.to] >= 0) importLanes[g.homeOwner[l.to]]++;
   const perUnit = (o: number) => {
@@ -212,15 +209,10 @@ export function buildShipping(g: Geography, centre: readonly [number, number][],
       seg.push(d);
       total += d;
       if (i - ashore < l.via.length) zones.push(total);
-      const key = ax < bx || (ax === bx && ay < by) ? `${ax},${ay},${bx},${by}` : `${bx},${by},${ax},${ay}`;
-      if (drawn.has(key)) continue;
-      drawn.add(key);
-      routes.moveTo(ax, ay);
-      routes.lineTo(bx, by);
     }
     return { pts, seg, total, zones, ships: total * (l.purpose === 'import' ? perUnit(g.homeOwner[l.to]) : COASTAL_SHIPS_PER_UNIT) };
   });
-  return { lanes, routes };
+  return { lanes };
 }
 
 /** The point `d` world units along a lane, and the heading of the leg it is on. */
@@ -245,10 +237,7 @@ const QUEUE_MAX = 6;
  * lane, and how many wait.
  */
 export function drawShipping(ctx: CanvasRenderingContext2D, sh: Shipping, open: Float64Array, block: Float64Array, t: number, px: number, box: Box, lit: ReadonlySet<number>): { sailing: Uint16Array; waiting: number } {
-  // The track is a hairline; the cargo moving on it is drawn as particles (flows.ts).
-  ctx.strokeStyle = 'rgba(80,120,160,0.16)';
-  ctx.lineWidth = px;
-  ctx.stroke(sh.routes);
+  // Lanes draw no track: the ships are the traffic. Only the lanes of a selected port are drawn.
   ctx.setLineDash([3 * px, 4 * px]);
   ctx.strokeStyle = 'rgba(47,116,192,0.75)';
   ctx.lineWidth = 2.2 * px;
