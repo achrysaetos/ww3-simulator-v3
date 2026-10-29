@@ -15,7 +15,7 @@ import { STREAM, noise } from '../noise';
 import { AIM, LANDING_KM, claims, type AimVerb } from '../aims';
 import { seedOf } from '../beliefs';
 import { answer, quarantined } from '../statecraft';
-import { distanceKm, intrudes, linkBetween, watersOf } from '../laws/shared';
+import { INVADERS, distanceKm, intrudes, linkBetween, watersOf } from '../laws/shared';
 import { turnedBack } from '../laws/sea';
 import { ENERGY } from '../goods';
 import type { Params } from '../rules';
@@ -362,9 +362,10 @@ function airPatrol(rd: Reading, want: readonly number[], waters: readonly number
 /**
  * Why a nation stands where it does toward another (State.why): the gathering behind its footing, or
  * the branch of peace by which it offered or accepted peace (peace below; fallen is a new government's
- * offer); ladder is a claimant's own step to a quarantine or back to its floor, said by its step word.
+ * offer); ladder is a claimant's own step to a quarantine or back to its floor, said by its step word;
+ * nuclear is a nuclear power's threat or its withdrawal.
  */
-export const WHY = { none: 0, buildup: 1, suing: 2, quiet: 3, done: 4, reach: 5, stalled: 6, fallen: 7, pressure: 8, quarantine: 9, ladder: 10 } as const;
+export const WHY = { none: 0, buildup: 1, suing: 2, quiet: 3, done: 4, reach: 5, stalled: 6, fallen: 7, pressure: 8, quarantine: 9, ladder: 10, nuclear: 11 } as const;
 
 /** Days a footing holds after it last changed before it may fall: one gathering's ebb does not stand a nation down at once. A guess. */
 export const COOL_DAYS = 30;
@@ -628,9 +629,31 @@ export function sayFootings(w: World, t: Tally, yesterday: DayReport, intents: r
       if (s.footingDay[i] !== s.day) continue;
       const footing = s.footing[i] as Footing;
       rd ??= read(w, t, o, yesterday, intents, P);
-      words.push({ kind: 'footing', owner: o, toward: b, footing, why: s.why[i], seen: footing === FOOTING.calm ? null : rd.gathering(b, footing === FOOTING.watchful ? 'watch' : 'gather') });
+      words.push({ kind: 'footing', owner: o, toward: b, footing, why: s.why[i], seen: footing === FOOTING.calm || s.why[i] === WHY.nuclear ? null : rd.gathering(b, footing === FOOTING.watchful ? 'watch' : 'gather') });
     }
   }
+}
+
+/** Days a nuclear power keeps its threat after the last enemy troops leave its home land. A guess. */
+const THREAT_DAYS = 30;
+
+/**
+ * The top of the ladder. A nuclear power threatens nuclear use only to defend its home land: against
+ * each enemy whose troops it sees standing there at its review, and it withdraws once THREAT_DAYS have
+ * passed since the last of them left. It never threatens to cover its own attack (designs/ladder.md 2.4).
+ */
+function threaten(rd: Reading): Order[] {
+  const { w, o } = rd, g = w.geo, s = w.state, O = g.owners.length, out: Order[] = [];
+  if (!(g.warheads[o] > 0)) return out;
+  const home = g.regions.filter((r) => r.kind === 'land' && g.homeOwner[r.id] === o).map((r) => r.id);
+  for (let b = 0; b < O; b++) {
+    const i = o * O + b, on = s.footing[i] === FOOTING.threat;
+    if (b === o) continue;
+    const ashore = s.stance[i] === STANCE.war && home.some((r) => rd.forces(b, r, TALLY.troops) >= INVADERS);
+    if (ashore && !on) out.push({ owner: o, origin: 'habit', act: { verb: 'footing', toward: b, footing: FOOTING.threat, why: WHY.nuclear } });
+    else if (on && !ashore && s.day - s.invaded[o] >= THREAT_DAYS) out.push({ owner: o, origin: 'habit', act: { verb: 'footing', toward: b, footing: g.floor[i] as Footing, why: WHY.nuclear } });
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -781,6 +804,7 @@ const AGENDA: Readonly<Record<string, AgendaRow>> = {
   answer: { at: 'any', suing: true, act: (rd) => answer(rd.w, rd.o) },
   enter: { at: 'any', suing: false, act: (rd) => enterWars(rd) },
   react: { at: 'any', suing: false, act: (rd) => react(rd) },
+  threaten: { at: 'any', suing: true, act: (rd) => threaten(rd) },
   postures: { at: 'any', suing: true, act: (rd) => stand(rd) },
   build: { at: 'any', suing: true, act: (rd) => build(rd) },
   aid: { at: 'peace', suing: true, act: (rd) => aid(rd).slice(0, MAX_ORDERS) },

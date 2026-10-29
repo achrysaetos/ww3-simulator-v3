@@ -63,7 +63,8 @@ export type Act =
   /**
    * Stand at a footing toward a nation at peace with it, for a reason (will/will.ts WHY). A rise is a
    * public warning and a fall a stand-down, both in the day's words (report.words); a claimant whose
-   * press becomes a quarantine says why with `step`.
+   * press becomes a quarantine says why with `step`. A nuclear power's threat, and its withdrawal,
+   * is a footing too, toward a nation at peace or at war with it.
    */
   | { readonly verb: 'footing'; readonly toward: number; readonly footing: Footing; readonly why: number; readonly step?: Step };
 
@@ -871,13 +872,16 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
     }
     case 'footing': {
       const i = order.owner * O + act.toward;
-      if (act.toward === order.owner || s.stance[i] !== STANCE.peace) return { ok: false, reason: 'a footing is toward a nation at peace' };
+      const nuclear = act.footing === FOOTING.threat || s.footing[i] === FOOTING.threat;
+      if (act.toward === order.owner || (s.stance[i] !== STANCE.peace && !nuclear)) return { ok: false, reason: 'a footing is toward a nation at peace' };
       if (s.footing[i] === act.footing) return { ok: false, reason: 'already at that footing' };
+      if (act.footing === FOOTING.threat && !(g.warheads[order.owner] > 0)) return { ok: false, reason: 'it has no nuclear weapons' };
       const rise = act.footing > s.footing[i];
       s.footing[i] = act.footing;
       s.why[i] = act.why;
       s.footingDay[i] = s.day;
       const toward = g.owners[act.toward].name;
+      if (nuclear) return { ok: true, note: act.footing === FOOTING.threat ? `threatens ${toward} with nuclear use: ${toward}'s people and those who back it will back the war less, and every people will think less of you` : `withdraws its nuclear threat against ${toward}` };
       return { ok: true, note: act.footing === FOOTING.quarantine ? `quarantines ${toward}'s energy shipping` : act.footing === FOOTING.pressure ? `presses ${toward}` : rise ? `warns ${toward}` : `stands down toward ${toward}` };
     }
     case 'produce': {

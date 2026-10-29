@@ -291,6 +291,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
     beliefSeed: beliefs.seed, pressFreedom: beliefs.press, favourSeed: favourSeed(owners.map((o) => o.iso), allied),
     formations: [],
     floor: ladderFloor(owners.map((o) => o.iso)),
+    warheads: Float64Array.from(owners, (o) => WARHEADS[o.iso]?.value ?? 0),
   };
 
   const state: State = {
@@ -318,6 +319,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
     nextElection: Int32Array.from(owners, (o) => (o.facts.nextElectionDay && electionTerm[o.id] > 0 ? Math.round(o.facts.nextElectionDay.value) : -1)),
     unrest: new Int32Array(O),
     warStart: new Int32Array(O).fill(-1),
+    invaded: new Int32Array(O).fill(-1),
     casualties: new Float64Array(O),
     protesting: new Uint8Array(O),
     worldTrade: Float64Array.from({ length: GOODS }, (_, k) => owners.reduce((a, o) => a + (books[o.id] ? goods.geo.net0[o.id * GOODS + k] : 0), 0)),
@@ -679,6 +681,21 @@ function buildLanes(raw: RawWorld, regions: readonly Region[], links: readonly L
 const LADDER_SEED: readonly { readonly by: string; readonly on: string; readonly rung: keyof typeof FOOTING; readonly source: string }[] = [
   { by: 'CHN', on: 'TWN', rung: 'pressure', source: 'Taiwan MND daily reports of PLA aircraft and ships around Taiwan, 2024; NSB year total 3,070 aircraft' },
 ];
+
+/**
+ * Nuclear warheads held by each nuclear power on the map, total inventory. China and North Korea at
+ * January 2025 are SIPRI's (Yearbook 2025 press release, 16 June 2025, read 2026-10-29); the others are
+ * FAS's Status of World Nuclear Forces at the start of 2026 (read 2026-10-29), within a few per cent of
+ * a year earlier.
+ */
+const WARHEADS: Readonly<Record<string, Fact>> = {
+  RUS: { value: 5420, unit: 'warheads', label: 'sourced', source: 'FAS Status of World Nuclear Forces 2026, total inventory' },
+  USA: { value: 5042, unit: 'warheads', label: 'sourced', source: 'FAS Status of World Nuclear Forces 2026, total inventory' },
+  CHN: { value: 600, unit: 'warheads', label: 'sourced', source: 'SIPRI Yearbook 2025: at least 600 in January 2025' },
+  IND: { value: 190, unit: 'warheads', label: 'sourced', source: 'FAS Status of World Nuclear Forces 2026, total inventory' },
+  PAK: { value: 170, unit: 'warheads', label: 'sourced', source: 'FAS Status of World Nuclear Forces 2026, total inventory' },
+  PRK: { value: 50, unit: 'warheads', label: 'sourced', source: 'SIPRI Yearbook 2025: around 50 assembled in January 2025' },
+};
 
 function ladderFloor(isos: readonly string[]): Int8Array {
   const O = isos.length, floor = new Int8Array(O * O);

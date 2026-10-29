@@ -57,6 +57,9 @@ export function watersOf(g: Geography): readonly (readonly number[])[] {
   return out;
 }
 
+/** Fewest enemy troops that stand on a nation's land as an invasion, not a straggler. A guess, as the chronicle's cut-off count. */
+export const INVADERS = 100;
+
 /**
  * Whether x's forces in sea zone z stand in b's waters as an intruder: z touches b's home coast, the two
  * are at peace and neither's ally or partner. In waters x shares with b, its ships are at home unless

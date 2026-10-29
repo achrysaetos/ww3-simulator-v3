@@ -192,6 +192,11 @@ function explain(w: World, t: Tally, P: Params, report: DayReport, intents: read
     case LIMIT.lost:
       steps.push({ text: `Enemies hold land where some of ${g.owners[lim.index].name}'s people live.` });
       break;
+    case LIMIT.threat: {
+      const o = lim.index, O = g.owners.length, a = g.owners.findIndex((_, x) => s.footing[o * O + x] === FOOTING.threat);
+      steps.push({ text: `${g.owners[o].name} threatens ${a >= 0 ? g.owners[a].name : 'its enemies'} with nuclear weapons (${Math.round(g.warheads[o])} warheads, sourced), and fewer people back a war that could end in one (guess).` });
+      break;
+    }
     case LIMIT.won:
       steps.push({ text: `${g.owners[lim.index].name} holds enemy land, and people take heart from winning.` });
       break;

@@ -126,7 +126,8 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
     if (!text) continue;
     // Momentous for the player: what is said to it, an entry beside it, and a warning given over a gathering against its land.
     const onYou = word.kind === 'enter' ? word.beside === p : word.kind === 'footing' && word.footing !== FOOTING.calm && (word.seen?.for === p || (word.why === WHY.quarantine && quarantined(g, s, word.owner, word.toward) === p));
-    const big = word.kind !== 'pressure' && word.kind !== 'quarantine' && (word.toward === p || onYou);
+    // A nuclear threat is public and momentous for every nation.
+    const big = word.kind !== 'pressure' && word.kind !== 'quarantine' && (word.toward === p || onYou || (word.kind === 'footing' && word.footing === FOOTING.threat));
     write(s, text, big, word.kind === 'footing' && word.seen ? word.seen.from : word.kind === 'step' ? (word.rung === 'press' && word.to === 'floor' ? word.from : g.capital[word.toward]) : word.kind === 'requisition' ? word.at : word.kind === 'pressure' ? pressedZone(g, s, word.owner, word.toward)
       : word.kind === 'quarantine' || (word.kind === 'footing' && word.footing === FOOTING.quarantine) ? g.capital[word.toward] : g.capital[word.owner]);
   }
@@ -362,6 +363,20 @@ export function sawWords(g: Geography, p: number, speaker: number, seen: RivalSe
 }
 
 /** A word as the player hears it, or null when it is not the player's to hear. A claim stood down from is heard only by a player who could see the claimant's forces gather, as the panel's press line; a quarantine is announced. */
+/**
+ * A nuclear power's threat or its withdrawal, said to every nation: who threatens whom, with how many
+ * warheads, and whose people it bites on.
+ */
+function threatWords(g: Geography, s: State, w: Extract<Word, { kind: 'footing' }>, p: number): string {
+  const O = g.owners.length, you = w.owner === p, at = w.toward === p;
+  const who = you ? 'You' : g.owners[w.owner].name, them = at ? 'you' : g.owners[w.toward].name;
+  if (w.footing !== FOOTING.threat) return `${who} ${you ? 'withdraw your' : 'withdraws its'} nuclear threat against ${them}.`;
+  const side = g.owners.filter((x) => x.id === w.toward || (x.id !== w.owner && (s.stance[w.toward * O + x.id] === STANCE.ally || s.stance[x.id * O + w.owner] === STANCE.war))).map((x) => x.name);
+  const list = side.length > 1 ? `${side.slice(0, -1).join(', ')} and ${side[side.length - 1]}` : side[0];
+  const demand = you ? ' behind it' : ` behind its demand that ${at ? 'your' : 'the'} troops leave its land`;
+  return `${who} ${you ? 'threaten' : 'threatens'} ${them} with nuclear weapons: ${you ? 'your' : 'its'} ${Math.round(g.warheads[w.owner]).toLocaleString('en-US')} warheads stand${demand}. People in ${list} back the war less while it stands.`;
+}
+
 export function sayWord(world: World, t: Tally, w: Word, p: number): string | null {
   const g = world.geo, s = world.state;
   const name = (x: number) => (x === p ? 'you' : g.owners[x].name);
@@ -371,6 +386,7 @@ export function sayWord(world: World, t: Tally, w: Word, p: number): string | nu
     if (w.rung === 'press' && w.to === 'floor' && p >= 0 && !gathering(world, t, p, w.owner, 'watch')) return null;
     return stepWords(g, w, p);
   }
+  if (w.kind === 'footing' && w.why === WHY.nuclear) return threatWords(g, s, w, p);
   if (w.kind === 'footing') {
     if (!concerns(g, s, p, w.owner) && !concerns(g, s, p, w.toward)) return null;
     // A claimant's own steps on the ladder are said by its step word.

@@ -273,9 +273,11 @@ export type Commit = (typeof COMMIT)[keyof typeof COMMIT];
  * waters; ready once a gathering is plain. Each rung brings its acts: a warning, a raised budget,
  * reinforcements, a surge. Above them, pressure: grey-zone patrols in the other's waters, a rung a
  * nation climbs by its own will and that only its will leaves (designs/ladder.md); and quarantine: its
- * ships inspect the other's energy shipping and turn it back, short of war (orders.ts blockade).
+ * ships inspect the other's energy shipping and turn it back, short of war (orders.ts blockade). On
+ * top, at peace or war, threat: a nuclear power's public threat of nuclear use against the other, which
+ * bites through people's will and never through a bomb (laws/change dread).
  */
-export const FOOTING = { calm: 0, watchful: 1, ready: 2, pressure: 3, quarantine: 4 } as const;
+export const FOOTING = { calm: 0, watchful: 1, ready: 2, pressure: 3, quarantine: 4, threat: 5 } as const;
 export type Footing = (typeof FOOTING)[keyof typeof FOOTING];
 /** Each footing's name, by its value. */
 export const FOOTING_NAMES = Object.keys(FOOTING) as readonly (keyof typeof FOOTING)[];
@@ -363,6 +365,8 @@ export interface Geography {
   readonly formations: readonly FormationDef[];
   /** owners x owners: the footing the row nation already held toward the column nation on the first day (snapshot.ts LADDER_SEED): the floor its will steps down to. */
   readonly floor: Int8Array;
+  /** Per owner: its nuclear warheads at the start of 2025 (snapshot.ts WARHEADS); only a nation holding some can threaten. */
+  readonly warheads: Float64Array;
 }
 
 /** Everything that changes. Plain typed arrays so a save, a fork or a fingerprint is a copy. */
@@ -395,6 +399,8 @@ export interface State {
   readonly unrest: Int32Array;
   /** Per owner: the day its current spell of war began, or -1 at peace. */
   readonly warStart: Int32Array;
+  /** Per owner: the last day an enemy's troops stood on its home land, or -1 if never (step.ts). */
+  readonly invaded: Int32Array;
   /** Per owner: its people and forces killed or wounded by the enemy since its current war began (battles and strikes). */
   readonly casualties: Float64Array;
   /** Per owner: 1 while protests and strikes are spreading because few back the government. */
@@ -528,6 +534,7 @@ export function cloneState(s: State): State {
     nextElection: s.nextElection.slice(),
     unrest: s.unrest.slice(),
     warStart: s.warStart.slice(),
+    invaded: s.invaded.slice(),
     casualties: s.casualties.slice(),
     protesting: s.protesting.slice(),
     worldTrade: s.worldTrade.slice(),
