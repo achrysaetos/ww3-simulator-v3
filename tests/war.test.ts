@@ -5,7 +5,7 @@ import { reservistsLeft } from '../src/engine/laws/convert';
 import { distanceKm } from '../src/engine/laws/shared';
 import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, depthKm, gdp0, shareOf, seatHolder, peopleIn } from '../src/engine/world';
 import { EQUIP_LIST } from '../src/engine/kit';
-import { TALLY, forceTotal } from '../src/engine/formations';
+import { TALLY, forceTotal, formationsAt } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
 import { airCover } from '../tools/scenario';
 import { clearForces, kit, recount, setForce, setKit, forces as tallied } from '../tools/setup';
@@ -342,6 +342,22 @@ describe('the treasury', () => {
   }, 30_000);
 });
 
+describe('a blockade by many fleets', () => {
+  it('sends its fleets mostly whole, one zone each, and still covers every zone', () => {
+    const { sim, chn, id } = china();
+    const forms = ['Shanghai', 'Ningbo', 'Zhanjiang', 'Sanya', 'Quanzhou'].flatMap((p) => sim.pick(chn, id(p), 'fleet'));
+    const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms, coast: id('Kaohsiung') } });
+    if (!res.ok) throw new Error(res.reason);
+    const zones = Number(/from (\d+) sea zones/.exec(res.note)![1]);
+    sim.advance(1);
+    const moves = sim.intents.filter((it) => it.status === 'moving' && it.owner === chn);
+    const slots = new Set(moves.flatMap((it) => it.forms));
+    expect(forms.length).toBeGreaterThan(zones);
+    expect(new Set(moves.map((it) => it.path[it.path.length - 1])).size).toBe(zones);
+    expect(slots.size).toBeLessThan(2 * forms.length);
+  }, 30_000);
+});
+
 describe('a second order for the same forces', () => {
   it('redirects them instead of splitting them between two orders', () => {
     const { sim, chn, id } = china();
@@ -352,6 +368,31 @@ describe('a second order for the same forces', () => {
     expect(first.intent?.status).toBe('cancelled');
     expect(second.intent?.status).toBe('moving');
     expect(second.note).toBe('redirected from Taichung');
+  });
+});
+
+describe('a strike', () => {
+  it('is flown by the wings it names: a second strike by one wing replaces its first, and another wing at the base flies on', () => {
+    const { sim, chn, twn, id } = china();
+    const g = sim.world.geo, f = sim.world.state.forms, base = id('Zhangpingxian');
+    const [one, two] = formationsAt(f, base, chn, [FORCE.planes]);
+    const wing = (i: number, people?: number) => [{ slot: i, gen: f.gen[i], ...(people === undefined ? {} : { people }) }];
+    const [x, y] = g.sites.filter((t) => t.kind === 'airbase' && sim.world.state.holder[t.region] === twn).slice(0, 2);
+    const strike = (forms: ReturnType<typeof wing>, t: typeof x) => sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms, to: t.region, site: t.id } });
+    const first = strike(wing(one), x), second = strike(wing(one), y), other = strike(wing(two), x);
+    if (!first.ok || !second.ok || !other.ok) throw new Error('every strike should be accepted');
+    expect(first.intent?.status).toBe('cancelled');
+    expect(second.note).toBe(`redirected from ${x.name}`);
+    expect(second.intent?.status).toBe('striking');
+    expect(other.intent?.forms).toEqual([two]);
+    expect(other.note).toBe('');
+    const planes = second.intent!.carry[FORCE.planes];
+    const half = strike(wing(one, planes / 2), x);
+    if (!half.ok) throw new Error('half the wing should strike');
+    expect(half.note).toBe('');
+    expect(second.intent?.status).toBe('striking');
+    expect(second.intent!.carry[FORCE.planes]).toBeCloseTo(planes / 2);
+    expect(other.intent?.status).toBe('striking');
   });
 });
 

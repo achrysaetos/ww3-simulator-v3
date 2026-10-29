@@ -7,7 +7,6 @@
 import { createSim, type Sim } from '../src/engine/sim';
 import { FORCE, GOOD, GOODS, KIND, MAX_FORMATIONS, cell, goodKind, shareOf, peopleIn, type Belief } from '../src/engine/world';
 import { distanceKm } from '../src/engine/laws/shared';
-import { declareWar } from '../src/engine/orders';
 import type { DayReport } from '../src/engine/report';
 import { raw, sites } from './data';
 import { forces } from './setup';
@@ -92,15 +91,14 @@ export const SCENARIOS: Record<string, Scenario> = {
   },
 };
 
+/** The fleets of China's eastern and southern ports blockade Taiwan in one order, as a drag of them onto its coast does. */
 function blockade(sim: Sim, usePort: (r: number) => boolean) {
-  const chn = owner(sim, 'CHN'), twn = owner(sim, 'TWN');
-  declareWar(sim.world.state, sim.world.geo.owners.length, chn, twn);
-  const zones = zonesAround(sim, 'TWN');
+  const chn = owner(sim, 'CHN'), twn = owner(sim, 'TWN'), g = sim.world.geo;
   const ports = portsWithShips(sim, 'CHN')
-    .sort((a, b) => sim.world.geo.regions[a].lat - sim.world.geo.regions[b].lat)
-    .filter((r) => sim.world.geo.regions[r].lon > 115 && sim.world.geo.regions[r].lat < 32 && usePort(r));
-  // Every zone touching Taiwan gets an equal part of the fleets of China's eastern and southern ports.
-  for (const from of ports) for (const to of zones) sim.order({ owner: chn, origin: 'will', act: { verb: 'move', forms: sim.pick(chn, from, 'fleet', 1 / zones.length), to } });
+    .sort((a, b) => g.regions[a].lat - g.regions[b].lat)
+    .filter((r) => g.regions[r].lon > 115 && g.regions[r].lat < 32 && usePort(r));
+  const coast = g.regions.find((r) => r.name === 'Kaohsiung')!.id;
+  sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms: ports.flatMap((r) => sim.pick(chn, r, 'fleet')), coast } });
   airCover(sim, chn, sim.world.geo.capital[twn]);
 }
 

@@ -12,7 +12,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   };
   const look = async (label) => {
     await page.waitForTimeout(150);
-    const seen = await game(() => ({ day: window.game.day(), lines: window.game.lines(), marks: window.game.raids() }));
+    const seen = await game(() => ({ day: window.game.day(), lines: window.game.lines(), marks: window.game.raids(), tokens: window.game.badges().length, fleets: window.game.badges().filter((b) => b.owner === 'CHN' && b.arm === 'fleet' && b.x >= 0 && b.y >= 0 && b.x <= innerWidth - 360 && b.y <= innerHeight).length }));
     log(label, JSON.stringify(seen));
     await shot(label);
     return seen;
@@ -71,6 +71,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await game(() => window.game.zoomToPoint(120.1, 22.8, 300));
   await settle();
   const blockade = await look('blockade-close');
+  assert(blockade.fleets <= 20, `the blockade close in stands as a few squadrons, not a part of every fleet in every zone (${blockade.fleets} Chinese fleet tokens on screen)`);
   await game(() => window.game.zoomToPoint(120.6, 23.6, 100));
   await look('blockade-island');
 

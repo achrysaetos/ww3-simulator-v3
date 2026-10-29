@@ -1,7 +1,8 @@
 // play=CHN. At war over Taiwan with the clock running, drag one air wing onto the Yong-An LNG terminal
 // at scale 150, then the same wing onto the Mailiao refinery. Each drop toasts; the second says the
 // wing left the first target, and the toasts outlast the war's news. Then half the wing goes back to
-// the terminal (key 5 while dragging, clock paused) and both strikes fly.
+// the terminal (key 5 while dragging, clock paused) and both strikes fly. Each strike names the wings of
+// the dragged badge only, so Zhangpingxian's army aviation brigade, a token of its own, stays home.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log }) => {
   // Setup by shortcut: the blockade's drags are proven in landing.cjs.
@@ -37,13 +38,21 @@ module.exports = async ({ page, game, shot, log }) => {
     log(`toasts ${wait} ms later:`, later.join(' | '));
     return { tag, toast: now.find((t) => t.startsWith(`Air wings striking ${name}`)), later };
   };
-  const strikes = () => game(() => window.game.sim.intents.filter((i) => i.verb === 'strike' && i.origin === 'will' && i.status === 'striking').map((i) => ({ site: i.site, planes: Math.round(i.carry[2]) })));
+  const strikes = () => game(() => window.game.sim.intents.filter((i) => i.verb === 'strike' && i.origin === 'will' && i.status === 'striking').map((i) => ({ site: i.site, planes: Math.round(i.carry[2]), wings: i.forms.map((k) => window.game.formationName(k)) })));
 
   const lng = await strikeOn('Yong-An LNG terminal');
   assert(/^Strike Yong-An LNG terminal · all [\d.,]+k? air crews$/.test(lng.tag), 'the tag names the terminal');
   assert.strictEqual(lng.toast, 'Air wings striking Yong-An LNG terminal every day.', 'the strike on the terminal is toasted');
   assert(lng.later.includes(lng.toast), 'the order toast is still showing 3 s later');
-  log('strikes', JSON.stringify(await strikes()));
+  const first = await strikes();
+  log('strikes', JSON.stringify(first));
+  const base = await game(() => {
+    const sim = window.game.sim, f = sim.world.state.forms, r = window.game.regionId('Zhangpingxian');
+    return [...Array(f.alive.length).keys()].filter((i) => f.alive[i] && f.owner[i] === sim.player && f.arm[i] === 2 && f.region[i] === r).map((i) => window.game.formationName(i));
+  });
+  log('wings at Zhangpingxian:', base.join(', '));
+  const flown = first.flatMap((s) => s.wings);
+  assert(first.every((s) => s.wings.length) && base.length > 1 && base.some((n) => !flown.includes(n)), 'each strike names its wings, and a base holding two strikes with the dragged one only');
 
   const refinery = await strikeOn('Mailiao Refinery', null, 1000);
   assert.strictEqual(refinery.toast, 'Air wings striking Mailiao Refinery every day: redirected from Yong-An LNG terminal.', 'the second strike says the wing left the terminal');

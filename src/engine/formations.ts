@@ -358,9 +358,10 @@ export const refPeople = (g: Geography, s: State, r: FormRef) => r.people ?? peo
  * The formations making up `share` of each of the arm's kinds an owner has in a region, as refs: whole
  * formations, smallest first so big ones stay whole, and a part of the last so the total is exact. The
  * share is of everything there, but people already on their way (in a live order, or claimed by one
- * and not yet split off) are not picked, so two orders never send the same people. Nothing is split here.
+ * and not yet split off) are not picked, so two orders never send the same people. With `among`, only those
+ * formations are counted. Nothing is split here.
  */
-export function pickForms(w: { readonly geo: Geography; readonly state: State }, intents: readonly Intent[], owner: number, region: number, arm: Arm, share: number): FormRef[] {
+export function pickForms(w: { readonly geo: Geography; readonly state: State }, intents: readonly Intent[], owner: number, region: number, arm: Arm, share: number, among?: readonly number[]): FormRef[] {
   const g = w.geo, s = w.state, f = s.forms, busy = new Set<number>(), claimed = new Map<number, number>();
   for (const it of intents) {
     if (it.owner !== owner || it.status !== 'moving') continue;
@@ -369,7 +370,7 @@ export function pickForms(w: { readonly geo: Geography; readonly state: State },
   }
   const want0 = share > 0 ? Math.min(1, share) : 0;
   return ARM_KINDS[arm].flatMap((kind) => {
-    const all = formationsAt(f, region, owner, [kind]);
+    const all = formationsAt(f, region, owner, [kind]).filter((i) => !among || among.includes(i));
     const free = (i: number) => (busy.has(i) ? 0 : Math.max(0, peopleOf(g, s, i) - (claimed.get(i) ?? 0)));
     const ref = (i: number, people: number): FormRef => (people < peopleOf(g, s, i) * (1 - 1e-9) ? { slot: i, gen: f.gen[i], people } : { slot: i, gen: f.gen[i] });
     const here = all.filter((i) => free(i) > 0);
@@ -396,12 +397,12 @@ export const DEAD = 1;
  * The day's regrouping, as reactions. A formation down to its last few folds what it still holds into
  * the largest of its owner's formations of its arm standing there, or abandons it where there is none.
  * A detachment standing idle beside the formation it came from rejoins it, and a garrison beside an
- * older garrison of the same place joins that one.
+ * older garrison of the same place joins that one. Those aboard a fleet go where its ships go.
  */
 export function regroupLaws(g: Geography, s: State, busy: ReadonlySet<number>, rx: Reactions) {
-  const f = s.forms;
+  const f = s.forms, lost = new Set<number>();
   for (let i = 0; i < MAX_FORMATIONS; i++) {
-    if (!f.alive[i]) continue;
+    if (!f.alive[i] || lost.has(i)) continue;
     const p = peopleOf(g, s, i);
     let into = -1;
     if (p < DEAD) {
@@ -420,6 +421,13 @@ export function regroupLaws(g: Geography, s: State, busy: ReadonlySet<number>, r
       if (into < 0) continue;
     } else continue;
     fold(g, s, i, into, rx);
+    if (f.arm[i] !== FORCE.ships) continue;
+    // Those aboard a fleet that folds go with what it held: into the fleet that takes it, or lost with it.
+    for (let j = 0; j < MAX_FORMATIONS; j++) {
+      if (!f.alive[j] || f.aboard[j] !== i) continue;
+      if (into >= 0) f.aboard[j] = into;
+      else if (!lost.has(j)) { lost.add(j); fold(g, s, j, -1, rx); }
+    }
   }
 }
 
@@ -447,11 +455,15 @@ function fold(g: Geography, s: State, i: number, j: number, rx: Reactions) {
 /** guess: amounts below this are rounding dust, not something a formation holds. */
 const DUST = 1e-9;
 
-/** After the day's reactions: a formation with no people left and nothing else it holds is gone, and its slot is free. */
+/**
+ * After the day's reactions: a formation with no people left and nothing else it holds is gone, and its
+ * slot is free. A fleet sunk with troops aboard stays until the next day's regrouping loses them with it.
+ */
 export function retire(g: Geography, s: State) {
-  const f = s.forms, a = s.amount;
+  const f = s.forms, a = s.amount, carrying = new Set<number>();
+  for (let i = 0; i < MAX_FORMATIONS; i++) if (f.alive[i] && f.aboard[i] >= 0) carrying.add(f.aboard[i]);
   for (let i = 0; i < MAX_FORMATIONS; i++) {
-    if (!f.alive[i]) continue;
+    if (!f.alive[i] || carrying.has(i)) continue;
     const c = formCell(g, i, 0);
     if (a[c + FORM.people] >= DEAD) continue;
     let empty = true;

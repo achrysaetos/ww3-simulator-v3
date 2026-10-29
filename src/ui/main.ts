@@ -21,7 +21,7 @@ import type { DayReport } from '../engine/report';
 import { buildRefusal, plan, type Act, type Arm, type Bound, type FormRef, type Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { commandsFor, type Commands } from './commands';
-import { ARM_KINDS, START_READINESS, TALLY, forceTotal, forcesAt, formationName, formationsAt, garrisonOf, peopleOf, tallyOf, type TallyKind } from '../engine/formations';
+import { ARM_KINDS, START_READINESS, TALLY, forceTotal, forcesAt, formationName, formationsAt, garrisonOf, peopleOf, pickForms, tallyOf, type TallyKind } from '../engine/formations';
 import { aimOf, aimRefusal } from '../engine/aims';
 import { liveBattles, reservesFor } from '../engine/battles';
 import { wayOut } from '../engine/laws/contest';
@@ -652,7 +652,8 @@ class Game {
    */
   private refsAt(group: Group, r: number, arm: Arm, share: number): FormRef[] {
     const f = this.sim.world.state.forms, own = group.forms.filter((i) => f.region[i] === r);
-    return own.length && share >= 1 ? own.map((i) => ({ slot: i, gen: f.gen[i] })) : this.sim.pick(this.sim.player, r, arm, share);
+    if (!own.length) return this.sim.pick(this.sim.player, r, arm, share);
+    return share >= 1 ? own.map((i) => ({ slot: i, gen: f.gen[i] })) : pickForms(this.sim.world, this.sim.intents, this.sim.player, r, arm, share, own);
   }
 
   private strikeSite(group: Group, place: Place, share: number) {
@@ -697,7 +698,7 @@ class Game {
 
   private blockade(group: Group, from: number[], coast: number, share: number) {
     const g = this.sim.world.geo;
-    const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'blockade', forms: this.refsAt(group, r, 'fleet', share), coast })));
+    const { sent, reason, note } = this.orders([{ verb: 'blockade', forms: from.flatMap((r) => this.refsAt(group, r, 'fleet', share)), coast }]);
     this.toast(sent ? `Fleet sailing to blockade ${g.owners[this.sim.world.state.holder[coast]].name}: ${note}.` : `Cannot blockade: ${reason}.`, 'order');
     this.dirty = true;
   }

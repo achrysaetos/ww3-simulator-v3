@@ -94,7 +94,7 @@ export interface Intent {
   readonly carry: number[];
   /** Armour, artillery and air defence moving with the troops: the kit of the formations it carries. */
   readonly kit: number[];
-  /** The formations it carries; carry and kit are their sums where they stand. */
+  /** The formations it carries, carry and kit their sums where they stand; for a strike, the wings that fly it. */
   forms: number[];
   /** Parts of formations it sends, split off on its first day, when it forms up; then empty. */
   split: FormRef[];
@@ -583,14 +583,12 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       const zones = blockadeZones(g, s, act.coast, target);
       const sent: Intent[] = [];
       let reason = zones.length ? 'no forces there to send' : 'no sea the fleet can reach along that coast';
-      // Each zone gets an equal part of every fleet sent.
-      const part = zones.length > 1 ? act.forms.map((r): FormRef => ({ slot: r.slot, gen: r.gen, people: refPeople(g, s, r) / zones.length })) : act.forms;
-      for (const z of zones) {
-        const res = issue(w, t, P, intents, { owner: order.owner, origin: order.origin, act: { verb: 'move', forms: part, to: z } }, nextId);
+      for (const [z, forms] of blockadeParts(g, s, t, intents, order.owner, act.forms, zones)) {
+        const res = issue(w, t, P, intents, { owner: order.owner, origin: order.origin, act: { verb: 'move', forms, to: z } }, nextId);
         if (res.ok && res.intent) sent.push(res.intent); else if (!res.ok) reason = res.reason;
       }
       if (!sent.length) return { ok: false, reason };
-      let note = `blockading from ${sent.length} sea zones`;
+      let note = `blockading from ${new Set(sent.map((it) => it.path[it.path.length - 1])).size} sea zones`;
       if (s.stance[order.owner * O + target] !== STANCE.war) {
         declareWar(s, O, order.owner, target);
         note += `, war with ${g.owners[target].name}`;
@@ -627,20 +625,29 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
         declareWar(s, O, order.owner, operator);
         wars.push(g.owners[operator].name);
       }
-      // A strike by all of a base's planes replaces the strikes already flying from it, and says so.
-      const all = planes >= forcesAt(t, O, from, order.owner, TALLY.airmen) * (1 - 1e-9);
+      // A wing flies one strike at a time: sent whole, it leaves the strikes it flew, and says so; sent in
+      // part, that part comes out of them.
       const notes = wars.length ? [`war with ${wars.join(' and ')}`] : [];
-      for (const it of intents) {
-        if (!all || it.owner !== order.owner || it.verb !== 'strike' || it.status !== 'striking' || it.path[0] !== from) continue;
-        it.status = 'cancelled';
-        it.reason = 'replaced by a new target';
-        const was = it.site >= 0 ? g.sites[it.site].name : g.regions[it.path[1]].name;
-        if (it.origin === 'will' && !notes.includes(`redirected from ${was}`)) notes.push(`redirected from ${was}`);
+      for (const r of wings) {
+        let part = r.people;
+        for (const it of intents) {
+          if (it.owner !== order.owner || it.verb !== 'strike' || it.status !== 'striking' || !it.forms.includes(r.slot)) continue;
+          if (part !== undefined) {
+            const taken = Math.min(part, it.carry[FORCE.planes]);
+            it.carry[FORCE.planes] -= taken;
+            part -= taken;
+            if (it.carry[FORCE.planes] > 0) continue;
+          }
+          it.status = 'cancelled';
+          it.reason = 'replaced by a new target';
+          const was = it.site >= 0 ? g.sites[it.site].name : g.regions[it.path[1]].name;
+          if (part === undefined && it.origin === 'will' && !notes.includes(`redirected from ${was}`)) notes.push(`redirected from ${was}`);
+        }
       }
       const note = notes.join(', ');
       const intent: Intent = {
         id: nextId(), owner: order.owner, verb: 'strike', origin: order.origin, path: [from, act.to], at: 0, progressKm: 0, stall: null, recipient: -1, site: act.site ?? -1,
-        carry: [0, 0, planes], kit: [0, 0, 0], forms: [], split: [], beach: -1, eta: { first: s.day, last: s.day, bound: 'march' }, status: 'striking', reason: '', issuedDay: s.day,
+        carry: [0, 0, planes], kit: [0, 0, 0], forms: wings.map((r) => r.slot), split: [], beach: -1, eta: { first: s.day, last: s.day, bound: 'march' }, status: 'striking', reason: '', issuedDay: s.day,
       };
       intents.push(intent);
       return { ok: true, intent, note };
@@ -658,20 +665,19 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       return { ok: true, note: n ? `${n} movement stopped` : 'holding' };
     }
     case 'posture': {
-      const f = s.forms, slots = new Set<number>(), bases = new Set<number>();
+      const f = s.forms, slots = new Set<number>();
       for (const r of act.forms) {
         if (!f.alive[r.slot] || f.gen[r.slot] !== r.gen || f.owner[r.slot] !== order.owner) continue;
         const k = postureIndex(f.arm[r.slot], act.posture);
         if (k < 0) continue;
         f.posture[r.slot] = k;
         slots.add(r.slot);
-        if (f.arm[r.slot] === FORCE.planes) bases.add(f.region[r.slot]);
       }
       if (!slots.size) return { ok: false, reason: `none of them can ${act.posture}` };
-      // The standing orders the formations' posture gave end with it. A strike names its base, not its wings.
+      // The standing orders the formations' posture gave end with it.
       for (const it of intents) {
         if (it.owner !== order.owner || it.origin !== 'posture') continue;
-        const ends = it.status === 'striking' ? bases.has(it.path[0]) : it.status === 'moving' && dropForms(it, slots) && !it.forms.length && !it.split.length;
+        const ends = it.status === 'striking' ? it.forms.some((i) => slots.has(i)) : it.status === 'moving' && dropForms(it, slots) && !it.forms.length && !it.split.length;
         if (!ends) continue;
         it.status = 'cancelled';
         it.reason = 'its posture changed';
@@ -868,6 +874,8 @@ export function buildRefusal(g: Geography, s: State, owner: number, at: number, 
 
 /** guess: how far along a coast one blockade order reaches, so a whole small nation or a stretch of a large one. */
 const BLOCKADE_REACH_KM = 500;
+/** guess: a blockade's weakest zone holds at least this share of the average sailors per zone. */
+const BLOCKADE_EVEN = 0.5;
 
 /** Sea zones touching the target's coast within reach of the coast region the fleet was sent to. */
 function blockadeZones(g: Geography, s: State, coast: number, target: number): number[] {
@@ -880,6 +888,48 @@ function blockadeZones(g: Geography, s: State, coast: number, target: number): n
     if (s.holder[land] === target && km(land) <= BLOCKADE_REACH_KM) zones.add(sea);
   }
   return [...zones].sort((a, b) => a - b);
+}
+
+/**
+ * Which fleets a blockade sends to which of its zones, one move per zone and port. Fleets go whole, the
+ * biggest first, each to the zone with the fewest of the owner's sailors there or on the way (the
+ * nearest, on a tie). While that leaves a zone under BLOCKADE_EVEN of the average, the biggest piece is
+ * halved and the deal is made again, so a blockade splits as few fleets as its zones need.
+ */
+function blockadeParts(g: Geography, s: State, t: Tally, intents: readonly Intent[], owner: number, refs: readonly FormRef[], zones: readonly number[]): [number, FormRef[]][] {
+  const f = s.forms, O = g.owners.length;
+  if (!zones.length) return [];
+  const before = new Map(zones.map((z) => [z, forcesAt(t, O, z, owner, TALLY.sailors)]));
+  for (const it of intents) {
+    const z = it.path[it.path.length - 1];
+    if (it.owner === owner && it.status === 'moving' && before.has(z)) before.set(z, before.get(z)! + it.carry[FORCE.ships]);
+  }
+  let pieces = refs.filter((r) => f.alive[r.slot] && f.gen[r.slot] === r.gen && f.owner[r.slot] === owner).map((r) => ({ slot: r.slot, gen: r.gen, people: refPeople(g, s, r), whole: r.people === undefined }));
+  const mean = (pieces.reduce((a, p) => a + p.people, 0) + [...before.values()].reduce((a, x) => a + x, 0)) / zones.length;
+  const deal = () => {
+    const load = new Map(before), to: number[] = [];
+    pieces.sort((a, b) => b.people - a.people || a.slot - b.slot);
+    for (const p of pieces) {
+      const from = f.region[p.slot];
+      const z = zones.reduce((a, b) => (load.get(b)! < load.get(a)! || (load.get(b)! === load.get(a)! && distanceKm(g, from, b) < distanceKm(g, from, a)) ? b : a));
+      load.set(z, load.get(z)! + p.people);
+      to.push(z);
+    }
+    return { to, least: Math.min(...load.values()) };
+  };
+  let dealt = deal();
+  for (let n = 0; pieces.length && dealt.least < BLOCKADE_EVEN * mean && n < 4 * zones.length; n++) {
+    const big = pieces[0], half = { ...big, people: big.people / 2, whole: false };
+    pieces = [half, { ...half }, ...pieces.slice(1)];
+    dealt = deal();
+  }
+  const out = new Map<string, [number, Map<number, { gen: number; people: number; whole: boolean }>]>();
+  pieces.forEach((p, k) => {
+    const z = dealt.to[k], key = `${z},${f.region[p.slot]}`;
+    const forms = (out.get(key) ?? out.set(key, [z, new Map()]).get(key)!)[1], had = forms.get(p.slot);
+    forms.set(p.slot, had ? { gen: p.gen, people: had.people + p.people, whole: false } : { gen: p.gen, people: p.people, whole: p.whole });
+  });
+  return [...out.values()].map(([z, forms]) => [z, [...forms].map(([slot, x]): FormRef => (x.whole ? { slot, gen: x.gen } : { slot, gen: x.gen, people: x.people }))]);
 }
 
 /** Both sides accepted: the war ends on current lines and attacks between them stop. */
