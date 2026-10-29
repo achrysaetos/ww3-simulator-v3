@@ -19,10 +19,11 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     const iso = (c) => g.owners.findIndex((o) => o.iso === c), chn = iso('CHN'), twn = iso('TWN');
     s.stance[chn * O + twn] = s.stance[twn * O + chn] = 1;
     window.game.plant('Taichung', 'CHN', 0, 60000);
-    // 20k defenders, so with Taiwan's air force holding the sky and its reserves marching in, the force stays in the field,
-    // cut off, for the whole fortnight rather than taking the district and refilling there (measured headless at 60k:
-    // 16k defenders it takes the district, 18k to 22k it holds on past day 11, 24k beat it by day 11).
-    window.game.plant('Taichung', 'TWN', 0, 20000 - window.game.truth('Taichung', 'TWN'));
+    // 24k defenders, so with Taiwan's air force holding the sky and its reserves marching in, the force stays in the field,
+    // cut off, for the whole fortnight rather than taking the district and refilling there (measured headless at 60k, with
+    // strikes on troops at the sourced rate: 20k it takes the district on day 6, 24k it holds on past day 13, 26k it
+    // surrenders on day 13, 28k on day 12).
+    window.game.plant('Taichung', 'TWN', 0, 24000 - window.game.truth('Taichung', 'TWN'));
   });
   await game(() => window.game.advance(2));
   await game(() => window.game.zoomTo('Taichung', 300));
