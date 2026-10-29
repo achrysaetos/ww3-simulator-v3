@@ -1,5 +1,5 @@
 // play=CHN. At war with Taiwan, drag a wing onto the Taiwan Strait: the tag says Cover, the wing circles the
-// strait in an orbit the next day and the zone's card reads its sky and the mission; Stand down ends it and the
+// strait in an orbit the next day, its token reads "covering the Taiwan Strait off Magong", and the zone's card reads its sky and the mission; Stand down ends it and the
 // orbit goes. A wing dragged onto one of China's air bases rebases there.
 const assert = require('assert');
 const ZONE = 'Taiwan Strait off Magong';
@@ -44,6 +44,12 @@ module.exports = async ({ page, game, shot, log }) => {
   assert(orbit && orbit.planes > 0, 'an orbit circles the strait in China\'s ink');
   assert(!(await game(() => window.game.raids())).some((m) => m.targets.includes(ZONE)), 'a cover carries no strike mark');
   await shot('orbit');
+  const flying = (await game(() => window.game.badges())).find((b) => b.owner === 'CHN' && b.arm === 'air' && b.mission);
+  log('wing token says:', flying && flying.mission);
+  assert(flying && flying.mission === `covering the ${ZONE}`, 'the wing\'s token says what it is flying');
+  await page.mouse.move(flying.x, flying.y);
+  await page.waitForTimeout(200);
+  await shot('wing-mission');
   await page.mouse.click(orbit.x, orbit.y);
   await page.waitForTimeout(200);
   const card = await game(() => window.game.panelText());

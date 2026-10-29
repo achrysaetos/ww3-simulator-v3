@@ -158,6 +158,17 @@ export function distanceKm(g: Geography, a: number, b: number): number {
   return Math.hypot((ra.lon - rb.lon) * Math.cos((((ra.lat + rb.lat) / 2) * Math.PI) / 180), ra.lat - rb.lat) * 111;
 }
 
+/** Calls `f` with each region whose sky reaches r's (Geography.skyNear). */
+export function skyNeighbours(g: Geography, r: number, f: (v: number) => void) {
+  for (let k = g.skyStart[r]; k < g.skyStart[r + 1]; k++) f(g.skyNear[k]);
+}
+
+/** Whether b's sky reaches a's. */
+export function skyReaches(g: Geography, a: number, b: number): boolean {
+  for (let k = g.skyStart[a]; k < g.skyStart[a + 1]; k++) if (g.skyNear[k] === b) return true;
+  return false;
+}
+
 export function linkBetween(g: Geography, a: number, b: number): number {
   for (let k = g.adjStart[a]; k < g.adjStart[a + 1]; k++) {
     const id = g.adjLink[k];

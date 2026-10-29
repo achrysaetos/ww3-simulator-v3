@@ -43,18 +43,18 @@ describe('postures are the only standing action', () => {
     expect(reports.flatMap((r) => r.strikes)).toHaveLength(0);
     for (const [key, at] of where(sim)) if (before.has(key) && before.get(key) !== kinmen) expect(at, `formation ${key}`).toBe(before.get(key));
 
-    // A fresh landing on a fresh garrison, so a battle is on, and one Taiwanese wing within reach on support.
-    setForce(sim, kinmen, twn, FORCE.troops, held);
-    setForce(sim, kinmen, chn, FORCE.troops, 3 * held + 20_000);
-    const g = sim.world.geo;
-    const base = g.regions.filter((r) => sim.world.state.holder[r.id] === twn && forces(sim, r.id, twn, TALLY.aircraft) > 0 && distanceKm(g, r.id, kinmen) <= sim.params.airRangeKm)
-      .sort((a, b) => distanceKm(g, a.id, kinmen) - distanceKm(g, b.id, kinmen))[0].id;
+    // A fresh landing on Penghu, so a battle is on, and one Taiwanese wing within reach on support. Kinmen's
+    // sky takes in the mainland across the water, which one wing does not hold, so support would not fly there.
+    const g = sim.world.geo, penghu = g.regions.find((r) => r.name === 'Magong')!.id;
+    setForce(sim, penghu, chn, FORCE.troops, 3 * forces(sim, penghu, twn, TALLY.troops) + 20_000);
+    const base = g.regions.filter((r) => sim.world.state.holder[r.id] === twn && forces(sim, r.id, twn, TALLY.aircraft) > 0 && distanceKm(g, r.id, penghu) <= sim.params.airRangeKm)
+      .sort((a, b) => distanceKm(g, a.id, penghu) - distanceKm(g, b.id, penghu))[0].id;
     const wing = formationsAt(f, base, twn, [FORCE.planes])[0];
     expect(set(twn, [wing], 'support').ok).toBe(true);
     const struck = sim.advance(3).flatMap((r) => r.strikes);
     const order = sim.intents.find((it) => it.owner === twn && it.verb === 'fly');
-    expect(order).toMatchObject({ origin: 'posture', path: [base, kinmen] });
-    expect(struck.some((x) => x.owner === twn && x.to === kinmen)).toBe(true);
+    expect(order).toMatchObject({ origin: 'posture', path: [base, penghu] });
+    expect(struck.some((x) => x.owner === twn && x.to === penghu)).toBe(true);
     expect(sim.intents.filter((it) => it.owner === twn && it.verb !== 'fly')).toHaveLength(0);
 
     // Back to defend: its strike ends with the posture that gave it.
@@ -77,11 +77,10 @@ describe('postures are the only standing action', () => {
     expect(sim.intents.some((it) => it.owner !== twn)).toBe(true);
     for (let i = 0; i < MAX_FORMATIONS; i++) if (f.alive[i] && f.owner[i] === twn) expect(['hold', 'port', 'defend']).toContain(postureOf(f, i));
 
-    const g = sim.world.geo;
-    setForce(sim, kinmen, twn, FORCE.troops, held);
-    setForce(sim, kinmen, sim.world.geo.owners.findIndex((o) => o.iso === 'CHN'), FORCE.troops, 3 * held + 20_000);
-    const base = g.regions.filter((r) => sim.world.state.holder[r.id] === twn && forces(sim, r.id, twn, TALLY.aircraft) > 0 && distanceKm(g, r.id, kinmen) <= sim.params.airRangeKm)
-      .sort((a, b) => distanceKm(g, a.id, kinmen) - distanceKm(g, b.id, kinmen))[0].id;
+    const g = sim.world.geo, penghu = g.regions.find((r) => r.name === 'Magong')!.id;
+    setForce(sim, penghu, sim.world.geo.owners.findIndex((o) => o.iso === 'CHN'), FORCE.troops, 3 * forces(sim, penghu, twn, TALLY.troops) + 20_000);
+    const base = g.regions.filter((r) => sim.world.state.holder[r.id] === twn && forces(sim, r.id, twn, TALLY.aircraft) > 0 && distanceKm(g, r.id, penghu) <= sim.params.airRangeKm)
+      .sort((a, b) => distanceKm(g, a.id, penghu) - distanceKm(g, b.id, penghu))[0].id;
     expect(set(twn, [formationsAt(f, base, twn, [FORCE.planes])[0]], 'support').ok).toBe(true);
     const struck = sim.advance(5).flatMap((r) => r.strikes).filter((x) => x.owner === twn);
     expect(struck.length).toBeGreaterThan(0);

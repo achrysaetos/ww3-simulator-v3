@@ -181,4 +181,22 @@ describe('the air war', () => {
     expect(ours.most).toBeGreaterThan(500);
     expect(theirs.most).toBeLessThan(ours.most / 2);
   }, 90_000);
+
+  // Catches an island's sky read off its links alone: Kinmen borders only the sea, so the fighters and
+  // launchers of the coast 2 to 10 km away counted for nothing and Taiwan's wings struck the beach at will.
+  it('puts Kinmen under the mainland\'s sky: with the strait off Xiamen covered, the Quanzhou landing takes it', () => {
+    const sim = createSim(raw, sites, {});
+    const g = sim.world.geo, s = sim.world.state, chn = g.owners.findIndex((x) => x.iso === 'CHN');
+    const id = (name: string) => g.regions.find((r) => r.name === name)!.id, jinhu = id('Jinhu');
+    sim.player = chn;
+    const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'take', forms: sim.pick(chn, id('Quanzhou'), 'landing'), to: jinhu } });
+    if (!res.ok || !res.intent) throw new Error('the landing did not sail');
+    coverSeas(sim, chn, [id('Taiwan Strait off Xiamen')]);
+    let taken = -1;
+    for (let d = 1; d <= 12 && taken < 0; d++) {
+      sim.advance(1);
+      if (s.holder[jinhu] === chn) taken = d;
+    }
+    expect(taken).toBeGreaterThan(0);
+  }, 120_000);
 });

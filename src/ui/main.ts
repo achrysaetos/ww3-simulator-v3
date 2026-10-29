@@ -113,6 +113,8 @@ class Game {
   /** The sea and the soft coastline, which change only with the view: stroking every coast was most of a frame zoomed out. */
   private readonly coast = document.createElement('canvas');
   private coastView = '';
+  /** Scratch for the held skies' wash: the zones painted solid, then blurred. */
+  private readonly wash = [document.createElement('canvas'), document.createElement('canvas')] as const;
   /** Seconds of motion: ships sail and columns march with the clock, a little faster as it runs faster, and stand still while it is paused. */
   private t = 0;
   /** Real seconds, for what answers the pointer (the drag line) whatever the clock does. */
@@ -914,6 +916,8 @@ class Game {
     ctx.drawImage(this.coastLayer(), 0, 0);
     ctx.setTransform(this.k * dpr, 0, 0, this.k * dpr, this.tx * dpr, this.ty * dpr);
     const px = 1 / this.k;
+    this.skyDrawn = skyHeld(this.sim);
+    drawSky(ctx, this.wash, this.sim, this.shapes, this.skyDrawn);
     const [vx0, vy0, vx1, vy1] = this.viewBox();
     this.weatherDrawn = drawWeather(ctx, s.day, this.k, this.t, { x0: vx0, y0: vy0, x1: vx1, y1: vy1 });
     for (const r of g.regions) {
@@ -996,6 +1000,15 @@ class Game {
       if (!had || (p.site.kind === 'city' && had.site.kind === 'city' && p.site.population > had.site.population)) out.set(p.site.region, p);
     }
     return out;
+  }
+
+  /** What an air token of the player's side is flying today, in words: "covering the Taiwan Strait off Xiamen", "striking Taipei", or ''. */
+  private mission(b: Group): string {
+    if (b.arm !== 'air' || !b.forms.length) return '';
+    const w = this.sim.world, g = w.geo, it = this.sim.intents.find((x) => x.verb === 'fly' && x.status === 'flying' && x.owner === b.owner && x.forms.some((i) => b.forms.includes(i)));
+    if (!it) return '';
+    const at = it.site >= 0 ? g.sites[it.site].name : `${g.regions[it.path[1]].kind === 'sea' ? 'the ' : ''}${g.regions[it.path[1]].name}`;
+    return `${it.site >= 0 || strikesAt(w, this.sim.tally, it.owner, it.path[1]) ? 'striking' : 'covering'} ${at}`;
   }
 
   /** The player's aim as the naming of formations needs it: its district, its world point and the reach around it. */
@@ -1101,8 +1114,6 @@ class Game {
     drawBrackets(ctx, this.bracketsDrawn, this.shapes, g.owners.map((o) => o.iso), px);
     this.cordonsDrawn = cordons(this.sim, this.shapes);
     drawCordons(ctx, this.cordonsDrawn, g.owners.map((o) => o.iso), px);
-    this.skyDrawn = skyHeld(this.sim);
-    drawSky(ctx, this.sim, this.shapes, this.skyDrawn, px);
     this.frontsDrawn = this.fronts.draw(ctx, this.k, this.t);
     this.flows.draw(ctx, this.t, this.k, { x0, y0, x1, y1 });
     ({ sailing: this.shipsDrawn, waiting: this.shipsWaiting } = drawShipping(ctx, this.shipping, this.flows.sailing, this.flows.block, this.t, px, { x0, y0, x1, y1 }, lit));
@@ -1131,7 +1142,7 @@ class Game {
     this.raidMarks = markRaids(raids, this.k, picked);
     const hovered = this.pointer && !this.drag ? this.groupAt(...this.pointer) : null;
     const named = namedGroups(this.groups, { player: this.sim.player, k: this.k, aim: this.aimPoint(), selected: selGroup ?? null, hovered, fighting: this.fighting() });
-    this.named = drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, named, hovered, this.shown, [...marked, ...voices.map((v) => v.box), ...this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty))]);
+    this.named = drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, named, hovered, this.shown, [...marked, ...voices.map((v) => v.box), ...this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty))], (b) => this.mission(b));
     drawBadges(ctx, w, this.groups, px, selGroup);
     drawPlaces(ctx, standing.filter((p) => p.kind !== 'city'), px, condition, pl?.kind === 'city' ? null : pl);
     drawRaidMarks(ctx, this.raidMarks);
@@ -1575,7 +1586,7 @@ class Game {
         const r = byName(from), forms = formationsAt(this.sim.world.state.forms, r, this.sim.player, ARM_KINDS[arm]);
         this.send(verb, { ...NO_GROUP, owner: this.sim.player, forms }, [r], byName(to), arm);
       },
-      badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, age: gr.age, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1, command: gr.command >= 0 ? this.commands.name[gr.command] : '', name: gr.name, forms: gr.forms.length, posture: gr.posture, mark: gr.posture ? [postureMark(gr).x, postureMark(gr).y] : null })),
+      badges: () => this.groups.map((gr) => ({ owner: g.owners[gr.owner].iso, arm: gr.arm, total: gr.total, age: gr.age, regions: gr.regions.map((r) => g.regions[r].name), x: gr.sx, y: gr.sy, moving: gr.moving ? gr.moving.id : -1, command: gr.command >= 0 ? this.commands.name[gr.command] : '', name: gr.name, forms: gr.forms.length, posture: gr.posture, mark: gr.posture ? [postureMark(gr).x, postureMark(gr).y] : null, mission: this.mission(gr) })),
       /** The real number of a nation's forces of one kind in a region (0 troops, 1 ships, 2 planes), to check what the player is shown against. */
       truth: (name: string, iso: string, kind = 0) => forcesAt(this.sim.tally, g.owners.length, byName(name), g.owners.findIndex((o) => o.iso === iso), kind as TallyKind),
       /** Setup for a recipe, never a player's path: puts a nation's forces of one kind in a region, as if they had marched there unseen. */
