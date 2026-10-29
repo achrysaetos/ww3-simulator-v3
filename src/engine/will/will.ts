@@ -10,7 +10,8 @@
 // press drags on, and then lets a year pass before it presses again. No dice: runs differ by what the
 // world does to polls and forces.
 
-import { NAMING, TALLY, peopleOf, pickForms, type FormRef, type Tally } from '../formations';
+import { NAMING, TALLY, peopleOf, pickForms, whiteHulls, type FormRef, type Tally } from '../formations';
+import { STREAM, noise } from '../noise';
 import { AIM, LANDING_KM, claims, type AimVerb } from '../aims';
 import { seedOf } from '../beliefs';
 import { counterMeasures } from '../statecraft';
@@ -191,6 +192,67 @@ function homeward(rd: Reading): Order[] {
 function atWarWithAnyone(s: State, O: number, o: number): boolean {
   for (let b = 0; b < O; b++) if (s.stance[o * O + b] === STANCE.war) return true;
   return false;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Pressure: a nation standing at pressure toward another keeps its coast guard on patrol in that
+// nation's waters (designs/ladder.md 2.1). The patrol is an ordinary move; the presence law makes it
+// bite. Aircraft over the same waters wait for cover missions (designs/air.md A3).
+
+/** Coast guard hulls in one patrol: Taiwan's coast guard drove four Chinese coast guard ships out of Kinmen's waters (sourced, RFA, 24 March 2025). */
+const PATROL_HULLS = 4;
+/**
+ * Patrols a nation at pressure keeps in the rival's waters, each sailed to a fresh zone at every weekly
+ * review: one, near Taiwan's count of 52 Chinese coast guard incursions into Kinmen's waters in 2024,
+ * about four a month (sourced, Taiwan Coast Guard Administration via the Taipei Times, 1 June 2026);
+ * that a patrol stays the week rather than hours is a guess at a zone-day grain. Two while it presses a
+ * claim on the rival (guess).
+ */
+const PATROLS = { standing: 1, pressing: 2 } as const;
+
+/**
+ * Orders that bring o's coast guard patrols in each nation's waters to what its footing calls for: at
+ * pressure, PATROLS zones of b's waters, chosen afresh each week by the run's noise, each held by one
+ * detachment of PATROL_HULLS hulls (one already out sails on to a new zone, else the nearest coast
+ * guard command sends one); otherwise none, and those out go home to the command they came from.
+ */
+export function patrol(rd: Reading): Order[] {
+  const { w, o } = rd, g = w.geo, s = w.state, f = s.forms, O = g.owners.length, coasts = coastsOf(g);
+  const commands: number[] = [], out: number[] = [];
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    if (!f.alive[i] || f.owner[i] !== o || !whiteHulls(g, s, i)) continue;
+    (f.naming[i] === NAMING.def ? commands : out).push(i);
+  }
+  if (!commands.length) return [];
+  const bound = new Map<number, number>();
+  for (const it of rd.intents) if (it.status === 'moving') for (const i of it.forms) bound.set(i, it.path[it.path.length - 1]);
+  const place = (i: number) => bound.get(i) ?? f.region[i];
+  const move = (forms: FormRef[], to: number): Order => ({ owner: o, origin: 'habit', act: { verb: 'move', forms, to } });
+  const orders: Order[] = [], week = Math.floor(s.day / REVIEW_DAYS);
+  for (let b = 0; b < O; b++) {
+    if (b === o || s.stance[o * O + b] !== STANCE.peace) continue;
+    const waters: number[] = [];
+    for (let z = 0; z < g.regions.length; z++) if (coasts[z].includes(b) && intrudes(g, s, o, b, z)) waters.push(z);
+    if (!waters.length) continue;
+    const n = s.footing[o * O + b] !== FOOTING.pressure ? 0 : s.aim[o] === AIM.take && s.holder[s.aimAt[o]] === b ? PATROLS.pressing : PATROLS.standing;
+    const roll = (z: number) => noise(s.seed, o * O + b, z, STREAM.patrol, week);
+    const want = waters.sort((x, y) => roll(x) - roll(y)).slice(0, n);
+    const there = out.filter((i) => waters.includes(place(i)));
+    const free = there.filter((i) => !want.includes(place(i)));
+    for (const z of want) {
+      if (there.some((i) => place(i) === z)) continue;
+      const next = free.shift();
+      if (next !== undefined) { orders.push(move([{ slot: next, gen: f.gen[next] }], z)); continue; }
+      const from = commands.filter((i) => !bound.has(i) && whiteHulls(g, s, i) >= 2 * PATROL_HULLS)
+        .sort((x, y) => distanceKm(g, f.region[x], z) - distanceKm(g, f.region[y], z))[0];
+      if (from !== undefined) orders.push(move([{ slot: from, gen: f.gen[from], people: PATROL_HULLS * g.formations[f.nameOf[from]].perHull }], z));
+    }
+    for (const i of free) {
+      const home = commands.find((j) => f.nameOf[j] === f.nameOf[i]);
+      if (home !== undefined) orders.push(move([{ slot: i, gen: f.gen[i] }], f.region[home]));
+    }
+  }
+  return orders;
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -472,6 +534,7 @@ interface AgendaRow {
 const AGENDA: Readonly<Record<string, AgendaRow>> = {
   aim: { at: 'any', suing: true, act: (rd) => declareAim(rd) },
   press: { at: 'any', suing: true, act: (rd) => press(rd)?.orders ?? [] },
+  patrol: { at: 'any', suing: false, act: (rd) => patrol(rd) },
   sanctions: { at: 'any', suing: true, act: (rd) => sanctions(rd) },
   counterMeasures: { at: 'any', suing: true, act: (rd) => counterMeasures(rd.w, rd.o) },
   enter: { at: 'any', suing: false, act: (rd) => enterWars(rd) },
