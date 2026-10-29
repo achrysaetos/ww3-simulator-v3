@@ -28,7 +28,7 @@ const STRAIT_K = 136;
 export const INFRA_R = 7;
 /** A site under this condition is drawn with its damage, a scar that stays until it is repaired. */
 export const SITE_WHOLE = 0.98;
-/** A site under half its condition is wrecked: its chip goes dark (guess, the same half the smoke over it uses). */
+/** A site under half its condition is wrecked, in its hover line (guess, the same half the smoke over it uses). */
 export const WRECKED = 0.5;
 /** Below this scale only cities show. */
 const INFRA_MIN_K = 80;

@@ -4,7 +4,7 @@
 // dark and its line reads "wrecked ... struck <date>", while Xiamen stays lit (one plant is a small
 // share of the mainland grid); Kaohsiung's and Taichung's built-up land goes graphite where China
 // sees their lights out. Zoomed back to the strait view the layer is gone and the label budget holds.
-// Then, as Taiwan, Taipei close in shows its own built-up land and its plants' lines.
+// As Taiwan, Taipei close in shows its own built-up land at peace, and in the war its plants' lines.
 const assert = require('assert');
 const PLANT = 'Houshi power station';
 module.exports = async ({ page, game, shot, log }) => {
@@ -29,6 +29,14 @@ module.exports = async ({ page, game, shot, log }) => {
     for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) ch[k].push(d[i + k]);
     return ch.map((v) => v.sort((a, b) => a - b)[v.length >> 1]).reduce((a, b) => a + b, 0) / 3;
   }, [lon, lat]);
+
+  await page.selectOption('#who', { label: 'Play Taiwan' });
+  await view(121.52, 25.04, 600);
+  const taipeiPeace = await game(() => window.game.city());
+  log('as Taiwan at peace, Taipei:', JSON.stringify(taipeiPeace));
+  assert(taipeiPeace.share === 1 && taipeiPeace.dark.length === 0, 'Taiwan sees Taipei built up and lit at peace');
+  await shot('taipei-peace-twn');
+  await page.selectOption('#who', { label: 'Play China' });
 
   await view(118.12, 24.55, 800);
   const peace = await game(() => window.game.city());
@@ -82,6 +90,9 @@ module.exports = async ({ page, game, shot, log }) => {
   log('Houshi condition', left.toFixed(3), 'hover:', wrecked);
   assert(left < 0.5, 'Houshi is wrecked');
   assert(/^Houshi power station · 4\.2 GW of coal · wrecked, \d+% left, struck \d+ \w+$/.test(wrecked), 'its line says it is wrecked and when it was struck');
+  const smoke = (await game(() => window.game.marks())).filter((m) => m.site === PLANT).map((m) => m.kind);
+  log('marks on Houshi:', smoke.join(', '));
+  assert(smoke.includes('plume') && smoke.includes('scar'), 'smoke stands over the wrecked plant and its damage shows on its mark');
   const lit = await game(() => { const s = window.game.sim, g = s.world.geo; return s.report().energyMet[g.regions.find((x) => x.name === 'Quanzhou').id]; });
   log('Xiamen\'s district energy met', lit.toFixed(3), 'city layer', JSON.stringify(await game(() => window.game.city())));
   assert(lit > 0.9 && !(await game(() => window.game.city())).dark.includes('Quanzhou'), 'Xiamen stays lit: Houshi is 4.2 of the mainland grid\'s 1,328 GW');

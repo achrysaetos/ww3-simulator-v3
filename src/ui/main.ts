@@ -1032,21 +1032,22 @@ class Game {
         if (r.kind !== 'land') continue;
         const look = lastLook(w, this.sim.player, r.id), age = look.how === LOOK.none ? FADE_DAYS : s.day - look.day;
         if (age <= STRIKE_SEEN_DAYS) continue;
-        ctx.fillStyle = `rgba(128,122,112,${(0.05 + 0.13 * Math.min(1, age / FADE_DAYS)).toFixed(2)})`;
+        ctx.fillStyle = `rgba(120,128,140,${(0.05 + 0.13 * Math.min(1, age / FADE_DAYS)).toFixed(2)})`;
         ctx.fill(this.shapes.paths[r.id]);
       }
     }
-    const t0 = performance.now();
-    const dark = cityShare(this.k) > 0 ? this.marksToday().filter((m) => m.kind === 'blackout').map((m) => m.region) : [];
-    if (cityShare(this.k) > 0) {
-      const [bx0, by0, bx1, by1] = this.viewBox(), land = new Path2D();
+    // Built-up land close in, clipped to the land in view (clipping to every outline costs more than the layer).
+    const t0 = performance.now(), built = cityShare(this.k), view = this.viewBox();
+    const dark = built > 0 ? this.marksToday().filter((m) => m.kind === 'blackout').map((m) => m.region) : [];
+    if (built > 0) {
+      const land = new Path2D();
       for (const r of g.regions) {
         const [x0, y0, x1, y1] = this.shapes.bounds[r.id];
-        if (r.kind !== 'sea' && x1 >= bx0 && x0 <= bx1 && y1 >= by0 && y0 <= by1) land.addPath(this.shapes.paths[r.id]);
+        if (r.kind !== 'sea' && x1 >= view[0] && x0 <= view[2] && y1 >= view[1] && y0 <= view[3]) land.addPath(this.shapes.paths[r.id]);
       }
-      drawUrban(ctx, this.urban, this.k, this.viewBox(), land, dark.map((r) => this.shapes.paths[r]));
+      drawUrban(ctx, this.urban, this.k, view, land, dark.map((r) => this.shapes.paths[r]));
     }
-    this.cityDrawn = { share: cityShare(this.k), dark, ms: performance.now() - t0 };
+    this.cityDrawn = { share: built, dark, ms: performance.now() - t0 };
     // Districts in a fine dotted rule, firmer as the map zooms in; nations in a dash and dot.
     ctx.lineWidth = 0.5 * px;
     ctx.strokeStyle = `rgba(72,88,102,${Math.min(0.42, Math.max(0.14, 0.14 + (this.k - 100) / 1500)).toFixed(2)})`;

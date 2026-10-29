@@ -15,7 +15,7 @@ const CITY_FULL_K = 320;
 /** Tone of built-up land and of its dense core, and the blackout's graphite, as RGBA over the land tint (guesses, chosen by eye). */
 const TONES = {
   lit: [[150, 140, 128, 0.3], [118, 108, 96, 0.42]],
-  dark: [[44, 48, 56, 0.42], [30, 33, 40, 0.6]],
+  dark: [[44, 48, 56, 0.38], [30, 33, 40, 0.52]],
 } as const;
 type Tone = keyof typeof TONES;
 const KM_PER_DEG = 111.32;
@@ -41,7 +41,7 @@ export function buildUrban(pop: PopGrid): Urban {
   return { pop, rows, density, tiles: new Map() };
 }
 
-/** Built-up level from a cell's log density: 0 open land, 1 built up, 2 dense core. */
+/** The two floors on the log density scale the grid is stored in. */
 const LOG_BUILT = Math.log1p(BUILT_KM2), LOG_DENSE = Math.log1p(DENSE_KM2);
 
 /**

@@ -42,6 +42,7 @@ This directory is the maintained source for verifying what a player can do on th
 - [Motion](./motion.md) covers formations moving along their paths, landings as boats, sorties, strike flashes, fronts and captures, and what pausing stops.
 - [Postures](./postures.md) covers each token's posture mark, switching it with one click, and the counter-attacks, patrols and support strikes postures give at war.
 - [The lens](./lens.md) covers the round inset at the bottom-left that draws the battle the margin's card shows close in, clicking it to fly there, and the footing word under a nation's name.
+- [A city close in](./city.md) covers built-up land from the population grid at close zoom, graphite over a dark district's built-up land, wrecked sites going dark, chip fabs as places, and the hover line a place shows.
 - [Fronts](./fronts.md) covers ground held by degrees: a front drawn inside a district as far as a side has pushed across it, the ground behind it hatched, and the line moving day by day.
 - [Screens and unrest](./occupation.md) covers the screen a move leaves on held ground next to the enemy, and resistance under an occupier: the unrest line, the garrison it bleeds and the ground that goes back when nobody holds it.
 - [Flows](./flows.md) covers supply particles to the fronts and a blockade stopping the merchant ships on the lanes.
