@@ -224,7 +224,8 @@ export interface Stall { readonly bound: Exclude<Bound, 'march'>; readonly regio
 export interface Plan {
   readonly from: number;
   readonly path: readonly number[];
-  /** Where the troops come ashore, -1 if they never cross water. */
+  /** Where the troops put to sea and where they come ashore, -1 if they never cross water. */
+  readonly port: number;
   readonly beach: number;
   /** The idle fleets at the port taken along to lift the troops. */
   readonly lift: readonly FormRef[];
@@ -254,22 +255,35 @@ export function plan(w: World, P: Params, intents: readonly Intent[], owner: num
   const carry = [0, 0, 0];
   for (const r of live) carry[f.arm[r.slot]] += refPeople(g, s, r);
   const m: Mover = { troops: carry[FORCE.troops] > 0, ships: carry[FORCE.ships] > 0, planes: carry[FORCE.planes] > 0 };
-  const path = pathOf(g, s, owner, from, to, m) ?? (m.troops && !m.ships ? pathOf(g, s, owner, from, to, m, true) : null);
+  let path = pathOf(g, s, owner, from, to, m) ?? (m.troops && !m.ships ? pathOf(g, s, owner, from, to, m, true) : null);
   if (!path) return { refusal: 'no route the force can travel' };
-  const leg = m.troops ? seaLegOf(g, P, path) : null;
+  let leg = m.troops ? seaLegOf(g, P, path) : null;
   if (m.troops && !leg && g.regions[to].kind === 'sea') return { refusal: 'troops cannot stay at sea; send the fleets' };
-  const lift: FormRef[] = [];
+  let lift: FormRef[] = [];
   if (leg) {
     // The port's idle fleets carry them; from a beach on enemy ground, the fleets standing off it.
     // The ships of an order carrying these troops are theirs to sail on.
     const named = new Set(live.map((r) => r.slot)), busy = busySlots(intents.filter((it) => !it.forms.some((i) => named.has(i))), owner);
-    const idle = (at: number) => {
+    const idle = (at: number, taken = false) => {
+      const out: FormRef[] = [];
       for (let i = 0; i < MAX_FORMATIONS; i++) {
-        if (f.alive[i] && f.owner[i] === owner && f.region[i] === at && f.arm[i] === FORCE.ships && !named.has(i) && !busy.has(i) && holds(g, s, i, FORM.lift) > 0) lift.push({ slot: i, gen: f.gen[i] });
+        if (f.alive[i] && f.owner[i] === owner && f.region[i] === at && f.arm[i] === FORCE.ships && !named.has(i) && busy.has(i) === taken && holds(g, s, i, FORM.lift) > 0) out.push({ slot: i, gen: f.gen[i] });
       }
+      return out;
     };
-    idle(from);
-    if (!lift.length && !live.some((r) => f.arm[r.slot] === FORCE.ships) && s.holder[from] >= 0 && atWar(s, g.owners.length, owner, s.holder[from])) idle(path[1]);
+    lift = idle(from);
+    const ships = live.some((r) => f.arm[r.slot] === FORCE.ships), enemyGround = s.holder[from] >= 0 && atWar(s, g.owners.length, owner, s.holder[from]);
+    if (!lift.length && !ships && enemyGround) lift = idle(path[1]);
+    // Troops with no ships where they stand march to the nearest port in reach where idle ships wait, and sail from there.
+    const via = !lift.length && !ships && !enemyGround && g.regions[from].kind === 'land' ? embarkVia(g, s, owner, from, to, m, (r) => idle(r).length > 0) : null;
+    if (via) {
+      path = via;
+      leg = seaLegOf(g, P, path)!;
+      lift = idle(path[leg.port]);
+    } else if (!lift.length && !ships && !enemyGround) {
+      const held = embarkVia(g, s, owner, from, to, m, (r) => idle(r, true).length > 0);
+      if (held) return { refusal: `no ships at ${g.regions[from].name} to carry them; those at ${g.regions[held[seaLegOf(g, P, held)!.port]].name} carry another order` };
+    }
   }
   const sent = [...live, ...lift];
   const berths = leg ? sent.reduce((a, r) => a + (f.arm[r.slot] === FORCE.ships ? holds(g, s, r.slot, FORM.lift) * refPeople(g, s, r) / Math.max(peopleOf(g, s, r.slot), 1e-9) : 0), 0) : 0;
@@ -278,7 +292,7 @@ export function plan(w: World, P: Params, intents: readonly Intent[], owner: num
   const arrival = estimate(g, s, P, owner, path, leg, berths, movers, s.day);
   if (!Number.isFinite(arrival.first)) return { refusal: `it would take more than ${PLAN_DAYS / 365} years to get there` };
   return {
-    from, path, beach: leg ? path[leg.land] : -1, lift, berths,
+    from, path, port: leg ? path[leg.port] : -1, beach: leg ? path[leg.land] : -1, lift, berths,
     liftPerDay: leg ? legCapacity(g, s, P, path, leg, berths, s.day).lift : 0,
     screens: screens(g, s, P, intents, owner, from, carry[FORCE.troops]), arrival,
   };
@@ -301,6 +315,29 @@ function noLift(g: Geography, s: State, owner: number, from: number): string {
   let afloat = false;
   for (let i = 0; i < MAX_FORMATIONS && !afloat; i++) afloat = f.alive[i] === 1 && f.owner[i] === owner && f.arm[i] === FORCE.ships && g.regions[f.region[i]].kind === 'sea';
   return `no ships at ${g.regions[from].name} to carry them${afloat ? '; your fleets are at sea' : ''}`;
+}
+
+/** guess: the farthest troops march to a port to put to sea from it, about ten days on foot. */
+const EMBARK_KM = 250;
+
+const pathKm = (g: Geography, path: readonly number[]) => path.slice(1).reduce((a, r, k) => a + hopKm(g, path[k], r), 0);
+
+/**
+ * The way to `to` for troops at `from` with no ships there: over land to the owner's port within
+ * EMBARK_KM where `ready` finds ships, then across, by the port with the shortest way in all. Null when none.
+ */
+function embarkVia(g: Geography, s: State, owner: number, from: number, to: number, m: Mover, ready: (port: number) => boolean): number[] | null {
+  let best: number[] | null = null, bestKm = Infinity;
+  for (const r of g.regions) {
+    if (r.kind !== 'land' || !r.ports || s.holder[r.id] !== owner || distanceKm(g, from, r.id) > EMBARK_KM || !ready(r.id)) continue;
+    const march = r.id === from ? [from] : pathOf(g, s, owner, from, r.id, { troops: true, ships: false, planes: false });
+    if (!march || pathKm(g, march) > EMBARK_KM) continue;
+    const sail = pathOf(g, s, owner, r.id, to, m, true);
+    if (!sail || !sail.some((x) => g.regions[x].kind === 'sea')) continue;
+    const km = pathKm(g, march) + pathKm(g, sail);
+    if (km < bestKm) { best = [...march, ...sail.slice(1)]; bestKm = km; }
+  }
+  return best;
 }
 
 /** The screen the move would leave in the district it sets out from, if it needs one, with what other orders take from there gone too. */
@@ -366,17 +403,22 @@ function estimate(g: Geography, s: State, P: Params, owner: number, path: readon
   return { first: Infinity, last: Infinity, bound: 'march' };
 }
 
-/** A troop move's crossing: they board at path[0] and come ashore at path[land], over `link`, after `km` at sea; the fleets stand off the beach at path[land - 1]. */
-export interface SeaLeg { readonly land: number; readonly km: number; readonly link: number }
+/**
+ * A troop move's crossing: they board at path[port] (the start, or the port they march to) and come
+ * ashore at path[land], over `link`, after `km` at sea; the fleets stand off the beach at path[land - 1].
+ */
+export interface SeaLeg { readonly port: number; readonly land: number; readonly km: number; readonly link: number }
 
-/** A path's crossing for troops, or null when it never puts to sea. Troops embark only where they start (route). */
+/** A path's crossing for troops, or null when it never puts to sea. A path puts to sea once (route, embarkVia). */
 export function seaLegOf(g: Geography, P: Params, path: readonly number[]): SeaLeg | null {
   const sea = (r: number) => g.regions[r].kind === 'sea';
-  if (path.length < 2 || !(sea(path[0]) || sea(path[1]))) return null;
-  let land = 1;
+  const first = path.findIndex(sea);
+  if (first < 0) return null;
+  const port = Math.max(0, first - 1);
+  let land = first;
   while (land < path.length && sea(path[land])) land++;
   if (land >= path.length) return null;
-  return { land, km: P.seaDetour * distanceKm(g, path[0], path[land]), link: linkBetween(g, path[land - 1], path[land]) };
+  return { port, land, km: P.seaDetour * distanceKm(g, path[port], path[land]), link: linkBetween(g, path[land - 1], path[land]) };
 }
 
 /**
@@ -393,7 +435,7 @@ export function liftPerDay(P: Params, berths: number, km: number, share: number)
  * and the season's share both get, which a short inshore crossing does not feel.
  */
 export function legCapacity(g: Geography, s: State, P: Params, path: readonly number[], leg: SeaLeg, berths: number, day: number): { lift: number; beach: number; share: number } {
-  const zone = g.regions[path[0]].kind === 'sea' ? path[0] : path[1];
+  const zone = g.regions[path[leg.port]].kind === 'sea' ? path[leg.port] : path[leg.port + 1];
   const share = leg.km < P.seaDetour * P.shortCrossingKm ? 1 : seaStateIn(g, zone, day).share;
   return { lift: liftPerDay(P, berths, leg.km, share), beach: hopCapacity(g, s, P, leg.link, day, share), share };
 }
@@ -465,11 +507,11 @@ export function moveDay(g: Geography, s: State, P: Params, path: readonly number
       if (m.km >= leg.km && off) { m.aboard = false; m.hop = leg.land; m.km = 0; } else m.km += P.sailKmPerDay;
       return;
     }
-    if (ground.pinned(path[0])) return;
+    if (ground.pinned(path[leg.port])) return;
     const c = legCapacity(g, s, P, path, leg, berths, ground.day), full = Math.min(c.lift, c.beach);
     const lift = left(-1 - id, c.lift), beach = left(leg.link, c.beach), cap = Math.min(lift, beach);
     const go = m.people <= cap ? m.people : cap > 0 && cap >= Math.min(P.minWave, full) ? cap : 0;
-    if (go < m.people) wait({ bound: c.share < 0.9 ? 'season' : c.lift <= c.beach ? 'lift' : 'beach', region: path[0], to: path[leg.land], waiting: m.people - go, perDay: full, berths });
+    if (go < m.people) wait({ bound: c.share < 0.9 ? 'season' : c.lift <= c.beach ? 'lift' : 'beach', region: path[leg.port], to: path[leg.land], waiting: m.people - go, perDay: full, berths });
     if (go <= 0) return;
     ground.left.set(-1 - id, lift - go);
     ground.left.set(leg.link, beach - go);
@@ -486,7 +528,7 @@ export function moveDay(g: Geography, s: State, P: Params, path: readonly number
     assaults.set(m.hop, !walkers.some((x) => x.arm === FORCE.troops && x.people > 0 && (x.aboard || x.hop < m.hop)));
   }
   const walk = (m: Walker) => {
-    const stop = stopOf(m, path, leg), troops = m.arm === FORCE.troops;
+    const troops = m.arm === FORCE.troops, stop = troops && leg && m.hop < leg.port ? leg.port : stopOf(m, path, leg);
     if (m.hop >= stop || ground.pinned(path[m.hop])) return;
     m.km += m.arm === FORCE.planes ? P.flyKmPerDay : m.arm === FORCE.ships ? P.sailKmPerDay : P.marchKmPerDay;
     const ready = troops && !m.aboard ? assaults.get(m.hop) : undefined;
@@ -523,7 +565,7 @@ export function moveDay(g: Geography, s: State, P: Params, path: readonly number
   for (let k = 0; k < n; k++) {
     const m = walkers[k];
     if (m.arm === FORCE.ships || m.people <= 0) continue;
-    if (leg && m.arm === FORCE.troops && (m.aboard || m.hop === 0)) board(m, off);
+    if (leg && m.arm === FORCE.troops && (m.aboard || m.hop === leg.port)) board(m, off);
     else walk(m);
   }
   return stall;
@@ -531,13 +573,22 @@ export function moveDay(g: Geography, s: State, P: Params, path: readonly number
 
 /** A stall in a line for the order's card and its end: "waiting on lift at Quanzhou: 8k berths for 40k troops". */
 export function stallText(g: Geography, st: Stall): string {
-  const n = (x: number) => (x >= 9500 ? `${Math.round(x / 1000)}k` : x >= 1000 ? `${(x / 1000).toFixed(1)}k` : `${Math.round(x)}`);
   const at = g.regions[st.region].name, to = g.regions[st.to].name;
-  if (st.bound === 'lift') return `waiting on lift at ${at}: ${n(st.berths)} berths for ${n(st.waiting)} troops`;
-  if (st.bound === 'beach') return `the beach at ${to} passes ${n(st.perDay)} a day; ${n(st.waiting)} wait at ${at}`;
-  if (st.bound === 'season') return `the seas let ${n(st.perDay)} a day across to ${to}; ${n(st.waiting)} wait at ${at}`;
-  return `the roads from ${at} to ${to} pass ${n(st.perDay)} a day; ${n(st.waiting)} wait`;
+  if (st.bound === 'lift') return `waiting on lift at ${at}: ${inK(st.berths)} berths for ${inK(st.waiting)} troops`;
+  if (st.bound === 'beach') return `the beach at ${to} passes ${inK(st.perDay)} a day; ${inK(st.waiting)} wait at ${at}`;
+  if (st.bound === 'season') return `the seas let ${inK(st.perDay)} a day across to ${to}; ${inK(st.waiting)} wait at ${at}`;
+  return `the roads from ${at} to ${to} pass ${inK(st.perDay)} a day; ${inK(st.waiting)} wait`;
 }
+
+/** A landing beaten off its beach while troops still waited to cross, in words: what the crossing passed held the rest back. */
+export function beatenOffText(g: Geography, beach: number, st: Stall | null): string {
+  const beaten = `beaten off the beach at ${g.regions[beach].name}`;
+  if (!st || st.bound === 'road' || st.to !== beach) return beaten;
+  const pace = st.bound === 'season' ? `the seas let ${inK(st.perDay)} a day across` : st.bound === 'lift' ? `${inK(st.berths)} berths carried ${inK(st.perDay)} a day` : `the beach passed ${inK(st.perDay)} a day`;
+  return `${beaten} while ${inK(st.waiting)} still waited at ${g.regions[st.region].name}: ${pace}`;
+}
+
+const inK = (x: number) => (x >= 9500 ? `${Math.round(x / 1000)}k` : x >= 1000 ? `${(x / 1000).toFixed(1)}k` : `${Math.round(x)}`);
 
 /**
  * Troops a day that can cross a link on `day`: roads, rail and open country over land, ports and the

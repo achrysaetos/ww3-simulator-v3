@@ -21,7 +21,7 @@ import type { DayReport } from '../engine/report';
 import { buildRefusal, plan, type Act, type Arm, type Bound, type FormRef, type Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { commandsFor, type Commands } from './commands';
-import { ARM_KINDS, START_READINESS, forceTotal, forcesAt, formationName, formationsAt, garrisonOf, peopleOf, pickForms, tallyOf, type TallyKind } from '../engine/formations';
+import { ARM_KINDS, START_READINESS, berthsAt, forceTotal, forcesAt, formationName, formationsAt, garrisonOf, peopleOf, pickForms, tallyOf, type TallyKind } from '../engine/formations';
 import { aimOf, aimRefusal } from '../engine/aims';
 import { liveBattles, reservesFor } from '../engine/battles';
 import type { Line } from '../engine/chronicle';
@@ -619,7 +619,7 @@ class Game {
    */
   private planFor(group: Group, from: readonly number[], to: number, share: number): { ok: true; text: string } | { ok: false; refusal: string } {
     const w = this.sim.world, g = w.geo, P = this.sim.params, p = this.sim.player;
-    let first = Infinity, last = -Infinity, beach = -1, berths = 0, perDay = 0, refusal = '', bound = '', stuck = 0;
+    let first = Infinity, last = -Infinity, beach = -1, port = -1, berths = 0, perDay = 0, refusal = '', bound = '', stuck = 0;
     const screened: number[] = [];
     let screen = 0;
     for (const r of from) {
@@ -629,6 +629,7 @@ class Game {
       first = Math.min(first, pl.arrival.first);
       last = Math.max(last, pl.arrival.last);
       if (beach < 0) beach = pl.beach;
+      if (port < 0 && pl.port !== pl.from) port = pl.port;
       berths += pl.berths;
       perDay += pl.liftPerDay;
       for (const x of pl.screens) { screened.push(x.region); screen += x.people; }
@@ -638,7 +639,7 @@ class Game {
     const when = first === last ? day(first) : `first ${day(first)}, last ${day(last)}`;
     const pace = { march: '', road: ', the roads set the pace', beach: ', the beach sets the pace', lift: ', the lift sets the pace', season: ', the seas set the pace' }[bound as Bound] ?? '';
     const where = beach < 0 ? ` · arrives ${when}${pace}` : beach === to ? ` · ashore ${when}${pace}` : ` · lands at ${g.regions[beach].name}, in ${g.regions[to].name} ${when}${pace}`;
-    const short = berths > 0 ? ` · ${fmt(berths)} berths land ${fmt(perDay)} a day` : '';
+    const short = berths > 0 ? ` · ${port >= 0 ? `sails from ${g.regions[port].name}, ` : ''}${fmt(berths)} berths land ${fmt(perDay)} a day` : '';
     const left = stuck ? ` · ${stuck} of ${from.length} places cannot go` : '';
     const names = screened.map((r) => g.regions[r].name), list = names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
     const screens = names.length ? ` · leaves ${names.length > 1 ? 'screens' : 'a screen'} in ${list} (${fmt(screen)})` : '';
@@ -697,7 +698,9 @@ class Game {
   /** One order per region of the dragged group, naming its formations there; what it says names how many set off. */
   private send(verb: 'move' | 'take' | 'give', group: Group, from: number[], to: number, arm: Arm = 'all', share = 1) {
     const g = this.sim.world.geo;
-    const acts = from.map((r): Act => ({ verb, forms: this.refsAt(group, r, arm, share), to }));
+    // Places standing with ships go first, so they sail on their own and the rest march to the ships still free.
+    const lift = (r: number) => berthsAt(g, this.sim.world.state, this.sim.tally, this.sim.player, r);
+    const acts = [...from].sort((a, b) => lift(b) - lift(a)).map((r): Act => ({ verb, forms: this.refsAt(group, r, arm, share), to }));
     const { sent, reason, note } = this.orders(acts);
     const left = sent < from.length ? ` ${from.length - sent} of ${from.length} places could not go: ${reason}.` : '';
     const doing = { move: 'Moving to', take: 'Taking', give: 'Sending a gift to' }[verb];
