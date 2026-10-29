@@ -647,8 +647,8 @@ function threaten(rd: Reading): Order[] {
   if (!(g.warheads[o] > 0)) return out;
   const home = g.regions.filter((r) => r.kind === 'land' && g.homeOwner[r.id] === o).map((r) => r.id);
   for (let b = 0; b < O; b++) {
-    const i = o * O + b, on = s.footing[i] === FOOTING.threat;
     if (b === o) continue;
+    const i = o * O + b, on = s.footing[i] === FOOTING.threat;
     const ashore = s.stance[i] === STANCE.war && home.some((r) => rd.forces(b, r, TALLY.troops) >= INVADERS);
     if (ashore && !on) out.push({ owner: o, origin: 'habit', act: { verb: 'footing', toward: b, footing: FOOTING.threat, why: WHY.nuclear } });
     else if (on && !ashore && s.day - s.invaded[o] >= THREAT_DAYS) out.push({ owner: o, origin: 'habit', act: { verb: 'footing', toward: b, footing: g.floor[i] as Footing, why: WHY.nuclear } });
