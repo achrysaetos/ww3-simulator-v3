@@ -595,7 +595,8 @@ class Game {
     const inside = (b: Box) => px >= b.x0 && px <= b.x1 && py >= b.y0 && py <= b.y1;
     const word = this.wordsDrawn.find((w) => w.day !== undefined && inside(w.box));
     const voice = word ? undefined : this.voicesDrawn.find((v) => inside(v.box));
-    const region = word ? word.seed : voice ? voice.region : -1, day = word?.day ?? voice?.day ?? 0;
+    if (!word && !voice) return null;
+    const region = word ? word.seed : voice!.region, day = word?.day ?? voice!.day;
     let best: Line | null = null;
     // guess: a momentous line counts as three days nearer, so a stamp opens the capture, not the skirmish after it.
     const far = (l: Line) => Math.abs(l.day - day) + (l.big ? 0 : 3);
