@@ -1,5 +1,5 @@
 import { type Params } from '../rules';
-import { FORCE, FORM, GOODS, KIND, SETTING, SETTINGS, STANCE, formCell, peopleIn, shareOf, type FormKind, type Geography, type State } from '../world';
+import { FORCE, FORM, GOODS, KIND, SETTING, SETTINGS, STANCE, depthKm, formCell, peopleIn, shareOf, type FormKind, type Geography, type State } from '../world';
 import { TALLY, TALLY_KINDS, forceTotal, forcesAt, formsAt, type Tally } from '../formations';
 import { LAW, unasked, type Reactions } from '../reactions';
 import { EQUIP_LIST, KIT } from '../kit';
@@ -44,7 +44,7 @@ export function strengthOf(g: Geography, s: State, t: Tally, P: Params, r: numbe
   const a = t.amount, c = (r * g.owners.length + o) * TALLY_KINDS;
   const raw = fightingWeight(g, P, r, a[c], a[c + TALLY.sailors], a[c + TALLY.airmen]);
   if (raw <= 0) return 0;
-  const front = Math.min(raw, P.frontDensity * frontKm(g, r));
+  const front = Math.min(raw, P.frontDensity * depthKm(g, r));
   const morale = g.quality[o] * t.readiness[r * g.owners.length + o];
   if (g.regions[r].kind === 'sea') return front * morale * (1 - P.seaMissileShare * (1 - seaFire(g, s, t, P, r, o)));
   const rugged = g.regions[r].rugged;
@@ -80,14 +80,11 @@ export function fightingWeight(g: Geography, P: Params, r: number, troops: numbe
   return g.regions[r].kind === 'sea' ? P.shipWeight * ships + P.planeWeight * planes : troops;
 }
 
-/** Width of the front across a region, in km. */
-export const frontKm = (g: Geography, r: number) => Math.sqrt(g.regions[r].areaKm2);
-
 /** Fighting weight an owner holds in a region beyond what its front can use, weighed by quality and readiness: its fresh reserves. */
 export function depthOf(g: Geography, t: Tally, P: Params, r: number, o: number): number {
   const a = t.amount, c = (r * g.owners.length + o) * TALLY_KINDS;
   const raw = fightingWeight(g, P, r, a[c], a[c + TALLY.sailors], a[c + TALLY.airmen]);
-  return Math.max(0, raw - P.frontDensity * frontKm(g, r)) * g.quality[o] * t.readiness[r * g.owners.length + o];
+  return Math.max(0, raw - P.frontDensity * depthKm(g, r)) * g.quality[o] * t.readiness[r * g.owners.length + o];
 }
 
 export function enemyStrength(g: Geography, s: State, t: Tally, P: Params, r: number, o: number): number {

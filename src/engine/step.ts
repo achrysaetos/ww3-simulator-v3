@@ -6,7 +6,7 @@
 //   laws/convert   produce, farm, extract, refine, use goods, burn fuel, spend, make munitions into magazines
 //   laws/flow      supply networks, prices, trade with the world market, the rest of the world
 //   laws/supply    formations eat and burn from their own stores and refill them from friendly ground
-//   laws/contest   battles on land and at sea, captures   (Lanchester, linear)
+//   laws/contest   battles on land and at sea, ground pushed across and taken   (Lanchester, linear)
 //   laws/change    people, beliefs                        (growth and relaxation)
 //   laws/build     investment, wear, rebuilding, construction
 //   laws/sea       sea control and which lanes are open
@@ -25,7 +25,7 @@ import { changeLaws } from './laws/change';
 import { desertionLaws, peopleLaws, repairLaws } from './laws/people';
 import { constructionLaws, finishBuilds, investLaws } from './laws/build';
 import { flowLaws } from './laws/flow';
-import { battleLaws, captures, moveLaws, readinessDrift, strikeLaws } from './laws/contest';
+import { battleLaws, controlLaws, moveLaws, readinessDrift, strikeLaws } from './laws/contest';
 import { politics } from './laws/politics';
 import { favourDrift, keepLedger } from './statecraft';
 import { nationalShares } from './beliefs';
@@ -108,7 +108,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   tallyOf(g, s, t);
   expectTrade(g, s, P, report);
   sow(g, s, P, report);
-  captures(g, s, t, P, intents, report);
+  controlLaws(g, s, t, P, intents, report);
   trackBattles(g, s, report);
   finishBuilds(s, report);
   politics(g, s, P, report, intents);
