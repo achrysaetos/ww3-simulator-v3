@@ -12,7 +12,7 @@ import { TALLY, holds, pickForms, strikeMissiles, type TallyKind } from '../form
 import { seaStateIn } from '../season';
 import { LANDING_KM, LANDING_SEASON, claims } from '../aims';
 import { kmToPoint } from '../sites';
-import { Assault, airDefence, canFlyFrom, inStrength, strengthSeen } from '../postures';
+import { Force, airDefence, canFlyFrom, inStrength, seenAt } from '../postures';
 import { distanceKm, fightingWeight, linkBetween } from '../laws/shared';
 import type { Params } from '../rules';
 import { hopCapacity, type Arm, type Order } from '../orders';
@@ -68,6 +68,8 @@ class View {
   readonly striking = new Set<number>();
   /** The nations it is at war with. */
   readonly enemyOwners: number[] = [];
+  /** Its troops and kit on its side's ground: what it could gather anywhere. */
+  readonly army: Force;
   /** Whether its troops are already on their way to take ground, and whether its fleets are already at sea under orders. */
   landing = false;
   sailing = false;
@@ -86,6 +88,8 @@ class View {
     // A nation fighting only for its treaty does not take on the enemy's forces outside its theatre.
     const bound = Array.from({ length: O }, (_, b) => (this.s.stance[owner * O + b] === STANCE.war ? theatre(rd, b) : null));
     for (let b = 0; b < O; b++) if (this.s.stance[owner * O + b] === STANCE.war) this.enemyOwners.push(b);
+    this.army = new Force(rd);
+    for (let r = 0; r < R; r++) if (this.friendlyGround(r) && rd.own(r, TALLY.troops) > 0) this.army.region(owner, r, 1);
     for (let r = 0; r < R; r++) {
       for (let b = 0; b < O; b++) {
         const st = this.s.stance[owner * O + b];
@@ -130,17 +134,19 @@ class View {
   }
 
   /**
-   * Whether ground n, once ATTACK_SHARE of its own troops set out for r, still holds against the
-   * enemy troops beside it elsewhere, by strength as the battle would weigh it.
+   * Whether ground n, once `share` of its own troops (or of `troops`, once gathered) set out for r,
+   * still holds against the enemy troops beside it elsewhere, by strength as the battle would weigh it.
    */
-  keeps(n: number, r: number): boolean {
-    const stay = new Assault(this.rd, n), threat = new Assault(this.rd, n), O = this.g.owners.length;
-    for (let b = 0; b < O; b++) if (b === this.owner || this.s.stance[this.owner * O + b] === STANCE.ally) stay.region(b, n, b === this.owner ? 1 - ATTACK_SHARE : 1);
+  keeps(n: number, r: number, share: number, troops = this.own(n, TALLY.troops)): boolean {
+    const mine = new Force(this.rd).region(this.owner, n, 1), stay = new Force(this.rd), threat = new Force(this.rd), O = this.g.owners.length;
+    for (let b = 0; b < O; b++) if (this.s.stance[this.owner * O + b] === STANCE.ally) stay.region(b, n, 1);
     this.eachNeighbour(n, (m) => {
       const l = linkBetween(this.g, n, m);
       if (m !== r && l >= 0 && this.g.links[l].kind === 'land') for (const b of this.enemyOwners) threat.region(b, m, 1);
     });
-    return threat.strength() <= stay.strength(stay.troops, true);
+    if (threat.troops <= 0) return true;
+    const held = (mine.troops > 0 ? mine : this.army).strength(n, (1 - share) * troops, true) + stay.strength(n, stay.troops, true);
+    return threat.strength(n) <= held;
   }
 
   eachNeighbour(r: number, fn: (v: number) => void) {
@@ -192,39 +198,38 @@ export function campaign(rd: Reading): Order[] {
 /**
  * Land e holds that o fights to win back: its own home land, and the home land of each nation it
  * fights for because e invaded it (stakes.ts invaded). Protected land is attacked from every friendly
- * neighbour at once where o's and its allies' troops there gather RETAKE_ODDS, the allies' attacking
- * beside o's as one side (laws/contest); o's own is left to the counter
- * formations next to it. Short of the odds, o gathers its reserves beside the land, from the nearest
- * ground facing no enemy, unless that would take more of its army than GATHER_SHARE.
+ * neighbour at once where o's own troops there would fight with RETAKE_ODDS against the enemy
+ * holding it, by strength as seen; o's own is left to the counter formations next to it. Short of
+ * the odds, o gathers a front beside the land, at the neighbour with the most of its troops, where a
+ * front of its army's troops and kit would reach them.
  */
 function winBack(v: View, e: number, out: Order[]) {
-  const { g, s } = v, o = v.owner;
+  const { g, s, P } = v, o = v.owner;
   const protects = new Set(stake(v.rd, o, e).reasons.filter((x) => x.row === 'invaded').map((x) => x.for));
-  let army = 0;
-  for (let r = 0; r < g.regions.length; r++) if (v.friendlyGround(r)) army += v.own(r, TALLY.troops);
   for (let t = 0; t < g.regions.length; t++) {
     const home = g.homeOwner[t];
     if (g.regions[t].kind !== 'land' || s.holder[t] !== e || (home !== o && !protects.has(home)) || v.incoming.has(t)) continue;
-    const need = (RETAKE_ODDS * Math.max(v.enemies[t], 1)) / ATTACK_SHARE;
-    if (need > GATHER_SHARE * army) continue;
-    const from: number[] = [];
-    let str = 0, staging = -1;
+    const want = inStrength(P, RETAKE_ODDS) * Math.max(seenAt(v.rd, v.enemyOwners, t).strength(t, undefined, true), 1);
+    const from: number[] = [], force = new Force(v.rd);
+    let staging = -1;
     v.eachNeighbour(t, (n) => {
       if (!v.friendlyGround(n) || linkBetween(g, n, t) < 0 || g.links[linkBetween(g, n, t)].kind !== 'land') return;
       if (staging < 0 || v.own(n, TALLY.troops) > v.own(staging, TALLY.troops)) staging = n;
-      str += v.friendTroops[n];
-      if (!v.busy.has(n) && !v.committed.has(n) && v.own(n, TALLY.troops) > 0) from.push(n);
+      if (v.busy.has(n) || v.committed.has(n) || v.own(n, TALLY.troops) <= 0) return;
+      from.push(n);
+      force.region(o, n, ATTACK_SHARE);
     });
     if (staging < 0) continue;
-    if (home !== o && from.length && str >= need) {
+    if (home !== o && from.length && force.strength(t) >= want) {
       for (const n of from) {
         out.push({ owner: o, origin: 'habit', act: { verb: 'take', forms: pick(v.rd, n, 'army', ATTACK_SHARE), to: t } });
         v.committed.add(n);
       }
-      v.incoming.set(t, str * ATTACK_SHARE);
+      v.incoming.set(t, force.troops);
       continue;
     }
-    gather(v, staging, need, out);
+    const front = P.frontDensity * depthKm(g, t);
+    if (v.army.strength(t, front) >= want) gather(v, staging, front / ATTACK_SHARE, out);
   }
 }
 
@@ -286,43 +291,51 @@ function clearSeas(v: View, e: number, out: Order[]) {
 }
 
 /**
- * Enemy home land next to friendly ground is attacked from every friendly neighbour at once where the
- * strength they would fight with there reaches ATTACK_ODDS against its defenders as seen. Short of
- * that anywhere, reserves gather at the start line of the attack that falls shortest, where a full
- * front of the start line's kind of troops would reach the odds: the neighbour with the most of its
- * own troops that would still hold against the enemy beside it elsewhere, over a link a full front
- * crosses within ATTACK_DAYS. More
- * troops than a front holds fight no harder, so a gathering wants a front and no more.
+ * Enemy home land next to friendly ground is attacked from friendly neighbours at once where the
+ * strength they would fight with there reaches ATTACK_ODDS against its defenders as seen. Each sends
+ * the same share of its troops, as little as reaches the odds and at most ATTACK_SHARE; a neighbour
+ * joins only if it would still hold against the enemy beside it elsewhere and its column crosses
+ * within ATTACK_DAYS. Short of the odds anywhere, reserves gather a front at the start line of the
+ * attack that falls shortest of them, its neighbour with the most of its own troops that would hold
+ * once they have gathered, where a front of the army's troops and kit would reach the odds: more
+ * troops than a front holds fight no harder.
  */
 function attack(v: View, e: number, out: Order[]): boolean {
   const { g, s, P } = v;
   let any = false, best: { at: number; short: number; troops: number } | null = null;
   for (let r = 0; r < g.regions.length; r++) {
     if (g.regions[r].kind !== 'land' || s.holder[r] !== e || g.homeOwner[r] !== e || v.incoming.has(r)) continue;
-    const from: number[] = [], force = new Assault(v.rd, r), front = P.frontDensity * depthKm(g, r);
-    const want = inStrength(P, ATTACK_ODDS) * Math.max(strengthSeen(v.rd, v.enemyOwners, r, true), 1);
-    let line = -1;
+    const front = P.frontDensity * depthKm(g, r);
+    const want = inStrength(P, ATTACK_ODDS) * Math.max(seenAt(v.rd, v.enemyOwners, r).strength(r, undefined, true), 1);
+    let from: number[] = [], line = -1;
     v.eachNeighbour(r, (n) => {
       const l = linkBetween(g, n, r);
-      if (v.busy.has(n) || v.committed.has(n) || !v.friendlyGround(n) || l < 0 || g.links[l].kind !== 'land' || v.own(n, TALLY.troops) <= 0) return;
-      // Ground that would not hold against the enemy beside it elsewhere keeps its troops, and a column that could not cross in a month stays.
-      const cap = ATTACK_DAYS * hopCapacity(g, s, P, l);
-      if (!v.keeps(n, r)) return;
-      if (cap >= front && (line < 0 || v.own(n, TALLY.troops) > v.own(line, TALLY.troops))) line = n;
-      if (v.own(n, TALLY.troops) * ATTACK_SHARE > cap) return;
-      from.push(n);
-      force.region(v.owner, n, ATTACK_SHARE);
+      if (v.busy.has(n) || v.committed.has(n) || !v.friendlyGround(n) || l < 0 || g.links[l].kind !== 'land') return;
+      const own = v.own(n, TALLY.troops);
+      if (ATTACK_DAYS * hopCapacity(g, s, P, l) >= front && v.keeps(n, r, ATTACK_SHARE, Math.max(own, front / ATTACK_SHARE)) && (line < 0 || own > v.own(line, TALLY.troops))) line = n;
+      if (own > 0) from.push(n);
     });
-    const str = force.strength();
-    if (from.length && str >= want) {
+    const sent = (share: number) => from.reduce((f, n) => f.region(v.owner, n, share), new Force(v.rd)).strength(r);
+    let share = ATTACK_SHARE;
+    for (let tries = from.length; tries > 0 && from.length; tries--) {
+      if (sent(ATTACK_SHARE) < want) { share = 0; break; }
+      let lo = 0, hi = ATTACK_SHARE;
+      for (let k = 0; k < 20; k++) { const mid = (lo + hi) / 2; if (sent(mid) >= want) hi = mid; else lo = mid; }
+      share = hi;
+      const fit = from.filter((n) => v.keeps(n, r, share) && v.own(n, TALLY.troops) * share <= ATTACK_DAYS * hopCapacity(g, s, P, linkBetween(g, n, r)));
+      if (fit.length === from.length) break;
+      from = fit;
+    }
+    if (from.length && share > 0 && sent(share) >= want) {
       for (const n of from) {
-        out.push({ owner: v.owner, origin: 'habit', act: { verb: 'take', forms: pick(v.rd, n, 'army', ATTACK_SHARE), to: r } });
+        out.push({ owner: v.owner, origin: 'habit', act: { verb: 'take', forms: pick(v.rd, n, 'army', share), to: r } });
         v.committed.add(n);
       }
-      v.incoming.set(r, force.troops);
+      v.incoming.set(r, from.reduce((a, n) => a + v.own(n, TALLY.troops) * share, 0));
       any = true;
-    } else if (line >= 0 && new Assault(v.rd, r).region(v.owner, line, 1).strength(front) >= want && (!best || want - str < best.short)) {
-      best = { at: line, short: want - str, troops: front / ATTACK_SHARE };
+    } else if (line >= 0 && v.army.strength(r, front) >= want) {
+      const short = want - (from.length ? sent(ATTACK_SHARE) : 0);
+      if (!best || short < best.short) best = { at: line, short, troops: front / ATTACK_SHARE };
     }
   }
   if (!any && best) gather(v, best.at, best.troops, out);

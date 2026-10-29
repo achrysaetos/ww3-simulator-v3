@@ -343,7 +343,7 @@ function estimate(g: Geography, s: State, P: Params, owner: number, path: readon
   let first = Infinity;
   for (let day = start; day - start <= PLAN_DAYS; day++) {
     const ground: Ground = {
-      day, left: new Map(), enemyAt: () => false, pinned: () => false,
+      day, left: new Map(), enemyAt: () => false, assault: () => false, pinned: () => false,
       barred: (r) => s.holder[r] >= 0 && atWar(s, O, owner, s.holder[r]),
       split: (m, _, into) => {
         if (into) return into;
@@ -414,6 +414,8 @@ export interface Ground {
   readonly left: Map<number, number>;
   /** Enemy forces stand there, so the fighting starts at its border. */
   enemyAt(r: number): boolean;
+  /** The order's troops go into r together, as an assault: a take, and enemy forces stand there. */
+  assault(r: number): boolean;
   /** Enemy forces stand there or the enemy holds it: a column stops there for the day. */
   barred(r: number): boolean;
   /** Forces standing there fight where they stand. */
@@ -432,7 +434,9 @@ export const stopOf = (m: Walker, path: readonly number[], leg: SeaLeg | null) =
  * the link's whole day, and waits with the rest: nobody waits for the tail. Troops sailing board at
  * the port up to the day's lift and the beach's passage; on a crossing under half a day's sail they
  * land the same day, on a longer one they stay aboard until they have sailed it and a fleet of the
- * order stands off the beach. Returns the worst wait today, or null.
+ * order stands off the beach. An assault (Ground.assault) is the exception: its troops cross into the
+ * fight together, once all of the order's are on the start line and the link has had the days to
+ * pass them. Returns the worst wait today, or null.
  */
 export function moveDay(g: Geography, s: State, P: Params, path: readonly number[], leg: SeaLeg | null, id: number, berths: number, walkers: Walker[], ground: Ground): Stall | null {
   const sea = (r: number) => g.regions[r].kind === 'sea', n = walkers.length;
@@ -470,10 +474,36 @@ export function moveDay(g: Geography, s: State, P: Params, path: readonly number
     if (leg.km <= P.sailKmPerDay / 2) wave(m, go, leg.land, 0, false);
     else wave(m, go, 0, P.sailKmPerDay, true);
   };
+  // Troops go into a fight together: an assault waits on its start line for the order's troops still
+  // behind, then for as long as the link takes to pass all of them, and crosses as one.
+  const assaults = new Map<number, { ready: boolean; km: number; perDay: number }>();
+  for (const m of walkers) {
+    if (m.arm !== FORCE.troops || m.people <= 0 || m.aboard || assaults.has(m.hop) || m.hop + 1 >= path.length) continue;
+    const a = path[m.hop], b = path[m.hop + 1], l = linkBetween(g, a, b);
+    if (l < 0 || g.links[l].kind !== 'land' || !ground.assault(b)) continue;
+    const troops = walkers.filter((x) => x.arm === FORCE.troops && x.people > 0);
+    const on = troops.filter((x) => !x.aboard && x.hop === m.hop), perDay = hopCapacity(g, s, P, l, ground.day);
+    const behind = troops.some((x) => x.aboard || x.hop < m.hop), border = hopKm(g, a, b) * 0.5;
+    const km = behind ? border : border + (P.marchKmPerDay * on.reduce((x, w) => x + w.people, 0)) / perDay;
+    assaults.set(m.hop, { ready: !behind && Math.max(...on.map((x) => x.km)) + P.marchKmPerDay >= km, km, perDay });
+  }
   const walk = (m: Walker) => {
     const stop = stopOf(m, path, leg), troops = m.arm === FORCE.troops;
     if (m.hop >= stop || ground.pinned(path[m.hop])) return;
     m.km += m.arm === FORCE.planes ? P.flyKmPerDay : m.arm === FORCE.ships ? P.sailKmPerDay : P.marchKmPerDay;
+    const into = troops && !m.aboard ? assaults.get(m.hop) : undefined;
+    if (into) {
+      const a = path[m.hop], b = path[m.hop + 1], l = linkBetween(g, a, b);
+      if (!into.ready) {
+        m.km = Math.min(m.km, into.km);
+        wait({ bound: 'road', region: a, to: b, waiting: m.people, perDay: into.perDay, berths: 0 });
+        return;
+      }
+      ground.left.set(l, Math.max(0, left(l, into.perDay) - m.people));
+      m.km = 0;
+      m.hop++;
+      return;
+    }
     for (let first = true; m.hop < stop; first = false) {
       const a = path[m.hop], b = path[m.hop + 1];
       if (!first && (ground.barred(a) || ground.barred(b) || (m.arm !== FORCE.planes && sea(a) !== sea(b)))) break;

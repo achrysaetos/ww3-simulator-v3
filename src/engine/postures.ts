@@ -45,14 +45,13 @@ const COUNTER_ODDS = 2;
 export const inStrength = (P: Params, odds: number) => odds / P.defenderBonus;
 
 /**
- * What o reckons the forces it could send into region `to` would fight with there, by the battle's
- * own weighing: each owner's troops and kit, its front no wider than the region, at its quality and
- * readiness. Its own and its allies' it knows exactly, an enemy's as last seen; a foreign force's
- * readiness, which it cannot see, it takes as a new formation's.
+ * Forces as o reckons them, by owner: troops and kit, and readiness weighed by troops. Its own and
+ * its allies' it knows exactly, an enemy's as last seen; a foreign force's readiness, which it cannot
+ * see, it takes as a new formation's. `strength` weighs them as a battle in one region would.
  */
-export class Assault {
+export class Force {
   private readonly by = new Map<number, { a: Float64Array; ready: number }>();
-  constructor(readonly rd: Reading, readonly to: number) {}
+  constructor(readonly rd: Reading) {}
 
   private of(b: number) {
     let x = this.by.get(b);
@@ -88,29 +87,29 @@ export class Assault {
     return n;
   }
 
-  /** Their strength attacking, or holding the region; with `troops`, as if the force were scaled to that many in all, kit and all. */
-  strength(troops = this.troops, holding = false): number {
+  /**
+   * What they would fight with in region r, by the battle's own weighing (laws/shared strengthOf):
+   * attacking, or holding it; with `troops`, as if the force were scaled to that many, kit and all.
+   */
+  strength(r: number, troops = this.troops, holding = false): number {
     const g = this.rd.w.geo, scale = this.troops > 0 ? troops / this.troops : 0, a = new Float64Array(TALLY_KINDS);
     let str = 0;
     for (const [b, x] of [...this.by].sort((p, q) => p[0] - q[0])) {
       if (x.a[TALLY.troops] <= 0) continue;
       for (let k = 0; k < TALLY_KINDS; k++) a[k] = x.a[k] * scale;
-      str += landStrength(g, this.rd.P, this.to, a, g.quality[b] * (x.ready / x.a[TALLY.troops]), holding);
+      str += landStrength(g, this.rd.P, r, a, g.quality[b] * (x.ready / x.a[TALLY.troops]), holding);
     }
     return str;
   }
 }
 
-/** The strength the given owners' troops in region r fight with, as o has seen them, at a new formation's readiness (theirs it cannot see): holding it, or standing on o's side's ground. */
-export function strengthSeen(rd: Reading, owners: readonly number[], r: number, holding: boolean): number {
-  const g = rd.w.geo, a = new Float64Array(TALLY_KINDS);
-  let str = 0;
-  for (const b of owners) {
-    for (let k = 0; k < TALLY_KINDS; k++) a[k] = k === TALLY.sailors || k === TALLY.airmen ? 0 : rd.forces(b, r, k as TallyKind);
-    str += landStrength(g, rd.P, r, a, g.quality[b] * START_READINESS, holding);
-  }
-  return str;
+/** The given owners' troops in region r as o has seen them. */
+export function seenAt(rd: Reading, owners: readonly number[], r: number): Force {
+  const f = new Force(rd);
+  for (const b of owners) f.region(b, r, 1);
+  return f;
 }
+
 /** guess: a patrol sails at enemy warships it matches, as seen, one for one. */
 const PATROL_ODDS = 1;
 
@@ -220,14 +219,14 @@ function counter(rd: Reading, at: readonly number[][], out: Order[]) {
     if (!ours && !lost) continue;
     const enemy = enemyAt(rd, enemies, n);
     if (ours && enemy.troops < 1) continue;
-    const from: number[] = [], force = new Assault(rd, n);
+    const from: number[] = [], force = new Force(rd);
     neighbours(g, n, (m, link) => {
       const here = at[m];
       if (!here || used.has(m) || g.links[link].kind !== 'land' || s.holder[m] < 0 || !friendly(s, O, o, s.holder[m]) || enemyAt(rd, enemies, m).troops >= 1) return;
       from.push(m);
       force.forms(here);
     });
-    if (!from.length || force.strength() < inStrength(rd.P, COUNTER_ODDS) * Math.max(strengthSeen(rd, enemies, n, !ours), 1)) continue;
+    if (!from.length || force.strength(n) < inStrength(rd.P, COUNTER_ODDS) * Math.max(seenAt(rd, enemies, n).strength(n, undefined, !ours), 1)) continue;
     for (const m of from) {
       out.push({ owner: o, origin: 'posture', act: { verb: ours ? 'move' : 'take', forms: refs(s.forms, at[m]), to: n } });
       used.add(m);
