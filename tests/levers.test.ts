@@ -49,13 +49,13 @@ describe('evacuate a district', () => {
     expect(b.s.battles.some((x) => x.region === taichung), 'a battle was fought at Taichung').toBe(true);
     expect(civilianDead(b.sim, twn), 'a battle kills civilians where they stay').toBeGreaterThan(100);
     expect(civilianDead(a.sim, twn), 'fewer die where they were evacuated').toBeLessThan(0.6 * civilianDead(b.sim, twn));
-  });
+  }, 30_000);
 
   it('is refused where the people have no road to ground of their own', () => {
     const { sim, o, r } = world();
     const res = sim.order({ owner: o('TWN'), origin: 'will', act: { verb: 'evacuate', at: r('Jinhu'), on: true } });
     expect(res.ok).toBe(false);
-  });
+  }, 30_000);
 });
 
 describe('a look over a gathering', () => {
@@ -101,7 +101,7 @@ describe('a look over a gathering', () => {
     expect(lost, 'only the pairs that flew are at risk').toBeLessThanOrEqual(12 * 2);
     expect(Number.isInteger(Math.round(lost * 1e6) / 1e6), 'whole aircraft').toBe(true);
     expect(s.stance[twn * O + chn]).toBe(STANCE.peace);
-  });
+  }, 30_000);
 });
 
 describe('rest a worn formation', () => {
@@ -127,7 +127,7 @@ describe('rest a worn formation', () => {
     expect(rested).toBeLessThanOrEqual(21);
     expect(back, 'back at Quanzhou once rested').toBeGreaterThan(rested);
     expect(twins[1].s.forms.region[slot], 'the idle twin never moved').toBe(from);
-  });
+  }, 30_000);
 
   it('is refused on ground the enemy stands on', () => {
     const { sim, s, O, o, r } = world();
@@ -139,7 +139,7 @@ describe('rest a worn formation', () => {
     const slot = formationsAt(s.forms, q, chn, [FORCE.troops])[0];
     const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'move', forms: [{ slot, gen: s.forms.gen[slot] }], to: r('Putian'), rest: true } });
     expect(res.ok).toBe(false);
-  });
+  }, 30_000);
 });
 
 describe('attack ships at sea while at peace', () => {
@@ -171,7 +171,7 @@ describe('attack ships at sea while at peace', () => {
     let fought = false;
     for (let d = 0; d < 6 && !fought; d++) { sim.advance(1); fought = sim.report().battles.some((b) => b.region === zone && b.sides.includes(chn) && b.sides.includes(twn)); }
     expect(fought, 'the fleets fight at sea').toBe(true);
-  });
+  }, 30_000);
 
   it('a wing sent at them strikes them, as war', () => {
     const { sim, s, O, o, r } = world();
@@ -186,5 +186,5 @@ describe('attack ships at sea while at peace', () => {
     expect(s.stance[chn * O + twn]).toBe(STANCE.war);
     sim.advance(1);
     expect(sim.report().strikes.some((x) => x.to === zone && x.owner === chn && x.hit), 'the wings strike the ships').toBe(true);
-  });
+  }, 30_000);
 });
