@@ -62,7 +62,7 @@ export class Force {
   /** `share` of b's troops and kit standing in region n. */
   region(b: number, n: number, share: number): this {
     const x = this.of(b), rd = this.rd;
-    for (let k = 0; k < TALLY_KINDS; k++) if (k !== TALLY.sailors && k !== TALLY.airmen) x.a[k] += share * rd.forces(b, n, k as TallyKind);
+    for (let k = 0; k < TALLY_KINDS; k++) if (k !== TALLY.sailors && k !== TALLY.aircraft) x.a[k] += share * rd.forces(b, n, k as TallyKind);
     x.ready += share * rd.forces(b, n, TALLY.troops) * (b === rd.o ? rd.readiness(n) : START_READINESS);
     return this;
   }
@@ -156,7 +156,8 @@ export function standing(w: World, t: Tally, P: Params, intents: readonly Intent
 /**
  * Evacuation: troops aboard o's fleets at sea that no order is taking anywhere (yesterday's beaten
  * landings, and any left aboard), sail home with the fleet that carries them, to the port its landing
- * sailed from or else the nearest port o holds. Every nation's, at war or not, so nobody stays at sea.
+ * sailed from or else the nearest port o holds. So does the lift of a landing that ended at sea with
+ * nobody left aboard. Every nation's, at war or not, so nobody stays at sea.
  */
 function evacuations(w: World, intents: readonly Intent[], report: DayReport, o: number): Order[] {
   const g = w.geo, f = w.state.forms, carried = new Set<number>();
@@ -168,6 +169,12 @@ function evacuations(w: World, intents: readonly Intent[], report: DayReport, o:
     const k = f.aboard[i];
     if (!f.alive[i] || f.owner[i] !== o || k < 0 || carried.has(i) || g.regions[f.region[i]].kind !== 'sea') continue;
     aboard.set(k, [...(aboard.get(k) ?? []), i]);
+  }
+  const last = new Map<number, Intent>();
+  for (const it of intents) if (it.owner === o) for (const i of it.forms) last.set(i, it);
+  for (const [i, it] of last) {
+    if (it.beach < 0 || it.status !== 'impossible' || !f.alive[i] || f.owner[i] !== o || f.arm[i] !== FORCE.ships || g.regions[f.region[i]].kind !== 'sea') continue;
+    if (!aboard.has(i)) aboard.set(i, []);
   }
   const out: Order[] = [];
   for (const [fleet, troops] of aboard) {
@@ -197,7 +204,7 @@ function enemyAt(rd: Reading, enemies: readonly number[], r: number): { weight: 
   let weight = 0, troops = 0, sailors = 0;
   for (const b of enemies) {
     const tr = rd.forces(b, r, TALLY.troops), sa = rd.forces(b, r, TALLY.sailors);
-    weight += fightingWeight(g, rd.P, r, tr, sa, rd.forces(b, r, TALLY.airmen));
+    weight += fightingWeight(g, rd.P, r, tr, sa, rd.forces(b, r, TALLY.aircraft));
     troops += tr;
     sailors += sa;
   }
@@ -294,14 +301,14 @@ function covered(rd: Reading, enemies: readonly number[], z: number): boolean {
   const g = rd.w.geo, s = rd.w.state, O = g.owners.length;
   const planes = (x: number) => {
     let p = 0;
-    for (let b = 0; b < O; b++) if (b === rd.o || s.stance[rd.o * O + b] === STANCE.ally) p += rd.forces(b, x, TALLY.airmen);
+    for (let b = 0; b < O; b++) if (b === rd.o || s.stance[rd.o * O + b] === STANCE.ally) p += rd.forces(b, x, TALLY.aircraft);
     return p;
   };
   let defence = planes(z);
   neighbours(g, z, (n) => { defence += 0.5 * planes(n); });
   for (let x = 0; x < g.regions.length; x++) {
     if (distanceKm(g, x, z) > rd.P.airRangeKm) continue;
-    for (const b of enemies) if (rd.forces(b, x, TALLY.airmen) > defence && canFlyFrom(g, s, b, x)) return true;
+    for (const b of enemies) if (rd.forces(b, x, TALLY.aircraft) > defence && canFlyFrom(g, s, b, x)) return true;
   }
   return false;
 }
@@ -364,7 +371,7 @@ export function airDefence(rd: Reading, r: number): number {
   const g = rd.w.geo, s = rd.w.state, O = g.owners.length;
   const planes = (x: number) => {
     let p = 0;
-    for (let b = 0; b < O; b++) if (s.stance[rd.o * O + b] === STANCE.war) p += rd.forces(b, x, TALLY.airmen);
+    for (let b = 0; b < O; b++) if (s.stance[rd.o * O + b] === STANCE.war) p += rd.forces(b, x, TALLY.aircraft);
     return p;
   };
   let d = planes(r);

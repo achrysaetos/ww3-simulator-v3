@@ -73,7 +73,7 @@ export const SCENARIOS: Record<string, Scenario> = {
     player: 'CHN',
     setup(sim) {
       const g = sim.world.geo, s = sim.world.state, chn = owner(sim, 'CHN');
-      const bases = g.regions.filter((r) => s.holder[r.id] === chn && forces(sim, r.id, chn, TALLY.airmen) > 0 && r.lon > 110 && r.lat < 32);
+      const bases = g.regions.filter((r) => s.holder[r.id] === chn && forces(sim, r.id, chn, TALLY.aircraft) > 0 && r.lon > 110 && r.lat < 32);
       const targets = ['Taipei', 'New Taipei', 'Taichung', 'Kaohsiung'].map((n) => g.regions.find((r) => r.name === n)!.id);
       bases.forEach((b, i) => {
         const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, b.id, 'air'), to: targets[i % targets.length] } });
@@ -105,13 +105,16 @@ function blockade(sim: Sim, usePort: (r: number) => boolean) {
 }
 
 /**
- * China keeps its blockade on station, as a player would: a sea zone off Taiwan whose squadron is gone,
- * with none on its way, gets a quarter of the fleet in China's port with the most ships.
+ * China keeps its blockade on station, as a player would: a sea zone off Taiwan whose squadron is gone
+ * or broken (under a quarter of the median squadron on station), with none on its way, gets a quarter
+ * of the fleet in China's port with the most ships.
  */
 export function keepStation(sim: Sim) {
   const g = sim.world.geo, chn = owner(sim, 'CHN');
   const bound = new Set(sim.intents.filter((it) => it.owner === chn && it.status === 'moving').map((it) => it.path[it.path.length - 1]));
-  const gone = zonesAround(sim, 'TWN').find((z) => !bound.has(z) && forces(sim, z, chn, TALLY.sailors) < 1);
+  const zones = zonesAround(sim, 'TWN'), held = zones.map((z) => forces(sim, z, chn, TALLY.sailors)).sort((a, b) => a - b);
+  const broken = Math.max(1, held[held.length >> 1] / 4);
+  const gone = zones.find((z) => !bound.has(z) && forces(sim, z, chn, TALLY.sailors) < broken);
   if (gone === undefined) return;
   const ports = portsWithShips(sim, 'CHN').filter((r) => g.regions[r].kind === 'land');
   if (!ports.length) return;

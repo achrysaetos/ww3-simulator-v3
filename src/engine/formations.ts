@@ -19,8 +19,12 @@ import type { Arm, Intent } from './orders';
 
 export { MAX_FORMATIONS };
 
-/** What a tally counts for each (region, owner): its people by arm, then its heavy kit in systems, in EQUIP order. */
-export const TALLY = { troops: 0, sailors: 1, airmen: 2, armour: 3, artillery: 4, airDefence: 5 } as const;
+/**
+ * What a tally counts for each (region, owner): troops and sailors, the aircraft of its wings and
+ * carriers, then its heavy kit in systems, in EQUIP order. Air people are counted only in `people`:
+ * an air force fights with its planes.
+ */
+export const TALLY = { troops: 0, sailors: 1, aircraft: 2, armour: 3, artillery: 4, airDefence: 5 } as const;
 export const TALLY_KINDS = 6;
 export type TallyKind = (typeof TALLY)[keyof typeof TALLY];
 
@@ -32,6 +36,8 @@ export type TallyKind = (typeof TALLY)[keyof typeof TALLY];
 export interface Tally {
   /** [(region * owners + owner) * TALLY_KINDS + kind]. */
   readonly amount: Float64Array;
+  /** Per (region, owner): the people of every arm standing there. */
+  readonly people: Float64Array;
   /** Per (region, owner), 0 to 1: its formations' readiness, weighted by their people. */
   readonly readiness: Float64Array;
   /** Per (region, owner): the first formation standing there, -1 for none; `next` chains the rest in slot order. */
@@ -44,16 +50,16 @@ export interface Tally {
 
 export function createTally(g: Geography): Tally {
   const n = g.regions.length * g.owners.length;
-  return { amount: new Float64Array(n * TALLY_KINDS), readiness: new Float64Array(n), head: new Int32Array(n).fill(-1), next: new Int32Array(MAX_FORMATIONS), placed: new Int32Array(n), places: 0 };
+  return { amount: new Float64Array(n * TALLY_KINDS), people: new Float64Array(n), readiness: new Float64Array(n), head: new Int32Array(n).fill(-1), next: new Int32Array(MAX_FORMATIONS), placed: new Int32Array(n), places: 0 };
 }
 
 /** Count the live formations into the tally. */
 export function tallyOf(g: Geography, s: State, out: Tally) {
-  const a = s.amount, f = s.forms, t = out.amount, ready = out.readiness, O = g.owners.length, base = formCell(g, 0, 0);
+  const a = s.amount, f = s.forms, t = out.amount, people = out.people, ready = out.readiness, O = g.owners.length, base = formCell(g, 0, 0);
   for (let j = 0; j < out.places; j++) {
     const ro = out.placed[j];
     t.fill(0, ro * TALLY_KINDS, (ro + 1) * TALLY_KINDS);
-    ready[ro] = 0;
+    people[ro] = ready[ro] = 0;
     out.head[ro] = -1;
   }
   out.places = 0;
@@ -63,15 +69,17 @@ export function tallyOf(g: Geography, s: State, out: Tally) {
     if (out.head[ro] < 0) out.placed[out.places++] = ro;
     out.next[i] = out.head[ro];
     out.head[ro] = i;
-    t[at + f.arm[i]] += p;
+    if (f.arm[i] !== FORCE.planes) t[at + f.arm[i]] += p;
+    t[at + TALLY.aircraft] += a[c + FORM.aircraft];
+    people[ro] += p;
     t[at + TALLY.armour] += a[c + FORM.armour];
     t[at + TALLY.artillery] += a[c + FORM.artillery];
     t[at + TALLY.airDefence] += a[c + FORM.airDefence];
     ready[ro] += p * f.readiness[i];
   }
   for (let j = 0; j < out.places; j++) {
-    const ro = out.placed[j], at = ro * TALLY_KINDS, p = t[at] + t[at + 1] + t[at + 2];
-    if (p > 0) ready[ro] /= p;
+    const ro = out.placed[j];
+    if (people[ro] > 0) ready[ro] /= people[ro];
   }
 }
 
@@ -86,11 +94,8 @@ export const forcesAt = (t: Tally, O: number, r: number, o: number, k: TallyKind
 /** The tally kind counting one kind of kit. */
 export const kitKind = (e: EquipKind) => (TALLY.armour + e) as TallyKind;
 export const kitAt = (t: Tally, O: number, r: number, o: number, e: EquipKind) => t.amount[(r * O + o) * TALLY_KINDS + kitKind(e)];
-/** Troops, sailors and airmen together. */
-export function forceTotal(t: Tally, O: number, r: number, o: number): number {
-  const i = (r * O + o) * TALLY_KINDS, a = t.amount;
-  return a[i] + a[i + 1] + a[i + 2];
-}
+/** The people of every arm an owner has standing in a region. */
+export const forceTotal = (t: Tally, O: number, r: number, o: number) => t.people[r * O + o];
 
 /** What all of an owner's formations hold of one kind. */
 export function heldBy(g: Geography, s: State, o: number, k: FormKind): number {
@@ -111,6 +116,15 @@ export function strikeMissiles(g: Geography, s: State, o: number): { readonly he
   }
   return { held, full };
 }
+
+/** The aircraft an order's wings carry: their aircraft, in the share of their people it was given. */
+export function aircraftCarried(g: Geography, s: State, it: Intent): number {
+  const crews = it.forms.reduce((a, i) => a + peopleOf(g, s, i), 0);
+  return crews > 0 ? Math.min(1, it.carry[FORCE.planes] / crews) * it.forms.reduce((a, i) => a + holds(g, s, i, FORM.aircraft), 0) : 0;
+}
+
+/** What a formation counts as on the map: aircraft for an air wing, people for the rest. */
+export const unitCount = (g: Geography, s: State, i: number) => (s.forms.arm[i] === FORCE.planes ? holds(g, s, i, FORM.aircraft) : peopleOf(g, s, i));
 
 /** What formation i holds of one kind. */
 export const holds = (g: Geography, s: State, i: number, k: FormKind) => s.amount[formCell(g, i, k)];
@@ -317,6 +331,18 @@ export function lossTerms(g: Geography, s: State, forms: readonly number[], perU
       rx.term(c + k, -x * perUnit * (kit && !all ? 1 - KIT[(k - FORM.armour) as EquipKind].protection.value : 1));
     }
   }
+}
+
+/**
+ * Aircraft lost: terms taking `lost[n]` of forms[n]'s aircraft for each unit of the reaction's rate,
+ * and `crew` people with each one. A plane shot down takes its aircrew; one caught on the ground takes none.
+ */
+export function aircraftLossTerms(g: Geography, forms: readonly number[], lost: readonly number[], crew: number, rx: Reactions) {
+  forms.forEach((i, n) => {
+    if (!(lost[n] > 0)) return;
+    rx.term(formCell(g, i, FORM.aircraft), -lost[n]);
+    if (crew > 0) rx.term(formCell(g, i, FORM.people), -crew * lost[n]);
+  });
 }
 
 /**

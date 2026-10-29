@@ -1,4 +1,4 @@
-// Drag an air wing triangle onto Taipei, confirm the strike in the ring, and watch damage land.
+// Drag an air wing onto Taipei: the tag counts it in aircraft. Confirm the strike in the ring, and watch damage land.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   await game(() => window.game.zoomTo('Quanzhou', 45));
@@ -8,7 +8,17 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     .sort((a, b) => Math.hypot(a.x - target[0], a.y - target[1]) - Math.hypot(b.x - target[0], b.y - target[1]))[0];
   assert(wing, 'China has an air wing badge in view');
   log('wing', wing);
-  await mouse.drag([wing.x, wing.y], target);
+  assert(wing.total > 10 && wing.total < 2000, `a wing counts its aircraft, not its people (${wing.total})`);
+  await page.mouse.move(wing.x, wing.y);
+  await page.mouse.down();
+  await page.mouse.move((wing.x + target[0]) / 2, (wing.y + target[1]) / 2, { steps: 6 });
+  await page.mouse.move(target[0], target[1], { steps: 6 });
+  await page.waitForTimeout(60);
+  const tag = await game(() => window.game.tag());
+  log('tag:', tag);
+  assert(/all \d[\d.,]*k? aircraft/.test(tag), 'the drag tag counts the wing in aircraft');
+  await shot('tag');
+  await page.mouse.up();
   const ring = await page.locator('#ring').innerText();
   log('ring:', ring.replace(/\n/g, ' | '));
   assert(/Strike Taipei/.test(ring), 'an air wing dragged onto a nation at peace offers a strike');

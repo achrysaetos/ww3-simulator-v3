@@ -133,6 +133,7 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
       write(s, `Held ${g.regions[b.region].name}: ${owns(g.owners[b.sides[0]].name)} attack was beaten off after ${b.ended - b.started} days.`, false, b.region);
     }
   }
+  if (p >= 0) tellRaids(w, rep, p);
   for (const it of rep.ended) {
     if (it.owner !== p || it.origin !== 'will') continue;
     const place = g.regions[it.to].name;
@@ -189,6 +190,37 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
       if (text) write(s, text, false, -1, chain(cell(seatHolder(g, p), KIND.money)));
       s.chronicle.made.fill(0);
     }
+  }
+}
+
+/** Share of the aircraft a raid flew in a day whose loss is told. A guess. */
+const RAID_LOSS_TOLD = 0.03;
+
+/**
+ * The day's raids the player flew or suffered, by target: a heavy day's losses, split between fighters
+ * and launchers, and the first day a place's air defence had no interceptors left to fire.
+ */
+function tellRaids(w: World, rep: DayReport, p: number) {
+  const g = w.geo, s = w.state;
+  const days = new Map<string, { owner: number; to: number; planes: number; fighters: number; launchers: number; dry: boolean }>();
+  for (const x of rep.strikes) {
+    if (x.owner !== p && s.holder[x.to] !== p) continue;
+    const key = `${x.owner},${x.to}`, d = days.get(key) ?? { owner: x.owner, to: x.to, planes: 0, fighters: 0, launchers: 0, dry: false };
+    d.planes += x.planes;
+    d.fighters += x.byFighters;
+    d.launchers += x.byLaunchers;
+    d.dry ||= x.dry;
+    days.set(key, d);
+  }
+  for (const d of days.values()) {
+    const place = g.regions[d.to].name, lost = Math.round(d.fighters + d.launchers);
+    if (lost >= 1 && lost > RAID_LOSS_TOLD * d.planes) {
+      const split = `${fmt(Math.round(d.fighters))} to fighters, ${fmt(Math.round(d.launchers))} to air defence`;
+      write(s, d.owner === p ? `Your raid on ${place} lost ${fmt(lost)} of ${fmt(Math.round(d.planes))} aircraft: ${split}.`
+        : `${g.owners[d.owner].name}'s raid on ${place} lost ${fmt(lost)} of ${fmt(Math.round(d.planes))} aircraft: ${split}.`, false, d.to);
+    }
+    const dry = `${place}'s air defence fired its last interceptors.`;
+    if (d.dry && !s.chronicle.lines.some((l) => l.text === dry)) write(s, dry, s.holder[d.to] === p, d.to);
   }
 }
 

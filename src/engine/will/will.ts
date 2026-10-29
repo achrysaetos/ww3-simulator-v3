@@ -33,7 +33,7 @@ export const REVIEW_DAYS = 7;
 /** Sea and air odds in the theatre, against the rival and its predicted backers, at which a claimant presses: control of the sea and air wants a clear edge. A guess. */
 const OPEN_ODDS = 2;
 /** Odds under which a pressing claimant stands down: below OPEN_ODDS, so one reading's wobble does not start and stop a crisis. A guess. */
-const BACKDOWN_ODDS = 1.6;
+const BACKDOWN_ODDS = 1.4;
 /** Land odds, as a nation has seen them, at which a claimant starts preparing to take its rival's land. A guess. */
 const PREPARE_ODDS = 1.5;
 /** Days a claimant holds its aim, preparing, before it may strike: enough for the rival and others to see it coming. A guess. */
@@ -352,7 +352,7 @@ function inWaters(rd: Reading, b: number): boolean {
   const { w, o } = rd, g = w.geo, coasts = coastsOf(g);
   for (let z = 0; z < g.regions.length; z++) {
     if (!coasts[z].includes(o) || !intrudes(g, w.state, b, o, z)) continue;
-    if (rd.forces(b, z, TALLY.sailors) + rd.forces(b, z, TALLY.airmen) > 0) return true;
+    if (rd.forces(b, z, TALLY.sailors) + rd.forces(b, z, TALLY.aircraft) > 0) return true;
   }
   return false;
 }
@@ -422,7 +422,7 @@ function surge(rd: Reading, land: number, from: number): Order[] {
   const out: Order[] = [];
   for (const r of homes) {
     if (sea >= 0 && rd.own(r, TALLY.sailors) > 0 && !sending(rd, sea)) out.push({ owner: o, origin: 'habit', act: { verb: 'move', forms: pick(rd, r, 'fleet'), to: sea } });
-    if (base >= 0 && rd.own(r, TALLY.airmen) > 0 && !sending(rd, base)) out.push({ owner: o, origin: 'habit', act: { verb: 'move', forms: pick(rd, r, 'air'), to: base } });
+    if (base >= 0 && rd.own(r, TALLY.aircraft) > 0 && !sending(rd, base)) out.push({ owner: o, origin: 'habit', act: { verb: 'move', forms: pick(rd, r, 'air'), to: base } });
   }
   return out;
 }
@@ -644,7 +644,7 @@ const AID_KEEP = 0.7;
 function aid(rd: Reading): Order[] {
   const { w, o } = rd, g = w.geo, s = w.state, O = g.owners.length, R = g.regions.length;
   const out: Order[] = [];
-  const planes = (r: number, x: number) => rd.forces(x, r, TALLY.airmen);
+  const planes = (r: number, x: number) => rd.forces(x, r, TALLY.aircraft);
   let own = 0;
   for (let r = 0; r < R; r++) own += planes(r, o);
   if (own < AID_KEEP * g.planes0[o]) return out;

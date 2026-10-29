@@ -50,7 +50,7 @@ describe('the real sites', () => {
 function strikeFromEverywhere(w: ReturnType<typeof world>, siteId: number) {
   const { sim, g, s, chn } = w, site = g.sites[siteId];
   for (const r of g.regions) {
-    if (s.holder[r.id] !== chn || forces(sim, r.id, chn, TALLY.airmen) <= 0) continue;
+    if (s.holder[r.id] !== chn || forces(sim, r.id, chn, TALLY.aircraft) <= 0) continue;
     if (kmToPoint(g, r.id, site.lon, site.lat) > sim.params.airRangeKm) continue;
     expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, r.id, 'air'), to: site.region, site: siteId } }).ok).toBe(true);
   }
@@ -124,9 +124,9 @@ describe('air bases', () => {
   it('launch the sorties: a wing whose bases are wrecked does no damage', () => {
     const hit = world(), control = world();
     const target = hit.region('Taichung');
-    const base = hit.g.regions.filter((r) => hit.s.holder[r.id] === hit.chn && restOf(hit.g, r.id, 'airbase') === 0 && forces(hit.sim, r.id, hit.chn, TALLY.airmen) > 0 && hit.g.sites.some((x) => x.region === r.id && x.kind === 'airbase' && x.index >= 0))
+    const base = hit.g.regions.filter((r) => hit.s.holder[r.id] === hit.chn && restOf(hit.g, r.id, 'airbase') === 0 && forces(hit.sim, r.id, hit.chn, TALLY.aircraft) > 0 && hit.g.sites.some((x) => x.region === r.id && x.kind === 'airbase' && x.index >= 0))
       .filter((r) => kmToPoint(hit.g, r.id, hit.g.regions[target].lon, hit.g.regions[target].lat) <= hit.sim.params.airRangeKm)
-      .sort((a, b) => forces(hit.sim, b.id, hit.chn, TALLY.airmen) - forces(hit.sim, a.id, hit.chn, TALLY.airmen))[0].id;
+      .sort((a, b) => forces(hit.sim, b.id, hit.chn, TALLY.aircraft) - forces(hit.sim, a.id, hit.chn, TALLY.aircraft))[0].id;
     for (const id of hit.g.sites.filter((x) => x.region === base && x.kind === 'airbase').map((x) => x.id)) hit.wreck(id);
     for (const w of [hit, control]) {
       expect(w.sim.order({ owner: w.chn, origin: 'will', act: { verb: 'strike', forms: w.sim.pick(w.chn, base, 'air'), to: target } }).ok).toBe(true);
@@ -145,7 +145,7 @@ describe('air bases', () => {
       strikeFromEverywhere(w, field.id);
       w.sim.advance(5);
     }
-    const planes = (w: ReturnType<typeof world>) => forces(w.sim, field.region, w.twn, TALLY.airmen);
+    const planes = (w: ReturnType<typeof world>) => forces(w.sim, field.region, w.twn, TALLY.aircraft);
     expect(planes(hit)).toBeLessThan(0.95 * planes(control));
   }, 60_000);
 });
@@ -166,7 +166,7 @@ describe('a strike order on a site', () => {
     const w = world();
     const plant = w.site('Taizhong Taichung');
     const quanzhou = w.region('Quanzhou');
-    const far = w.g.regions.filter((r) => w.sim.world.state.holder[r.id] === w.chn && forces(w.sim, r.id, w.chn, TALLY.airmen) > 0)
+    const far = w.g.regions.filter((r) => w.sim.world.state.holder[r.id] === w.chn && forces(w.sim, r.id, w.chn, TALLY.aircraft) > 0)
       .sort((a, b) => kmToPoint(w.g, b.id, plant.lon, plant.lat) - kmToPoint(w.g, a.id, plant.lon, plant.lat))[0].id;
     const order = ({ from, ...act }: { from: number; to: number; site: number }, owner = w.chn) => w.sim.order({ owner, origin: 'will', act: { verb: 'strike', forms: w.sim.pick(owner, from, 'air'), ...act } });
     expect(order({ from: quanzhou, to: plant.region, site: 99_999 })).toEqual({ ok: false, reason: 'no such site' });

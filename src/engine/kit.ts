@@ -67,7 +67,7 @@ export const KIT: Readonly<Record<EquipKind, KitKind>> = {
     mountains: k(1, 'guess', 'radar shadow in valleys is offset by high sites; taken as neutral'),
     urban: k(0, 'guess', 'neutral in cities'),
     protection: k(0.5, 'guess', 'kept back from the line, but radars that switch on are found and struck'),
-    airCover: k(500, 'guess', 'air forces have some 150 to 250 members per combat aircraft; one surface-to-air fire unit denies about what two or three fighters on patrol would'),
+    airCover: k(2.5, 'guess', 'aircraft one surface-to-air fire unit denies the sky like: about what two or three fighters on patrol would'),
     fuel: k(3.8, 'guess', 'radars and generators run all day: about 600 litres (3.8 bbl) a day per fire unit'),
     cost: k(3e7, 'guess', 'one launcher vehicle or fire unit, as surface-to-air systems are counted: a Pantsir-S1 about US$15M, a NASAMS fire unit tens of millions, a Patriot battery near 1bn for some six launchers'),
     crew: k(4, 'guess', 'three to six crew for a launcher vehicle'),

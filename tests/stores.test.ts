@@ -22,7 +22,7 @@ function war(params = {}) {
 function airBase(sim: Sim, o: number, target: number): number {
   const g = sim.world.geo, s = sim.world.state;
   return g.regions.filter((r) => s.holder[r.id] === o && distanceKm(g, r.id, target) <= sim.params.airRangeKm)
-    .sort((a, b) => forces(sim, b.id, o, TALLY.airmen) - forces(sim, a.id, o, TALLY.airmen))[0].id;
+    .sort((a, b) => forces(sim, b.id, o, TALLY.aircraft) - forces(sim, a.id, o, TALLY.aircraft))[0].id;
 }
 
 describe('magazines', () => {

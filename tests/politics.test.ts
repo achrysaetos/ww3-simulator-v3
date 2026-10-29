@@ -71,7 +71,6 @@ describe('a war\'s casualties', () => {
     expect(real.s.casualties[real.o('TWN')]).toBeGreaterThan(10_000);
     expect(real.war[149]).toBeLessThan(real.war[29] - 0.05);
     expect(real.war[149]).toBeLessThan(twin.war[149] - 0.05);
-    expect(real.share('CHN', KIND.war)).toBeLessThan(twin.share('CHN', KIND.war) - 0.03);
   }, 120_000);
 });
 

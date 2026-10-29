@@ -1,6 +1,6 @@
 // Close in, every force is a named formation on a framed token. Pressing one opens its card with its
-// name, parent, kit, the days of food and fuel it carries and the rounds in its magazine; dragging it
-// moves that formation, which arrives under its own name.
+// name, parent, kit, the days of food and fuel it carries and the rounds in its magazine, and a wing's
+// card counts aircraft with its people apart; dragging it moves that formation, which arrives under its own name.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   await game(() => window.game.zoomToPoint(118.6, 24.75, 300));
@@ -28,6 +28,16 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('missile brigade card:', rounds.replace(/\n+/g, ' | '));
   assert(/\d[\d.,]*k? missiles/.test(rounds), 'a missile brigade\'s card counts the missiles in its magazine');
   await shot('rounds');
+  const wing = badges.filter((b) => b.owner === 'CHN' && b.arm === 'air' && b.forms === 1 && b.moving < 0).sort((a, b) => b.total - a.total)[0];
+  assert(wing, 'close in, a Chinese air wing draws as its own token');
+  assert(wing.total > 10 && wing.total < 2000, `a wing's token counts aircraft, not people (${wing.total})`);
+  await page.mouse.click(wing.x, wing.y);
+  await page.waitForTimeout(200);
+  const air = await game(() => window.game.panelText());
+  log('wing card:', air.replace(/\n+/g, ' | '));
+  assert(/\d[\d.,]*k?\s+aircraft/.test(air), 'the wing card counts its aircraft');
+  assert(/people/.test(air), 'the wing card gives its people apart');
+  await shot('wing');
   const from = pick.regions[0];
   const to = await game((r) => {
     const g = window.game.sim.world.geo, s = window.game.sim.world.state, id = g.regions.find((x) => x.name === r).id;

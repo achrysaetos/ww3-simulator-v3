@@ -10,7 +10,7 @@ import {
   COHORTS,
   COHORT_YEARS,
   EQUIP,
-  FORCE,
+  FORM,
   type Label,
   GOOD,
   GOODS,
@@ -47,7 +47,7 @@ import { createPicture } from './knowledge';
 import { beliefTables, seedOf } from './beliefs';
 import { BANS, LEDGER, favourSeed } from './statecraft';
 import { GOOD_DEFS, buildGoods, type RawGoods } from './goods';
-import { START_READINESS, createFormations, peopleOf, seedFormations, type OrbatRow, type RawOrbat } from './formations';
+import { START_READINESS, createFormations, holds, peopleOf, seedFormations, type OrbatRow, type RawOrbat } from './formations';
 import { createChronicle } from './chronicle';
 
 interface RawRegion {
@@ -371,7 +371,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
     if (!state.forms.alive[i]) continue;
     const o = state.forms.owner[i], p = peopleOf(geo, state, i);
     personnel0[o] += p;
-    if (state.forms.arm[i] === FORCE.planes) planes0[o] += p;
+    planes0[o] += holds(geo, state, i, FORM.aircraft);
   }
   for (const t of ties) if (t.kind === 'ally') state.stance[t.i * O + t.j] = state.stance[t.j * O + t.i] = STANCE.ally;
   for (const site of sites) a[siteCell(geo, site.id)] = 1;

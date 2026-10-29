@@ -8,7 +8,7 @@ import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';
 import { LOOK } from '../engine/knowledge';
 import { FORCE, type ForceKind, type Geography } from '../engine/world';
-import { forcesAt } from '../engine/formations';
+import { aircraftCarried, forcesAt } from '../engine/formations';
 import type { BadgeArm } from './badges';
 
 /** Seconds of motion per real second at a clock speed: none while paused, gently more as days run faster. */
@@ -61,7 +61,7 @@ export class Trips {
       if (it.status !== 'moving' || it.at >= it.path.length - 1) continue;
       const here = it.path[it.at], next = it.path[it.at + 1];
       if (it.owner !== p && p >= 0 && seen[here] < LOOK.watched) continue;
-      const has = (f: ForceKind) => Math.min(it.carry[f], forcesAt(sim.tally, g.owners.length, here, it.owner, f));
+      const has = (f: ForceKind) => Math.min(f === FORCE.planes ? aircraftCarried(g, s, it) : it.carry[f], forcesAt(sim.tally, g.owners.length, here, it.owner, f));
       const carry = [has(FORCE.troops), has(FORCE.ships), has(FORCE.planes)] as const;
       if (carry[0] + carry[1] + carry[2] < 1) continue;
       live.add(it.id);

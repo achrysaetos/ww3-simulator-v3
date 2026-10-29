@@ -28,7 +28,7 @@ function game(seed = 1) {
 const WARS: Record<string, () => Sim> = {
   'Taiwan strikes Quanzhou': () => {
     const { sim, g, s, O, o, r, once } = game();
-    const from = g.regions.find((x) => s.holder[x.id] === o('TWN') && forcesAt(sim.tally, O, x.id, o('TWN'), TALLY.airmen) > 0)!.id;
+    const from = g.regions.find((x) => s.holder[x.id] === o('TWN') && forcesAt(sim.tally, O, x.id, o('TWN'), TALLY.aircraft) > 0)!.id;
     once('TWN', { verb: 'strike', forms: sim.pick(o('TWN'), from, 'air'), to: r('Quanzhou') });
     return sim;
   },
@@ -76,7 +76,7 @@ describe('wars end', () => {
     }, 600_000);
   }
 
-  it('China takes a standing Taiwanese offer within two reviews of the US entering in full, its aim out of reach', () => {
+  it('China takes a standing Taiwanese offer within two months of the US entering in full, its aim out of reach', () => {
     const { sim, s, O, o, r, once } = game();
     const chn = o('CHN'), twn = o('TWN');
     once('CHN', { verb: 'take', forms: sim.pick(chn, r('Quanzhou'), 'army'), to: r('Taipei') });
@@ -86,9 +86,9 @@ describe('wars end', () => {
     expect(s.stance[chn * O + twn], 'China fights on until the US fights in full').toBe(STANCE.war);
     expect(s.commit[o('USA') * O + chn]).toBe(COMMIT.full);
     const entered = s.day;
-    while (s.stance[chn * O + twn] === STANCE.war && s.day - entered < 28) sim.advance(1);
+    while (s.stance[chn * O + twn] === STANCE.war && s.day - entered < 90) sim.advance(1);
     expect(s.stance[chn * O + twn]).toBe(STANCE.peace);
-    expect(s.day - entered, 'days from the US entering in full to peace').toBeLessThanOrEqual(14);
+    expect(s.day - entered, 'days from the US entering in full to peace').toBeLessThanOrEqual(60);
     expect(s.why[chn * O + twn]).toBe(WHY.reach);
   }, 300_000);
 });

@@ -49,7 +49,8 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const unselected = await look('raid-target-unselected');
   const mark = unselected.marks.find((m) => m.targets.includes(target));
   assert(mark && mark.wings > 1, `${target} carries one mark counting its raids`);
-  assert.strictEqual(unselected.lines.raids, 0, 'no raid arcs before anything is selected');
+  const mine = await game(() => window.game.sim.intents.filter((it) => it.status === 'striking' && it.owner === window.game.sim.player).length);
+  assert(unselected.lines.raids <= mine, `before anything is selected only the player's own raids draw arcs (${unselected.lines.raids} arcs, ${mine} raids of its own)`);
   await mouse.click(await game((n) => window.game.groundPoint(n), target));
   const selected = await look('raid-target-selected');
   assert(/./.test(await game(() => window.game.panelText())), 'the target\'s panel is open');

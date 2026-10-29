@@ -14,7 +14,7 @@ import { clearForces, kit, setForce, setKit, forces as tallied } from '../tools/
 function airBase(sim: Sim, target: number): number {
   const g = sim.world.geo, s = sim.world.state, chn = g.owners.findIndex((o) => o.iso === 'CHN');
   return g.regions.filter((r) => s.holder[r.id] === chn && distanceKm(g, r.id, target) <= sim.params.airRangeKm)
-    .sort((a, b) => tallied(sim, b.id, chn, TALLY.airmen) - tallied(sim, a.id, chn, TALLY.airmen))[0].id;
+    .sort((a, b) => tallied(sim, b.id, chn, TALLY.aircraft) - tallied(sim, a.id, chn, TALLY.aircraft))[0].id;
 }
 
 
@@ -94,14 +94,14 @@ describe('a gift', () => {
     const { sim, twn, id } = china();
     const g = sim.world.geo;
     const usa = g.owners.findIndex((o) => o.iso === 'USA');
-    const base = g.regions.find((r) => tallied(sim, r.id, usa, TALLY.airmen) > 0)!.id;
-    const sent = tallied(sim, base, usa, TALLY.airmen);
+    const base = g.regions.find((r) => tallied(sim, r.id, usa, TALLY.aircraft) > 0)!.id;
+    const sent = tallied(sim, base, usa, TALLY.aircraft);
     const field = id('Taichung');
-    const before = tallied(sim, field, twn, TALLY.airmen);
+    const before = tallied(sim, field, twn, TALLY.aircraft);
     expect(sim.order({ owner: usa, origin: 'will', act: { verb: 'give', forms: sim.pick(usa, base, 'air'), to: field } }).ok).toBe(true);
     sim.advance(10);
-    expect(tallied(sim, field, twn, TALLY.airmen)).toBeCloseTo(before + sent, 0);
-    expect(tallied(sim, field, usa, TALLY.airmen)).toBe(0);
+    expect(tallied(sim, field, twn, TALLY.aircraft)).toBeCloseTo(before + sent, 0);
+    expect(tallied(sim, field, usa, TALLY.aircraft)).toBe(0);
     expect(stance(sim, usa, twn)).toBe(STANCE.peace);
   }, 30_000);
 
@@ -177,7 +177,7 @@ describe('a gift in flight', () => {
     const { sim, chn, id } = china();
     const g = sim.world.geo, s = sim.world.state;
     const jpn = g.owners.findIndex((o) => o.iso === 'JPN');
-    const base = g.regions.find((r) => g.homeOwner[r.id] === jpn && tallied(sim, r.id, jpn, TALLY.airmen) > 0)!.id;
+    const base = g.regions.find((r) => g.homeOwner[r.id] === jpn && tallied(sim, r.id, jpn, TALLY.aircraft) > 0)!.id;
     const field = id('Taichung');
     const gift = sim.order({ owner: jpn, origin: 'will', act: { verb: 'give', forms: sim.pick(jpn, base, 'air'), to: field } });
     expect(gift.ok).toBe(true);
@@ -185,7 +185,7 @@ describe('a gift in flight', () => {
     sim.advance(10);
     const it = sim.intents.find((i) => i.verb === 'give')!;
     expect(it.status).toBe('impossible');
-    expect(tallied(sim, field, chn, TALLY.airmen)).toBe(0);
+    expect(tallied(sim, field, chn, TALLY.aircraft)).toBe(0);
   }, 30_000);
 });
 
@@ -489,7 +489,7 @@ describe('people in uniform', () => {
       let working = 0, forces = 0;
       for (const r of g.regions) {
         if (g.homeOwner[r.id] === twn) working += s.amount[cell(r.id, KIND.working)];
-        for (const k of [TALLY.troops, TALLY.sailors, TALLY.airmen]) forces += tallied(sim, r.id, twn, k);
+        forces += forceTotal(sim.tally, g.owners.length, r.id, twn);
       }
       return { working, forces };
     };

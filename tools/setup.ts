@@ -29,12 +29,17 @@ function setTotal(sim: Sim, forms: readonly number[], k: FormKind, n: number) {
   }
 }
 
-/** The owner's people of one arm in a region, in all. */
+/** The owner's forces of one arm in a region, in all: people, or for an air wing aircraft (with their people). */
 export function setForce(sim: Sim, r: number, o: number, f: ForceKind, n: number) {
   const here = formationsAt(sim.world.state.forms, r, o, [f]);
-  if (n > 0 || here.length) setTotal(sim, n > 0 ? unitsOf(sim, r, o, f) : here, FORM.people, n);
+  const forms = n > 0 ? unitsOf(sim, r, o, f) : here;
+  if (n > 0 || here.length) setTotal(sim, forms, FORM.people, f === FORCE.planes ? n * WING_PEOPLE : n);
+  if (f === FORCE.planes && forms.length) setTotal(sim, forms, FORM.aircraft, n);
   recount(sim);
 }
+
+/** People a set-up wing has per aircraft: between Taiwan's 79 and China's 196 (orbat.json, measured). */
+const WING_PEOPLE = 100;
 
 /** The owner's kit of one kind in a region, in all, held by its army formations there (raised if none stands there). */
 export function setKit(sim: Sim, r: number, o: number, e: EquipKind, n: number) {

@@ -27,7 +27,7 @@ import { foodNeed, fuelNeed, sourceOf } from '../engine/laws/supply';
 import { voicesHtml } from './voices';
 import { friendly, unrestIn } from '../engine/laws/shared';
 import { LANDING_SEASON, obstacles, type Aim, type AimVerb } from '../engine/aims';
-import { TALLY, formsAt, forcesAt, formationName, formationParent, heldBy, kitAt, kitKind, kitOf, peopleOf, type TallyKind } from '../engine/formations';
+import { TALLY, formsAt, forcesAt, formationName, formationParent, heldBy, kitAt, kitKind, kitOf, peopleOf, unitCount, type TallyKind } from '../engine/formations';
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
 import { goodDays, why, whyBelief, whyGood, whyOutput, type WhyStep } from '../engine/why';
@@ -95,7 +95,7 @@ export function panelHtml(sim: Sim, r: number, whyFor: number, header?: string):
     const mine = o === p || p < 0;
     const exact = mine || look.how === LOOK.own || s.stance[p * O + o] === STANCE.ally;
     const k = (kind: TallyKind) => believed(w, sim.tally, p, r, o, kind);
-    const arms = ([[k(TALLY.troops), 'troops'], [k(TALLY.sailors), 'navy'], [k(TALLY.airmen), 'air']] as const).filter(([x]) => x >= 1).map(([x, name]) => `${fmt(x)} ${name}`);
+    const arms = ([[k(TALLY.troops), 'troops'], [k(TALLY.sailors), 'navy'], [k(TALLY.aircraft), 'aircraft']] as const).filter(([x]) => x >= 1).map(([x, name]) => `${fmt(x)} ${name}`);
     if (!arms.length) continue;
     // A why-chain follows the largest formation there.
     const lead = formsAt(sim.tally, O, r, o).reduce((a, i) => (a < 0 || peopleOf(g, s, i) > peopleOf(g, s, a) ? i : a), -1);
@@ -574,7 +574,7 @@ export function placeHtml(sim: Sim, place: Place, source: SiteSource | undefined
       break;
     }
     case 'airbase':
-      list.push(['air crews based', known(holder >= 0 ? forceSeen(sim, based, holder, TALLY.airmen) : null)], ['reach', `${Math.round(sim.params.airRangeKm)} km`]);
+      list.push(['aircraft based', known(holder >= 0 ? forceSeen(sim, based, holder, TALLY.aircraft) : null)], ['reach', `${Math.round(sim.params.airRangeKm)} km`]);
       break;
     case 'navalbase':
       list.push(['sailors based', known(holder >= 0 ? forceSeen(sim, based, holder, TALLY.sailors) : null)], ['sea lanes in', `${lanes.length}`]);
@@ -691,7 +691,7 @@ const SERVICE: Record<string, Record<BadgeArm, string>> = {
   PRK: { army: 'KPA Ground Force', fleet: 'KPA Navy', air: 'KPA Air Force' },
   USA: { army: 'US Army', fleet: 'US Navy', air: 'US Air Force' },
 };
-export const ARM_WORD: Record<BadgeArm, string> = { army: 'troops', fleet: 'sailors', air: 'air crews' };
+export const ARM_WORD: Record<BadgeArm, string> = { army: 'troops', fleet: 'sailors', air: 'aircraft' };
 
 /** The pieces of kit an army's card lists, each with its silhouette. */
 const KIT_ROWS: readonly [EquipKind, Kit, string][] = [[EQUIP.armour, 'tank', KIT_WORD[EQUIP.armour]], [EQUIP.artillery, 'gun', KIT_WORD[EQUIP.artillery]], [EQUIP.airDefence, 'sam', KIT_WORD[EQUIP.airDefence]]];
@@ -706,7 +706,7 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
   const named = u.forms.length > 0;
   // A named formation's card follows it as it moves; a group seen from afar stays where it was seen.
   const regions = named ? [...new Set(u.forms.map((i) => f.region[i]))] : u.regions;
-  const strength = named ? u.forms.reduce((a, i) => a + peopleOf(g, s, i), 0) : u.regions.reduce((a, r) => a + at(r), 0);
+  const strength = named ? u.forms.reduce((a, i) => a + unitCount(g, s, i), 0) : u.regions.reduce((a, r) => a + at(r), 0);
   const looks = regions.map((r) => lastLook(w, p, r));
   const exact = named || mine || s.stance[p * O + u.owner] === STANCE.ally || looks.every((l) => l.how === LOOK.own);
   const how = Math.min(...looks.map((l) => l.how)) as Look, age = s.day - Math.min(...looks.map((l) => l.day));
@@ -718,6 +718,7 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
   const card = `<button class="close" aria-label="Close">×</button><div class="card${exact ? '' : ' ghost'}">${u.echelon ? `<div class="ech">${u.echelon}</div>` : ''}<h2>${name}</h2>`
     + `<div class="sub"><span class="sideline" style="background:${colour};border-color:${colour}"></span>${sub}</div></div>`;
   const list: [string, string, string?][] = [[ARM_WORD[u.arm], `${exact ? '' : '~'}${fmt(strength)}`]];
+  if (named && u.arm === 'air') list.push(['people', fmt(u.forms.reduce((a, i) => a + peopleOf(g, s, i), 0))]);
   if (u.forms.length > 1) list.push(['formations', `${u.forms.length}`]);
   else if (regions.length > 1) list.push(['districts', `${regions.length}`]);
   if (mine) {
@@ -749,8 +750,8 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
     if (fought.length) parts = `<div class="section">Battles</div>${fought.slice(-LISTED).reverse().map((b) => `<div class="row"><span>${battleLine(sim, b, f.owner[i])}</span><span class="faint">${dateOf(b.ended >= 0 ? b.ended : b.started)}</span></div>`).join('')}`;
   }
   if (u.forms.length > 1) {
-    const rows = [...u.forms].sort((a, b) => peopleOf(g, s, b) - peopleOf(g, s, a));
-    parts = `<div class="section">Made up of</div>${rows.slice(0, LISTED).map((i) => `<div class="row" tabindex="0" data-form="${i}"><span>${formationName(g, f, i)}</span><span>${fmt(peopleOf(g, s, i))}</span></div>`).join('')}`
+    const rows = [...u.forms].sort((a, b) => unitCount(g, s, b) - unitCount(g, s, a));
+    parts = `<div class="section">Made up of</div>${rows.slice(0, LISTED).map((i) => `<div class="row" tabindex="0" data-form="${i}"><span>${formationName(g, f, i)}</span><span>${fmt(unitCount(g, s, i))}</span></div>`).join('')}`
       + (rows.length > LISTED ? `<div class="row"><span class="faint">and ${rows.length - LISTED} more</span><span></span></div>` : '');
   }
   return card + facts(list) + stores + kit + parts;
