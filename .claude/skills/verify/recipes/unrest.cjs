@@ -1,7 +1,7 @@
 // play=CHN. China lands the Fuzhou army on Keelung by drag, which starts the war. Once Keelung is
 // China's its panel has an unrest line: how many of its people resist, and whether China's garrison
 // is big enough to hold them down (20 troops per 1,000 who resist). The China forces row's why-chain
-// is logged: a garrison short of what it needs loses people to the resistance.
+// is logged a day on, before the garrison has all surrendered: a garrison short of what it needs loses people to the resistance.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   const settle = () => page.waitForTimeout(400);
@@ -29,7 +29,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('Keelung panel:', panel.replace(/\n/g, ' | '));
   assert(/Unrest\s+[\d.,]+k? resisters; your garrison of [\d.,]+k? (holds them down|is short of the [\d.,]+k? it needs)/.test(panel), 'the panel has the unrest line: resisters and the garrison against what it needs');
   await shot('unrest-line');
-  await game(() => window.game.advance(3));
+  await game(() => window.game.advance(1));
   await settle();
   await page.locator('#panel .row', { hasText: /^China forces/ }).click();
   const why = await page.locator('#panel .why').innerText();
