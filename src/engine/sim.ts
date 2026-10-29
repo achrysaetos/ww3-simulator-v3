@@ -47,7 +47,7 @@ export type Opened =
 export interface SimOptions {
   readonly params?: Partial<Params>;
   readonly player?: number;
-  /** Whether AI nations act on their habits. Off gives a world with no decisions at all. */
+  /** Whether AI nations act on their habits. Off gives a world with no decisions; postures still give their standing orders (postures.ts). */
   readonly habits?: boolean;
   /**
    * The run's seed (State.seed): polls start within their margin, opinion wanders and estimates err by it.

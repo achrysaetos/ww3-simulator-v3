@@ -24,7 +24,7 @@ export const postureIndex = (arm: number, name: PostureName) => (POSTURES[arm] a
 /** What each posture does, in the words the token's toast uses. */
 export const POSTURE_SAYS: Record<PostureName, string> = {
   hold: 'holds where it stands',
-  counter: 'counter-attacks enemy troops on its side\'s ground next to it when they look weaker',
+  counter: 'counter-attacks enemy troops next to it on its side\'s ground, or on its nation\'s land they took, when they look weaker',
   port: 'stays in port and lends its ships to orders sailing from there',
   patrol: 'goes after enemy warships in its waters and the next when it looks a match for them',
   defend: 'defends the skies over its base and strikes nothing',
@@ -40,17 +40,18 @@ const COUNTER_ODDS = 2;
 const PATROL_ODDS = 1;
 
 /**
- * The standing orders o's postures give today. Only a nation at war has any: counter-attacks from
- * ground next to enemy troops on its side's land or on its own land the enemy took, patrols at enemy
- * warships in the next waters, and strikes in support of yesterday's battles. A formation already on
- * a live order is left to it. A support strike whose battle has ended is stood down by restating the
- * posture, which ends the orders it gave.
+ * The standing orders o's postures give today: counter-attacks from ground next to enemy troops on
+ * its side's land or on its own land the enemy took, patrols at enemy warships in the next waters,
+ * and strikes in support of yesterday's battles. Only a nation at war has any, and none while a
+ * fallen government sues for peace (laws/politics). A formation already on a live order is left to
+ * it. A support strike whose battle has ended is stood down by restating the posture, which ends the
+ * orders it gave.
  */
 export function standing(w: World, t: Tally, P: Params, intents: readonly Intent[], report: DayReport, o: number): Order[] {
   const g = w.geo, s = w.state, f = s.forms, O = g.owners.length;
   let war = false;
   for (let b = 0; b < O && !war; b++) war = s.stance[o * O + b] === STANCE.war;
-  if (!war) return [];
+  if (!war || s.fellDay[o] >= 0) return [];
   const rd = read(w, t, o, report, intents, P);
   const busy = new Set<number>(), striking = new Set<number>();
   for (const it of rd.intents) {
