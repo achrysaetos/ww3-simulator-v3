@@ -131,7 +131,7 @@ export function skyWords(sim: Sim, r: number): { words: string; cls: string } | 
   const { ours, theirs } = skySeen(sim.world, sim.tally, sim.report(), sim.intents, p, r);
   if (ours + theirs <= 0) return null;
   const share = ours / (ours + theirs), hold = sim.params.skyHold, lead = sim.report().skyLead[r];
-  const enemy = lead >= 0 && s.stance[p * O + lead] === STANCE.war ? `${g.owners[lead].whose}` : 'the enemy\'s';
+  const enemy = lead >= 0 && s.stance[p * O + lead] === STANCE.war ? g.owners[lead].whose : 'the enemy\'s';
   const joint = lead >= 0 ? skyPartners(sim.world, sim.report(), r, p).map((b) => g.owners[b].the) : [];
   if (share >= hold) return { words: `yours${joint.length ? ` with ${joint.join(' and ')}` : ''}, ${theirs <= 0 ? 'none of theirs seen' : oddsText(ours, theirs).replace(/ in your favour$/, '')}`, cls: 'ok' };
   if (share <= 1 - hold) return { words: `${enemy}, ${ours <= 0 ? 'none of yours there' : oddsText(ours, theirs).replace(/ against you$/, '')}`, cls: 'bad' };
@@ -278,14 +278,14 @@ function standingLines(sim: Sim, b: number): string[] {
       continue;
     }
     if (lv === 'quarantine') {
-      out.push(`${who} quarantines ${x === p ? 'your' : `${g.owners[x].whose}`} energy shipping since ${dateOf(s.footingDay[b * O + x])}: ${Math.round(turnedBack(g, s, sim.report(), x) * 100)}% of the tankers bound for ${x === p ? 'you' : 'it'} were turned back yesterday. It is not war.`);
+      out.push(`${who} quarantines ${x === p ? 'your' : g.owners[x].whose} energy shipping since ${dateOf(s.footingDay[b * O + x])}: ${Math.round(turnedBack(g, s, sim.report(), x) * 100)}% of the tankers bound for ${x === p ? 'you' : 'it'} were turned back yesterday. It is not war.`);
       continue;
     }
     if (lv === 'limited' || lv === 'full') {
       const reasons = stake(read(w, sim.tally, b, sim.report(), sim.intents, sim.params), b, x).reasons;
       out.push(`${who} is at war with ${name(x)}, ${lv === 'full' ? 'in full' : 'with air strikes from its bases'}${reasons.length ? `: ${sayReasons(g, x, reasons)}` : ''}.`);
     } else if (lv === 'pressing') {
-      out.push(`${who} presses its claim on ${name(x)}: its constitution claims ${x === p ? 'your' : `${g.owners[x].whose}`} land.`);
+      out.push(`${who} presses its claim on ${name(x)}: its constitution claims ${x === p ? 'your' : g.owners[x].whose} land.`);
     } else {
       const seen = gathering(w, sim.tally, b, x, 'still'), since = dateOf(s.footingDay[b * O + x]);
       out.push(`${who} has been ${lv} toward ${name(x)} since ${since}${seen ? `: ${sawWords(g, p, b, seen)}` : ''}.`);
@@ -312,7 +312,7 @@ function threatLine(sim: Sim, b: number, x: number): string {
 function pressureLine(sim: Sim, b: number, x: number): string {
   const g = sim.world.geo, s = sim.world.state, O = g.owners.length, p = sim.player;
   const at = (b * O + x) * 2 * PRESSED_KINDS + PRESSED_KINDS, ships = Math.round(s.pressed[at + PRESSED.ships] / 7), aircraft = Math.round(s.pressed[at + PRESSED.aircraft] / 7);
-  const whose = x === p ? 'your' : `${g.owners[x].whose}`;
+  const whose = x === p ? 'your' : g.owners[x].whose;
   const week = ships + aircraft > 0 ? `${ships} ships and ${aircraft} aircraft a day in ${whose} waters last week, as ${x === p ? 'you' : g.owners[x].the} reported` : `none of its forces in ${whose} waters last week`;
   return `${cap(g.owners[b].the)} presses ${x === p ? 'you' : g.owners[x].the}: ${week}.`;
 }
