@@ -10,7 +10,7 @@
 // Every constant is a guess unless its note says otherwise.
 
 import { AIM, LANDING_KM, inClaim } from './aims';
-import { distanceKm, skyNeighbours, skyReaches } from './laws/shared';
+import { distanceKm, sameSide, skyNeighbours, skyReaches } from './laws/shared';
 import { isSlot, progress } from './sites';
 import { EQUIP, FOOTING, FORM, SITE_BUILDS, STANCE, buildCell, siteBase, type Geography, type State, type World } from './world';
 import { KIT } from './kit';
@@ -547,11 +547,12 @@ export function strikesAt(w: World, t: Tally, o: number, r: number): boolean {
  * it is reckoned from the picture as the air fight would: aircraft and launchers at r count whole and
  * those next to it half, o's own wings away on missions count only over their targets, and the enemy's
  * as last seen. `extra` is weight o would add over r, a wing it is thinking of sending; `rival` a nation
- * at peace counted as an enemy, the holder of land o aims at.
+ * at peace counted as an enemy, the holder of land o aims at. o's side is its allies and every nation
+ * fighting one of its enemies (sameSide), so partners in a war share one sky.
  */
 export function skySeen(w: World, t: Tally, report: DayReport, intents: readonly Intent[], o: number, r: number, extra = 0, rival = -1): { readonly ours: number; readonly theirs: number } {
   const g = w.geo, s = w.state, O = g.owners.length, lead = report.skyLead[r];
-  const mine = (b: number) => b === o || s.stance[o * O + b] === STANCE.ally, foe = (b: number) => b === rival || s.stance[o * O + b] === STANCE.war;
+  const mine = (b: number) => b !== rival && sameSide(s, O, o, b), foe = (b: number) => b === rival || s.stance[o * O + b] === STANCE.war;
   if (lead >= 0 && (mine(lead) || foe(lead))) {
     let total = 0;
     for (let b = 0; b < O; b++) if (mine(b) || foe(b)) total += report.skyAir[r * O + b] + report.skySam[r * O + b];
@@ -580,6 +581,18 @@ export function skySeen(w: World, t: Tally, report: DayReport, intents: readonly
   add(r, 1);
   skyNeighbours(g, r, (v) => add(v, 0.5));
   return { ours, theirs };
+}
+
+/** guess: the share of its side's weight over a sky a nation puts up to be named as holding it with the side's leader. */
+const PARTNER_SHARE = 0.1;
+
+/** The other nations of h's side flying over r today with at least PARTNER_SHARE of the side's weight there, strongest first: who holds a joint sky with h. */
+export function skyPartners(w: World, report: DayReport, r: number, h: number): number[] {
+  const s = w.state, O = w.geo.owners.length, weight = (b: number) => report.skyAir[r * O + b] + report.skySam[r * O + b];
+  const side: number[] = [];
+  let total = 0;
+  for (let b = 0; b < O; b++) if (sameSide(s, O, h, b) && weight(b) > 0) { side.push(b); total += weight(b); }
+  return side.filter((b) => b !== h && weight(b) >= PARTNER_SHARE * total).sort((a, b) => weight(b) - weight(a));
 }
 
 /** o's side's share of a sky as seen (skySeen), 0 to 1; a sky nobody flies in is o's. */

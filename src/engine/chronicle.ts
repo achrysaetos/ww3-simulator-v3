@@ -11,7 +11,7 @@ import type { Intent } from './orders';
 import type { Params } from './rules';
 import type { Causes } from './reactions';
 import { why as explain } from './why';
-import { gathering, sight, skySeen, type RivalSeen } from './knowledge';
+import { gathering, sight, skyPartners, skySeen, type RivalSeen } from './knowledge';
 import { claims } from './aims';
 import { sayReasons } from './will/stakes';
 import { TALLY, forcesAt, formationName, formationsAt, peopleOf, type Tally } from './formations';
@@ -244,7 +244,8 @@ const CONTESTED = -2;
 /**
  * A sea zone's sky changing hands, as the player's nation sees it: told as a headline once the new
  * holder has held it two days running, so a sky won and lost from one day to the next says nothing.
- * A held sky that turns contested for two days is told too, naming the two nations fighting for it.
+ * A held sky that turns contested for two days is told too, naming the two sides fighting for it. A
+ * joint sky names every nation of the holding side that flies a real part of it (skyPartners).
  */
 function tellSky(w: World, t: Tally, P: Params, intents: readonly Intent[], rep: DayReport, p: number) {
   const g = w.geo, s = w.state, O = g.owners.length, hold = w.state.chronicle, won = new Map<number, number[]>(), contested: number[] = [];
@@ -269,15 +270,23 @@ function tellSky(w: World, t: Tally, P: Params, intents: readonly Intent[], rep:
     if (h >= 0) won.set(h, [...(won.get(h) ?? []), r]);
     else if (h === CONTESTED && was >= 0) contested.push(r);
   }
+  const partners = (h: number, r: number) => skyPartners(w, rep, r, h).map((b) => g.owners[b].name);
+  const side = (h: number, r: number) => [g.owners[h].name, ...partners(h, r)].join(' and ');
   for (const r of contested) {
     const lead = rep.skyLead[r], weight = (b: number) => rep.skyAir[r * O + b] + rep.skySam[r * O + b];
     let foe = -1;
     for (let b = 0; b < O; b++) if (s.stance[lead * O + b] === STANCE.war && (foe < 0 || weight(b) > weight(foe))) foe = b;
-    if (foe >= 0) write(s, `The air over the ${g.regions[r].name} is contested: ${g.owners[lead].name} against ${g.owners[foe].name}.`, true, r);
+    if (foe >= 0) write(s, `The air over the ${g.regions[r].name} is contested: ${side(lead, r)} against ${side(foe, r)}.`, true, r);
   }
-  for (const [h, zones] of won) {
+  const told = new Map<string, number[]>();
+  for (const [h, zones] of won) for (const r of zones) {
+    const joint = partners(h, r).length > 0;
+    const who = h === p ? `${['You', ...partners(h, r)].join(' and ')} now hold` : `${side(h, r)} now hold${joint ? '' : 's'}`;
+    told.set(who, [...(told.get(who) ?? []), r]);
+  }
+  for (const [who, zones] of told) {
     const more = zones.length > 1 ? ` and ${zones.length - 1} more sea zone${zones.length > 2 ? 's' : ''}` : '';
-    write(s, `${h === p ? 'You now hold' : `${g.owners[h].name} now holds`} the air over the ${g.regions[zones[0]].name}${more}.`, true, zones[0]);
+    write(s, `${who} the air over the ${g.regions[zones[0]].name}${more}.`, true, zones[0]);
   }
 }
 

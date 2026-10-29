@@ -5,6 +5,7 @@
 
 import type { Sim } from '../engine/sim';
 import { skySeen } from '../engine/knowledge';
+import { sameSide } from '../engine/laws/shared';
 import { STANCE } from '../engine/world';
 import type { Shapes } from './shapes';
 import { OWNER_INK } from './paint';
@@ -27,7 +28,7 @@ export function skyHeld(sim: Sim): SkyHeld[] {
   for (let r = 0; r < g.regions.length; r++) {
     const lead = rep.skyLead[r];
     if (lead < 0 || g.regions[r].kind !== 'sea') continue;
-    const mine = lead === p || s.stance[p * O + lead] === STANCE.ally, foe = s.stance[p * O + lead] === STANCE.war;
+    const mine = sameSide(s, O, p, lead), foe = s.stance[p * O + lead] === STANCE.war;
     if (!mine && !foe) continue;
     const { ours, theirs } = skySeen(w, sim.tally, rep, sim.intents, p, r);
     const share = ours / Math.max(ours + theirs, 1e-9);
