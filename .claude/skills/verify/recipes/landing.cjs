@@ -1,9 +1,10 @@
 // play=CHN. Drag the Quanzhou army onto Jinhu (Kinmen): the tag gives the first and last wave's days
 // and what the ships there land a day; once ordered, the waiting army's card says it waits on lift,
 // and the waves come ashore on different days. Then drag the Quanzhou, Shanghai and Guangzhou fleets
-// to blockade Kaohsiung, and on 11 April drag the Fuzhou army, which has no ships, onto Taichung: the tag
-// says it sails from Quanzhou, where ships wait, and letting go sets it marching there. The Putian army
-// dragged after it is told those ships carry another order, and letting go orders nothing.
+// to blockade Kaohsiung, and on 11 April drag the Fuzhou army onto Taichung: it sails on the 30k berths
+// of the ferries China requisitioned there at war. The Zhangzhou army, which has no ships, dragged after
+// it: the tag says it sails from Quanzhou, where ships wait, and letting go sets it marching there. The
+// Putian army dragged last is told the ships in reach carry another order, and letting go orders nothing.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log }) => {
   const badgeOf = async (arm, region) => (await game(() => window.game.badges())).find((b) => b.owner === 'CHN' && b.arm === arm && b.regions.includes(region) && b.moving < 0);
@@ -92,11 +93,19 @@ module.exports = async ({ page, game, shot, log }) => {
   const army = await armyAt('Fuzhou');
   assert(army, 'the Fuzhou army badge is in view');
   log('ships at Fuzhou', await game(() => window.game.truth('Fuzhou', 'CHN', 1)), 'troops', await game(() => window.game.truth('Fuzhou', 'CHN', 0)));
-  const marchTag = await dragTo(army, 'Taichung', 'march-to-ships');
-  assert(/ · sails from Quanzhou, [\d.,]+k? berths land [\d.,]+k? a day$/.test(marchTag), 'with no ships at Fuzhou, the tag says the army sails from Quanzhou, where ships wait');
+  const ferryTag = await dragTo(army, 'Taichung', 'ferries');
+  assert(/ · 3\d(\.\d)?k berths land [\d.,]+k? a day$/.test(ferryTag) && !/sails from/.test(ferryTag), 'the Fuzhou army sails on the 30k berths of the ferries requisitioned there at war');
+  log('told:', (await told()).pop());
+  await game(() => window.game.zoomTo('Zhangzhou', 300));
+  await page.waitForTimeout(150);
+  const shipless = await armyAt('Zhangzhou');
+  assert(shipless, 'the Zhangzhou army badge is in view');
+  const marchTag = await dragTo(shipless, 'Taichung', 'march-to-ships');
+  assert(/ · sails from Quanzhou, [\d.,]+k? berths land [\d.,]+k? a day$/.test(marchTag), 'with no ships at Zhangzhou, the tag says the army sails from Quanzhou, where ships wait');
   log('told:', (await told()).pop());
   const marching = await game(() => window.game.sim.intents.filter((i) => i.status === 'moving' && i.verb === 'take' && i.beach >= 0).map((i) => window.game.sim.world.geo.regions[i.path[0]].name));
-  assert(marching.includes('Fuzhou'), 'the take from Fuzhou is under way');
+  log('landings under way from', marching.join(', '));
+  assert(marching.includes('Fuzhou') && marching.includes('Zhangzhou'), 'the takes from Fuzhou and Zhangzhou are under way');
 
   await game(() => window.game.zoomTo('Putian', 300));
   await page.waitForTimeout(150);
@@ -104,7 +113,7 @@ module.exports = async ({ page, game, shot, log }) => {
   assert(second, 'the Putian army badge is in view');
   const intentsBefore = await game(() => window.game.sim.intents.length);
   const tag = await dragTo(second, 'Taichung', 'no-ships');
-  assert(/^No ships at Putian to carry them; those at Quanzhou carry another order$/.test(tag), 'before letting go, the tag says the only ships in reach carry another order');
+  assert(/^No ships at Putian to carry them; those at (Quanzhou|Fuzhou) carry another order$/.test(tag), 'before letting go, the tag says the only ships in reach carry another order');
   assert(!(await page.locator('#ring').isVisible()), 'letting go opens no ring');
   const refused = (await told()).pop();
   log('told:', refused);
