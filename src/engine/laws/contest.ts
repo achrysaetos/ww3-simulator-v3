@@ -391,7 +391,7 @@ export function airLaws(g: Geography, s: State, t: Tally, P: Params, intents: In
   const O = g.owners.length, R = g.regions.length;
   const raids: Raid[] = [];
   for (const it of intents) {
-    if (it.verb !== 'strike' || it.status !== 'striking') continue;
+    if (it.verb !== 'fly' || it.status !== 'flying') continue;
     const base = it.path[0], target = it.path[1], o = it.owner, aim = it.site;
     // The wings it names fly it, as many of their planes as it was given; a wing gone from the base has left it.
     it.forms = it.forms.filter((i) => s.forms.alive[i] && s.forms.owner[i] === o && s.forms.region[i] === base);

@@ -5,7 +5,7 @@ Air wings are triangles. Dragging one onto an enemy infrastructure icon strikes 
 ## Sub-features
 
 - `strike-ring` offers `Strike <region> (war with <nation>)` against a nation at peace.
-- `strike-daily` keeps the strike live (`striking`) and records damage in the day's report.
+- `strike-daily` keeps the mission live (`flying`) and records damage in the day's report.
 - `strike-end` ends the strike as `impossible` on the next daily step when the target is out of range (1,200 km; not checked when ordering), no enemy is seen there any more (a fleet that sailed away is struck once, hitting empty sea), or no planes are left. A strike at sea or on friendly ground is refused when the nation has not looked there in 3 days. Making peace cancels it when the target is held by one of the two sides; a strike on a fleet at sea carries on.
 - `strike-ai` makes idle wings of 2,000 weighted strength or more, the player's own included, strike invaders or blockaders near their ground, but not into more enemy planes than they have.
 - `air-fight` (`recipes/air-raid.cjs`) drags wings onto Taipei and Taichung, runs three days, and asserts the arcs, the marks' losses, that no raid loses all its planes, and the chronicle line `Your raid on Taichung lost 5 of 55 aircraft: 3 to fighters, 2 to air defence.` (a day losing 3% or more).

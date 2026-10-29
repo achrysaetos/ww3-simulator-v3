@@ -25,7 +25,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     const base = g.sites.filter((x) => x.kind === 'airbase' && s.holder[x.region] === twn).sort((a, b) => b.size - a.size)[0];
     for (const r of g.regions) {
       if (r.kind !== 'land' || s.holder[r.id] !== chn || r.lon < 115 || r.lat < 21 || r.lat > 30 || window.game.truth(r.name, 'CHN', 2) <= 0) continue;
-      sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, r.id, 'air'), to: base.region, site: base.id } });
+      sim.order({ owner: chn, origin: 'will', act: { verb: 'fly', forms: sim.pick(chn, r.id, 'air'), to: base.region, site: base.id } });
     }
     window.game.advance(2);
   });
@@ -38,7 +38,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   // Select the land target raided with the most planes, by clicking its ground.
   const target = await game(() => {
     const s = window.game.sim, w = s.world, by = new Map();
-    for (const it of s.intents) if (it.status === 'striking' && w.geo.regions[it.path[1]].kind === 'land') by.set(it.path[1], (by.get(it.path[1]) ?? 0) + it.carry[2]);
+    for (const it of s.intents) if (it.status === 'flying' && w.geo.regions[it.path[1]].kind === 'land') by.set(it.path[1], (by.get(it.path[1]) ?? 0) + it.carry[2]);
     const best = [...by].sort((a, b) => b[1] - a[1])[0];
     return best ? w.geo.regions[best[0]].name : null;
   });
@@ -49,7 +49,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const unselected = await look('raid-target-unselected');
   const mark = unselected.marks.find((m) => m.targets.includes(target));
   assert(mark && mark.wings > 1, `${target} carries one mark counting its raids`);
-  const mine = await game(() => window.game.sim.intents.filter((it) => it.status === 'striking' && it.owner === window.game.sim.player).length);
+  const mine = await game(() => window.game.sim.intents.filter((it) => it.status === 'flying' && it.owner === window.game.sim.player).length);
   assert(unselected.lines.raids <= mine, `before anything is selected only the player's own raids draw arcs (${unselected.lines.raids} arcs, ${mine} raids of its own)`);
   await mouse.click(await game((n) => window.game.groundPoint(n), target));
   const selected = await look('raid-target-selected');

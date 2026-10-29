@@ -27,7 +27,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const told = (await game(() => window.game.heard().join('\n'))).split('\n').pop();
   log('told:', told);
   assert(told.startsWith(`Air wings striking ${PLANT} every day`), 'what is told names the plant');
-  const intents = await game((id) => window.game.sim.intents.filter((i) => i.status === 'striking' && i.site === id).length, plant.siteId);
+  const intents = await game((id) => window.game.sim.intents.filter((i) => i.status === 'flying' && i.site === id).length, plant.siteId);
   assert(intents > 0, 'a strike on the plant is live');
 
   // The user path is proven; fast-forward the war.

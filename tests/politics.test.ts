@@ -96,7 +96,7 @@ describe('a government that falls', () => {
     const run = play('blockade-taiwan', 560, 'TWN', { blameAttacked: 1 });
     const twn = run.o('TWN'), chn = run.o('CHN');
     expect(run.events.filter((e) => e.endsWith(':toppled'))).toHaveLength(1);
-    expect(run.sim.intents.filter((i) => i.owner === twn && i.status === 'striking')).toHaveLength(0);
+    expect(run.sim.intents.filter((i) => i.owner === twn && i.status === 'flying')).toHaveLength(0);
     expect(run.s.setting[twn * SETTINGS + SETTING.taxRate]).toBeCloseTo(run.g.revenueShare[twn], 9);
     expect(run.s.setting[twn * SETTINGS + SETTING.militaryBudget]).toBeCloseTo((run.g.owners[twn].facts.militaryUsd?.value ?? 0) / 365, 3);
     expect(run.s.offers[twn * run.O + chn]).toBe(1);

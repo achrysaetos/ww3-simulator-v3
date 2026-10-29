@@ -97,7 +97,7 @@ class View {
       }
     }
     for (const it of rd.intents) {
-      if (it.status === 'striking') this.striking.add(it.path[0]);
+      if (it.status === 'flying') this.striking.add(it.path[0]);
       if (it.status !== 'moving') continue;
       if (it.verb === 'take') this.landing = true;
       if (it.verb === 'move' && it.carry[FORCE.ships] > 0 && this.g.regions[it.path[it.path.length - 1]].kind === 'sea') this.sailing = true;
@@ -505,7 +505,7 @@ function strikeBases(v: View, e: number, kinds: readonly SiteKind[], out: Order[
   let spare = munitionsSpare(v);
   if (spare <= 0) return;
   const struck = new Set<number>();
-  for (const it of v.rd.intents) if (it.verb === 'strike' && it.status === 'striking' && it.site >= 0) struck.add(it.site);
+  for (const it of v.rd.intents) if (it.verb === 'fly' && it.status === 'flying' && it.site >= 0) struck.add(it.site);
   const targets = g.sites.filter((x) => kinds.includes(x.kind) && s.holder[x.region] === e && !struck.has(x.id) && v.rd.workSeen(x.id) > 0)
     .sort((a, b) => b.size * v.rd.siteSeen(b.id) - a.size * v.rd.siteSeen(a.id) || a.id - b.id);
   for (let r = 0; r < g.regions.length && targets.length; r++) {
@@ -515,7 +515,7 @@ function strikeBases(v: View, e: number, kinds: readonly SiteKind[], out: Order[
     if (use > spare) continue;
     const k = targets.findIndex((t) => kmToPoint(g, r, t.lon, t.lat) <= P.airRangeKm && airDefence(v.rd, t.region) < planes);
     if (k < 0) continue;
-    out.push({ owner: o, origin: 'habit', act: { verb: 'strike', forms: pick(v.rd, r, 'air'), to: targets[k].region, site: targets[k].id } });
+    out.push({ owner: o, origin: 'habit', act: { verb: 'fly', forms: pick(v.rd, r, 'air'), to: targets[k].region, site: targets[k].id } });
     targets.splice(k, 1);
     spare -= use;
   }
@@ -535,7 +535,7 @@ function munitionsSpare(v: View): number {
   const missiles = strikeMissiles(g, s, o), floor = decisive ? 0 : RESERVE.value * missiles.full;
   let spare = g.goods.munitionsMade[o] * g.goods.roundsPerUsd[o * ROUNDS.length + 1] + Math.max(0, missiles.held - floor) / PACE_DAYS;
   for (const it of rd.intents) {
-    if (it.verb !== 'strike' || it.status !== 'striking') continue;
+    if (it.verb !== 'fly' || it.status !== 'flying') continue;
     const r = it.path[0];
     spare -= P.missilesPerSortie * aircraftCarried(g, s, it) * g.quality[o] * rd.readiness(r);
   }

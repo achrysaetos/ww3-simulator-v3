@@ -137,7 +137,7 @@ function carried(intents: readonly Intent[]): Set<number> {
 }
 
 const isCohort = (k: number) => (COHORTS as readonly number[]).includes(k);
-const isLive = (it: Intent) => it.status === 'moving' || it.status === 'striking';
+const isLive = (it: Intent) => it.status === 'moving' || it.status === 'flying';
 
 /**
  * Read back what each region achieved today, for tomorrow's output, beliefs, deaths and the report:

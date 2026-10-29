@@ -24,11 +24,11 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(/Strike Taipei/.test(ring), 'an air wing dragged onto a nation at peace offers a strike');
   await page.locator('#ring button.danger').click();
   log('told:', (await game(() => window.game.heard().join('\n'))).split('\n').pop());
-  const strikes = await game(() => window.game.sim.intents.filter((i) => i.status === 'striking').length);
+  const strikes = await game(() => window.game.sim.intents.filter((i) => i.status === 'flying').length);
   assert(strikes > 0, 'a strike is live');
   await game(() => window.game.advance(10));
   const rep = await game(() => window.game.sim.report().strikes.filter((x) => x.hit).map((x) => Math.round(x.damage)));
   log('strike damage today, strikes that hit', rep);
   assert(rep.length > 0 && rep[0] > 0, 'the strike hit and did damage');
-  await shot('striking');
+  await shot('flying');
 };

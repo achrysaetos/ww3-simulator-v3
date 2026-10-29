@@ -412,7 +412,7 @@ export function look(g: Geography, s: State, t: Tally, intents: readonly Intent[
     for (let i = 0; i < n; i++) see(g, s, t, sc, o, sc.marked[i], LOOK.watched, day);
   }
   for (const it of intents) {
-    if (it.verb !== 'strike' || it.status !== 'striking') continue;
+    if (it.verb !== 'fly' || it.status !== 'flying') continue;
     see(g, s, t, sc, it.owner, it.path[1], LOOK.strike, day);
     raided(g, s, sc, it, day);
   }

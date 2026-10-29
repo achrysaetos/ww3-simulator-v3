@@ -51,7 +51,7 @@ export function gatherRaids(sim: Sim, seen: Uint8Array, centre: readonly Pt[]): 
   const p = sim.player, g = sim.world.geo, s = sim.world.state, raids = new Map<string, Raid>();
   const lost = new Map(sim.report().strikes.map((x) => [x.order, x.byFighters + x.byLaunchers]));
   for (const it of sim.intents) {
-    if (it.status !== 'striking' || !(it.owner === p || p < 0 || Math.max(seen[it.path[0]], seen[it.path[1]]) >= LOOK.watched)) continue;
+    if (it.status !== 'flying' || !(it.owner === p || p < 0 || Math.max(seen[it.path[0]], seen[it.path[1]]) >= LOOK.watched)) continue;
     const key = `${it.path[1]},${it.site}`;
     let raid = raids.get(key);
     if (!raid) {

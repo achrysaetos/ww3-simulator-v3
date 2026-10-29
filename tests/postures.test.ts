@@ -52,10 +52,10 @@ describe('postures are the only standing action', () => {
     const wing = formationsAt(f, base, twn, [FORCE.planes])[0];
     expect(set(twn, [wing], 'support').ok).toBe(true);
     const struck = sim.advance(3).flatMap((r) => r.strikes);
-    const order = sim.intents.find((it) => it.owner === twn && it.verb === 'strike');
+    const order = sim.intents.find((it) => it.owner === twn && it.verb === 'fly');
     expect(order).toMatchObject({ origin: 'posture', path: [base, kinmen] });
     expect(struck.some((x) => x.owner === twn && x.to === kinmen)).toBe(true);
-    expect(sim.intents.filter((it) => it.owner === twn && it.verb !== 'strike')).toHaveLength(0);
+    expect(sim.intents.filter((it) => it.owner === twn && it.verb !== 'fly')).toHaveLength(0);
 
     // Back to defend: its strike ends with the posture that gave it.
     expect(set(twn, [wing], 'defend').ok).toBe(true);

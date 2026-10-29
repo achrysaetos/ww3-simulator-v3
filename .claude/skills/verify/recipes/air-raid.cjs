@@ -16,7 +16,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     if (await page.locator('#ring button.danger').isVisible()) await page.locator('#ring button.danger').click();
     log(`${wing.name} (${wing.total} aircraft) onto ${city}`);
   }
-  const live = await game(() => window.game.sim.intents.filter((i) => i.origin === 'will' && i.verb === 'strike' && i.status === 'striking').length);
+  const live = await game(() => window.game.sim.intents.filter((i) => i.origin === 'will' && i.verb === 'fly' && i.status === 'flying').length);
   assert(live >= 2, 'both strikes are live');
   await game(() => window.game.advance(3));
   await game(() => window.game.zoomTo('Taichung', 120));

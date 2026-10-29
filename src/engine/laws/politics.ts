@@ -75,7 +75,7 @@ export function politics(g: Geography, s: State, P: Params, report: DayReport, i
     s.setting[o * SETTINGS + SETTING.militaryBudget] = (g.owners[o].facts.militaryUsd?.value ?? 0) / 365;
     s.setting[o * SETTINGS + SETTING.crackdown] = 0;
     for (const it of intents) {
-      if (it.owner !== o || it.status !== 'striking') continue;
+      if (it.owner !== o || it.status !== 'flying') continue;
       it.status = 'cancelled';
       it.reason = 'the new government stood the strikes down';
     }

@@ -135,9 +135,9 @@ export function standing(w: World, t: Tally, P: Params, intents: readonly Intent
   for (let b = 0; b < O && !war; b++) war = s.stance[o * O + b] === STANCE.war;
   if (!war || s.fellDay[o] >= 0) return out;
   const rd = read(w, t, o, report, intents, P);
-  const busy = new Set<number>(), striking = new Set<number>();
+  const busy = new Set<number>(), flying = new Set<number>();
   for (const it of rd.intents) {
-    if (it.status === 'striking') striking.add(it.path[0]);
+    if (it.status === 'flying') flying.add(it.path[0]);
     if (it.status !== 'moving') continue;
     for (const i of it.forms) busy.add(i);
     for (const r of it.split) busy.add(r.slot);
@@ -149,7 +149,7 @@ export function standing(w: World, t: Tally, P: Params, intents: readonly Intent
   }
   counter(rd, by[FORCE.troops], out);
   patrol(rd, by[FORCE.ships], out);
-  support(rd, by[FORCE.planes], striking, out);
+  support(rd, by[FORCE.planes], flying, out);
   return out;
 }
 
@@ -331,17 +331,17 @@ function nearestPort(w: World, o: number, r: number): number {
  * them. Once no battle its side fights stands where a support strike is flying, the posture is
  * restated for the wings flying it, which ends the strike.
  */
-function support(rd: Reading, at: readonly number[][], striking: ReadonlySet<number>, out: Order[]) {
+function support(rd: Reading, at: readonly number[][], flying: ReadonlySet<number>, out: Order[]) {
   const { w, o, P } = rd, g = w.geo, s = w.state, O = g.owners.length, enemies = enemiesOf(s, O, o);
   const fights = rd.report.battles.filter((b) => b.sides.some((x) => friendly(s, O, o, x)) && b.sides.some((x) => enemies.includes(x)) && !rd.strikeUnseen(b.region));
   const fought = new Set(fights.map((b) => b.region));
   for (const it of rd.intents) {
-    if (it.origin !== 'posture' || it.status !== 'striking' || fought.has(it.path[1])) continue;
+    if (it.origin !== 'posture' || it.status !== 'flying' || fought.has(it.path[1])) continue;
     if (it.forms.length) out.push({ owner: o, origin: 'posture', act: { verb: 'posture', forms: refs(s.forms, it.forms), posture: 'support' } });
   }
   for (let r = 0; r < at.length; r++) {
     const here = at[r];
-    if (!here || striking.has(r) || !canFlyFrom(g, s, o, r)) continue;
+    if (!here || flying.has(r) || !canFlyFrom(g, s, o, r)) continue;
     const planes = people(rd, here);
     let best = -1, most = 0;
     for (const b of fights) {
@@ -349,7 +349,7 @@ function support(rd: Reading, at: readonly number[][], striking: ReadonlySet<num
       const e = enemyAt(rd, enemies, b.region).weight;
       if (e > most) { most = e; best = b.region; }
     }
-    if (best >= 0) out.push({ owner: o, origin: 'posture', act: { verb: 'strike', forms: refs(s.forms, here), to: best } });
+    if (best >= 0) out.push({ owner: o, origin: 'posture', act: { verb: 'fly', forms: refs(s.forms, here), to: best } });
   }
 }
 

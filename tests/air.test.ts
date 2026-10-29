@@ -20,7 +20,7 @@ function strikeMonth(days = 30) {
   const { sim, g, s, chn, twn } = game();
   sim.player = chn;
   SCENARIOS['strike-taiwan'].setup(sim);
-  const targets = new Set(sim.intents.filter((i) => i.verb === 'strike').map((i) => i.path[1]));
+  const targets = new Set(sim.intents.filter((i) => i.verb === 'fly').map((i) => i.path[1]));
   const batteries = () => {
     let x = 0;
     for (let i = 0; i < MAX_FORMATIONS; i++) {
@@ -56,7 +56,7 @@ describe('the air war', () => {
         .sort((a, b) => forces(sim, b.id, chn, TALLY.aircraft) - forces(sim, a.id, chn, TALLY.aircraft))[0].id;
       for (const i of formationsAt(s.forms, base, chn, [FORCE.planes])) s.amount[formCell(g, i, FORM.people)] = crew * s.amount[formCell(g, i, FORM.aircraft)];
       sim.player = chn;
-      expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, base, 'air'), to: target } }).ok).toBe(true);
+      expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'fly', forms: sim.pick(chn, base, 'air'), to: target } }).ok).toBe(true);
       const before = forces(sim, base, chn, TALLY.aircraft);
       const [rep] = sim.advance(1);
       return { lost: before - forces(sim, base, chn, TALLY.aircraft), damage: rep.strikes[0].damage };
@@ -121,10 +121,10 @@ describe('the air war', () => {
         .sort((a, b) => distanceKm(g, a.id, from) - distanceKm(g, b.id, from))[0].id;
       if (away) {
         sim.player = chn;
-        expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, base, 'air'), to: id('Taipei') } }).ok).toBe(true);
+        expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'fly', forms: sim.pick(chn, base, 'air'), to: id('Taipei') } }).ok).toBe(true);
       }
       sim.player = twn;
-      expect(sim.order({ owner: twn, origin: 'will', act: { verb: 'strike', forms: sim.pick(twn, from, 'air'), to: base } }).ok).toBe(true);
+      expect(sim.order({ owner: twn, origin: 'will', act: { verb: 'fly', forms: sim.pick(twn, from, 'air'), to: base } }).ok).toBe(true);
       const raid = sim.advance(1)[0].strikes.find((x) => x.owner === twn)!;
       return raid;
     };

@@ -8,7 +8,7 @@ module.exports = async ({ page, game, shot, log }) => {
     const sim = window.game.sim, g = sim.world.geo, s = sim.world.state, twn = sim.player, O = g.owners.length;
     const from = g.regions.find((r) => s.holder[r.id] === twn && window.game.truth(r.name, 'TWN', 2) > 0).id;
     const quanzhou = g.regions.find((r) => r.name === 'Quanzhou').id;
-    const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'strike', forms: sim.pick(twn, from, 'air'), to: quanzhou } });
+    const res = sim.order({ owner: twn, origin: 'will', act: { verb: 'fly', forms: sim.pick(twn, from, 'air'), to: quanzhou } });
     window.game.advance(8);
     return { ok: res.ok, war: s.stance[g.owners.findIndex((o) => o.iso === 'CHN') * O + twn] === 1 };
   });
@@ -16,7 +16,7 @@ module.exports = async ({ page, game, shot, log }) => {
   assert(started.ok && started.war, 'Taiwan strikes Quanzhou and China is at war with it');
   const raided = await game(() => {
     const sim = window.game.sim, g = sim.world.geo, chn = g.owners.findIndex((o) => o.iso === 'CHN');
-    return sim.intents.filter((i) => i.owner === chn && i.verb === 'strike' && i.origin === 'habit' && i.site >= 0 && g.sites[i.site].kind === 'airbase').map((i) => `${g.regions[i.path[0]].name} -> ${g.regions[i.path[1]].name}`);
+    return sim.intents.filter((i) => i.owner === chn && i.verb === 'fly' && i.origin === 'habit' && i.site >= 0 && g.sites[i.site].kind === 'airbase').map((i) => `${g.regions[i.path[0]].name} -> ${g.regions[i.path[1]].name}`);
   });
   log('China raids Taiwan\'s air bases:', raided.join('; '));
   assert(raided.length > 0, 'China\'s will raids Taiwan\'s air bases in its first week of war');

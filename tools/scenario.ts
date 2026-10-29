@@ -76,7 +76,7 @@ export const SCENARIOS: Record<string, Scenario> = {
       const bases = g.regions.filter((r) => s.holder[r.id] === chn && forces(sim, r.id, chn, TALLY.aircraft) > 0 && r.lon > 110 && r.lat < 32);
       const targets = ['Taipei', 'New Taipei', 'Taichung', 'Kaohsiung'].map((n) => g.regions.find((r) => r.name === n)!.id);
       bases.forEach((b, i) => {
-        const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, b.id, 'air'), to: targets[i % targets.length] } });
+        const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'fly', forms: sim.pick(chn, b.id, 'air'), to: targets[i % targets.length] } });
         console.log(`strike from ${b.name}: ${res.ok ? 'ok' : res.reason}`);
       });
     },

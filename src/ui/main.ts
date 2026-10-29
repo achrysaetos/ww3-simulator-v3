@@ -660,7 +660,7 @@ class Game {
   }
 
   private strikeSite(group: Group, place: Place, share: number) {
-    const { sent, reason, note } = this.orders(group.regions.map((r) => ({ verb: 'strike', forms: this.refsAt(group, r, 'air', share), to: place.site.region, site: place.siteId })));
+    const { sent, reason, note } = this.orders(group.regions.map((r) => ({ verb: 'fly', forms: this.refsAt(group, r, 'air', share), to: place.site.region, site: place.siteId })));
     this.say(sent ? `Air wings striking ${place.site.name} every day${note ? `: ${note}` : ''}.` : `Cannot strike ${place.site.name}: ${reason}.`);
     this.dirty = true;
   }
@@ -686,7 +686,7 @@ class Game {
 
   private strike(group: Group, from: number[], to: number, share: number) {
     const name = this.sim.world.geo.regions[to].name;
-    const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'strike', forms: this.refsAt(group, r, 'air', share), to })));
+    const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'fly', forms: this.refsAt(group, r, 'air', share), to })));
     this.say(sent ? `Air wings striking ${name} every day${note ? `: ${note}` : ''}.` : `Cannot strike ${name}: ${reason}.`);
     this.dirty = true;
   }

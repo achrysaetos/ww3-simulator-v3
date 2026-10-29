@@ -19,7 +19,7 @@ function game() {
   const strikeThenWatch = (iso: string, target: string) => {
     sim.player = o(iso);
     const from = g.regions.find((x) => s.holder[x.id] === o(iso) && planes(x.id, iso) > 0)!.id;
-    expect(sim.order({ owner: o(iso), origin: 'will', act: { verb: 'strike', forms: sim.pick(o(iso), from, 'air'), to: r(target) } }).ok).toBe(true);
+    expect(sim.order({ owner: o(iso), origin: 'will', act: { verb: 'fly', forms: sim.pick(o(iso), from, 'air'), to: r(target) } }).ok).toBe(true);
     sim.player = -1;
   };
   return { sim, g, s, O, o, r, atWar, anyWar, strikeThenWatch };
@@ -59,7 +59,7 @@ describe('a nation fighting for land its constitution claims', () => {
     let blockaded = -1, firstLanding = -1, taken = -1;
     for (let d = 1; d <= 320; d++) {
       const [rep] = sim.advance(1);
-      if (raided < 0 && sim.intents.some((i) => i.owner === chn && i.verb === 'strike' && i.origin === 'habit' && i.site >= 0 && g.sites[i.site].kind === 'airbase')) raided = d;
+      if (raided < 0 && sim.intents.some((i) => i.owner === chn && i.verb === 'fly' && i.origin === 'habit' && i.site >= 0 && g.sites[i.site].kind === 'airbase')) raided = d;
       most = Math.max(most, ashore());
       if (blockaded < 0 && shut() >= 0.5) blockaded = d;
       const sail = sim.intents.find((i) => i.owner === chn && i.verb === 'take' && i.issuedDay === s.day - 1 && g.regions[i.path[1]]?.kind === 'sea');
