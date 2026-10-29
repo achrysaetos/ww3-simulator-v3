@@ -7,10 +7,22 @@ import { peopleOf } from './formations';
 import { START_TREASURY_DAYS } from './snapshot';
 import { seedOf } from './beliefs';
 
+/** What the checks read of each day's report; the last day's whole report is the sim's own. */
+export type YearDay = Pick<DayReport, 'foodMet' | 'energyMet' | 'imports' | 'exports' | 'battles' | 'captures' | 'politics'>;
+
+/**
+ * The parts of a day's report the checks read, copied out so the rest of it can go: a year of whole
+ * reports is about 220 MB, which the game never keeps, and collecting it costs the timed run.
+ */
+export const yearDay = (r: DayReport): YearDay => ({
+  foodMet: r.foodMet.slice(), energyMet: r.energyMet.slice(), imports: r.imports.slice(), exports: r.exports.slice(),
+  battles: r.battles, captures: r.captures, politics: r.politics,
+});
+
 export interface YearRun {
   readonly sim: Sim;
   readonly days: number;
-  reports: DayReport[];
+  reports: readonly YearDay[];
 }
 
 export interface Check {
@@ -28,7 +40,7 @@ export interface Check {
  */
 export function checkYear(run: YearRun): { checks: Check[] } {
   const { sim, days, reports } = run;
-  const w = sim.world;
+  const w = sim.world, last = sim.report();
   const g = w.geo;
   const checks: Check[] = [];
   const years = days / 365;
@@ -37,7 +49,7 @@ export function checkYear(run: YearRun): { checks: Check[] } {
     const regions = g.regions.filter((r) => r.kind === 'land' && r.people0 > 0 && w.state.holder[r.id] === o.id);
     const fact = (k: string) => o.facts[k]?.value ?? 0;
     const out0 = regions.reduce((s, r) => s + r.output0, 0);
-    const outEnd = regions.reduce((s, r) => s + reports[reports.length - 1].output[r.id], 0);
+    const outEnd = regions.reduce((s, r) => s + last.output[r.id], 0);
     const growth = (Math.pow(outEnd / out0, 1 / years) - 1) * 100;
     const wantGrowth = fact('gdpGrowthPct');
     checks.push({ owner: o.iso, name: 'output growth, % a year', got: growth, want: `${wantGrowth.toFixed(2)} +-1.0`, pass: Math.abs(growth - wantGrowth) <= 1.0 });
@@ -70,7 +82,6 @@ export function checkYear(run: YearRun): { checks: Check[] } {
     checks.push({ owner: o.iso, name: 'energy imports / real net imports', got: ratio, want: '1 +-0.25', pass: Math.abs(ratio - 1) <= 0.25 });
 
     // Prices hold within a tenth of 2024's when nothing happens, in every region and good.
-    const last = reports[reports.length - 1];
     let dearest = 1, cheapest = 1;
     for (const r of regions) for (let k = 0; k < G; k++) {
       const x = last.price[r.id * G + k] / gd.price0[k];

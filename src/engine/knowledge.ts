@@ -120,8 +120,9 @@ interface Scratch {
   readonly friends: Uint32Array;
   /** Per owner: bits of the owner, its allies and its partners, whose looks it records. */
   readonly sharers: Uint32Array;
-  /** Per region: the stamp of the latest markLive call that marked it. */
+  /** Per region: the stamp of the latest markLive call that marked it, and the most links that call has yet to spread from it. */
   readonly stamp: Int32Array;
+  readonly reach: Int8Array;
   /** Regions holding each owner's land or forces, as a list per owner (CSR). */
   readonly eyeStart: Int32Array;
   readonly eyes: Int32Array;
@@ -146,7 +147,7 @@ function scratchOf(g: Geography): Scratch {
   if (!sc) {
     const R = g.regions.length, O = g.owners.length;
     sc = {
-      present: new Uint32Array(R), friends: new Uint32Array(O), sharers: new Uint32Array(O), stamp: new Int32Array(R),
+      present: new Uint32Array(R), friends: new Uint32Array(O), sharers: new Uint32Array(O), stamp: new Int32Array(R), reach: new Int8Array(R),
       eyeStart: new Int32Array(O + 1), eyes: new Int32Array(R * (O + 1)), fill: new Int32Array(O), marked: new Int32Array(R),
       totals: new Float64Array(SLOTS), sb: siteBase(g), fresh: new Uint8Array(O), ...shoresOf(g),
     };
@@ -190,21 +191,23 @@ function survey(g: Geography, s: State, t: Tally, sc: Scratch) {
     sc.friends[o] = m;
     sc.sharers[o] = shared;
   }
+  sc.present.fill(0);
+  for (let j = 0; j < t.places; j++) {
+    const ro = t.placed[j], c = ro * SK;
+    if (a[c] + a[c + 1] + a[c + 2] > 0) sc.present[Math.floor(ro / O)] |= 1 << ro % O;
+  }
   sc.eyeStart.fill(0);
   for (let r = 0; r < R; r++) {
-    let m = 0;
-    for (let o = 0, c = r * O * SK; o < O; o++, c += SK) if (a[c] + a[c + 1] + a[c + 2] > 0) m |= 1 << o;
-    sc.present[r] = m;
-    const h = s.holder[r];
+    const h = s.holder[r], m = sc.present[r];
     if (h >= 0) sc.eyeStart[h + 1]++;
-    for (let o = 0; o < O; o++) if (o !== h && m & (1 << o)) sc.eyeStart[o + 1]++;
+    if (m) for (let o = 0; o < O; o++) if (o !== h && m & (1 << o)) sc.eyeStart[o + 1]++;
   }
   for (let o = 0; o < O; o++) sc.eyeStart[o + 1] += sc.eyeStart[o];
   for (let o = 0; o < O; o++) sc.fill[o] = sc.eyeStart[o];
   for (let r = 0; r < R; r++) {
     const h = s.holder[r], m = sc.present[r];
     if (h >= 0) sc.eyes[sc.fill[h]++] = r;
-    for (let o = 0; o < O; o++) if (o !== h && m & (1 << o)) sc.eyes[sc.fill[o]++] = r;
+    if (m) for (let o = 0; o < O; o++) if (o !== h && m & (1 << o)) sc.eyes[sc.fill[o]++] = r;
   }
 }
 
@@ -227,7 +230,8 @@ function markLive(g: Geography, s: State, t: Tally, sc: Scratch, o: number): num
 
 /** Marks region r and the regions within `reach` links of it, appending new ones to sc.marked from n. */
 function spread(g: Geography, sc: Scratch, stamp: number, r: number, reach: number, n: number): number {
-  if (sc.stamp[r] !== stamp) { sc.stamp[r] = stamp; sc.marked[n++] = r; }
+  if (sc.stamp[r] !== stamp) { sc.stamp[r] = stamp; sc.marked[n++] = r; } else if (sc.reach[r] >= reach) return n;
+  sc.reach[r] = reach;
   if (reach <= 0) return n;
   for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
     const l = g.links[g.adjLink[k]];

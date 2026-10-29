@@ -13,22 +13,23 @@ import { regionShare } from '../sites';
 export function navalDenial(g: Geography, s: State, t: Tally, P: Params): Float64Array {
   const R = g.regions.length, O = g.owners.length;
   const out = new Float64Array(R * O);
-  const strength = new Float64Array(O);
+  const strength = new Float64Array(O), there = new Int32Array(O);
   const amount = t.amount, readiness = t.readiness, quality = g.quality;
   for (let z = 0; z < R; z++) {
     if (g.regions[z].kind !== 'sea') continue;
-    let any = false;
+    let n = 0, any = false;
     for (let o = 0; o < O; o++) {
       const c = (z * O + o) * TALLY_KINDS;
       const ships = amount[c + TALLY.sailors] + 0.5 * amount[c + TALLY.airmen];
       strength[o] = ships * quality[o] * readiness[z * O + o];
+      if (strength[o] !== 0) there[n++] = o;
       if (strength[o] > 0) any = true;
     }
     if (!any) continue;
     for (let o = 0; o < O; o++) {
       let hostile = 0, escort = 0;
-      for (let b = 0; b < O; b++) {
-        if (strength[b] === 0) continue;
+      for (let j = 0; j < n; j++) {
+        const b = there[j];
         if (atWar(s, O, b, o)) hostile += strength[b];
         else if (friendly(s, O, b, o)) escort += strength[b];
       }

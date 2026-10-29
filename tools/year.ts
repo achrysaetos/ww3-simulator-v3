@@ -6,7 +6,7 @@
 import { writeFileSync } from 'node:fs';
 import { createSim } from '../src/engine/sim';
 import { KIND, cell, shareOf, peopleIn } from '../src/engine/world';
-import { checkYear, type YearRun } from '../src/engine/harness';
+import { checkYear, yearDay, type YearDay, type YearRun } from '../src/engine/harness';
 import { raw, sites } from './data';
 
 const days = Number(process.argv[2] ?? 365);
@@ -21,8 +21,9 @@ const timed = <T>(f: () => T) => {
   return { out, cpu: (cpu.user + cpu.system) / 1000, wall: performance.now() - t };
 };
 const year = (seed: number) => timed((): YearRun => {
-  const sim = createSim(raw, sites, { seed });
-  return { sim, days, reports: sim.advance(days) };
+  const sim = createSim(raw, sites, { seed }), reports: YearDay[] = [];
+  for (let d = 0; d < days; d++) reports.push(yearDay(sim.advance(1)[0]));
+  return { sim, days, reports };
 });
 const one = year(1), two = year(1), other = year(2).out;
 const run = one.out, sim = run.sim, again = two.out.sim;
@@ -48,7 +49,7 @@ for (const c of result.checks) {
   console.log(`${pad(c.owner, 6)} ${pad(c.name, 44)} ${pad(got, 16)} ${pad(c.want, 22)} ${c.pass ? 'yes' : 'NO'}`);
 }
 const failed = result.checks.filter((c) => !c.pass).length;
-console.log(`\n${result.checks.length - failed}/${result.checks.length} checks pass, ${days} days in ${ms.toFixed(0)} ms wall, ${cpu.toFixed(0)} ms CPU (faster of 2 runs on seed 1)`);
+console.log(`\n${result.checks.length - failed}/${result.checks.length} checks pass, ${days} days in ${ms.toFixed(0)} ms wall, ${cpu.toFixed(0)} ms CPU (faster of 2 runs on seed 1), fingerprint ${sim.fingerprint()}`);
 if (jsonOut) {
   const sample = w.geo.regions.filter((r) => r.kind === 'land').slice(0, 5).map((r) => ({
     name: r.name, people: peopleIn(w.state, r.id), mood: shareOf(w.state, r.id, KIND.backing),

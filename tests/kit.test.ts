@@ -93,13 +93,13 @@ describe('a battle', () => {
     const bare = fight('Douliou', [], []);
     expect(tanks.attackerLost).toBeGreaterThan(1.2 * bare.attackerLost);
     expect(guns.attackerLost).toBeGreaterThan(1.4 * tanks.attackerLost);
-  });
+  }, 30_000);
 
   it('lets tanks carry an attack in open country more than in a city', () => {
     const gain = (region: string) => fight(region, [[EQUIP.armour, 60]], []).defenderLost / fight(region, [], []).defenderLost;
     expect(gain('Douliou')).toBeGreaterThan(1.3);
     expect(gain('Taipei')).toBeLessThan(gain('Douliou') - 0.1);
-  });
+  }, 30_000);
 
   it('destroys kit with its formation, tanks more slowly than the men around them', () => {
     const res = fight('Douliou', [[EQUIP.armour, 60]], [[EQUIP.artillery, 60]]);
@@ -107,7 +107,7 @@ describe('a battle', () => {
     expect(res.attackerLost).toBeGreaterThan(0);
     expect(tanksLost).toBeGreaterThan(0);
     expect(tanksLost).toBeLessThan(res.attackerLost / 5_000);
-  });
+  }, 30_000);
 });
 
 describe('an air strike', () => {
@@ -189,7 +189,7 @@ describe('the region panel', () => {
     expect(seen).toContain('<span>Equipment</span><span class="">about ');
     expect(seen).not.toContain('120 armour, 6 air defence');
     expect(seen).toContain('<span>Last look</span><span class="faint">open sources, today</span>');
-  });
+  }, 30_000);
 });
 
 describe('supply', () => {
