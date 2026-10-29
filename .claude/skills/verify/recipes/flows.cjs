@@ -21,7 +21,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     assert(b, `${port} has a fleet to drag`);
     await mouse.drag([b.x, b.y], await game(() => window.game.screenPoint('Kaohsiung')));
     if (await page.locator('#ring').isVisible()) await page.locator('#ring button.danger').click();
-    log(port, 'toast:', (await page.locator('#toasts').innerText()).split('\n').pop());
+    log(port, 'told:', (await game(() => window.game.heard().join('\n'))).split('\n').pop());
   }
   await page.locator('#bar button[data-speed="7"]').click();
   await page.waitForTimeout(3000);

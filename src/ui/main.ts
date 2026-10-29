@@ -420,9 +420,12 @@ class Game {
     this.setSpeed(0);
   }
 
-  /** An order of the player's own. */
+  /** An order of the player's own; a war it starts is told at once. */
   private will(act: Act): Issued {
-    return this.sim.order({ owner: this.sim.player, origin: 'will', act });
+    const res = this.sim.order({ owner: this.sim.player, origin: 'will', act });
+    this.hear();
+    this.renderChronicle();
+    return res;
   }
 
   private setSpeed(days: number) {

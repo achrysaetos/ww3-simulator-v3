@@ -13,7 +13,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('ring:', ring.replace(/\n/g, ' | '));
   assert(/Strike Taipei/.test(ring), 'an air wing dragged onto a nation at peace offers a strike');
   await page.locator('#ring button.danger').click();
-  log('toast:', (await page.locator('#toasts').innerText()).split('\n').pop());
+  log('told:', (await game(() => window.game.heard().join('\n'))).split('\n').pop());
   const strikes = await game(() => window.game.sim.intents.filter((i) => i.status === 'striking').length);
   assert(strikes > 0, 'a strike is live');
   await game(() => window.game.advance(10));

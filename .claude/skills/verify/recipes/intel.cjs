@@ -1,6 +1,6 @@
 // play=TWN&seed=10. A seeded crisis, untouched: China presses its claim, gathers at Quanzhou, the United
 // States warns China and surges from its home off the map, China stands down and says why, and the US
-// stands down after it. Taiwan reads it all from China's panel (footing and intelligence) and the toasts.
+// stands down after it. Taiwan reads it all from China's panel (footing and intelligence) and what is told.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   const openFuzhou = async () => {
@@ -15,7 +15,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const until = async (day, seen) => {
     while (await game(() => window.game.day()) < day) {
       await game(() => window.game.advance(1));
-      seen.push(...await page.locator('#toasts .toast').allInnerTexts());
+      seen.push(...await game(() => window.game.heard()));
     }
   };
   assert.strictEqual(await game(() => window.game.sim.world.state.seed), 10, 'the page runs seed 10');
@@ -35,7 +35,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   let warned = '';
   while (!warned && await game(() => window.game.day()) < 135) {
     await game(() => window.game.advance(1));
-    const now = await page.locator('#toasts .toast').allInnerTexts();
+    const now = await game(() => window.game.heard());
     told.push(...now);
     warned = now.find((x) => /^United States warns China: it has seen /.test(x)) ?? '';
   }
@@ -56,7 +56,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   let down = '';
   while (!down && await game(() => window.game.day()) < 170) {
     await game(() => window.game.advance(1));
-    const now = await page.locator('#toasts .toast').allInnerTexts();
+    const now = await game(() => window.game.heard());
     told.push(...now);
     down = now.find((x) => /^China stands down /.test(x)) ?? '';
   }
@@ -68,7 +68,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
 
   await until(170, told);
   const news = [...new Set(told)].filter((x) => /warns|watching|stands down|enters the war|is at war/.test(x));
-  log('the crisis in toasts:', news);
+  log('the crisis as told:', news);
   assert(news.includes('United States stands down toward China.'), 'the US stands down once China has gone home');
   panel = await openFuzhou();
   log('day 170:', flat(panel));

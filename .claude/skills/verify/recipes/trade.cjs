@@ -9,9 +9,9 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('panel:', panel.replace(/\n/g, ' | '));
   assert(/Stop trading with China/.test(panel), 'a foreign nation at peace offers stopping trade');
   await page.locator('#panel button[data-trade]').click();
-  const toast = (await page.locator('#toasts').innerText()).split('\n').pop();
-  log('toast:', toast);
-  assert(/Stopped trading with China: China bought \d+% of your exports/.test(toast), 'the toast says what the trade was worth');
+  const said = (await game(() => window.game.heard().join('\n'))).split('\n').pop();
+  log('said:', said);
+  assert(/Stopped trading with China: China bought \d+% of your exports/.test(said), 'the tag says what the trade was worth');
   await game(() => window.game.advance(1));
   const lost = await game(() => { const g = window.game.sim.world.geo; return window.game.sim.report().marketsLost[g.owners.findIndex((o) => o.iso === 'JPN')]; });
   log('Japan markets lost', lost);
@@ -25,7 +25,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('after resuming', after);
   assert(after === 0, 'resuming trade restores the markets');
 
-  // Play China and attack Taiwan: Taiwan's partner and its allies stop trading with China, and the toasts say so.
+  // Play China and attack Taiwan: Taiwan's partner and its allies stop trading with China, and the chronicle says so.
   await page.selectOption('#who', { label: 'Play China' });
   await game(() => window.game.zoomTo('Quanzhou', 45));
   await page.waitForTimeout(100);
@@ -37,10 +37,10 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const told = [];
   for (let d = 0; d < 14; d++) {
     await game(() => window.game.advance(1));
-    told.push(...(await page.locator('#toasts .toast').allInnerTexts()));
+    told.push(...(await game(() => window.game.heard())));
   }
   const cuts = [...new Set(told.filter((x) => /stopped trading with you/.test(x)))];
-  log('sanction toasts:', cuts);
+  log('sanctions told:', cuts);
   assert(cuts.some((x) => /United States/.test(x)), 'the United States stops trading with China, and the player is told');
   await shot('sanctions');
 };

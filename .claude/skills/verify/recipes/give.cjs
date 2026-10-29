@@ -27,9 +27,9 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(/Give these forces to Taiwan/.test(ring), 'dragging onto a nation at peace offers a gift');
   await shot('ring');
   await page.locator('#ring button', { hasText: 'Give these forces' }).click();
-  const toast = (await page.locator('#toasts').innerText()).split('\n').pop();
-  log('toast:', toast);
-  assert(/Sending a gift to Taipei/.test(toast), 'the gift is confirmed in a toast');
+  const told = (await game(() => window.game.heard().join('\n'))).split('\n').pop();
+  log('told:', told);
+  assert(/Sending a gift to Taipei/.test(told), 'the gift is confirmed on the tag');
   await game(() => window.game.advance(3));
   const after = await taipei();
   log('Taipei panel before:', before.replace(/\n/g, ' | '));

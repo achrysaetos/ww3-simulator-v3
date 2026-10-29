@@ -11,7 +11,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     const o = s.building[window.game.regionId(r) * kinds.length + kinds.indexOf(k)];
     return o >= 0 ? g.owners[o].iso : null;
   }, [region, kind]);
-  const lastToast = async () => (await page.locator('#toasts').innerText()).split('\n').filter(Boolean).pop();
+  const lastTold = async () => (await game(() => window.game.heard().join('\n'))).split('\n').filter(Boolean).pop();
   const chipBox = async (kind) => {
     const chip = page.locator(`#panel button[data-build="${kind}"]`);
     await chip.scrollIntoViewIfNeeded();
@@ -29,9 +29,9 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await shot('build-line');
 
   await mouse.click(await chipBox('terminal'));
-  const toast1 = await lastToast();
-  log('toast:', toast1);
-  assert.strictEqual(toast1, 'Building an LNG terminal at New Taipei: $0.4bn from the treasury over about 12 months.', 'pressing the chip builds here');
+  const told1 = await lastTold();
+  log('told:', told1);
+  assert.strictEqual(told1, 'Building an LNG terminal at New Taipei: $0.4bn from the treasury over about 12 months.', 'pressing the chip builds here');
   assert.strictEqual(await building('New Taipei', 'terminal'), 'TWN', 'the engine has the terminal under way');
 
   const [cx, cy] = await chipBox('power');
@@ -48,9 +48,9 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await page.waitForTimeout(100);
   await shot('drag-tag');
   await page.mouse.up();
-  const toast2 = await lastToast();
-  log('toast:', toast2);
-  assert.strictEqual(toast2, 'Building a power plant at Taichung: $1.0bn from the treasury over about 3 years.', 'dropping the chip on Taichung builds there');
+  const told2 = await lastTold();
+  log('told:', told2);
+  assert.strictEqual(told2, 'Building a power plant at Taichung: $1.0bn from the treasury over about 3 years.', 'dropping the chip on Taichung builds there');
   assert.strictEqual(await building('Taichung', 'power'), 'TWN', 'the engine has the plant under way at Taichung');
   assert.strictEqual(await building('Fuzhou', 'power'), null, 'nothing was built on Chinese ground');
 
@@ -83,8 +83,8 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const done = await find();
   log('terminal on day 370:', JSON.stringify(done));
   assert(done && done.progress > 0.999 && done.condition === 1, 'the terminal is finished and whole');
-  const toasts = await page.locator('#toasts').innerText();
-  log('toasts:', toasts.replace(/\n/g, ' | '));
-  assert(toasts.includes('The LNG terminal at New Taipei is open: +4m t of LNG a year.'), 'its opening is told once, with what it adds');
+  const told = await game(() => window.game.heard().join('\n'));
+  log('told:', told.replace(/\n/g, ' | '));
+  assert(told.includes('The LNG terminal at New Taipei is open: +4m t of LNG a year.'), 'its opening is told once, with what it adds');
   await shot('terminal-built');
 };

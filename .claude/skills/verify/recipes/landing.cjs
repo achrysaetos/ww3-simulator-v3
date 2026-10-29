@@ -20,7 +20,7 @@ module.exports = async ({ page, game, shot, log }) => {
     await page.mouse.up();
     return tag;
   };
-  const toasts = async () => (await page.locator('#toasts').innerText()).split('\n');
+  const told = async () => (await game(() => window.game.heard().join('\n'))).split('\n');
 
   await game(() => window.game.zoomTo('Quanzhou', 90));
   await page.waitForTimeout(150);
@@ -31,8 +31,8 @@ module.exports = async ({ page, game, shot, log }) => {
   const waves = waveTag.match(new RegExp(`^Take Jinhu · all [\\d.,]+k? troops · ashore first (${DATE}), last (${DATE})(, the \\w+ sets? the pace)? · [\\d.,]+k? berths land [\\d.,]+k? a day( · \\d+ of \\d+ places cannot go)? · means war$`));
   assert(waves && waves[1] !== waves[2], 'the tag gives a first and a later last wave, and what the ships land a day');
   await page.locator('#ring button.danger').click();
-  const taking = (await toasts()).pop();
-  log('toast:', taking);
+  const taking = (await told()).pop();
+  log('told:', taking);
   assert(/^Taking Jinhu/.test(taking), 'the landing is ordered');
   const id = await game(() => window.game.sim.intents.filter((i) => i.verb === 'take' && i.origin === 'will').pop().id);
   await game(() => window.game.advance(1));
@@ -66,7 +66,7 @@ module.exports = async ({ page, game, shot, log }) => {
     const tag = await dragTo(fleet, 'Kaohsiung', `blockade-from-${port}`);
     assert(/^Blockade Taiwan's coast/.test(tag), 'the tag says the fleet will blockade');
     if (await page.locator('#ring').isVisible()) await page.locator('#ring button.danger').click();
-    log('toast:', (await toasts()).pop());
+    log('told:', (await told()).pop());
   }
   const blockading = await game(() => window.game.sim.intents.filter((i) => i.origin === 'will' && i.status === 'moving' && i.carry[1] > 0).length);
   log('blockade orders under way', blockading);
@@ -84,9 +84,9 @@ module.exports = async ({ page, game, shot, log }) => {
   const tag = await dragTo(army, 'Taichung', 'no-ships');
   assert(/^No ships at Fuzhou to carry them(; your fleets are at sea)?$/.test(tag), 'before letting go, the tag says nobody can carry the army');
   assert(!(await page.locator('#ring').isVisible()), 'letting go opens no ring');
-  const refused = (await toasts()).pop();
-  log('toast:', refused);
-  assert.strictEqual(refused, `Cannot take Taichung: ${tag.replace(/^N/, 'n')}.`, 'the toast gives the reason the tag gave');
+  const refused = (await told()).pop();
+  log('told:', refused);
+  assert.strictEqual(refused, `Cannot take Taichung: ${tag.replace(/^N/, 'n')}.`, 'what is told gives the reason the tag gave');
   const made = await game((n) => window.game.sim.intents.slice(n).length, intentsBefore);
   assert.strictEqual(made, 0, 'no order was made: nothing happened');
 

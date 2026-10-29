@@ -20,13 +20,13 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('dragging', army.command, army.total);
   await mouse.drag([army.x, army.y], await game(() => window.game.screenPoint('Quanzhou')));
   await page.waitForTimeout(150);
-  log('order toast:', await page.locator('#toasts .toast').allInnerTexts());
+  log('said:', await game(() => window.game.heard()));
 
   const told = [];
   let warned = '';
   for (let d = 0; d < 40 && !warned; d++) {
     await game(() => window.game.advance(1));
-    const now = await page.locator('#toasts .toast').allInnerTexts();
+    const now = await game(() => window.game.heard());
     told.push(...now);
     warned = now.find((x) => /^Taiwan warns you: /.test(x)) ?? '';
   }
@@ -36,7 +36,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('panel:', panel.replace(/\n+/g, ' | '));
   assert(/Taiwan has been ready toward you since \d+ \w+ 2025: it has seen .+ gather at /.test(panel), 'Taiwan\'s panel gives its footing and why');
   await shot('taiwan-ready');
-  for (let d = 0; d < 10; d++) { await game(() => window.game.advance(1)); told.push(...await page.locator('#toasts .toast').allInnerTexts()); }
+  for (let d = 0; d < 10; d++) { await game(() => window.game.advance(1)); told.push(...await game(() => window.game.heard())); }
   await page.click('#panel button.close');
   await game(() => window.game.zoomTo('Jinhu', 160));
   await page.waitForTimeout(200);

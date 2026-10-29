@@ -1,11 +1,11 @@
 // Playing South Korea in peace: drag the treasury chip onto Fukuoka to give Japan money, drag the
 // chips chip onto Qingdao to stop selling China chips, build a factory at Busan by dragging its chip,
 // then fast-forward and read what each did: Japan's warmer view, China's boycott and colder view,
-// the factory's opening toast and row, and the month in the nation section.
+// the factory's opening told and row, and the month in the nation section.
 // Run with the query play=KOR.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
-  const toasts = async () => (await page.locator('#toasts').innerText()).split('\n').filter(Boolean);
+  const told = async () => (await game(() => window.game.heard().join('\n'))).split('\n').filter(Boolean);
   const box = async (sel) => {
     const el = page.locator(sel);
     await el.scrollIntoViewIfNeeded();
@@ -48,9 +48,9 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const giftTag = await drag(await box('#panel button[data-craft="aid"]'), 'Fukuoka', 'gift-tag');
   log('tag:', giftTag);
   assert(/^Give Japan \$4\.\dbn from your treasury$/.test(giftTag), 'the tag says the gift before the drop');
-  const giftToast = (await toasts()).pop();
-  log('toast:', giftToast);
-  assert(/^Gave Japan \$4\.\dbn: \d+% of its people now view you favourably, [\d.]+ points more\.$/.test(giftToast), 'the toast says how Japan took it');
+  const giftTold = (await told()).pop();
+  log('told:', giftTold);
+  assert(/^Gave Japan \$4\.\dbn: \d+% of its people now view you favourably, [\d.]+ points more\.$/.test(giftTold), 'what is told says how Japan took it');
   const jpnAfter = await favour('JPN', 'KOR');
   assert(jpnAfter - jpnBefore > 0.02, 'the engine warmed Japan toward Korea');
 
@@ -58,9 +58,9 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const banTag = await drag(await box('#panel button[data-craft="ban:5"]'), 'Qingdao', 'ban-tag');
   log('tag:', banTag);
   assert.strictEqual(banTag, 'Stop selling China chips', 'the tag names the ban');
-  const banToast = (await toasts()).pop();
-  log('toast:', banToast);
-  assert.strictEqual(banToast, 'Stop selling China chips: China\'s people will think less of you.', 'the toast says the ban took');
+  const banTold = (await told()).pop();
+  log('told:', banTold);
+  assert.strictEqual(banTold, 'Stop selling China chips: China\'s people will think less of you.', 'what is told says the ban took');
 
   await openSeoul();
   await game(() => window.game.zoomTo('Busan', 120));
@@ -68,7 +68,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await mouse.click(await game(() => window.game.groundPoint('Busan')));
   await page.waitForTimeout(200);
   await mouse.click(await box('#panel button[data-build="factory"]'));
-  log('toast:', (await toasts()).pop());
+  log('told:', (await told()).pop());
 
   // The user path is proven; fast-forward through a review and the months the factory takes.
   for (let i = 0; i < 4; i++) {
@@ -92,8 +92,8 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await shot('china-panel');
 
   for (let i = 0; i < 25; i++) await game(() => window.game.advance(20));
-  const seen = await toasts();
-  log('toasts:', seen.join(' | '));
+  const seen = await told();
+  log('told:', seen.join(' | '));
   await game(() => window.game.zoomTo('Busan', 120));
   await page.waitForTimeout(200);
   await mouse.click(await game(() => window.game.groundPoint('Busan')));

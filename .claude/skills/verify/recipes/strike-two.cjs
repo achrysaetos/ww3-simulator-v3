@@ -1,6 +1,6 @@
 // play=CHN. At war over Taiwan with the clock running, drag one air wing onto the Yong-An LNG terminal
-// at scale 150, then the same wing onto the Mailiao refinery. Each drop toasts; the second says the
-// wing left the first target, and the toasts outlast the war's news. Then half the wing goes back to
+// at scale 150, then the same wing onto the Mailiao refinery. Each drop is said on the tag; the second says the
+// wing left the first target, and what is said stays on the tag. Then half the wing goes back to
 // the terminal (key 5 while dragging, clock paused) and both strikes fly. Each strike names the wings of
 // the dragged badge only, so Zhangpingxian's army aviation brigade, a token of its own, stays home.
 const assert = require('assert');
@@ -31,19 +31,19 @@ module.exports = async ({ page, game, shot, log }) => {
     log(`${name} tag:`, tag);
     await shot(`tag-${name.replace(/\W/g, '')}`);
     await page.mouse.up();
-    const now = (await page.locator('#toasts').innerText()).split('\n');
+    const now = (await game(() => window.game.heard().join('\n'))).split('\n');
     await page.waitForTimeout(wait);
-    const later = (await page.locator('#toasts').innerText()).split('\n');
-    log('toasts at once:', now.join(' | '));
-    log(`toasts ${wait} ms later:`, later.join(' | '));
-    return { tag, toast: now.find((t) => t.startsWith(`Air wings striking ${name}`)), later };
+    const later = (await game(() => window.game.heard().join('\n'))).split('\n');
+    log('told at once:', now.join(' | '));
+    log(`told ${wait} ms later:`, later.join(' | '));
+    return { tag, told: now.find((t) => t.startsWith(`Air wings striking ${name}`)), later };
   };
   const strikes = () => game(() => window.game.sim.intents.filter((i) => i.verb === 'strike' && i.origin === 'will' && i.status === 'striking').map((i) => ({ site: i.site, planes: Math.round(i.carry[2]), wings: i.forms.map((k) => window.game.formationName(k)) })));
 
   const lng = await strikeOn('Yong-An LNG terminal');
   assert(/^Strike Yong-An LNG terminal · all [\d.,]+k? air crews$/.test(lng.tag), 'the tag names the terminal');
-  assert.strictEqual(lng.toast, 'Air wings striking Yong-An LNG terminal every day.', 'the strike on the terminal is toasted');
-  assert(lng.later.includes(lng.toast), 'the order toast is still showing 3 s later');
+  assert.strictEqual(lng.told, 'Air wings striking Yong-An LNG terminal every day.', 'the strike on the terminal is told');
+  assert(lng.later.includes(lng.told), 'the order told is still showing 3 s later');
   const first = await strikes();
   log('strikes', JSON.stringify(first));
   const base = await game(() => {
@@ -55,7 +55,7 @@ module.exports = async ({ page, game, shot, log }) => {
   assert(first.every((s) => s.wings.length) && base.length > 1 && base.some((n) => !flown.includes(n)), 'each strike names its wings, and a base holding two strikes with the dragged one only');
 
   const refinery = await strikeOn('Mailiao Refinery', null, 1000);
-  assert.strictEqual(refinery.toast, 'Air wings striking Mailiao Refinery every day: redirected from Yong-An LNG terminal.', 'the second strike says the wing left the terminal');
+  assert.strictEqual(refinery.told, 'Air wings striking Mailiao Refinery every day: redirected from Yong-An LNG terminal.', 'the second strike says the wing left the terminal');
   const after = await strikes();
   log('strikes', JSON.stringify(after));
   const sites = await game(() => window.game.places().filter((p) => ['Yong-An LNG terminal', 'Mailiao Refinery'].includes(p.name)).map((p) => [p.name, p.siteId]));
@@ -66,7 +66,7 @@ module.exports = async ({ page, game, shot, log }) => {
   await page.locator('button[data-speed="0"]').click();
   const half = await strikeOn('Yong-An LNG terminal', '5', 0);
   assert(/^Strike Yong-An LNG terminal · 50%, [\d.,]+k? air crews$/.test(half.tag), 'key 5 sends half the wing');
-  assert.strictEqual(half.toast, 'Air wings striking Yong-An LNG terminal every day.', 'a half wing redirects nothing');
+  assert.strictEqual(half.told, 'Air wings striking Yong-An LNG terminal every day.', 'a half wing redirects nothing');
   const both = await strikes();
   log('strikes', JSON.stringify(both));
   assert(both.some((s) => s.site === id['Mailiao Refinery']) && both.some((s) => s.site === id['Yong-An LNG terminal']), 'both strikes fly');

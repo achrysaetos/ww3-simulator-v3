@@ -43,5 +43,5 @@ module.exports = async ({ page, game, shot, log }) => {
   await game((n) => window.game.zoomTo(n, 110), landed.where);
   await page.waitForTimeout(200);
   await shot('landing-in-strength');
-  log('toasts:', (await page.locator('#toasts').innerText()).replace(/\n/g, ' | '));
+  log('told:', (await game(() => window.game.heard().join('\n'))).replace(/\n/g, ' | '));
 };

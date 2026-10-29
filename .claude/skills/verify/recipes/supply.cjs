@@ -45,6 +45,6 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(/under a day of food|Carries [0-2] days of food/.test(later), 'nine days on, its food is gone');
   const strip = await page.locator('#battles').innerText();
   log('battle:', strip.replace(/\n+/g, ' | '));
-  assert(/out of supply/.test(strip) || /out of supply/.test(await page.locator('#toasts').innerText()), 'its battle tells that it is out of supply');
+  assert(/out of supply/.test(strip) || /out of supply/.test(await game(() => window.game.heard().join('\n'))), 'its battle tells that it is out of supply');
   await shot('cut-off');
 };

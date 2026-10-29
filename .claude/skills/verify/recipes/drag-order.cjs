@@ -41,7 +41,7 @@ module.exports = async ({ page, game, shot, log }) => {
   let arrived = null;
   for (let d = 0; d < 30 && !arrived; d++) {
     await game(() => window.game.advance(1));
-    const told = (await page.locator('#toasts').innerText()).split('\n').find((t) => t.startsWith(`Forces arrived at ${next}`));
+    const told = (await game(() => window.game.heard().join('\n'))).split('\n').find((t) => t.startsWith(`Forces arrived at ${next}`));
     if (told) arrived = await page.locator('#date').innerText();
   }
   log('promised', when && when[1], 'arrived', arrived);
@@ -67,9 +67,9 @@ module.exports = async ({ page, game, shot, log }) => {
   assert(await page.locator('button[data-speed="0"].on').count() === 1, 'the ring pauses the clock');
   await shot('ring');
   await page.locator('#ring button.danger').click();
-  const toast = await page.locator('#toasts').innerText();
-  log('toast:', toast);
-  assert(/Taking Taipei/.test(toast), 'order confirmed in a toast');
+  const told = await game(() => window.game.heard().join('\n'));
+  log('told:', told);
+  assert(/Taking Taipei/.test(told), 'order confirmed on the tag');
   const before = await game(() => window.game.sim.intents.map((i) => i.status));
   assert(before.includes('moving'), 'an intent is moving');
   // Fast-forward through the verification hook; the clock buttons are covered by clock.cjs.
