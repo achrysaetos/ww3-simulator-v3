@@ -1,8 +1,10 @@
 // play=TWN&seed=10. A seeded crisis, untouched: China presses its claim, gathers at Quanzhou, the United
-// States warns China and surges from its home off the map, China stands down and says why, and the US
-// stands down after it. Taiwan reads it all from China's panel (footing and intelligence) and what is told,
-// and sees it on the map: a bracket in China's ink rings Quanzhou with the intelligence line's count and
-// age, the US warning inks in as the headline, and Beijing carries China's footing word.
+// States warns China and surges from its home off the map; deterred from a landing, China quarantines
+// Taiwan's energy instead and says why, US and Taiwanese ships escort the tankers through the cordon, China
+// lifts the quarantine and says why, and the US stands down after it. Taiwan reads it all from China's
+// panel (footing and intelligence) and what is told, and sees it on the map: a bracket in China's ink
+// rings Quanzhou with the intelligence line's count and age, the US warning and the quarantine ink in as
+// headlines, the cordon rings Taiwan's waters, and Beijing carries China's rung word.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   const openFuzhou = async () => {
@@ -83,26 +85,50 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(us.some((c) => c.arm === 'fleet') && us.some((c) => c.arm === 'air'), 'the United States surges fleets and wings from its home');
   await shot('us-surge');
 
-  let down = '';
-  while (!down && await game(() => window.game.day()) < 190) {
-    await game(() => window.game.advance(1));
-    const now = await game(() => window.game.heard());
-    told.push(...now);
-    down = now.find((x) => /^China stands down /.test(x)) ?? '';
-  }
+  const heardBy = async (re, day) => {
+    let line = '';
+    while (!line && await game(() => window.game.day()) < day) {
+      await game(() => window.game.advance(1));
+      const now = await game(() => window.game.heard());
+      told.push(...now);
+      line = now.find((x) => re.test(x)) ?? '';
+    }
+    return line;
+  };
+  const quarantine = await heardBy(/^China quarantines your energy shipping/, 200);
+  log('quarantine:', quarantine, 'on day', await game(() => window.game.day()));
+  assert(/^China quarantines your energy shipping: it reads that United States would not fight a quarantine\. Its coast guard inspects the tankers bound for your ports and turns them back; food and other goods pass\.$/.test(quarantine), 'China says it quarantines instead, and why');
+  assert(!told.some((x) => /^China stands down /.test(x)), 'the press became a quarantine, not a stand-down');
+  await game(() => window.game.advance(3));
+  await game(() => window.game.zoomTo('Taichung', 45));
+  await page.waitForTimeout(400);
+  const qHead = await page.$eval('#chronicle .headline', (e) => e.textContent).catch(() => '');
+  log('headline:', qHead);
+  assert(qHead.includes(quarantine) || (await game(() => window.game.chronicle())).find((l) => l.text === quarantine).big, 'the quarantine is momentous');
+  const cordons = await game(() => window.game.cordons());
+  log('cordons:', JSON.stringify(cordons));
+  assert(cordons.length === 1 && cordons[0].owner === 'CHN' && cordons[0].toward === 'TWN', 'China\'s cordon rings Taiwan\'s waters');
+  await shot('cordon');
+  const rung = await capitals();
+  log('footing words:', JSON.stringify(rung));
+  assert.deepStrictEqual(rung.map((f) => [f.owner, f.word]), [['CHN', 'quarantine']], 'Beijing carries the rung word quarantine');
+  await shot('beijing-quarantine');
+
+  const down = await heardBy(/^China lifts its quarantine/, 230);
   log('stand-down:', down, 'on day', await game(() => window.game.day()));
-  assert(/^China stands down its forces at Quanzhou: United States would fight (in full|with air strikes from its bases), so the sea and air near your land would not be its own\.$/.test(down), 'China says where it stands down and why');
-  await game(() => window.game.zoomTo('Quanzhou', 120));
-  await page.waitForTimeout(300);
-  await shot('china-stands-down');
+  assert(/^China lifts its quarantine of you and stands down its forces at Quanzhou: United States' ships( and yours)? escort your tankers through its cordon\.$/.test(down), 'China says it lifts the quarantine, and why');
+  assert((await game(() => window.game.chronicle())).find((l) => l.text === down).big, 'the lift is momentous');
+  await game(() => window.game.zoomTo('Taichung', 45));
+  await page.waitForTimeout(400);
+  await shot('china-lifts');
 
   const downDay = await game(() => window.game.day());
-  while (!told.includes('United States stands down toward China.') && await game(() => window.game.day()) < downDay + 21) {
+  while (!told.includes('United States stands down toward China.') && await game(() => window.game.day()) < downDay + 42) {
     await game(() => window.game.advance(1));
     told.push(...await game(() => window.game.heard()));
   }
   log('the US stood down on day', await game(() => window.game.day()), `(${(await game(() => window.game.day())) - downDay} days after China)`);
-  const news = [...new Set(told)].filter((x) => /warns|watching|stands down|enters the war|is at war/.test(x));
+  const news = [...new Set(told)].filter((x) => /warns|watching|stands down|quarantine|escort|enters the war|is at war/.test(x));
   log('the crisis as told:', news);
   assert(news.includes('United States stands down toward China.'), 'the US stands down once China has gone home');
   panel = await openFuzhou();
@@ -111,6 +137,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await page.click('#panel button.close');
   assert.deepStrictEqual(await gatherings(), [], 'the gathering bracket is gone');
   assert.deepStrictEqual(await capitals(), [], 'Beijing\'s word is gone with the claim');
+  assert.deepStrictEqual(await game(() => window.game.cordons()), [], 'the cordon is gone');
   assert(!news.concat(panel).some((x) => /\b(should|consider|recommend|must)\b/i.test(x)), 'nothing suggests what to do');
   await shot('calm-again');
 };

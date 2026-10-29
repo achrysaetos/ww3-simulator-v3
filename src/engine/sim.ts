@@ -88,7 +88,7 @@ export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {})
             const joined = act.verb === 'enter' && world.state.stance[order.owner * O + act.against] !== STANCE.war;
             if (!issue(world, scratch.tally, params, intents, order, nextId).ok) continue;
             if (act.verb === 'enter') said.push({ kind: 'enter', owner: order.owner, toward: act.against, level: act.level, beside: act.beside ?? -1, joined, reasons: act.reasons });
-            if (act.verb === 'aim' && act.down) said.push({ kind: 'standdown', owner: order.owner, ...act.down });
+            if ((act.verb === 'aim' || act.verb === 'footing') && act.step) said.push({ kind: 'step', owner: order.owner, ...act.step });
           }
         }
         for (let o = 0; o < world.geo.owners.length; o++) {
