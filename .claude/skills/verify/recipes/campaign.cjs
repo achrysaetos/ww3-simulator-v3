@@ -1,8 +1,10 @@
 // play=TWN. China's own war to take Taiwan, seen from Taiwan: Taiwan strikes Quanzhou, and China's
-// will answers. Within its first review China's wings raid Taiwan's air bases (raid marks on them);
-// over the winter it gathers troops and ferries at its staging port; and when the crossing window
-// opens in April it lands in strength on Taiwan itself, not on an island off the coast. Its emptied
-// lift then sails home and carries later waves across, the requisitioned ferries among them.
+// will answers. On the war's first day its rocket forces fire on Taiwan's air bases (craters stay on
+// them) and within its first review its wings raid them (raid marks); over the winter it gathers
+// troops and ferries at its staging port; before its ships sail its wings cover the seas off the beach
+// and the strait washes in China's ink; when the crossing window opens in April it lands in strength
+// on Taiwan itself, not on an island off the coast. Its emptied lift then sails home and carries
+// later waves across, the requisitioned ferries among them.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log }) => {
   const started = await game(() => {
@@ -15,6 +17,19 @@ module.exports = async ({ page, game, shot, log }) => {
   });
   log('strike and war:', JSON.stringify(started));
   assert(started.ok && started.war, 'Taiwan strikes Quanzhou and China is at war with it');
+  const salvo = await game(() => {
+    const sim = window.game.sim, g = sim.world.geo, s = sim.world.state, chn = g.owners.findIndex((o) => o.iso === 'CHN');
+    const fired = sim.intents.filter((i) => i.owner === chn && i.verb === 'fly' && i.origin === 'habit' && i.site >= 0 && g.sites[i.site].kind === 'airbase' && s.forms.arm[i.forms[0]] === 0);
+    return { first: Math.min(...fired.map((i) => i.issuedDay)), brigades: fired.length, bases: [...new Set(fired.map((i) => g.sites[i.site].name))], start: s.warStart[chn] };
+  });
+  log('China\'s opening salvo:', JSON.stringify(salvo));
+  assert(salvo.brigades > 0 && salvo.first <= salvo.start + 1, 'China\'s rocket forces fire on Taiwan\'s air bases the day after the war begins');
+  const craters = (await game(() => window.game.marks())).filter((m) => m.kind === 'crater');
+  log('craters:', craters.length, [...new Set(craters.map((m) => m.site))].join(', '));
+  assert(craters.length >= 3, 'craters sit on Taiwan\'s struck air bases');
+  await game(() => window.game.zoomToPoint(120.6, 23.8, 120));
+  await page.waitForTimeout(200);
+  await shot('salvo-craters');
   const raided = await game(() => {
     const sim = window.game.sim, g = sim.world.geo, chn = g.owners.findIndex((o) => o.iso === 'CHN');
     return sim.intents.filter((i) => i.owner === chn && i.verb === 'fly' && i.origin === 'habit' && i.site >= 0 && g.sites[i.site].kind === 'airbase').map((i) => `${g.regions[i.path[0]].name} -> ${g.regions[i.path[1]].name}`);
@@ -27,6 +42,26 @@ module.exports = async ({ page, game, shot, log }) => {
   log('raid marks:', JSON.stringify(marks.map((m) => ({ targets: m.targets, wings: m.wings }))));
   assert(marks.some((m) => m.targets.length > 0), 'the raids show as marks on Taiwan');
   await shot('air-base-raids');
+
+  const sky = await game(() => {
+    const sim = window.game.sim, g = sim.world.geo, s = sim.world.state, twn = sim.player, chn = g.owners.findIndex((o) => o.iso === 'CHN');
+    const main = new Set([g.capital[twn]]);
+    for (const x of main) for (const l of g.links) if (l.kind === 'land' && (l.a === x || l.b === x)) main.add(l.a === x ? l.b : l.a);
+    const sails = () => sim.intents.find((i) => i.owner === chn && i.verb === 'take' && i.origin === 'habit' && main.has(i.beach));
+    while (s.day < 140 && !sails()) window.game.advance(1);
+    const it = sails();
+    if (!it) return null;
+    const off = [];
+    for (let k = g.adjStart[it.beach]; k < g.adjStart[it.beach + 1]; k++) { const l = g.links[g.adjLink[k]], z = l.a === it.beach ? l.b : l.a; if (g.regions[z].kind === 'sea') off.push(g.regions[z].name); }
+    const covering = sim.intents.filter((i) => i.owner === chn && i.verb === 'fly' && i.status === 'flying' && off.includes(g.regions[i.path[1]].name)).length;
+    return { day: s.day, beach: g.regions[it.beach].name, off, covering, chinas: window.game.sky().filter((x) => x.owner === 'CHN').map((x) => `${x.region} ${x.share}`) };
+  });
+  log('the sky as the ships sail:', JSON.stringify(sky));
+  assert(sky && sky.covering > 0, 'China\'s wings cover the seas off the beach as its landing sails');
+  assert(sky.chinas.some((x) => sky.off.some((z) => x.startsWith(z))), 'Taiwan sees China holding the air over a sea off the beach');
+  await game((n) => window.game.zoomTo(n, 110), sky.beach);
+  await page.waitForTimeout(200);
+  await shot('sky-before-the-ships');
 
   const landed = await game(() => {
     const sim = window.game.sim, g = sim.world.geo, s = sim.world.state, twn = sim.player;
