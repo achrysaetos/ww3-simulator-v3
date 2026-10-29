@@ -6,7 +6,7 @@
 import { writeFileSync } from 'node:fs';
 import { createSim } from '../src/engine/sim';
 import { KIND, cell, shareOf, peopleIn } from '../src/engine/world';
-import { checkYear, type YearRun } from '../src/engine/harness';
+import { checkYear, yearDay, type YearDay, type YearRun } from '../src/engine/harness';
 import { raw, sites } from './data';
 
 const days = Number(process.argv[2] ?? 365);
@@ -21,8 +21,9 @@ const timed = <T>(f: () => T) => {
   return { out, cpu: (cpu.user + cpu.system) / 1000, wall: performance.now() - t };
 };
 const year = (seed: number) => timed((): YearRun => {
-  const sim = createSim(raw, sites, { seed });
-  return { sim, days, reports: sim.advance(days) };
+  const sim = createSim(raw, sites, { seed }), reports: YearDay[] = [];
+  for (let d = 0; d < days; d++) reports.push(yearDay(sim.advance(1)[0]));
+  return { sim, days, reports };
 });
 const one = year(1), two = year(1), other = year(2).out;
 const run = one.out, sim = run.sim, again = two.out.sim;
