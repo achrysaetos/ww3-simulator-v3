@@ -75,9 +75,9 @@ module.exports = async ({ page, game, shot, log }) => {
   await game(() => window.game.advance(100 - window.game.day()));
   log('date', await page.locator('#date').innerText());
   assert.strictEqual(await page.locator('#date').innerText(), '11 Apr 2025', 'the drag happens on 11 April 2025');
-  await game(() => window.game.zoomTo('Fuzhou', 45));
+  await game(() => window.game.zoomTo('Fuzhou', 300));
   await page.waitForTimeout(150);
-  const army = await badgeOf('army', 'Fuzhou');
+  const army = (await game(() => window.game.badges())).find((b) => b.owner === 'CHN' && b.arm === 'army' && b.regions.length === 1 && b.regions[0] === 'Fuzhou' && b.moving < 0);
   assert(army, 'the Fuzhou army badge is in view');
   log('ships at Fuzhou', await game(() => window.game.truth('Fuzhou', 'CHN', 1)), 'troops', await game(() => window.game.truth('Fuzhou', 'CHN', 0)));
   const intentsBefore = await game(() => window.game.sim.intents.length);
