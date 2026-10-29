@@ -14,7 +14,7 @@ export function changeLaws(g: Geography, s: State, P: Params, prev: DayReport, r
     if (reg.kind !== 'land' || o < 0) continue;
     const pp = people(s, r);
     if (pp <= 0) continue;
-    const nation = g.owners[o].depth === 'deep' ? o : -1;
+    const nation = g.homeOwner[r];
     const hunger = 1 - prev.foodMet[r];
     const starving = P.famine * hunger ** P.famineCurve;
     const why = hunger > 0.01 ? packLimit(LIMIT.hunger, r) : packLimit(LIMIT.trend, o);
@@ -111,68 +111,63 @@ function beliefLaws(g: Geography, s: State, P: Params, prev: DayReport, lived: N
   if (h < 0) return;
   const reg = g.regions[r];
   const tau = P.beliefTauDays / Math.max(0.05, g.pressFreedom[h]);
-  const deep = g.owners[h].depth === 'deep';
 
   // Backing for the war.
   let target = lived.calmWar[h];
   pick.reset();
-  if (deep) {
-    const hunger = 1 - prev.foodMet[r];
-    const struck = s.amount[cell(r, KIND.wrecked)];
-    const wrecked = Math.max(0, struck / Math.max(struck + s.amount[cell(r, KIND.capacity)], 1) - P.rebuildMinGap);
-    target += pick.pull(P.rally * lived.rally[h], packLimit(LIMIT.rally, h))
-      + pick.pull(-lived.casualties[h], packLimit(LIMIT.casualties, h))
-      + pick.pull(-P.hungerWar * hunger, packLimit(LIMIT.hunger, r))
-      + pick.pull(-P.costLand * lived.lost[h], packLimit(LIMIT.lost, h))
-      + pick.pull(P.winWar * lived.won[h], packLimit(LIMIT.won, h))
-      + pick.pull(P.anger * wrecked, packLimit(LIMIT.struck, r));
-  }
+  const hunger = 1 - prev.foodMet[r];
+  const struck = s.amount[cell(r, KIND.wrecked)];
+  const wrecked = Math.max(0, struck / Math.max(struck + s.amount[cell(r, KIND.capacity)], 1) - P.rebuildMinGap);
+  target += pick.pull(P.rally * lived.rally[h], packLimit(LIMIT.rally, h))
+    + pick.pull(-lived.casualties[h], packLimit(LIMIT.casualties, h))
+    + pick.pull(-P.hungerWar * hunger, packLimit(LIMIT.hunger, r))
+    + pick.pull(-P.costLand * lived.lost[h], packLimit(LIMIT.lost, h))
+    + pick.pull(P.winWar * lived.won[h], packLimit(LIMIT.won, h))
+    + pick.pull(P.anger * wrecked, packLimit(LIMIT.struck, r));
   relax(s, r, pp, KIND.war, target, tau, rx);
 
   // Backing for the government. Its own people blame it for hardship at home, and for a war they have turned against.
   target = lived.calmBacking[h];
   pick.reset();
-  if (deep) {
-    const warNow = s.amount[cell(r, KIND.war)] / pp;
-    target += pick.pull(P.rallyBacking * lived.rally[h], packLimit(LIMIT.rally, h))
-      + pick.pull(-P.costCapital * lived.capitalLost[h], packLimit(LIMIT.occupied, Math.max(0, g.capital[h])))
-      + pick.pull(s.warStart[h] < 0 ? 0 : -P.warDrag * Math.max(0, seedOf(g, s, h, KIND.war) - warNow), packLimit(LIMIT.opinion, cell(r, KIND.war)));
-    if (s.holder[r] === h) {
-      const out0 = s.amount[cell(r, KIND.capacity)];
-      // Work lost to disruption, not to an ageing workforce: output against what its people could make.
-      const able = out0 * Math.min(1.2, reg.working0 > 0 ? s.amount[cell(r, KIND.working)] / reg.working0 : 1);
-      // Strikes are people's own protest, not work taken from them, so they do not feed back into it.
-      const util = able > 0 ? Math.min(1, prev.output[r] / (able * workFactor(g, s, P, r))) : 1;
-      // What a household pays for food, fuel and gas against 2024 prices, felt up to a doubling of
-      // living costs; past that the shortage itself bites, through hunger and power cuts.
-      let basket = 0, weights = 0, dearest: number = GOOD.food, rise = 0;
-      for (let k = 0; k < GOODS; k++) {
-        const wt = BASKET[k];
-        if (wt <= 0) continue;
-        const ratio = prev.price[r * GOODS + k] / g.goods.price0[k];
-        basket += wt * ratio;
-        weights += wt;
-        if (wt * (ratio - 1) > rise) { rise = wt * (ratio - 1); dearest = k; }
-      }
-      const living = weights > 0 ? P.costPrices * Math.min(1, Math.max(0, basket / weights - 1)) : 0;
-      const energyWhy = prev.met[r * GOODS + GOOD.fuel] <= prev.energyMet[r] ? packLimit(LIMIT.input, cell(r, KIND.fuel)) : prev.gridWhy[r];
-      // Hunger, cold and dark homes, dear living and lost work are one hardship felt four ways: each
-      // turns its share of those still backing the government, so no one is counted twice.
-      // Relief pays households for dear living and lost work; it cannot put food on shelves or power in the grid.
-      const covered = lived.relief[h];
-      const hungry = P.costHunger * (1 - prev.foodMet[r]), dark = P.costEnergy * (1 - prev.energyMet[r]), idle = P.costWork * (1 - util) * (1 - covered);
-      const dear = living * (1 - covered);
-      const felt = 1 - (1 - hungry) * (1 - dark) * (1 - dear) * (1 - idle);
-      const sum = hungry + dark + dear + idle, k = sum > 0 ? (lived.blame[h] * felt) / sum : 0;
-      target += pick.pull(-k * hungry, packLimit(LIMIT.hunger, r))
-        + pick.pull(-k * dark, energyWhy)
-        + pick.pull(-k * dear, packLimit(LIMIT.price, r * GOODS + dearest))
-        + pick.pull(-k * idle, packLimit(LIMIT.idle, r))
-        + pick.pull(-lived.tax[h], packLimit(LIMIT.tax, h))
-        + pick.pull(-lived.prices[h], packLimit(LIMIT.debt, h))
-        + pick.pull(P.reliefGain * covered, packLimit(LIMIT.relief, h))
-        + pick.pull(-P.crackdownCost * setting(s, h, SETTING.crackdown), packLimit(LIMIT.crackdown, h));
+  const warNow = s.amount[cell(r, KIND.war)] / pp;
+  target += pick.pull(P.rallyBacking * lived.rally[h], packLimit(LIMIT.rally, h))
+    + pick.pull(-P.costCapital * lived.capitalLost[h], packLimit(LIMIT.occupied, Math.max(0, g.capital[h])))
+    + pick.pull(s.warStart[h] < 0 ? 0 : -P.warDrag * Math.max(0, seedOf(g, s, h, KIND.war) - warNow), packLimit(LIMIT.opinion, cell(r, KIND.war)));
+  if (s.holder[r] === h) {
+    const out0 = s.amount[cell(r, KIND.capacity)];
+    // Work lost to disruption, not to an ageing workforce: output against what its people could make.
+    const able = out0 * Math.min(1.2, reg.working0 > 0 ? s.amount[cell(r, KIND.working)] / reg.working0 : 1);
+    // Strikes are people's own protest, not work taken from them, so they do not feed back into it.
+    const util = able > 0 ? Math.min(1, prev.output[r] / (able * workFactor(g, s, P, r))) : 1;
+    // What a household pays for food, fuel and gas against 2024 prices, felt up to a doubling of
+    // living costs; past that the shortage itself bites, through hunger and power cuts.
+    let basket = 0, weights = 0, dearest: number = GOOD.food, rise = 0;
+    for (let k = 0; k < GOODS; k++) {
+      const wt = BASKET[k];
+      if (wt <= 0) continue;
+      const ratio = prev.price[r * GOODS + k] / g.goods.price0[k];
+      basket += wt * ratio;
+      weights += wt;
+      if (wt * (ratio - 1) > rise) { rise = wt * (ratio - 1); dearest = k; }
     }
+    const living = weights > 0 ? P.costPrices * Math.min(1, Math.max(0, basket / weights - 1)) : 0;
+    const energyWhy = prev.met[r * GOODS + GOOD.fuel] <= prev.energyMet[r] ? packLimit(LIMIT.input, cell(r, KIND.fuel)) : prev.gridWhy[r];
+    // Hunger, cold and dark homes, dear living and lost work are one hardship felt four ways: each
+    // turns its share of those still backing the government, so no one is counted twice.
+    // Relief pays households for dear living and lost work; it cannot put food on shelves or power in the grid.
+    const covered = lived.relief[h];
+    const hungry = P.costHunger * (1 - prev.foodMet[r]), dark = P.costEnergy * (1 - prev.energyMet[r]), idle = P.costWork * (1 - util) * (1 - covered);
+    const dear = living * (1 - covered);
+    const felt = 1 - (1 - hungry) * (1 - dark) * (1 - dear) * (1 - idle);
+    const sum = hungry + dark + dear + idle, k = sum > 0 ? (lived.blame[h] * felt) / sum : 0;
+    target += pick.pull(-k * hungry, packLimit(LIMIT.hunger, r))
+      + pick.pull(-k * dark, energyWhy)
+      + pick.pull(-k * dear, packLimit(LIMIT.price, r * GOODS + dearest))
+      + pick.pull(-k * idle, packLimit(LIMIT.idle, r))
+      + pick.pull(-lived.tax[h], packLimit(LIMIT.tax, h))
+      + pick.pull(-lived.prices[h], packLimit(LIMIT.debt, h))
+      + pick.pull(P.reliefGain * covered, packLimit(LIMIT.relief, h))
+      + pick.pull(-P.crackdownCost * setting(s, h, SETTING.crackdown), packLimit(LIMIT.crackdown, h));
   }
   relax(s, r, pp, KIND.backing, target, tau, rx);
   // Loyalty has no law of its own: who people feel they belong to changes over generations, not in a

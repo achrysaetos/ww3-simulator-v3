@@ -32,7 +32,6 @@ export function politics(g: Geography, s: State, P: Params, report: DayReport, i
       if (s.warStart[o] < 0) s.warStart[o] = s.day;
       s.casualties[o] += report.casualties[o];
     }
-    if (g.owners[o].depth !== 'deep') continue;
     const backing = shares[o * 3], warSupport = shares[o * 3 + 1];
     if (backing < 0) continue;
     let occupied = false;

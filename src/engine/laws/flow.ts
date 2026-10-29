@@ -75,7 +75,7 @@ export function flowLaws(g: Geography, s: State, P: Params, sup: ArmySupply, day
   if (W >= 0) {
     const want = new Float64Array(O * G), openSum = new Float64Array(O * G);
     for (let o = 0; o < O; o++) {
-      if (g.owners[o].depth !== 'deep') continue;
+      if (!g.books[o]) continue;
       for (let k = 0; k < G; k++) {
         const i = o * G + k;
         // It keeps at least the stocks its 2024 use called for, so a slump in use does not send its reserves abroad.
@@ -89,7 +89,7 @@ export function flowLaws(g: Geography, s: State, P: Params, sup: ArmySupply, day
     for (const lane of lanes) if (lane.purpose === 'import' && lane.via.length > 0) landings[lane.to]++;
     for (let l = 0; l < lanes.length; l++) {
       const lane = lanes[l], o = s.holder[lane.to];
-      if (lane.purpose !== 'import' || o < 0 || g.owners[o].depth !== 'deep' || g.homeOwner[lane.to] !== o) continue;
+      if (lane.purpose !== 'import' || o < 0 || !g.books[o] || g.homeOwner[lane.to] !== o) continue;
       serves[l] = o;
       terminals[l] = regionShare(g, s, lane.to, 'terminal');
       const built = slotOf(g, lane.to, 'terminal');
@@ -174,7 +174,7 @@ export function flowLaws(g: Geography, s: State, P: Params, sup: ArmySupply, day
   // still reach market; a nation that earned a surplus on goods spends it abroad the same way.
   for (let o = 0; o < O; o++) {
     const bill = gd.bill0[o];
-    if (g.owners[o].depth !== 'deep' || bill === 0) continue;
+    if (!g.books[o] || bill === 0) continue;
     rx.begin(LAW.otherTrade, seatHolder(g, o), Math.abs(bill) * day.trend[o] * report.exportAccess[o], packLimit(LIMIT.exports, o));
     rx.term(cell(seatHolder(g, o), KIND.money), bill > 0 ? 1 : -1);
     rx.term(cell(wseat, KIND.money), bill > 0 ? -1 : 1);

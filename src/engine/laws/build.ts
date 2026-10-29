@@ -19,7 +19,7 @@ const REBUILD_HANDS = 0.2;
 export function investLaws(g: Geography, s: State, P: Params, prev: DayReport, report: DayReport, rx: Reactions, day: GoodsDay) {
   for (let r = 0; r < g.regions.length; r++) {
     const o = s.holder[r];
-    if (g.regions[r].kind !== 'land' || o < 0 || g.owners[o].depth !== 'deep') continue;
+    if (g.regions[r].kind !== 'land' || o < 0 || !g.books[o]) continue;
     const cap = cell(r, KIND.capacity), lost = cell(r, KIND.wrecked), reg = g.regions[r];
     // Wear is set so that while output keeps up with what the region's workers make of its capacity,
     // investment less wear grows capacity at the sourced rate. Economies whose workforce shrinks keep

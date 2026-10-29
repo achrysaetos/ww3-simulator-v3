@@ -52,14 +52,14 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
   for (let r = 0; r < R; r++) {
     const reg = g.regions[r];
     const o = s.holder[r];
-    if (reg.kind !== 'land' || o < 0 || g.owners[o].depth !== 'deep' && reg.people0 === 0) continue;
+    if (reg.kind !== 'land' || o < 0 || (!g.books[o] && reg.people0 === 0)) continue;
     const pp = people(s, r);
     const labour = reg.working0 > 0 ? Math.min(1.2, s.amount[cell(r, KIND.working)] / reg.working0) : 0;
     // Workers on building sites are not at their usual jobs.
     const atWork = reg.working0 > 0 ? Math.min(1.2, Math.max(0, s.amount[cell(r, KIND.working)] - prev.builders[r]) / reg.working0) : 0;
     const strikes = workFactor(g, s, P, r);
     const exportFactor = 1 - g.exportShare[o] * (1 - report.exportAccess[o]); // the value added in exports lost
-    const occupied = reg.people0 > 0 && g.owners[o].depth === 'deep' ? 1 : 0.5; // a foreign holder runs it at half
+    const occupied = reg.people0 > 0 && g.books[o] ? 1 : 0.5; // a foreign holder runs it at half
     const cap = s.amount[cell(r, KIND.capacity)];
     const net = prev.network[r] >= 0 ? prev.network[r] : r;
     const power = 1 - powerLoss(P, grid[net]);

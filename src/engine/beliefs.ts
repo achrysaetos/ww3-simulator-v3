@@ -64,9 +64,6 @@ export const POLLS: Readonly<Record<string, Seeds>> = {
   },
 };
 
-/** guess: what a nation the engine does not poll starts with. */
-const DEFAULT_SEEDS = { backing: 0.5, war: 0.5, loyalty: 0.9, press: 70 };
-
 /**
  * How far a run's true starting opinion may sit from the poll's figure. A poll measures it with an
  * error, so each seed draws the truth evenly within this margin of the published number.
@@ -82,15 +79,16 @@ export function seedOf(g: Geography, s: State, o: number, b: Belief): number {
 /** How far a nation's mood has drifted today from where its life puts it, for reasons the engine does not model; the same in all its regions. */
 export const drift = (s: State, P: Params, o: number, b: Belief) => P.wander * wander(s.seed, o, b, STREAM.belief, s.day, P.wanderDays);
 
-/** Per owner x BELIEFS seed shares, and per owner press freedom 0 to 1. */
+/** Per owner x BELIEFS seed shares, -1 for a nation with no polls, and per owner press freedom 0 to 1. */
 export function beliefTables(isos: readonly string[]): { seed: Float64Array; press: Float64Array } {
-  const seed = new Float64Array(isos.length * BELIEFS.length), press = new Float64Array(isos.length);
+  const seed = new Float64Array(isos.length * BELIEFS.length).fill(-1), press = new Float64Array(isos.length);
   isos.forEach((iso, o) => {
     const p = POLLS[iso];
-    seed[o * 3] = p?.backing.value ?? DEFAULT_SEEDS.backing;
-    seed[o * 3 + 1] = p?.war.value ?? DEFAULT_SEEDS.war;
-    seed[o * 3 + 2] = p?.loyalty.value ?? DEFAULT_SEEDS.loyalty;
-    press[o] = (p?.press.value ?? DEFAULT_SEEDS.press) / 100;
+    if (!p) return;
+    seed[o * 3] = p.backing.value;
+    seed[o * 3 + 1] = p.war.value;
+    seed[o * 3 + 2] = p.loyalty.value;
+    press[o] = p.press.value / 100;
   });
   return { seed, press };
 }

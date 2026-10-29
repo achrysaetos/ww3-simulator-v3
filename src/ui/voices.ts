@@ -59,7 +59,7 @@ function speaker(sim: Sim, r: number, b: 0 | 1): string {
 /** Up to two voices for a district of a nation the game models in depth, as panel markup; '' when its people's views are quiet. */
 export function voicesHtml(sim: Sim, r: number): string {
   const g = sim.world.geo, h = g.homeOwner[r];
-  if (h < 0 || g.owners[h].depth !== 'deep' || g.regions[r].kind !== 'land') return '';
+  if (h < 0 || g.regions[r].kind !== 'land') return '';
   const lines = ([0, 1] as const).map((b) => ({ b, text: said(sim, r, b) })).filter((v, i, all) => v.text && all.findIndex((x) => x.text === v.text) === i);
   if (!lines.length) return '';
   return `<div class="section">Voices</div>${lines.map((v) => `<div class="voice"><q>${v.text}</q><span>${speaker(sim, r, v.b)}</span></div>`).join('')}`;

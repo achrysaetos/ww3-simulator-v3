@@ -32,7 +32,7 @@ describe('the plan of a move', () => {
     const used = new Set<number>(), issued: Intent[] = [];
     const counts = [0, 0, 0];
     for (let i = 0; i < MAX_FORMATIONS && issued.length < 36; i++) {
-      if (!f.alive[i] || counts[f.arm[i]] >= 12 || g.owners[f.owner[i]].depth !== 'deep') continue;
+      if (!f.alive[i] || counts[f.arm[i]] >= 12 || !g.books[f.owner[i]]) continue;
       const o = f.owner[i], at = f.region[i], [lo, hi] = want[f.arm[i]];
       const to = g.regions.find((r) => r.id !== at && (f.arm[i] === FORCE.ships ? r.kind === 'sea' : r.kind === 'land' && s.holder[r.id] === o) && distanceKm(g, at, r.id) >= lo && distanceKm(g, at, r.id) <= hi)?.id;
       if (to === undefined) continue;

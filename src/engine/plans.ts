@@ -17,7 +17,7 @@ const GAS_LANDED = 0.8;
 
 export function plan(w: World, o: number, report: DayReport, P: Params): Order[] {
   const g = w.geo, s = w.state;
-  if (g.owners[o].depth !== 'deep' || debtYears(g, s, o) > P.debtTolerance / 2) return [];
+  if (!g.books[o] || debtYears(g, s, o) > P.debtTolerance / 2) return [];
   const under = new Uint8Array(BUILDS);
   for (let i = 0; i < s.building.length; i++) if (s.building[i] === o) under[i % BUILDS] = 1;
   const busy = (what: BuildKind) => under[BUILD[what]] === 1;

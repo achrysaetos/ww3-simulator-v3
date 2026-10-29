@@ -52,7 +52,7 @@ interface RawRegion {
   arms?: number; rugged?: number;
 }
 interface RawLink { a: number; b: number; kind: 'land' | 'sea' | 'coast'; borderKm: number; roads: number; rails: number }
-interface RawOwner { id: string; name: string; depth: 'deep' | 'thin'; facts: Record<string, Fact> }
+interface RawOwner { id: string; name: string; facts: Record<string, Fact> }
 interface RawForce { owner: string; region: number; troops: number; ships: number; planes: number; armour?: number; artillery?: number; airDefence?: number }
 export interface RawWorld {
   date: string;
@@ -193,7 +193,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
   });
   if (problems.length) throw new Error(`world.json: ${problems.join('; ')}`);
 
-  const owners: Owner[] = raw.owners.map((o, i) => ({ id: i, iso: o.id, name: o.name, depth: o.depth, facts: o.facts }));
+  const owners: Owner[] = raw.owners.map((o, i) => ({ id: i, iso: o.id, name: o.name, facts: o.facts }));
   const ownerIndex = new Map(owners.map((o) => [o.iso, o.id]));
   const O = owners.length;
   const R = raw.regions.length;
@@ -248,13 +248,16 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
     foodHome[i] = fact(i, 'foodSelfSufficiency', 1);
   }
 
+  const homeOwner = new Int32Array(R).fill(-1);
+  for (const r of raw.regions) if (r.kind !== 'sea') homeOwner[r.id] = ownerIndex.get(r.owner) ?? -1;
+  const books = new Uint8Array(O);
+  for (const r of raw.regions) if (r.kind === 'land' && homeOwner[r.id] >= 0) books[homeOwner[r.id]] = 1;
+
   const adjacency = buildAdjacency(R, links);
   // Gas lands at LNG terminals and crude at refineries, so their regions get import lanes too.
   const entries = raw.goods.places.filter((p) => p.role === 'lngTerminal' || p.role === 'refinery');
-  const lanes = buildLanes(raw, regions, links, ownerIndex, entries);
+  const lanes = buildLanes(raw, regions, links, ownerIndex, books, entries);
 
-  const homeOwner = new Int32Array(R).fill(-1);
-  for (const r of raw.regions) if (r.kind !== 'sea') homeOwner[r.id] = ownerIndex.get(r.owner) ?? -1;
 
   const ties = raw.ties.flatMap((t) => {
     const i = ownerIndex.get(t.a), j = ownerIndex.get(t.b);
@@ -270,13 +273,13 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
   }
 
   const { sites, siteStart, slots, rest, real } = buildSites(allSites(rawSites, raw.goods), regions, ownerIndex, links, lanes, homeOwner);
-  const goods = buildGoods({ goods: raw.goods, owners, regions: raw.regions, sites: real, lanes, homeOwner, foodHome });
+  const goods = buildGoods({ goods: raw.goods, owners, regions: raw.regions, sites: real, lanes, homeOwner, books, foodHome });
   const beliefs = beliefTables(owners.map((o) => o.iso));
 
   const allied = new Int8Array(O * O);
   for (const t of ties) if (t.kind === 'ally') allied[t.i * O + t.j] = allied[t.j * O + t.i] = STANCE.ally;
   const geo: Geography = {
-    date: raw.date, regions, links, lanes, sites, siteStart, rest, slots, owners, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
+    date: raw.date, regions, links, lanes, sites, siteStart, rest, slots, owners, books, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
     goods: goods.geo, revenueShare, spend0, outputTrend, savings, birthRate, deathRate, exportShare, quality, electionTerm, capital,
     beliefSeed: beliefs.seed, pressFreedom: beliefs.press, favourSeed: favourSeed(owners.map((o) => o.iso), allied),
     formations: [],
@@ -307,7 +310,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
     warStart: new Int32Array(O).fill(-1),
     casualties: new Float64Array(O),
     protesting: new Uint8Array(O),
-    worldTrade: Float64Array.from({ length: GOODS }, (_, k) => owners.reduce((a, o) => a + (o.depth === 'deep' ? goods.geo.net0[o.id * GOODS + k] : 0), 0)),
+    worldTrade: Float64Array.from({ length: GOODS }, (_, k) => owners.reduce((a, o) => a + (books[o.id] ? goods.geo.net0[o.id * GOODS + k] : 0), 0)),
     picture: createPicture(geo),
     building: new Int32Array(R * BUILDS).fill(-1),
     sown: new Float64Array(R),
@@ -533,7 +536,7 @@ function seaRouter(regions: readonly Region[], links: readonly Link[]) {
   };
 }
 
-function buildLanes(raw: RawWorld, regions: readonly Region[], links: readonly Link[], ownerIndex: Map<string, number>, entries: readonly { owner: string; region: number }[]): Lane[] {
+function buildLanes(raw: RawWorld, regions: readonly Region[], links: readonly Link[], ownerIndex: Map<string, number>, books: Uint8Array, entries: readonly { owner: string; region: number }[]): Lane[] {
   const R = regions.length;
   const seaOf = (r: number) => regions[r].kind === 'sea';
   const coastZones: number[][] = Array.from({ length: R }, () => []);
@@ -573,7 +576,7 @@ function buildLanes(raw: RawWorld, regions: readonly Region[], links: readonly L
   const fromGateway = seaPaths(gateway);
   const world = ownerIndex.get('WLD');
   for (const o of raw.owners) {
-    if (o.depth !== 'deep') continue;
+    if (!books[ownerIndex.get(o.id)!]) continue;
     const own = ports(o.id);
     if (world !== undefined) {
       for (const port of own) {

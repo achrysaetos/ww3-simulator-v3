@@ -373,7 +373,7 @@ class Game {
     const who = document.getElementById('who') as HTMLSelectElement;
     const g = this.sim.world.geo;
     who.innerHTML = `<option value="-1">Watch the world</option>` +
-      g.owners.filter((o) => o.depth === 'deep').map((o) => `<option value="${o.id}">Play ${o.name}</option>`).join('');
+      g.owners.filter((o) => g.books[o.id]).map((o) => `<option value="${o.id}">Play ${o.name}</option>`).join('');
     who.value = String(this.sim.player);
     who.addEventListener('change', () => {
       this.sim.player = Number(who.value);
