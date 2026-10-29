@@ -15,7 +15,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     await game(() => window.game.advance(1));
     const now = await game(() => window.game.heard());
     told.push(...now);
-    if (!shotTaken && now.some((x) => /^United States enters the war against you: /.test(x))) { await shot('us-enters'); shotTaken = true; }
+    if (!shotTaken && now.some((x) => /^The United States enters the war against you: /.test(x))) { await shot('us-enters'); shotTaken = true; }
   }
   const entries = [...new Set(told.filter((x) => /enters the war|now fights you in full|is at war with you/.test(x)))];
   log('entry lines:', entries);
@@ -25,7 +25,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     return { usa: s.commit[o('USA') * O + o('CHN')], japan: s.commit[o('JPN') * O + o('CHN')], korea: s.stance[o('KOR') * O + o('CHN')] };
   });
   log('commitment against China', commit);
-  assert(entries.some((x) => /^United States enters the war against you: .*Taiwan.*\.$/.test(x)), 'the United States enters in full, and what is told names its reason');
+  assert(entries.some((x) => /^The United States enters the war against you: .*Taiwan.*\.$/.test(x)), 'the United States enters in full, and what is told names its reason');
   assert(entries.filter((x) => /enters the war/.test(x)).every((x) => /: .+\.$/.test(x)), 'every entry line names a reason');
   assert.strictEqual(commit.usa, 2, 'what is told matches the US commitment');
   assert.strictEqual(entries.some((x) => /^Japan enters the war against you, with air strikes from its bases: /.test(x)), commit.japan === 1, 'a Japanese entry is told exactly when Japan has entered');

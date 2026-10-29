@@ -30,11 +30,11 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   for (let d = 0; d < 14 && !answer; d++) {
     await game(() => window.game.advance(1));
     await heard();
-    answer = lines.find((l) => l.big && /^United States answers your quarantine of Taiwan/.test(l.text));
+    answer = lines.find((l) => l.big && /^The United States answers your quarantine of Taiwan/.test(l.text));
   }
   log('answer:', answer && `${answer.day} ${answer.text}`);
   assert(answer, 'within two weeks the headline says the United States answers the quarantine');
-  assert.strictEqual(answer.text, 'United States answers your quarantine of Taiwan: it stands ready, and its fleets sail to escort Taiwan\'s tankers through the cordon.');
+  assert.strictEqual(answer.text, 'The United States answers your quarantine of Taiwan: it stands ready, and its fleets sail to escort Taiwan\'s tankers through the cordon.');
   await page.waitForTimeout(1500);
   await shot('escort-headline');
   for (let d = await game(() => window.game.day()); d < 21; d++) {
@@ -48,7 +48,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(lines.some((l) => /^Taiwan stops selling you chips over your quarantine; \d+% of its people view you favourably\.$/.test(l.text)), 'Taiwan bans its chips to China, saying why');
   const weeks = lines.filter((l) => /^Quarantine of Taiwan, week \d/.test(l.text));
   assert(weeks.length >= 2, 'a weekly line follows the quarantine');
-  assert(/United States' ships escort its tankers/.test(weeks[weeks.length - 1].text), 'the weekly line names the US escorts');
+  assert(/the United States' ships escort its tankers/.test(weeks[weeks.length - 1].text), 'the weekly line names the US escorts');
   const lng = weeks.map((l) => /Its LNG lasts (under a day|\d+ days)/.exec(l.text)).map((m) => (m[1] === 'under a day' ? 0 : Number(m[1].split(' ')[0])));
   log('LNG days by week:', lng);
   assert(lng[lng.length - 1] < lng[0], 'Taiwan\'s LNG days fall week by week');

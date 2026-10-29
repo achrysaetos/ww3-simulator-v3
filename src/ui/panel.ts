@@ -4,7 +4,7 @@
 
 import type { Sim } from '../engine/sim';
 import {
-  BUILDS, BUILD_KINDS, EQUIP, EQUIP_NAMES, FOOTING, FORM, GOOD, GOODS, KIND, PRESSED, PRESSED_KINDS, ROUNDS, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, formCell, gdp0, goodKind, kitForm, seatHolder,
+  BUILDS, BUILD_KINDS, EQUIP, EQUIP_NAMES, FOOTING, FORM, GOOD, GOODS, KIND, PRESSED, PRESSED_KINDS, ROUNDS, SETTING, SETTINGS, STANCE, buildCell, cap, cell, debtYears, formCell, gdp0, goodKind, kitForm, seatHolder,
   shareOf, peopleIn, siteCell, type Belief, type BuildKind, type EquipKind, type FormKind, type Geography, type SiteBuildKind,
 } from '../engine/world';
 import { POLLS, nationalShares, seedOf } from '../engine/beliefs';
@@ -130,8 +130,8 @@ export function skyWords(sim: Sim, r: number): { words: string; cls: string } | 
   const { ours, theirs } = skySeen(sim.world, sim.tally, sim.report(), sim.intents, p, r);
   if (ours + theirs <= 0) return null;
   const share = ours / (ours + theirs), hold = sim.params.skyHold, lead = sim.report().skyLead[r];
-  const enemy = lead >= 0 && s.stance[p * O + lead] === STANCE.war ? `${g.owners[lead].name}'s` : 'the enemy\'s';
-  const joint = lead >= 0 ? skyPartners(sim.world, sim.report(), r, p).map((b) => g.owners[b].name) : [];
+  const enemy = lead >= 0 && s.stance[p * O + lead] === STANCE.war ? `${g.owners[lead].whose}` : 'the enemy\'s';
+  const joint = lead >= 0 ? skyPartners(sim.world, sim.report(), r, p).map((b) => g.owners[b].the) : [];
   if (share >= hold) return { words: `yours${joint.length ? ` with ${joint.join(' and ')}` : ''}, ${theirs <= 0 ? 'none of theirs seen' : oddsText(ours, theirs).replace(/ in your favour$/, '')}`, cls: 'ok' };
   if (share <= 1 - hold) return { words: `${enemy}, ${ours <= 0 ? 'none of yours there' : oddsText(ours, theirs).replace(/ against you$/, '')}`, cls: 'bad' };
   return { words: `contested, ${oddsText(ours, theirs)}`, cls: 'warn' };
@@ -139,7 +139,7 @@ export function skyWords(sim: Sim, r: number): { words: string; cls: string } | 
 
 function skyRow(sim: Sim, r: number): Row | null {
   const sky = skyWords(sim, r);
-  return sky && { label: 'Sky, as seen', value: capitalise(sky.words), cls: sky.cls };
+  return sky && { label: 'Sky, as seen', value: cap(sky.words), cls: sky.cls };
 }
 
 /** The player's missions over a place, one line each with the one call a mission has: stand down. */
@@ -155,7 +155,6 @@ function missionsHtml(sim: Sim, r: number): string {
   }).join('');
 }
 
-const capitalise = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 
 /** Rows, each opening its why-chain under it when its cell is whyFor. */
 function rowsHtml(sim: Sim, rows: readonly Row[], whyFor: number): string {
@@ -215,7 +214,6 @@ function goodsRows(sim: Sim, r: number): Row[] {
 }
 
 /** The nation's rounds, counted over its formations' magazines, marked as they fall well below its stock at the start. */
-const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** A good's days left in a region, as words. */
 function daysOf(sim: Sim, r: number, k: number): string {
@@ -223,7 +221,7 @@ function daysOf(sim: Sim, r: number, k: number): string {
   return !Number.isFinite(days) ? 'more than it uses' : days < 1 ? 'under a day' : `${Math.round(days)} days`;
 }
 
-export const whyHtml = (steps: readonly WhyStep[]) => `<div class="why">${steps.map((st) => `<p>${st.text}</p>`).join('')}</div>`;
+export const whyHtml = (steps: readonly WhyStep[]) => `<div class="why">${steps.map((st) => `<p>${cap(st.text)}</p>`).join('')}</div>`;
 
 /**
  * Where you stand with the nation holding this region: peace on current lines while at war, and
@@ -232,17 +230,17 @@ export const whyHtml = (steps: readonly WhyStep[]) => `<div class="why">${steps.
 function diplomacy(sim: Sim, b: number): string {
   const s = sim.world.state, g = sim.world.geo, p = sim.player, O = g.owners.length;
   const stance = s.stance[p * O + b];
-  const name = g.owners[b].name;
+  const name = g.owners[b].the, Name = cap(name);
   if (stance !== STANCE.war) {
-    const standing = stance === STANCE.ally ? `${name} is your ally.` : `You are at peace with ${name}.`;
-    const theyStopped = (s.embargo[b * O + p] === 1 ? ` ${name} no longer trades with you.` : '') + banWords(sim, b, p) + banWords(sim, p, b);
+    const standing = stance === STANCE.ally ? `${Name} is your ally.` : `You are at peace with ${name}.`;
+    const theyStopped = (s.embargo[b * O + p] === 1 ? ` ${Name} no longer trades with you.` : '') + banWords(sim, b, p) + banWords(sim, p, b);
     const weStopped = s.embargo[p * O + b] === 1;
     const button = `<button class="act" data-trade="${b}" data-open="${weStopped ? 1 : 0}">${weStopped ? 'Resume trade' : 'Stop trading'} with ${name}</button>`;
     const lift = s.footing[p * O + b] === FOOTING.quarantine ? `<button class="act" data-lift="${b}">Lift the quarantine of ${name}</button>` : '';
     return `<div class="sub" style="margin-top:10px">${standing}${theyStopped}</div><p class="note">${favourWords(sim, b)}</p>${footingLine(sim, b)}${intelLine(sim, b)}${button}${lift}`;
   }
   const theyOffer = s.offers[b * O + p] === 1, weOffer = s.offers[p * O + b] === 1;
-  const line = theyOffer ? `${name} offers peace on current lines.` : weOffer ? `You have offered ${name} peace on current lines.` : `You are at war with ${name}.`;
+  const line = theyOffer ? `${Name} offers peace on current lines.` : weOffer ? `You have offered ${name} peace on current lines.` : `You are at war with ${name}.`;
   const button = weOffer ? '' : `<button class="act" data-peace="${b}">${theyOffer ? 'Accept peace' : 'Offer peace on current lines'}</button>`;
   return `<div class="sub bad" style="margin-top:10px">${line}</div>${footingLine(sim, b)}${intelLine(sim, b)}${button}`;
 }
@@ -267,8 +265,8 @@ function footingLine(sim: Sim, b: number): string {
  */
 function standingLines(sim: Sim, b: number): string[] {
   const w = sim.world, g = w.geo, s = w.state, O = g.owners.length, p = sim.player;
-  const name = (x: number) => (x === p ? 'you' : g.owners[x].name);
-  const who = g.owners[b].name, out: string[] = [];
+  const name = (x: number) => (x === p ? 'you' : g.owners[x].the);
+  const who = cap(g.owners[b].the), out: string[] = [];
   for (let x = 0; x < O; x++) {
     if (x === b || s.stance[b * O + x] === STANCE.ally) continue;
     if (s.footing[b * O + x] === FOOTING.threat) out.push(threatLine(sim, b, x));
@@ -279,14 +277,14 @@ function standingLines(sim: Sim, b: number): string[] {
       continue;
     }
     if (lv === 'quarantine') {
-      out.push(`${who} quarantines ${x === p ? 'your' : `${g.owners[x].name}'s`} energy shipping since ${dateOf(s.footingDay[b * O + x])}: ${Math.round(turnedBack(g, s, sim.report(), x) * 100)}% of the tankers bound for ${x === p ? 'you' : 'it'} were turned back yesterday. It is not war.`);
+      out.push(`${who} quarantines ${x === p ? 'your' : `${g.owners[x].whose}`} energy shipping since ${dateOf(s.footingDay[b * O + x])}: ${Math.round(turnedBack(g, s, sim.report(), x) * 100)}% of the tankers bound for ${x === p ? 'you' : 'it'} were turned back yesterday. It is not war.`);
       continue;
     }
     if (lv === 'limited' || lv === 'full') {
       const reasons = stake(read(w, sim.tally, b, sim.report(), sim.intents, sim.params), b, x).reasons;
       out.push(`${who} is at war with ${name(x)}, ${lv === 'full' ? 'in full' : 'with air strikes from its bases'}${reasons.length ? `: ${sayReasons(g, x, reasons)}` : ''}.`);
     } else if (lv === 'pressing') {
-      out.push(`${who} presses its claim on ${name(x)}: its constitution claims ${x === p ? 'your' : `${g.owners[x].name}'s`} land.`);
+      out.push(`${who} presses its claim on ${name(x)}: its constitution claims ${x === p ? 'your' : `${g.owners[x].whose}`} land.`);
     } else {
       const seen = gathering(w, sim.tally, b, x, 'still'), since = dateOf(s.footingDay[b * O + x]);
       out.push(`${who} has been ${lv} toward ${name(x)} since ${since}${seen ? `: ${sawWords(g, p, b, seen)}` : ''}.`);
@@ -306,16 +304,16 @@ function threatLine(sim: Sim, b: number, x: number): string {
     const tau = sim.params.beliefTauDays / Math.max(0.05, g.pressFreedom[v.id]), down = dread[v.id] * (1 - (1 - 1 / tau) ** (s.day - since));
     return `${v.id === p ? 'yours' : v.name} ${Math.round(shares[v.id * 3 + 1] * 100)}%, ${Math.round(down * 100)} points down for it`;
   });
-  return `${g.owners[b].name} threatens ${x === p ? 'you' : g.owners[x].name} with nuclear weapons since ${dateOf(since)}, with ${fmt(g.warheads[b])} warheads (sourced). War support: ${polls.join('; ')}.`;
+  return `${cap(g.owners[b].the)} threatens ${x === p ? 'you' : g.owners[x].the} with nuclear weapons since ${dateOf(since)}, with ${fmt(g.warheads[b])} warheads (sourced). War support: ${polls.join('; ')}.`;
 }
 
 /** A nation's pressure on another, with last week's count of its forces in that nation's waters as the nation whose waters they are reported it. */
 function pressureLine(sim: Sim, b: number, x: number): string {
   const g = sim.world.geo, s = sim.world.state, O = g.owners.length, p = sim.player;
   const at = (b * O + x) * 2 * PRESSED_KINDS + PRESSED_KINDS, ships = Math.round(s.pressed[at + PRESSED.ships] / 7), aircraft = Math.round(s.pressed[at + PRESSED.aircraft] / 7);
-  const whose = x === p ? 'your' : `${g.owners[x].name}'s`;
-  const week = ships + aircraft > 0 ? `${ships} ships and ${aircraft} aircraft a day in ${whose} waters last week, as ${x === p ? 'you' : g.owners[x].name} reported` : `none of its forces in ${whose} waters last week`;
-  return `${g.owners[b].name} presses ${x === p ? 'you' : g.owners[x].name}: ${week}.`;
+  const whose = x === p ? 'your' : `${g.owners[x].whose}`;
+  const week = ships + aircraft > 0 ? `${ships} ships and ${aircraft} aircraft a day in ${whose} waters last week, as ${x === p ? 'you' : g.owners[x].the} reported` : `none of its forces in ${whose} waters last week`;
+  return `${cap(g.owners[b].the)} presses ${x === p ? 'you' : g.owners[x].the}: ${week}.`;
 }
 
 /** One nation's bans on another, as a sentence; '' when there are none. */
@@ -323,8 +321,8 @@ function banWords(sim: Sim, a: number, b: number): string {
   const g = sim.world.geo, list = bans(g, sim.world.state, a, b);
   if (!list.length) return '';
   const goods = list.filter((k) => k !== BOYCOTT).map((k) => GOOD_DEFS[k].name.toLowerCase());
-  const you = a === sim.player, who = you ? 'You' : g.owners[a].name, whom = b === sim.player ? 'you' : g.owners[b].name;
-  const theirs = b === sim.player ? 'your' : `${whom}'s`;
+  const you = a === sim.player, who = you ? 'You' : cap(g.owners[a].the), whom = b === sim.player ? 'you' : g.owners[b].the;
+  const theirs = b === sim.player ? 'your' : g.owners[b].whose;
   const parts: string[] = [];
   if (goods.length) parts.push(`${who} ${you ? 'withhold' : 'withholds'} ${goods.join(' and ')} from ${whom}`);
   if (list.includes(BOYCOTT)) parts.push(goods.length ? `and boycott${you ? '' : 's'} ${theirs} goods` : `${who} ${you ? 'boycott' : 'boycotts'} ${theirs} goods`);
@@ -336,7 +334,7 @@ export function favourWords(sim: Sim, b: number): string {
   const g = sim.world.geo, s = sim.world.state, p = sim.player, O = g.owners.length;
   const now = s.favour[b * O + p], then = g.favourSeed[b * O + p], src = favourSource(g.owners.map((o) => o.iso), b, p);
   const moved = Math.abs(now - then) < 0.005 ? '' : `, ${now > then ? 'up' : 'down'} from ${pct(then)} at the start`;
-  return `About ${pct(now)} of ${g.owners[b].name}'s people view your nation favourably${moved} (${src.label}: ${src.source}).`;
+  return `About ${pct(now)} of ${g.owners[b].whose} people view your nation favourably${moved} (${src.label}: ${src.source}).`;
 }
 
 export function baseMilitary(sim: Sim, owner: number): number {
@@ -352,7 +350,7 @@ function beliefRows(sim: Sim, r: number): { label: string; value: string; cell: 
   const w = sim.world, g = w.geo, s = w.state, P = sim.params, home = g.homeOwner[r];
   if (home < 0) return [];
   const share = (b: Belief) => shareOf(s, r, b);
-  const nation = g.owners[home].name, people = POLLS[g.owners[home].iso]?.people ?? `of ${nation}`;
+  const nation = g.owners[home].the, people = POLLS[g.owners[home].iso]?.people ?? `of ${nation}`;
   const atWar = s.stance.subarray(home * g.owners.length, (home + 1) * g.owners.length).includes(STANCE.war);
   const backing = share(KIND.backing), war = share(KIND.war), loyal = share(KIND.loyalty);
   const why = (b: Belief) => () => whyBelief(w, sim.tally, P, sim.causes, sim.report(), sim.intents, r, b);
@@ -647,7 +645,7 @@ export function placeLine(sim: Sim, place: Place, struck: number | undefined, ne
   else if (short < WRECKED) parts.push(`idle for want of ${GOOD_DEFS[x.good].name.toLowerCase()}`);
   else parts.push('working');
   if (known && !own) parts[parts.length - 1] += ` (${seenWhen(look.how, s.day - look.day)})`;
-  if (holder >= 0 && holder !== g.homeOwner[r]) parts.push(`held by ${g.owners[holder].name}`);
+  if (holder >= 0 && holder !== g.homeOwner[r]) parts.push(`held by ${g.owners[holder].the}`);
   return parts.join(' · ');
 }
 
@@ -735,7 +733,7 @@ function supplies(sim: Sim, id: number, own: boolean): string {
 function carries(sim: Sim, id: number): [string, string] {
   const w = sim.world, g = w.geo, s = w.state, P = sim.params, rep = sim.report(), site = g.sites[id], r = site.region;
   const pct = (x: number) => `${Math.round(x * 100)}%`;
-  const place = g.regions[r].name, home = g.homeOwner[r], nation = home >= 0 ? g.owners[home].name : place;
+  const place = g.regions[r].name, home = g.homeOwner[r], whose = home >= 0 ? g.owners[home].whose : `${place}'s`;
   const sameKind = (test: (i: number) => boolean) => g.sites.reduce((a, x) => a + (x.kind === site.kind && test(x.region) ? siteSize(g, s, x) : 0), 0)
     + g.regions.reduce((a, x) => a + (test(x.id) ? restOf(g, x.id, site.kind) : 0), 0);
   const size = siteSize(g, s, site);
@@ -760,11 +758,11 @@ function carries(sim: Sim, id: number): [string, string] {
       const shares = new Float64Array(g.owners.length), worst = new Int32Array(g.owners.length);
       nationShares(g, s, 'refinery', shares, worst);
       const share = site.size / sameKind((x) => g.homeOwner[x] === home), now = home >= 0 ? shares[home] : 1;
-      return [`Refines ${pct(share)} of ${nation}'s crude into fuel.`, `${nation}'s refining runs at ${pct(now)} now; ${place} has ${daysOf(sim, r, GOOD.fuel)} of fuel left.`];
+      return [`Refines ${pct(share)} of ${whose} crude into fuel.`, `${cap(whose)} refining runs at ${pct(now)} now; ${place} has ${daysOf(sim, r, GOOD.fuel)} of fuel left.`];
     }
     case 'terminal': {
       const share = site.size / sameKind((x) => g.homeOwner[x] === home), now = regionShare(g, s, r, 'terminal');
-      return [`Lands ${pct(share)} of ${nation}'s LNG.`, `The terminals at ${place} run at ${pct(now)} now; ${place} has ${daysOf(sim, r, GOOD.gas)} of gas left.`];
+      return [`Lands ${pct(share)} of ${whose} LNG.`, `The terminals at ${place} run at ${pct(now)} now; ${place} has ${daysOf(sim, r, GOOD.gas)} of gas left.`];
     }
     case 'airbase': {
       const share = site.size / sameKind((x) => x === r), now = regionShare(g, s, r, 'airbase');
@@ -774,7 +772,7 @@ function carries(sim: Sim, id: number): [string, string] {
       const shares = new Float64Array(g.owners.length), worst = new Int32Array(g.owners.length);
       nationShares(g, s, 'navalbase', shares, worst);
       const share = site.size / sameKind((x) => g.homeOwner[x] === home), now = home >= 0 ? shares[home] : 1;
-      return [`Holds ${pct(share)} of ${nation}'s naval base capacity.`, `That capacity is at ${pct(now)} now. Its ships recover to ${pct(1 - P.navalBaseNeed * (1 - now))} of the readiness their supply allows.`];
+      return [`Holds ${pct(share)} of ${whose} naval base capacity.`, `That capacity is at ${pct(now)} now. Its ships recover to ${pct(1 - P.navalBaseNeed * (1 - now))} of the readiness their supply allows.`];
     }
   }
 }
@@ -842,7 +840,7 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
     if (meeting.length) {
       const people = u.forms.reduce((a, i) => a + peopleOf(g, s, i), 0);
       const ready = u.forms.reduce((a, i) => a + f.readiness[i] * peopleOf(g, s, i), 0) / Math.max(1, people);
-      list.push([`ready, meeting ${meeting.map((x) => `${g.owners[x].name}'s patrols`).join(' and ')}`, `${Math.round(ready * 100)}%`, 'warn']);
+      list.push([`ready, meeting ${meeting.map((x) => `${g.owners[x].whose} patrols`).join(' and ')}`, `${Math.round(ready * 100)}%`, 'warn']);
     }
   }
   if (mine && named && u.arm === 'air') {
@@ -904,7 +902,7 @@ function orderLine(sim: Sim, forms: readonly number[]): string {
   const it = sim.intents.find((x) => x.status === 'moving' && x.forms.some((i) => set.has(i)));
   if (!it) return '';
   const ship = forms.find((i) => f.aboard[i] >= 0);
-  const parts = [ship !== undefined ? `Aboard ${formationName(g, f, f.aboard[ship])}` : '', it.stall ? capital(stallText(g, it.stall)) : ''].filter(Boolean);
+  const parts = [ship !== undefined ? `Aboard ${formationName(g, f, f.aboard[ship])}` : '', it.stall ? cap(stallText(g, it.stall)) : ''].filter(Boolean);
   return parts.length ? `<div class="supplies">${parts.join('. ')}.</div>` : '';
 }
 
@@ -1011,7 +1009,7 @@ export function offersHtml(sim: Sim): string {
   const g = sim.world.geo, s = sim.world.state, p = sim.player, O = g.owners.length;
   let html = '';
   for (let b = 0; b < O; b++) {
-    if (b !== p && s.offers[b * O + p] === 1 && s.stance[p * O + b] === STANCE.war) html += `<div class="offer"><span>${g.owners[b].name} offers peace on current lines.</span><button data-peace="${b}">Accept peace</button></div>`;
+    if (b !== p && s.offers[b * O + p] === 1 && s.stance[p * O + b] === STANCE.war) html += `<div class="offer"><span>${cap(g.owners[b].the)} offers peace on current lines.</span><button data-peace="${b}">Accept peace</button></div>`;
   }
   return html;
 }
@@ -1028,7 +1026,7 @@ export function aimHtml(sim: Sim, aim: Aim): string {
   const ob = (n: string, w: string) => `<div class="ob"><span class="n">${n}</span><span class="w">${w}</span></div>`;
   const parts = obstacles(sim.world, sim.tally, sim.params, sim.player, aim, sim.report(), sim.intents).map((o) => {
     switch (o.key) {
-      case 'defenders': return ob(o.age < 0 ? '?' : fmt(o.value), `${holder >= 0 ? g.owners[holder].name : 'Enemy'} troops in and around ${place}${seen(o.age)}. ${o.overland ? `Yours next to it: ${fmt(o.against)}` : `Your ships in reach land ${fmt(o.against)} at a time`}`);
+      case 'defenders': return ob(o.age < 0 ? '?' : fmt(o.value), `${holder >= 0 ? cap(g.owners[holder].the) : 'Enemy'} troops in and around ${place}${seen(o.age)}. ${o.overland ? `Yours next to it: ${fmt(o.against)}` : `Your ships in reach land ${fmt(o.against)} at a time`}`);
       case 'warships': return ob(o.age < 0 ? '?' : fmt(o.value), `sailors on their warships off it${seen(o.age)}. Yours there: ${fmt(o.against)}`);
       case 'airDefence': return ob(o.age < 0 ? '?' : fmt(o.value), aim.verb === 'take' ? `air defence launchers guard it${seen(o.age)}` : 'of your air defence launchers cover it');
       case 'threat': return ob(o.age < 0 ? '?' : fmt(o.value), `foreign troops within a crossing of it${seen(o.age)}. Yours there: ${fmt(o.against)}`);

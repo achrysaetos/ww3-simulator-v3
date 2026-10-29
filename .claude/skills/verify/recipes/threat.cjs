@@ -33,7 +33,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(line, 'North Korea threatens');
   assert(line.day <= 9, 'within one review of the troops ashore');
   assert(line.big, 'the threat is a headline');
-  assert.strictEqual(line.text, 'North Korea threatens you with nuclear weapons: its 50 warheads stand behind its demand that your troops leave its land. People in South Korea and United States back the war less while it stands.');
+  assert.strictEqual(line.text, 'North Korea threatens you with nuclear weapons: its 50 warheads stand behind its demand that your troops leave its land. People in South Korea and the United States back the war less while it stands.');
   log('clock speed when the threat was heard:', speed);
   assert.strictEqual(speed, '1', 'the clock slows to a day a second');
   await page.waitForTimeout(1500);

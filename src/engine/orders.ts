@@ -654,19 +654,19 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       if (act.verb === 'give' && (recipient < 0 || recipient === order.owner)) return { ok: false, reason: 'nobody there to give to' };
       if (act.verb === 'give' && s.stance[order.owner * O + recipient] === STANCE.war) return { ok: false, reason: 'at war with them' };
       if (act.verb === 'take' && g.regions[act.to].kind === 'outside') return { ok: false, reason: 'beyond the map' };
-      if (act.verb === 'take' && recipient >= 0 && s.stance[order.owner * O + recipient] === STANCE.ally) return { ok: false, reason: `${g.owners[recipient].name} is an ally; move there instead` };
+      if (act.verb === 'take' && recipient >= 0 && s.stance[order.owner * O + recipient] === STANCE.ally) return { ok: false, reason: `${g.owners[recipient].the} is an ally; move there instead` };
       const over = takenOver(g, s, intents, order, forms);
       const p = plan(w, P, intents.filter((it) => !over.has(it)), order.owner, forms, act.to);
       if ('refusal' in p) return { ok: false, reason: p.refusal };
       const sent = [...forms, ...p.lift].filter((r) => s.forms.alive[r.slot] && s.forms.gen[r.slot] === r.gen && s.forms.owner[r.slot] === order.owner);
       const redirected = leave(intents, p.lift.length ? takenOver(g, s, intents, order, sent) : over, sent);
-      let note = act.verb === 'give' ? `${g.owners[recipient].name} takes them on arrival`
+      let note = act.verb === 'give' ? `${g.owners[recipient].the} takes them on arrival`
         : redirected ? redirected.verb === act.verb ? `redirected from ${g.regions[redirected.to].name}` : `took the forces on their way to ${g.regions[redirected.to].name}` : '';
       if (act.verb === 'take') {
         const target = s.holder[act.to];
         if (target >= 0 && target !== order.owner && s.stance[order.owner * O + target] !== STANCE.war) {
           declareWar(s, O, order.owner, target);
-          note = `war with ${g.owners[target].name}`;
+          note = `war with ${g.owners[target].the}`;
         }
       }
       const { carry, kit } = loadOf(g, s, sent);
@@ -685,7 +685,7 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       // inspects its energy shipping there instead, and turns it back.
       const target = s.holder[act.coast];
       if (target < 0 || target === order.owner) return { ok: false, reason: 'not a foreign coast' };
-      if (s.stance[order.owner * O + target] === STANCE.ally) return { ok: false, reason: `${g.owners[target].name} is an ally` };
+      if (s.stance[order.owner * O + target] === STANCE.ally) return { ok: false, reason: `${g.owners[target].the} is an ally` };
       const zones = blockadeZones(g, s, act.coast, target);
       const sent: Intent[] = [];
       let reason = zones.length ? 'no forces there to send' : 'no sea the fleet can reach along that coast';
@@ -703,7 +703,7 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       let note = `${act.quarantine ? 'at war already, so a blockade: ' : ''}blockading from ${zoned} sea zones`;
       if (peace) {
         declareWar(s, O, order.owner, target);
-        note += `, war with ${g.owners[target].name}`;
+        note += `, war with ${g.owners[target].the}`;
       }
       return { ok: true, intent: sent[0], note };
     }
@@ -728,21 +728,21 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       if (blind) return { ok: false, reason: blind };
       if (act.site !== undefined && progress(g, s, g.sites[act.site]) <= 0) return { ok: false, reason: 'nothing has been built there yet' };
       if (act.site !== undefined && (target === order.owner || (target >= 0 && s.stance[order.owner * O + target] === STANCE.ally))) {
-        return { ok: false, reason: target === order.owner ? 'it is your own' : `it belongs to ${g.owners[target].name}, an ally` };
+        return { ok: false, reason: target === order.owner ? 'it is your own' : `it belongs to ${g.owners[target].the}, an ally` };
       }
       // A base another nation runs is that nation's too: striking it is an attack on both.
       const operator = act.site === undefined ? -1 : g.sites[act.site].operator;
       if (operator >= 0 && (operator === order.owner || s.stance[order.owner * O + operator] === STANCE.ally)) {
-        return { ok: false, reason: operator === order.owner ? 'you run it' : `${g.owners[operator].name}, an ally, runs it` };
+        return { ok: false, reason: operator === order.owner ? 'you run it' : `${g.owners[operator].the}, an ally, runs it` };
       }
       const wars: string[] = [];
       if (target >= 0 && target !== order.owner && s.stance[order.owner * O + target] === STANCE.peace) {
         declareWar(s, O, order.owner, target);
-        wars.push(g.owners[target].name);
+        wars.push(g.owners[target].the);
       }
       if (operator >= 0 && s.stance[order.owner * O + operator] === STANCE.peace) {
         declareWar(s, O, order.owner, operator);
-        wars.push(g.owners[operator].name);
+        wars.push(g.owners[operator].the);
       }
       // A wing flies one strike at a time: sent whole, it leaves the strikes it flew, and says so; sent in
       // part, that part comes out of them.
@@ -819,17 +819,17 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
     }
     case 'peace': {
       const a = order.owner, b = act.with;
-      if (s.stance[a * O + b] !== STANCE.war) return { ok: false, reason: `not at war with ${g.owners[b].name}` };
+      if (s.stance[a * O + b] !== STANCE.war) return { ok: false, reason: `not at war with ${g.owners[b].the}` };
       if (act.why !== undefined) s.why[a * O + b] = act.why;
       if (!s.offers[b * O + a]) {
         s.offers[a * O + b] = 1;
-        return { ok: true, note: `offered ${g.owners[b].name} peace on current lines` };
+        return { ok: true, note: `offered ${g.owners[b].the} peace on current lines` };
       }
       makePeace(s, O, intents, a, b);
-      return { ok: true, note: `peace with ${g.owners[b].name}` };
+      return { ok: true, note: `peace with ${g.owners[b].the}` };
     }
     case 'enter': {
-      const me = order.owner, e = act.against, b = act.beside ?? -1, name = (x: number) => g.owners[x].name;
+      const me = order.owner, e = act.against, b = act.beside ?? -1, name = (x: number) => g.owners[x].the;
       if (e === me || b === me) return { ok: false, reason: 'a nation cannot fight itself' };
       if (s.stance[me * O + e] === STANCE.ally) return { ok: false, reason: `${name(e)} is an ally` };
       if (b >= 0 && s.stance[me * O + b] === STANCE.war) return { ok: false, reason: `at war with ${name(b)}` };
@@ -845,7 +845,7 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       s.commit[e * O + me] = COMMIT.full;
       const allied = act.level === COMMIT.full && b >= 0 && s.stance[me * O + b] === STANCE.peace;
       if (allied) s.stance[me * O + b] = s.stance[b * O + me] = STANCE.ally;
-      const how = act.level === COMMIT.full ? `in full${allied ? `, as ${name(b)}'s ally` : ''}` : 'with air strikes from its bases';
+      const how = act.level === COMMIT.full ? `in full${allied ? `, as ${g.owners[b].whose} ally` : ''}` : 'with air strikes from its bases';
       const why = act.reasons.length ? `: ${sayReasons(g, e, act.reasons)}` : '';
       return { ok: true, note: `${entering ? 'war' : 'more war'} with ${name(e)}, ${how}${why}` };
     }
@@ -867,16 +867,16 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
     case 'ban': {
       const a = order.owner, b = act.with, i = banAt(O, a, b, act.good);
       if (a === b || act.good < 0 || act.good >= BANS) return { ok: false, reason: 'nothing to ban there' };
-      if (s.stance[a * O + b] === STANCE.war) return { ok: false, reason: `at war with ${g.owners[b].name}; no trade to ban` };
+      if (s.stance[a * O + b] === STANCE.war) return { ok: false, reason: `at war with ${g.owners[b].the}; no trade to ban` };
       if (s.ban[i] === (act.on ? 1 : 0)) return { ok: false, reason: act.on ? 'already banned' : 'not banned' };
       s.ban[i] = act.on ? 1 : 0;
-      return { ok: true, note: act.on ? `${g.owners[b].name}'s people will think less of you` : 'lifted' };
+      return { ok: true, note: act.on ? `${g.owners[b].whose} people will think less of you` : 'lifted' };
     }
     case 'aid': {
       const a = order.owner, b = act.to;
       if (a === b || b < 0) return { ok: false, reason: 'nobody there to give to' };
       if (!g.books[a]) return { ok: false, reason: 'this nation keeps no books to pay for it' };
-      if (s.stance[a * O + b] === STANCE.war) return { ok: false, reason: `at war with ${g.owners[b].name}` };
+      if (s.stance[a * O + b] === STANCE.war) return { ok: false, reason: `at war with ${g.owners[b].the}` };
       if (!(act.usd > 0)) return { ok: false, reason: 'nothing to give' };
       const warmer = giveMoney(g, s, a, b, act.usd);
       return { ok: true, note: `${Math.round(s.favour[b * O + a] * 100)}% of its people now view you favourably, ${(warmer * 100).toFixed(1)} points more` };
@@ -891,9 +891,9 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       s.footing[i] = act.footing;
       s.why[i] = act.why;
       s.footingDay[i] = s.day;
-      const toward = g.owners[act.toward].name;
-      if (nuclear) return { ok: true, note: act.footing === FOOTING.threat ? `threatens ${toward} with nuclear use: ${toward}'s people and those who back it will back the war less, and every people will think less of you` : `withdraws its nuclear threat against ${toward}` };
-      return { ok: true, note: act.footing === FOOTING.quarantine ? `quarantines ${toward}'s energy shipping` : act.footing === FOOTING.pressure ? `presses ${toward}` : rise ? `warns ${toward}` : `stands down toward ${toward}` };
+      const toward = g.owners[act.toward].the, whose = g.owners[act.toward].whose;
+      if (nuclear) return { ok: true, note: act.footing === FOOTING.threat ? `threatens ${toward} with nuclear use: ${whose} people and those who back it will back the war less, and every people will think less of you` : `withdraws its nuclear threat against ${toward}` };
+      return { ok: true, note: act.footing === FOOTING.quarantine ? `quarantines ${whose} energy shipping` : act.footing === FOOTING.pressure ? `presses ${toward}` : rise ? `warns ${toward}` : `stands down toward ${toward}` };
     }
     case 'produce': {
       const kind = act.kind;
@@ -923,7 +923,7 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       if (s.embargo[a * O + b] === (act.open ? 0 : 1)) return { ok: false, reason: act.open ? 'already trading' : 'already stopped' };
       s.embargo[a * O + b] = act.open ? 0 : 1;
       const pct = (x: number, y: number) => Math.round(g.tradeShare[x * O + y] * 100);
-      return { ok: true, note: `${g.owners[b].name} bought ${pct(a, b)}% of your exports, and you bought ${pct(b, a)}% of its` };
+      return { ok: true, note: `${g.owners[b].the} bought ${pct(a, b)}% of your exports, and you bought ${pct(b, a)}% of its` };
     }
   }
 }

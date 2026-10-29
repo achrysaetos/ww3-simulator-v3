@@ -15,7 +15,7 @@ import { LAW } from '../engine/reactions';
 import { STRIKE_SEEN_DAYS, lastLook, siteSeen } from '../engine/knowledge';
 import { standing } from '../engine/sites';
 import { friendly, isOccupied, unrestIn } from '../engine/laws/shared';
-import { FOOTING, KIND, shareOf, siteCell, type Geography } from '../engine/world';
+import { FOOTING, KIND, cap, shareOf, siteCell, type Geography } from '../engine/world';
 import { TOKEN_H, TOKEN_W, type Group } from './badges';
 import { project } from './shapes';
 import { said, speaker } from './voices';
@@ -82,7 +82,7 @@ export interface Placed extends Mark {
  * was sent (its token standing there says so). A beaten landing is stamped at its beach.
  */
 export function orderEnd(it: Intent, day: number): { readonly region: number; readonly text: string } | null {
-  const to = it.path[it.path.length - 1], when = shortDate(day), cap = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+  const to = it.path[it.path.length - 1], when = shortDate(day);
   if (it.status === 'arrived') {
     if (it.verb === 'move' && it.beach < 0) return null;
     const head = it.verb === 'take' ? 'Taken' : it.verb === 'give' ? 'Handed over' : it.beach === to ? 'Ashore' : 'Arrived';

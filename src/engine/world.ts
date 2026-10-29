@@ -252,9 +252,17 @@ export interface Lane {
 export interface Owner {
   readonly id: number;
   readonly iso: string;
+  /** As a label or a heading: United States. */
   readonly name: string;
+  /** Inside a sentence: the United States. A line that opens with it capitalises it (`cap`). */
+  readonly the: string;
+  /** Its possessive inside a sentence: the United States', China's. */
+  readonly whose: string;
   readonly facts: Readonly<Record<string, Fact>>;
 }
+
+/** A sentence's first letter in capitals, for lines that open with a nation's `the`. */
+export const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 export const STANCE = { peace: 0, war: 1, ally: 2 } as const;
 export type Stance = (typeof STANCE)[keyof typeof STANCE];

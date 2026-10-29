@@ -12,7 +12,7 @@ import { createSim, type Opened, type Sim } from '../engine/sim';
 import { allSites, type RawWorld } from '../engine/snapshot';
 import type { RawGoods } from '../engine/goods';
 import type { RawOrbat } from '../engine/formations';
-import { BUILD, BUILDS, BUILD_KINDS, FOOTING, FORCE, FORM, KIND, SETTING, STANCE, formCell, gdp0, type BuildKind, type EquipKind, type Footing, type SiteBuildKind, type World } from '../engine/world';
+import { BUILD, BUILDS, BUILD_KINDS, FOOTING, FORCE, FORM, KIND, SETTING, STANCE, cap, formCell, gdp0, type BuildKind, type EquipKind, type Footing, type SiteBuildKind, type World } from '../engine/world';
 import { WHY } from '../engine/will/will';
 import { national } from '../engine/beliefs';
 import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, believed, lastLook, sight, siteSeen, strikesAt, workSeen } from '../engine/knowledge';
@@ -659,20 +659,20 @@ class Game {
         const at = site.site.region, from = group.regions.filter((r) => r !== at);
         if (!from.length) return null;
         const lift = this.planFor(group, from, at, share);
-        if (!lift.ok) return { tag: capitalise(lift.refusal), war: false, drop: () => this.say(`Cannot rebase to ${site.site.name}: ${lift.refusal}.`) };
+        if (!lift.ok) return { tag: cap(lift.refusal), war: false, drop: () => this.say(`Cannot rebase to ${site.site.name}: ${lift.refusal}.`) };
         return { tag: `Rebase to ${site.site.name}${size}${lift.text}`, war: false, drop: () => this.send('move', group, from, at, 'air', share) };
       }
       const strike = () => this.strikeSite(group, site, share);
       return {
         tag: `${rockets > 0 ? 'Fire on' : 'Strike'} ${site.site.name}${rockets > 0 ? salvo : size}${atWar ? '' : ' · means war'}`, war: !atWar,
-        drop: atWar ? strike : asks([{ label: `${rockets > 0 ? 'Fire on' : 'Strike'} ${site.site.name} (war with ${g.owners[holder].name})`, danger: true, run: strike }, cancel]),
+        drop: atWar ? strike : asks([{ label: `${rockets > 0 ? 'Fire on' : 'Strike'} ${site.site.name} (war with ${g.owners[holder].the})`, danger: true, run: strike }, cancel]),
       };
     }
     if (to < 0 || group.regions.every((r) => r === to)) return null;
     const from = group.regions.filter((r) => r !== to);
     const holder = s.holder[to], name = g.regions[to].name;
     const stance = holder >= 0 ? s.stance[p * O + holder] : STANCE.peace;
-    const nation = g.owners[holder]?.name ?? '';
+    const nation = g.owners[holder]?.the ?? '', whose = g.owners[holder]?.whose ?? '';
     const part = share < 1 ? `${Math.round(share * 100)}% of ` : '';
     const give: RingItem = { label: `Give ${part}these forces to ${nation}`, run: () => this.send('give', group, from, to, group.arm, share) };
     const foreign = holder >= 0 && holder !== p;
@@ -695,19 +695,19 @@ class Game {
       return { tag: `Station at ${name} or give${size}${lifted}`, war: false, drop: asks([{ label: `Move to ${name}`, run: () => this.send('move', group, from, to, group.arm, share) }, give, cancel]) };
     }
     if (!foreign && !hostileAtSea) {
-      if (lift && !lift.ok) return { tag: capitalise(lift.refusal), war: false, drop: () => this.say(`Cannot move to ${name}: ${lift.refusal}.`) };
+      if (lift && !lift.ok) return { tag: cap(lift.refusal), war: false, drop: () => this.say(`Cannot move to ${name}: ${lift.refusal}.`) };
       return { tag: `Move to ${name}${size}${lifted}`, war: false, drop: () => this.send('move', group, from, to, group.arm, share) };
     }
-    const act: RingItem = group.arm === 'fleet' ? { label: `Blockade ${nation}'s coast`, run: () => this.blockade(group, from, to, share) }
+    const act: RingItem = group.arm === 'fleet' ? { label: `Blockade ${whose} coast`, run: () => this.blockade(group, from, to, share) }
       : group.arm === 'air' ? { label: `Strike ${name}`, run: () => this.fly(group, from, to, share) }
         : { label: `Take ${name}`, run: () => this.send('take', group, from, to, 'army', share) };
     const friend = !hostileAtSea && stance !== STANCE.war && this.friendOf(holder);
-    if (lift && !lift.ok) return { tag: capitalise(lift.refusal), war: false, drop: () => this.say(`Cannot ${friend ? 'give' : 'take'} ${name}: ${lift.refusal}.`) };
+    if (lift && !lift.ok) return { tag: cap(lift.refusal), war: false, drop: () => this.say(`Cannot ${friend ? 'give' : 'take'} ${name}: ${lift.refusal}.`) };
     if (hostileAtSea || stance === STANCE.war) return { tag: `${act.label}${size}${lifted}`, war: false, drop: act.run };
     const war: RingItem = { label: `${act.label} (war with ${nation}${group.arm === 'fleet' ? this.escortsIn(holder) : ''})`, danger: true, run: act.run };
     if (group.arm === 'fleet' && !friend) {
-      const quarantine: RingItem = { label: `Quarantine ${nation}'s energy (not war)`, run: () => this.blockade(group, from, to, share, true) };
-      return { tag: `Quarantine or blockade ${nation}'s coast${size}`, war: false, drop: asks([quarantine, war, cancel]) };
+      const quarantine: RingItem = { label: `Quarantine ${whose} energy (not war)`, run: () => this.blockade(group, from, to, share, true) };
+      return { tag: `Quarantine or blockade ${whose} coast${size}`, war: false, drop: asks([quarantine, war, cancel]) };
     }
     return friend
       ? { tag: `Give to ${nation}${size}${lifted}`, war: false, drop: asks([give, war, cancel]) }
@@ -805,13 +805,13 @@ class Game {
   private escortsIn(b: number): string {
     const w = this.sim.world, g = w.geo, p = this.sim.player;
     const there = g.owners.map((_, x) => x).filter((x) => x !== b && x !== p && watersOf(g)[b].some((z) => believed(w, this.sim.tally, p, z, x, TALLY.sailors) >= 1));
-    return there.length ? `; ${there.map((x) => g.owners[x].name).join(' and ')} ${there.length > 1 ? 'have' : 'has'} ships in ${g.owners[b].name}'s waters` : '';
+    return there.length ? `; ${there.map((x) => g.owners[x].the).join(' and ')} ${there.length > 1 ? 'have' : 'has'} ships in ${g.owners[b].whose} waters` : '';
   }
 
   private blockade(group: Group, from: number[], coast: number, share: number, quarantine = false) {
     const g = this.sim.world.geo, verb = quarantine ? 'quarantine' : 'blockade';
     const { sent, reason, note } = this.orders([{ verb: 'blockade', forms: from.flatMap((r) => this.refsAt(group, r, 'fleet', share)), coast, ...(quarantine && { quarantine }) }]);
-    this.say(sent ? `Fleet sailing to ${verb} ${g.owners[this.sim.world.state.holder[coast]].name}: ${note}.` : `Cannot ${verb}: ${reason}.`);
+    this.say(sent ? `Fleet sailing to ${verb} ${g.owners[this.sim.world.state.holder[coast]].the}: ${note}.` : `Cannot ${verb}: ${reason}.`);
     this.dirty = true;
   }
 
@@ -867,7 +867,7 @@ class Game {
       };
     }
     if (b < 0 || b === p) return { tag: what === 'treasury' ? 'Drop on your own land to build, or on another nation to give' : 'Drop on another nation', ok: false, run: () => {} };
-    const name = g.owners[b].name;
+    const name = g.owners[b].the;
     if (what === 'threat') {
       const on = s.footing[p * O + b] !== FOOTING.threat, footing = on ? FOOTING.threat : g.floor[p * O + b] as Footing;
       const act = () => { const res = this.will({ verb: 'footing', toward: b, footing, why: WHY.nuclear }); this.say(res.ok ? `You ${res.note.replace(/^threatens/, 'threaten').replace(/^withdraws its/, 'withdraw your')}.` : `Cannot threaten ${name}: ${res.reason}.`); this.renderPanel(); this.dirty = true; };
@@ -885,7 +885,7 @@ class Game {
       };
     }
     const k = Number(what.slice(4)), on = !s.ban[banAt(O, p, b, k)];
-    const thing = k === BOYCOTT ? `${name}'s goods` : GOOD_DEFS[k].name.toLowerCase();
+    const thing = k === BOYCOTT ? g.owners[b].whose + ' goods' : GOOD_DEFS[k].name.toLowerCase();
     const tag = k === BOYCOTT ? `${on ? 'Boycott' : 'Buy again'} ${thing}` : on ? `Stop selling ${name} ${thing}` : `Sell ${name} ${thing} again`;
     return {
       tag, ok: true,
@@ -1647,7 +1647,7 @@ class Game {
 
   private makePeace(b: number) {
     const res = this.will({ verb: 'peace', with: b });
-    this.say(res.ok ? `${capitalise(res.note)}.` : `Cannot make peace: ${res.reason}.`);
+    this.say(res.ok ? `${cap(res.note)}.` : `Cannot make peace: ${res.reason}.`);
     this.renderPanel();
     this.dirty = true;
   }
@@ -1681,14 +1681,14 @@ class Game {
     panel.querySelector<HTMLButtonElement>('button[data-lift]')?.addEventListener('click', (e) => {
       const b = Number((e.currentTarget as HTMLButtonElement).dataset.lift), g = this.sim.world.geo, p = this.sim.player, O = g.owners.length;
       const res = this.will({ verb: 'footing', toward: b, footing: g.floor[p * O + b] as Footing, why: WHY.none });
-      this.say(res.ok ? `Quarantine of ${g.owners[b].name} lifted: ${res.note}. The fleets stay where they are until moved.` : `Cannot lift the quarantine: ${res.reason}.`);
+      this.say(res.ok ? `Quarantine of ${g.owners[b].the} lifted: ${res.note}. The fleets stay where they are until moved.` : `Cannot lift the quarantine: ${res.reason}.`);
       this.renderPanel();
       this.dirty = true;
     });
     panel.querySelector<HTMLButtonElement>('button[data-trade]')?.addEventListener('click', (e) => {
       const el = e.currentTarget as HTMLButtonElement, b = Number(el.dataset.trade), open = el.dataset.open === '1';
       const res = this.will({ verb: 'trade', with: b, open });
-      const name = this.sim.world.geo.owners[b].name;
+      const name = this.sim.world.geo.owners[b].the;
       this.say(res.ok ? `${open ? 'Trading again with' : 'Stopped trading with'} ${name}: ${res.note}.` : `Cannot change trade with ${name}: ${res.reason}.`);
       this.renderPanel();
       this.dirty = true;
@@ -1722,7 +1722,7 @@ class Game {
     for (const el of panel.querySelectorAll<HTMLButtonElement>('button[data-make]')) {
       el.addEventListener('click', () => {
         const res = this.will({ verb: 'produce', kind: Number(el.dataset.make) as EquipKind | -1 });
-        this.say(res.ok ? `${capitalise(res.note)}.` : `Cannot change what the arms works make: ${res.reason}.`);
+        this.say(res.ok ? `${cap(res.note)}.` : `Cannot change what the arms works make: ${res.reason}.`);
         this.renderPanel();
       });
     }
@@ -1917,7 +1917,6 @@ class Game {
   }
 }
 
-const capitalise = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 boot();
 

@@ -51,10 +51,10 @@ describe('what nations say', () => {
     for (let d = 0; d < 20 && s.commit[usa * O + chn] !== COMMIT.full; d++) words.push(...sim.advance(1)[0].words);
     const entry = words.find((x) => x.kind === 'enter' && x.owner === usa);
     expect(entry, 'the United States enters with its reasons').toMatchObject({ kind: 'enter', toward: chn, level: COMMIT.full, joined: true });
-    expect(sayWord(sim.world, sim.tally, entry!, chn)).toMatch(/^United States enters the war against you: .*Taiwan.*\.$/);
-    expect(sayWord(sim.world, sim.tally, entry!, o('TWN'))).toMatch(/^United States enters the war beside you against China: .+\.$/);
+    expect(sayWord(sim.world, sim.tally, entry!, chn)).toMatch(/^The United States enters the war against you: .*Taiwan.*\.$/);
+    expect(sayWord(sim.world, sim.tally, entry!, o('TWN'))).toMatch(/^The United States enters the war beside you against China: .+\.$/);
     const home = g.regions.find((x) => x.kind === 'home' && s.holder[x.id] === usa)!;
-    expect(text(panelHtml(sim, home.id, -1))).toMatch(/Footing United States is at war with you, in full: .+\./);
+    expect(text(panelHtml(sim, home.id, -1))).toMatch(/Footing The United States is at war with you, in full: .+\./);
   }, 120_000);
 
   it('a claimant that stands down says why, only to a player who could see it gather', () => {
@@ -69,7 +69,7 @@ describe('what nations say', () => {
     for (let d = 0; d < 210 && !down; d++) down = sim.advance(1)[0].words.find((x) => x.kind === 'step' && x.owner === chn);
     expect(down, 'China stands down in the seeded crisis').toMatchObject({ kind: 'step', rung: 'press', to: 'floor', toward: twn, why: 'deterred' });
     const toast = sayWord(sim.world, sim.tally, down!, twn);
-    expect(toast).toMatch(/^China stands down its forces at \S+: United States would fight (in full|with air strikes from its bases), so the sea and air near your land would not be its own\.$/);
+    expect(toast).toMatch(/^China stands down its forces at \S+: the United States would fight (in full|with air strikes from its bases), so the sea and air near your land would not be its own\.$/);
     expect(toast).not.toMatch(ADVICE);
   }, 180_000);
 });
