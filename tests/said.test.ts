@@ -3,7 +3,7 @@ import { createSim } from '../src/engine/sim';
 import { TALLY, forcesAt } from '../src/engine/formations';
 import { distanceKm } from '../src/engine/laws/shared';
 import { COMMIT } from '../src/engine/world';
-import { sayWord } from '../src/ui/said';
+import { sayWord } from '../src/engine/chronicle';
 import { panelHtml } from '../src/ui/panel';
 import { SCENARIOS } from '../tools/scenario';
 import { raw, sites } from '../tools/data';

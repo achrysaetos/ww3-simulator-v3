@@ -13,14 +13,14 @@ import { LOOK, believed, gathering, lastLook, rivalSeen, siteSeen, workSeen, typ
 import { level } from '../engine/will/will';
 import { read } from '../engine/will/read';
 import { sayReasons, stake } from '../engine/will/stakes';
-import { forcesWords, sawWords } from './said';
+import { KIT_WORD, beatText, forcesWords, sawWords, worksAdd } from '../engine/chronicle';
 import { BUILD_STYLE, drawGlyph, PLACE_STYLE, type Glyph } from './icons';
 import { ARM_FORCE, type BadgeArm } from './badges';
 import { POSTURES, POSTURE_SAYS } from '../engine/postures';
 import { kitSvg, type Kit } from './kit';
 import { OWNER_INK, fmt } from './paint';
 import { typesOf } from '../engine/arsenal';
-import { battlesOf, liveBattles, reservesFor, sideOf, strengths, type Battle, type Beat } from '../engine/battles';
+import { battlesOf, liveBattles, reservesFor, sideOf, strengths, type Battle } from '../engine/battles';
 import { wayOut } from '../engine/laws/contest';
 import { foodNeed, fuelNeed, sourceOf } from '../engine/laws/supply';
 import { voicesHtml } from './voices';
@@ -132,18 +132,9 @@ function worksRows(sim: Sim, r: number): Row[] {
   const s = sim.world.state, rows: Row[] = [];
   for (let b = 0; b < BUILDS; b++) {
     const n = s.works[r * BUILDS + b];
-    if (n > 0) rows.push({ label: `Opened here: ${n > 1 ? `${n} × ` : ''}${aBuild(BUILD_KINDS[b]).replace(/^an? /, '')}`, value: worksAdd(sim, BUILD_KINDS[b], n) });
+    if (n > 0) rows.push({ label: `Opened here: ${n > 1 ? `${n} × ` : ''}${aBuild(BUILD_KINDS[b]).replace(/^an? /, '')}`, value: worksAdd(sim.params, BUILD_KINDS[b], n) });
   }
   return rows;
-}
-
-/** What `n` finished buildings of a kind add, in plain words. */
-export function worksAdd(sim: Sim, kind: BuildKind, n: number): string {
-  const def = BUILD_DEFS[kind];
-  if (kind === 'factory') return `+$${fmt((n * def.costUsd.value) / sim.params.rebuildCostYears)} output a year`;
-  if (kind === 'arms') return `+$${fmt(n * def.size * 365)} of equipment a year`;
-  const unit = kind === 'power' ? `${fmt(n * def.size)} MW` : kind === 'refinery' ? `${fmt(n * def.size)} barrels a day` : kind === 'terminal' ? `${fmt(n * def.size / 1e6)}m t of LNG a year` : kind === 'port' ? `${n * def.size} berths` : `room for ${n * def.size} wings`;
-  return `+${unit}`;
 }
 
 /** The work under way in a region, each row asking why it stands where it does. */
@@ -215,7 +206,7 @@ function daysOf(sim: Sim, r: number, k: number): string {
   return !Number.isFinite(days) ? 'more than it uses' : days < 1 ? 'under a day' : `${Math.round(days)} days`;
 }
 
-const whyHtml = (steps: readonly WhyStep[]) => `<div class="why">${steps.map((st) => `<p>${st.text}</p>`).join('')}</div>`;
+export const whyHtml = (steps: readonly WhyStep[]) => `<div class="why">${steps.map((st) => `<p>${st.text}</p>`).join('')}</div>`;
 
 /**
  * Where you stand with the nation holding this region: peace on current lines while at war, and
@@ -396,16 +387,6 @@ function makesLine(sim: Sim): string {
   const chips = [pick(-1, 'Most needed', 'Make whatever the army is furthest short of'),
     ...KIT_ROWS.map(([e, k, word]) => pick(e, kitSvg(k, ink), `Make ${word}${typesOf(g.owners[p].iso, e).length ? `: ${typesOf(g.owners[p].iso, e)[0]}` : ''}`))];
   return `<div class="build"><span>Arms works make</span>${chips.join('')}</div>`;
-}
-
-/**
- * What the arms works delivered over a month, in whole pieces by kind with the leading type named.
- * With war money spent and nothing made, says where the money went; otherwise empty when nothing was made.
- */
-export function deliveredText(iso: string, made: ArrayLike<number>, warMoney: boolean): string {
-  const parts = KIT_ROWS.filter(([e]) => made[e] >= 1).map(([e, , word]) => `${fmt(made[e])} ${word}${typesOf(iso, e).length ? ` (${typesOf(iso, e)[0]})` : ''}`);
-  if (parts.length) return `This month your arms works made ${parts.join(', ')}.`;
-  return warMoney ? 'Your arms works made no heavy equipment this month: the war money went first to troops and munitions.' : '';
 }
 
 /**
@@ -674,7 +655,7 @@ const SERVICE: Record<string, Record<BadgeArm, string>> = {
 export const ARM_WORD: Record<BadgeArm, string> = { army: 'troops', fleet: 'sailors', air: 'air crews' };
 
 /** The pieces of kit an army's card lists, each with its silhouette. */
-const KIT_ROWS: readonly [EquipKind, Kit, string][] = [[EQUIP.armour, 'tank', 'tanks'], [EQUIP.artillery, 'gun', 'guns and rocket launchers'], [EQUIP.airDefence, 'sam', 'air defence launchers']];
+const KIT_ROWS: readonly [EquipKind, Kit, string][] = [[EQUIP.armour, 'tank', KIT_WORD[EQUIP.armour]], [EQUIP.artillery, 'gun', KIT_WORD[EQUIP.artillery]], [EQUIP.airDefence, 'sam', KIT_WORD[EQUIP.airDefence]]];
 /** How many formations a card lists by name before it stops. */
 const LISTED = 8;
 
@@ -773,25 +754,6 @@ function battleLine(sim: Sim, b: Battle, owner: number): string {
   return side === 0 ? (b.outcome === 'taken' ? `Took ${place}` : `Beaten off at ${place}`) : b.outcome === 'taken' ? `Lost ${place}` : `Held ${place}`;
 }
 
-/** A formation named by slot and generation, with its nation unless it is the player's, if it still lives; else the side's nation. */
-function beatWho(sim: Sim, b: Battle, beat: Beat): string {
-  const g = sim.world.geo, f = sim.world.state.forms, [i, gen] = beat.form;
-  const nation = g.owners[b.sides[beat.side]].name;
-  if (i < 0 || !f.alive[i] || f.gen[i] !== gen) return nation;
-  return f.owner[i] === sim.player ? formationName(g, f, i) : `${g.owners[f.owner[i]].name}'s ${formationName(g, f, i)}`;
-}
-
-/** A moment of a battle in one plain line. */
-export function beatText(sim: Sim, b: Battle, beat: Beat): string {
-  const place = sim.world.geo.regions[b.region].name, who = beatWho(sim, b, beat);
-  switch (beat.kind) {
-    case 'breakthrough': return `${who} broke through at ${place}.`;
-    case 'rout': return `${who} fell back from ${place}.`;
-    case 'last stand': return `${who} holds on at ${place}, outnumbered three to one for a week.`;
-    case 'out of supply': return `${who} at ${place} is out of supply.`;
-  }
-}
-
 /** Odds as a person says them: "3 to 2 in your favour", whole numbers to one from two to one up. */
 export function oddsText(mine: number, theirs: number): string {
   if (theirs <= 0) return 'nothing left against you';
@@ -836,7 +798,7 @@ export function battlesHtml(sim: Sim, shown = 3): string {
       + `<div class="bar"><i style="width:${(share * 100).toFixed(1)}%;background:${inkOf(me)}"></i><i style="background:${inkOf(them)}"></i></div>`
       + `<div class="sides"><span>${g.owners[b.sides[me]].name} ${fmt(troops(b, me))}</span><span>${fmt(troops(b, them))} ${g.owners[b.sides[them]].name}</span></div>`
       + `<div class="kitrow"><span>${kit(b, me, inkOf(me))}</span><span>${kit(b, them, inkOf(them))}</span></div>`
-      + `<div class="odds">Odds ${oddsText(st[me], st[them])}</div>${last ? `<div class="beat">${beatText(sim, b, last)}</div>` : ''}`
+      + `<div class="odds">Odds ${oddsText(st[me], st[them])}</div>${last ? `<div class="beat">${beatText(sim.world, sim.player, b, last)}</div>` : ''}`
       + `<div class="calls"><button data-commit="${b.id}"${reserves >= 1 ? '' : ' disabled'} title="${reserves >= 1 ? 'Send your troops from the quiet districts next to it' : 'No quiet district of yours next to it has troops'}">Commit reserve${reserves >= 1 ? ` · ${fmt(reserves)}` : ''}</button>`
       + `<button data-pullback="${b.id}"${out ? '' : ' disabled'} title="${back}">Pull back</button></div></div>`;
   });

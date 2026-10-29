@@ -12,27 +12,28 @@ import { createSim, type Opened, type Sim } from '../engine/sim';
 import { allSites, type RawWorld } from '../engine/snapshot';
 import type { RawGoods } from '../engine/goods';
 import type { RawOrbat } from '../engine/formations';
-import { BUILD, BUILDS, EQUIP_KINDS, FORCE, FORM, KIND, SETTING, SETTINGS, STANCE, formCell, gdp0, type BuildKind, type EquipKind, type SiteBuildKind, type World } from '../engine/world';
+import { BUILD, BUILDS, FORCE, FORM, KIND, SETTING, STANCE, formCell, gdp0, type BuildKind, type EquipKind, type SiteBuildKind, type World } from '../engine/world';
 import { national } from '../engine/beliefs';
 import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, lastLook, sight, siteSeen, workSeen } from '../engine/knowledge';
 import { DONE, progress } from '../engine/sites';
-import { aBuild, buildTerms, buildWord } from '../engine/build';
+import { aBuild, buildTerms } from '../engine/build';
 import type { DayReport } from '../engine/report';
 import { buildRefusal, plan, type Act, type Arm, type Bound, type FormRef, type Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { commandsFor, type Commands } from './commands';
-import { ARM_KINDS, START_READINESS, TALLY, forceTotal, forcesAt, formationName, formationsAt, garrisonOf, peopleOf, pickForms, tallyOf, type TallyKind } from '../engine/formations';
+import { ARM_KINDS, START_READINESS, forceTotal, forcesAt, formationName, formationsAt, garrisonOf, peopleOf, pickForms, tallyOf, type TallyKind } from '../engine/formations';
 import { aimOf, aimRefusal } from '../engine/aims';
-import { liveBattles, reservesFor } from '../engine/battles';
+import { reservesFor } from '../engine/battles';
+import { why } from '../engine/why';
+import type { Line } from '../engine/chronicle';
 import { wayOut } from '../engine/laws/contest';
 import { fillStore } from '../engine/laws/supply';
 import { ARMS, ARM_FORCE, THEATRE_K, TOKEN_H, TOKEN_W, anchorsFor, drawBadges, echelonOf, groupForces, postureMark, postureOfGroup, type Anchors, type BadgeArm, type Group } from './badges';
 import { POSTURES, POSTURE_SAYS, homePort } from '../engine/postures';
 import { buildDots, drawDots, type Dots } from './dots';
 import { COAST, INK, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, drawOrders, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
-import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, beatText, deliveredText, flagSvg, chip, dateOf, lanesAt, panelHtml, placeHtml, seasonOf, settingLabel, unitHtml, worksAdd, type UnitPick } from './panel';
-import { atWarWords, sayWord } from './said';
-import { BANS, BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
+import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, flagSvg, chip, dateOf, lanesAt, panelHtml, placeHtml, seasonOf, settingLabel, unitHtml, whyHtml, type UnitPick } from './panel';
+import { BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
 import { GOOD_DEFS } from '../engine/goods';
 import { INFRA_R, buildPlaces, builtPlace, byShowing, placesShown, type Place } from './places';
 import { BUILD_STYLE, PLACE_STYLE, drawGlyph, type Glyph } from './icons';
@@ -48,6 +49,12 @@ import { downloadSave, pickSave, readAutosave, writeAutosave } from './saves';
 const KM_PER_UNIT = 111;
 /** Milliseconds of each frame the clock may spend running days; at least one day runs when one is due. */
 const SIM_BUDGET_MS = 8;
+/** How long what an act did stays on the drag tag where it was let go. */
+const SAID_MS = 3000;
+/** Chronicle lines under the headline before the rest wait for a click (look.md's budget). */
+const CHRONICLE_LINES = 3;
+/** guess: game days the newest momentous line stays the headline, about three seconds once the clock slows to a day a second. */
+const HEADLINE_DAYS = 3;
 /** The right edge of the map: the margin column covers the rest on a wide screen. */
 const mapRight = () => (innerWidth > 640 ? innerWidth - 360 : innerWidth);
 
@@ -76,6 +83,9 @@ async function boot() {
   const saved = readAutosave();
   new Game(sim, geo, raw, sites, pop, saved === null ? null : sim.open(saved));
 }
+
+/** A chronicle line's date: day and month. */
+const shortDate = (day: number) => new Date(Date.UTC(2025, 0, 1 + day)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 /** Months since the start of year 0, so that a change of month is a change of this number. */
 function monthOf(day: number): number {
@@ -134,10 +144,6 @@ class Game {
   private pickUnit: UnitPick | null = null;
   private aimShown = '';
   private battlesShown = '';
-  /** Districts where the player's troops were short of supply yesterday, out of battle. */
-  private short = new Set<number>();
-  /** Beats already told, per battle id. */
-  private beatsTold = new Map<number, number>();
   /** Hill shading and sea depth from ETOPO1, multiplied over the map (data-build/scripts/relief.py). */
   private readonly relief = new Image();
   private readonly anchors: Anchors;
@@ -166,10 +172,17 @@ class Game {
   private tag: { key: string; drop: Drop | null } = { key: '', drop: null };
   /** Where the drag tag was last drawn, in screen pixels. */
   private tagDrawn: ReturnType<typeof pillBox> | null = null;
-  /** The orders of one drag share a key, so their ends are told once: intent id to the drag's first intent id. */
-  private dragOf = new Map<number, number>();
-  /** Which ends of each drag have been told, so four arrivals of one gift make one toast. */
-  private told = new Set<string>();
+  /** Where the pointer last let go: what an act did is said there. */
+  private point = { x: 0, y: 0 };
+  /** What the player's last act did, held on the drag tag where it was let go. */
+  private said: { text: string; x: number; y: number; until: number } | null = null;
+  /** Everything the player was told this session, in order: what acts did and the chronicle's lines (a recipe hook). */
+  private heard: string[] = [];
+  /** The newest chronicle line already told, the line whose why-chain is open, and whether every line shows. */
+  private lastLine: Line | undefined;
+  private openLine: Line | null = null;
+  private allLines = false;
+  private chronicleShown = '';
   /** Force badges as last drawn: one per owner per screen cell, so a national view stays readable. */
   private groups: Group[] = [];
   private hover = -1;
@@ -177,16 +190,8 @@ class Game {
   private hoverSite: Place | null = null;
   private seen: Uint8Array;
   private dirty = true;
-  private offersSeen = new Uint8Array(0);
-  /** The player's stance toward each nation, and whether each trades with the player, as last told. */
-  private stanceSeen = new Int8Array(0);
-  private cutSeen = new Uint8Array(0);
-  /** Bans other nations hold on the player's, as last told (owner x BANS). */
-  private bansSeen = new Uint8Array(0);
   /** The month of the last autosave check: a new month saves the game. */
   private month: number;
-  /** Heavy equipment the player's arms works made since the month began, by kind. */
-  private made = new Float64Array(EQUIP_KINDS);
 
   constructor(private readonly sim: Sim, geometry: Geometry, private readonly raw: RawWorld, private readonly sites: RawSites, pop: PopGrid, private readonly autosaved: Opened | null) {
     const g = sim.world.geo;
@@ -286,6 +291,7 @@ class Game {
 
   private wire() {
     addEventListener('resize', () => this.fit());
+    addEventListener('pointerup', (e) => { this.point = { x: e.clientX, y: e.clientY }; }, true);
     // The bar wraps to more lines on some fonts and widths; the panel starts below it.
     const bar = document.getElementById('bar')!;
     new ResizeObserver(() => document.documentElement.style.setProperty('--bar-h', `${bar.offsetHeight}px`)).observe(bar);
@@ -376,8 +382,13 @@ class Game {
     who.value = String(this.sim.player);
     who.addEventListener('change', () => {
       this.sim.player = Number(who.value);
+      // Another nation was told other things: its chronicle starts here.
+      const told = this.sim.world.state.chronicle;
+      told.lines.length = 0;
+      told.made.fill(0);
+      this.lastLine = undefined;
+      this.openLine = null;
       this.seen = sight(this.sim.world, this.sim.tally, this.sim.player);
-      this.syncRelations();
       this.dirty = true;
       this.renderPanel();
     });
@@ -392,7 +403,9 @@ class Game {
       go.hidden = false;
       go.addEventListener('click', () => { this.resume(saved); closeHelp(); });
     } else if (saved) {
-      this.toast(`Your last game was not continued. ${saved.reason}`);
+      const note = document.getElementById('help-note')!;
+      note.textContent = `Your last game was not continued. ${saved.reason}`;
+      note.hidden = false;
     }
     document.getElementById('save')!.addEventListener('click', () => {
       const day = new Date(Date.UTC(2025, 0, 1 + this.sim.world.state.day)).toISOString().slice(0, 10);
@@ -400,35 +413,16 @@ class Game {
     });
     document.getElementById('open')!.addEventListener('click', async () => {
       const opened = this.sim.open(await pickSave());
-      if (!opened.ok) return this.toast(opened.reason);
+      if (!opened.ok) return this.say(opened.reason);
       this.resume(opened);
-      this.toast(`Continued from ${dateOf(opened.day)}.`);
+      this.say(`Continued from ${dateOf(opened.day)}.`);
     });
-    this.syncRelations();
     this.setSpeed(0);
   }
 
-  /**
-   * An order of the player's own. Its own toast names the war it starts; allies of the target who
-   * join that war get one more.
-   */
+  /** An order of the player's own. */
   private will(act: Act): Issued {
-    const res = this.sim.order({ owner: this.sim.player, origin: 'will', act });
-    const s = this.sim.world.state, g = this.sim.world.geo, p = this.sim.player, O = g.owners.length;
-    const target = 'to' in act ? s.holder[act.to] : 'coast' in act ? s.holder[act.coast] : -1;
-    for (let b = 0; b < O; b++) {
-      if (b !== target && this.stanceSeen[b] !== STANCE.war && s.stance[p * O + b] === STANCE.war) this.toast(`${g.owners[b].name} is at war with you too.`, 'war');
-    }
-    this.syncRelations();
-    return res;
-  }
-
-  private syncRelations() {
-    const s = this.sim.world.state, p = this.sim.player, O = this.sim.world.geo.owners.length;
-    this.stanceSeen = p < 0 ? new Int8Array(0) : s.stance.slice(p * O, p * O + O);
-    this.cutSeen = p < 0 ? new Uint8Array(0) : Uint8Array.from({ length: O }, (_, b) => s.embargo[b * O + p]);
-    this.bansSeen = p < 0 ? new Uint8Array(0) : Uint8Array.from({ length: O * BANS }, (_, i) => s.ban[banAt(O, Math.floor(i / BANS), p, i % BANS)]);
-    this.offersSeen = p < 0 ? new Uint8Array(0) : Uint8Array.from({ length: O }, (_, b) => s.offers[b * O + p]);
+    return this.sim.order({ owner: this.sim.player, origin: 'will', act });
   }
 
   private setSpeed(days: number) {
@@ -457,7 +451,9 @@ class Game {
     this.hideRing();
     this.setSpeed(0);
     this.seen = sight(this.sim.world, this.sim.tally, this.sim.player);
-    this.syncRelations();
+    const lines = this.sim.world.state.chronicle.lines;
+    this.lastLine = lines[lines.length - 1];
+    this.openLine = null;
     this.dirty = true;
   }
 
@@ -470,16 +466,10 @@ class Game {
     this.trips = new Trips(g, (r, arm) => this.anchors[arm]?.[r] ?? this.shapes.centre[r]);
   }
 
-  /** Days have passed: the first day of a new month saves the game and tells what the arms works delivered. */
+  /** Days have passed: the first day of a new month saves the game. */
   private advanced() {
     const m = monthOf(this.sim.world.state.day);
-    if (m !== this.month) {
-      writeAutosave(this.sim.save());
-      const p = this.sim.player, s = this.sim.world.state;
-      const text = p >= 0 ? deliveredText(this.sim.world.geo.owners[p].iso, this.made, s.setting[p * SETTINGS + SETTING.militaryBudget] > baseMilitary(this.sim, p) * 1.01) : '';
-      if (text) this.toast(text);
-      this.made.fill(0);
-    }
+    if (m !== this.month) writeAutosave(this.sim.save());
     this.month = m;
   }
 
@@ -519,7 +509,7 @@ class Game {
     const f = this.sim.world.state.forms;
     const res = this.will({ verb: 'posture', forms: gr.forms.map((i) => ({ slot: i, gen: f.gen[i] })), posture: next });
     const who = gr.name || 'They';
-    this.toast(res.ok ? `${who} on ${next}: ${POSTURE_SAYS[next]}.` : `Cannot change posture: ${res.reason}.`, 'order');
+    this.say(res.ok ? `${who} on ${next}: ${POSTURE_SAYS[next]}.` : `Cannot change posture: ${res.reason}.`);
     this.renderPanel();
   }
 
@@ -552,8 +542,8 @@ class Game {
   }
 
   /**
-   * What letting a dragged group go here would do: the tag beside the pointer, in the words the toast
-   * will use, and the act itself, so the two never disagree. Onto your own ground or the sea the forces
+   * What letting a dragged group go here would do: the tag beside the pointer, in the words it keeps
+   * after the drop, and the act itself, so the two never disagree. Onto your own ground or the sea the forces
    * move. An army onto enemy ground takes it, a fleet onto an enemy coast blockades it, and an air wing
    * onto anything hostile strikes it. Onto a nation at peace the verb ring asks first, because the act
    * starts a war; it leads with the gift when that nation is a friend of a friend, else with the war.
@@ -590,14 +580,14 @@ class Game {
       return { tag: `Station at ${name} or give${size}${lifted}`, war: false, drop: asks([{ label: `Move to ${name}`, run: () => this.send('move', group, from, to, group.arm, share) }, give, cancel]) };
     }
     if (!foreign && !hostileAtSea) {
-      if (lift && !lift.ok) return { tag: capitalise(lift.refusal), war: false, drop: () => this.toast(`Cannot move to ${name}: ${lift.refusal}.`, 'order') };
+      if (lift && !lift.ok) return { tag: capitalise(lift.refusal), war: false, drop: () => this.say(`Cannot move to ${name}: ${lift.refusal}.`) };
       return { tag: `Move to ${name}${size}${lifted}`, war: false, drop: () => this.send('move', group, from, to, group.arm, share) };
     }
     const act: RingItem = group.arm === 'fleet' ? { label: `Blockade ${nation}'s coast`, run: () => this.blockade(group, from, to, share) }
       : group.arm === 'air' ? { label: `Strike ${name}`, run: () => this.strike(group, from, to, share) }
         : { label: `Take ${name}`, run: () => this.send('take', group, from, to, 'army', share) };
     const friend = !hostileAtSea && stance !== STANCE.war && this.friendOf(holder);
-    if (lift && !lift.ok) return { tag: capitalise(lift.refusal), war: false, drop: () => this.toast(`Cannot ${friend ? 'give' : 'take'} ${name}: ${lift.refusal}.`, 'order') };
+    if (lift && !lift.ok) return { tag: capitalise(lift.refusal), war: false, drop: () => this.say(`Cannot ${friend ? 'give' : 'take'} ${name}: ${lift.refusal}.`) };
     if (hostileAtSea || stance === STANCE.war) return { tag: `${act.label}${size}${lifted}`, war: false, drop: act.run };
     const war: RingItem = { label: `${act.label} (war with ${nation})`, danger: true, run: act.run };
     return friend
@@ -659,24 +649,16 @@ class Game {
 
   private strikeSite(group: Group, place: Place, share: number) {
     const { sent, reason, note } = this.orders(group.regions.map((r) => ({ verb: 'strike', forms: this.refsAt(group, r, 'air', share), to: place.site.region, site: place.siteId })));
-    this.toast(sent ? `Air wings striking ${place.site.name} every day${note ? `: ${note}` : ''}.` : `Cannot strike ${place.site.name}: ${reason}.`, 'order');
+    this.say(sent ? `Air wings striking ${place.site.name} every day${note ? `: ${note}` : ''}.` : `Cannot strike ${place.site.name}: ${reason}.`);
     this.dirty = true;
   }
 
-  /**
-   * Issues one drag's orders, one per region of the dragged group, under one key so that their ends
-   * are told once. Returns how many were taken, the first refusal and the first note.
-   */
+  /** Issues one drag's orders, one per region of the dragged group. Returns how many were taken, the first refusal and the first note. */
   private orders(acts: readonly Act[]): { sent: number; reason: string; note: string } {
-    let sent = 0, reason = '', note = '', key = -1;
+    let sent = 0, reason = '', note = '';
     for (const act of acts) {
-      const before = this.sim.intents.length;
       const res = this.will(act);
       if (res.ok) { sent++; note ||= res.note; } else reason ||= res.reason;
-      for (const it of this.sim.intents.slice(before)) {
-        if (key < 0) key = it.id;
-        this.dragOf.set(it.id, key);
-      }
     }
     return { sent, reason, note };
   }
@@ -693,32 +675,32 @@ class Game {
   private strike(group: Group, from: number[], to: number, share: number) {
     const name = this.sim.world.geo.regions[to].name;
     const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'strike', forms: this.refsAt(group, r, 'air', share), to })));
-    this.toast(sent ? `Air wings striking ${name} every day${note ? `: ${note}` : ''}.` : `Cannot strike ${name}: ${reason}.`, 'order');
+    this.say(sent ? `Air wings striking ${name} every day${note ? `: ${note}` : ''}.` : `Cannot strike ${name}: ${reason}.`);
     this.dirty = true;
   }
 
   private blockade(group: Group, from: number[], coast: number, share: number) {
     const g = this.sim.world.geo;
     const { sent, reason, note } = this.orders([{ verb: 'blockade', forms: from.flatMap((r) => this.refsAt(group, r, 'fleet', share)), coast }]);
-    this.toast(sent ? `Fleet sailing to blockade ${g.owners[this.sim.world.state.holder[coast]].name}: ${note}.` : `Cannot blockade: ${reason}.`, 'order');
+    this.say(sent ? `Fleet sailing to blockade ${g.owners[this.sim.world.state.holder[coast]].name}: ${note}.` : `Cannot blockade: ${reason}.`);
     this.dirty = true;
   }
 
-  /** One order per region of the dragged group, naming its formations there; the toast says how many set off. */
+  /** One order per region of the dragged group, naming its formations there; what it says names how many set off. */
   private send(verb: 'move' | 'take' | 'give', group: Group, from: number[], to: number, arm: Arm = 'all', share = 1) {
     const g = this.sim.world.geo;
     const acts = from.map((r): Act => ({ verb, forms: this.refsAt(group, r, arm, share), to }));
     const { sent, reason, note } = this.orders(acts);
     const left = sent < from.length ? ` ${from.length - sent} of ${from.length} places could not go: ${reason}.` : '';
     const doing = { move: 'Moving to', take: 'Taking', give: 'Sending a gift to' }[verb];
-    this.toast(sent ? `${doing} ${g.regions[to].name}${note ? `: ${note}` : ''}.${left}` : `Cannot ${verb} ${g.regions[to].name}: ${reason}.`, 'order');
+    this.say(sent ? `${doing} ${g.regions[to].name}${note ? `: ${note}` : ''}.${left}` : `Cannot ${verb} ${g.regions[to].name}: ${reason}.`);
     this.seen = sight(this.sim.world, this.sim.tally, this.sim.player);
     this.dirty = true;
   }
 
   /**
    * What letting a statecraft chip go over a region does: a gift to the nation holding it, or a ban
-   * on one good (or a boycott) toggled. The tag says it before the drop, the toast after.
+   * on one good (or a boycott) toggled. The tag says it before the drop and after.
    */
   private craftDrop(at: number, what: Craft): { tag: string; ok: boolean; run: () => void } {
     const g = this.sim.world.geo, s = this.sim.world.state, p = this.sim.player, O = g.owners.length, b = s.holder[at];
@@ -728,7 +710,7 @@ class Game {
       if (refusal) return { tag: `No aim here: ${refusal}`, ok: false, run: () => {} };
       return {
         tag: `Aim to ${verb} ${place}`, ok: true,
-        run: () => { const res = this.will({ verb: 'aim', aim: verb, at }); if (!res.ok) this.toast(`Cannot aim at ${place}: ${res.reason}.`); this.dirty = true; },
+        run: () => { const res = this.will({ verb: 'aim', aim: verb, at }); if (!res.ok) this.say(`Cannot aim at ${place}: ${res.reason}.`); this.dirty = true; },
       };
     }
     if (b < 0 || b === p) return { tag: 'Drop on another nation', ok: false, run: () => {} };
@@ -737,7 +719,7 @@ class Game {
       const usd = STATECRAFT.giftShare.value * gdp0(g, p);
       return {
         tag: `Give ${name} $${fmt(usd)} from your treasury`, ok: true,
-        run: () => { const res = this.will({ verb: 'aid', to: b, usd }); this.toast(res.ok ? `Gave ${name} $${fmt(usd)}: ${res.note}.` : `Cannot give ${name} money: ${res.reason}.`, 'order'); this.renderPanel(); },
+        run: () => { const res = this.will({ verb: 'aid', to: b, usd }); this.say(res.ok ? `Gave ${name} $${fmt(usd)}: ${res.note}.` : `Cannot give ${name} money: ${res.reason}.`); this.renderPanel(); },
       };
     }
     const k = Number(what.slice(4)), on = !s.ban[banAt(O, p, b, k)];
@@ -745,14 +727,14 @@ class Game {
     const tag = k === BOYCOTT ? `${on ? 'Boycott' : 'Buy again'} ${thing}` : on ? `Stop selling ${name} ${thing}` : `Sell ${name} ${thing} again`;
     return {
       tag, ok: true,
-      run: () => { const res = this.will({ verb: 'ban', with: b, good: k, on }); this.toast(res.ok ? `${tag}: ${res.note}.` : `Cannot change trade with ${name}: ${res.reason}.`, 'order'); this.renderPanel(); },
+      run: () => { const res = this.will({ verb: 'ban', with: b, good: k, on }); this.say(res.ok ? `${tag}: ${res.note}.` : `Cannot change trade with ${name}: ${res.reason}.`); this.renderPanel(); },
     };
   }
 
   private build(at: number, what: BuildKind) {
     const name = this.sim.world.geo.regions[at].name;
     const res = this.will({ verb: 'build', at, what });
-    this.toast(res.ok ? `Building ${aBuild(what)} at ${name}: ${res.note}.` : `Cannot build ${aBuild(what)} at ${name}: ${res.reason}.`);
+    this.say(res.ok ? `Building ${aBuild(what)} at ${name}: ${res.note}.` : `Cannot build ${aBuild(what)} at ${name}: ${res.reason}.`);
     this.renderPanel();
     this.dirty = true;
   }
@@ -777,21 +759,10 @@ class Game {
     document.getElementById('ring')!.style.display = 'none';
   }
 
-  /**
-   * The last four toasts show for 7 seconds. A crowd pushes out the oldest of the least weighty first:
-   * the world's news ('event'), then what the player's own orders did ('order'), and last a nation
-   * going to war or peace with the player or entering a war ('war'), so a day of battle reports never
-   * hides who has just come in against you.
-   */
-  private toast(text: string, kind: 'event' | 'order' | 'war' = 'event') {
-    const box = document.getElementById('toasts')!;
-    const t = document.createElement('div');
-    t.className = 'toast';
-    t.dataset.kind = kind;
-    t.textContent = text;
-    box.appendChild(t);
-    while (box.children.length > 4) (box.querySelector('[data-kind="event"]') ?? box.querySelector('[data-kind="order"]') ?? box.firstChild!).remove();
-    setTimeout(() => t.remove(), 7000);
+  /** What an act did, held for 3 seconds on the drag tag where the pointer let go. */
+  private say(text: string) {
+    this.said = { text, x: this.point.x, y: this.point.y, until: performance.now() + SAID_MS };
+    this.heard.push(text);
   }
 
   // ------------------------------------------------------------ clock
@@ -829,119 +800,21 @@ class Game {
     requestAnimationFrame(this.frame);
   };
 
-  /** Notable events slow the clock to a day a second and are said once. Never a question. */
+  /** The day's flashes and fronts; new chronicle lines are heard, and a momentous one slows the clock to a day a second. */
   private notice(rep: DayReport) {
-    const g = this.sim.world.geo, p = this.sim.player, s = this.sim.world.state, O = g.owners.length;
     this.fronts.record(this.sim, rep, this.seen);
-    this.flashes.record(rep, this.seen, p, (to, site) => (site >= 0 ? project(g.sites[site].lon, g.sites[site].lat) : this.shapes.centre[to]), this.t);
-    if (p >= 0) {
-      for (let e = 0; e < EQUIP_KINDS; e++) this.made[e] += rep.made[p * EQUIP_KINDS + e];
-      for (let b = 0; b < O; b++) {
-        const offer = s.offers[b * O + p] === 1;
-        if (offer && !this.offersSeen[b]) {
-          this.toast(`${g.owners[b].name} offers peace on current lines. Click any of its regions to answer.`);
-          if (this.speed > 1) this.setSpeed(1);
-        }
-        const name = g.owners[b].name, stance = s.stance[p * O + b], cut = s.embargo[b * O + p];
-        if (b !== p && stance !== this.stanceSeen[b]) {
-          // A nation that entered a war already under way started neither side of it; its own words say so, with its reasons.
-          const entered = !s.started[b * O + p] && !s.started[p * O + b];
-          if (stance === STANCE.war && !entered) this.toast(atWarWords(g, b, p), 'war');
-          else if (this.stanceSeen[b] === STANCE.war && stance !== STANCE.war) this.toast(`Peace with ${name}.`, 'war');
-          if (this.speed > 1) this.setSpeed(1);
-        }
-        if (b !== p && cut !== this.cutSeen[b]) {
-          this.toast(cut ? `${name} stopped trading with you.` : `${name} trades with you again.`);
-        }
-        for (let k = 0; b !== p && k < BANS; k++) {
-          const now = s.ban[banAt(O, b, p, k)];
-          if (now === this.bansSeen[b * BANS + k]) continue;
-          const thing = k === BOYCOTT ? 'your goods' : GOOD_DEFS[k].name.toLowerCase();
-          const feel = `${Math.round(s.favour[b * O + p] * 100)}% of its people view you favourably`;
-          this.toast(now ? (k === BOYCOTT ? `${name} boycotts your goods; ${feel}.` : `${name} stops selling you ${thing}; ${feel}.`) : (k === BOYCOTT ? `${name} buys your goods again.` : `${name} sells you ${thing} again.`));
-          if (this.speed > 1) this.setSpeed(1);
-        }
-      }
-      this.syncRelations();
-    }
-    for (const word of rep.words) {
-      const text = sayWord(this.sim.world, this.sim.tally, word, p);
-      if (!text) continue;
-      const toYou = word.toward === p || (word.kind === 'enter' && word.beside === p);
-      this.toast(text, word.kind === 'enter' || toYou ? 'war' : 'event');
-      if (toYou && this.speed > 1) this.setSpeed(1);
-    }
-    if (p >= 0) {
-      // Troops cut off out of battle are told once, when the food and fuel stop getting through; a battle's own beat tells it there.
-      const fighting = new Set(rep.battles.map((b) => b.region)), now = new Set<number>();
-      for (let r = 0; r < g.regions.length; r++) if (forcesAt(this.sim.tally, O, r, p, TALLY.troops) >= 100 && rep.supplied[r * O + p] < 0.5 && !fighting.has(r)) now.add(r);
-      const fresh = [...now].filter((r) => !this.short.has(r));
-      if (fresh.length) {
-        this.toast(`Your troops at ${fresh.slice(0, 3).map((r) => g.regions[r].name).join(', ')}${fresh.length > 3 ? ` and ${fresh.length - 3} more` : ''} are out of supply: their own stores are spent and food and fuel are not getting through.`);
-        if (this.speed > 1) this.setSpeed(1);
-      }
-      this.short = now;
-    }
-    if (p >= 0) for (const b of liveBattles(s, O, p)) {
-      const told = this.beatsTold.get(b.id);
-      if (told === undefined && this.speed > 1) this.setSpeed(1);
-      for (const beat of b.beats.slice(told ?? 0)) this.toast(beatText(this.sim, b, beat));
-      this.beatsTold.set(b.id, b.beats.length);
-    }
-    for (const it of rep.ended) {
-      if (it.owner !== p || it.origin !== 'will') continue;
-      const place = g.regions[it.to].name;
-      const ashore = g.regions[it.to].kind === 'land';
-      const text = it.status === 'impossible' ? `The order to ${it.verb} ${place} ended: ${it.reason}.`
-        : it.status === 'arrived' && it.verb !== 'take' && ashore ? (it.verb === 'give' ? `The gift reached ${place}.` : `Forces arrived at ${place}.`) : '';
-      // One drag sends an order from each region of its badge: each way they end is told once, by the first to end so.
-      const told = `${this.dragOf.get(it.id) ?? `i${it.id}`}|${it.status}`;
-      this.dragOf.delete(it.id);
-      if (!text || this.told.has(told)) continue;
-      this.told.add(told);
-      this.toast(text, 'order');
-      if (it.status === 'impossible' && this.speed > 1) this.setSpeed(1);
-    }
-    for (const ev of rep.politics) {
-      const mine = ev.owner === p, name = g.owners[ev.owner].name;
-      const atWar = s.stance.subarray(ev.owner * O, ev.owner * O + O).includes(STANCE.war);
-      const after = atWar ? ` The new government offers peace to ${mine ? 'every enemy' : 'its enemies'}.` : '';
-      const backing = () => `${Math.round(national(g, s, ev.owner, KIND.backing) * 100)}%`;
-      const text = {
-        held: mine ? 'Your government won the election.' : `${name} held its election; the government stays.`,
-        lost: `${mine ? 'Your' : `${name}'s`} government lost the election.${after}`,
-        postponed: `${mine ? 'Your' : `${name}'s`} election is put off while enemies hold ${mine ? 'your' : 'its'} land.`,
-        toppled: `${mine ? 'Your' : `${name}'s`} government fell: ${mine ? 'your' : 'its'} people turned against it.${after}`,
-        coup: `${mine ? 'Your' : `${name}'s`} generals removed the government over a war ${mine ? 'your' : 'its'} people no longer back.${after}`,
-        capital: `${mine ? 'Your' : `${name}'s`} capital has fallen. The nation is shaken.`,
-        protests: `Protests and strikes spread in ${mine ? 'your nation' : name}: only ${backing()} back the government.`,
-        calm: `Protests die down in ${mine ? 'your nation' : name}: ${backing()} back the government again.`,
-      }[ev.kind];
-      this.toast(text);
-      const enemy = p >= 0 && s.stance[p * O + ev.owner] === STANCE.war;
-      if ((mine || (enemy && ev.kind !== 'held' && ev.kind !== 'postponed' && ev.kind !== 'calm')) && this.speed > 1) this.setSpeed(1);
-    }
-    for (const ev of rep.builds) {
-      if (ev.owner !== p) continue;
-      const place = g.regions[ev.region].name;
-      this.toast(ev.done ? `The ${ev.kind === 'arms' ? 'new arms works' : buildWord(ev.kind)} at ${place} ${ev.kind === 'arms' ? 'are' : 'is'} open: ${worksAdd(this.sim, ev.kind, 1)}.` : `Work on ${aBuild(ev.kind)} at ${place} stopped: the ground was lost.`, ev.done ? 'order' : 'event');
-    }
-    const names = (all: readonly string[]) => { const xs = [...new Set(all)]; return xs.length > 3 ? `${xs.slice(0, 3).join(', ')} and ${xs.length - 3} more` : xs.join(' and '); };
-    for (const e of rep.surrenders) {
-      if (p >= 0 && e.owner !== p && e.by !== p) continue;
-      this.toast(`${e.owner === p ? 'Your' : `${g.owners[e.owner].name}'s`} ${names(e.names)} surrendered at ${g.regions[e.region].name}: ${fmt(e.prisoners)} taken prisoner by ${e.by === p ? 'your forces' : g.owners[e.by].name}, their kit abandoned.`);
-      if (this.speed > 1) this.setSpeed(1);
-    }
-    for (const e of rep.evacuations) {
-      if (p >= 0 && e.owner !== p) continue;
-      this.toast(`Beaten at ${g.regions[e.region].name}, ${fmt(e.people)} ${e.owner === p ? 'of your troops' : `${g.owners[e.owner].name} troops`} went aboard ${formationName(g, s.forms, e.fleet)} to sail home.`);
-    }
-    for (const c of rep.captures) {
-      if (p < 0 || c.from === p || c.to === p || this.seen[c.region]) {
-        this.toast(`${g.regions[c.region].name} taken by ${g.owners[c.to].name}${c.from >= 0 ? ` from ${g.owners[c.from].name}` : ''}.`);
-        if ((p < 0 || c.from === p || c.to === p) && this.speed > 1) this.setSpeed(1);
-      }
-    }
+    this.flashes.record(rep, this.seen, this.sim.player, (to, site) => (site >= 0 ? project(this.sim.world.geo.sites[site].lon, this.sim.world.geo.sites[site].lat) : this.shapes.centre[to]), this.t);
+    this.hear();
+  }
+
+  /** Chronicle lines written since the last told one: each is heard, and a momentous one slows a fast clock. */
+  private hear() {
+    const lines = this.sim.world.state.chronicle.lines;
+    const fresh = lines.slice(this.lastLine ? lines.lastIndexOf(this.lastLine) + 1 : 0);
+    if (!fresh.length) return;
+    this.lastLine = lines[lines.length - 1];
+    this.heard.push(...fresh.map((l) => l.text));
+    if (fresh.some((l) => l.big) && this.speed > 1) this.setSpeed(1);
   }
 
 
@@ -961,6 +834,7 @@ class Game {
     backs.className = p >= 0 && share < this.sim.params.protestLine ? 'bad' : '';
     this.renderAim();
     this.renderBattles();
+    this.renderChronicle();
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.drawImage(this.coastLayer(), 0, 0);
     ctx.setTransform(this.k * dpr, 0, 0, this.k * dpr, this.tx * dpr, this.ty * dpr);
@@ -1179,6 +1053,7 @@ class Game {
       if (drop) this.pill(drop.tag, this.drag.x, this.drag.y, drop.war ? '#b23a26' : '#1d2933');
     }
     if (this.buildDrag?.moved) this.drawBuildDrag(ctx, px, this.buildDrag);
+    else if (this.said && !this.drag?.moved && performance.now() < this.said.until) this.pill(this.said.text, this.said.x, this.said.y, '#1d2933');
   }
 
   /** The words for what letting go will do, in a dark pill beside the pointer. */
@@ -1313,7 +1188,7 @@ class Game {
       const r = battle(b.dataset.commit).region, from = reservesFor(g, s, this.sim.tally, p, r);
       const verb = s.holder[r] === p ? 'move' : 'take';
       const sent = from.filter((v) => this.will({ verb, forms: this.sim.pick(p, v, 'army'), to: r }).ok);
-      this.toast(sent.length ? `Reserves from ${sent.map((v) => g.regions[v].name).join(', ')} march on ${g.regions[r].name}.` : `No reserves could set off for ${g.regions[r].name}.`, 'order');
+      this.say(sent.length ? `Reserves from ${sent.map((v) => g.regions[v].name).join(', ')} march on ${g.regions[r].name}.` : `No reserves could set off for ${g.regions[r].name}.`);
       this.dirty = true;
     });
     for (const b of el.querySelectorAll<HTMLButtonElement>('button[data-pullback]')) b.addEventListener('click', () => {
@@ -1323,7 +1198,7 @@ class Game {
       const forms = formationsAt(s.forms, r, p, out && out.fleet >= 0 ? [FORCE.troops] : undefined).map((i) => ({ slot: i, gen: s.forms.gen[i] }));
       const res = to >= 0 ? this.will({ verb: 'move', forms, to }) : null;
       const doing = out && out.fleet >= 0 ? `Re-embarking at ${g.regions[r].name} onto ${formationName(g, s.forms, out.fleet)}, home to ${g.regions[to].name}` : `Falling back from ${g.regions[r].name} to ${g.regions[to]?.name}`;
-      this.toast(res?.ok ? `${doing}.` : `Cannot pull back from ${g.regions[r].name}${res && !res.ok ? `: ${res.reason}` : ''}.`, 'order');
+      this.say(res?.ok ? `${doing}.` : `Cannot pull back from ${g.regions[r].name}${res && !res.ok ? `: ${res.reason}` : ''}.`);
       this.dirty = true;
     });
   }
@@ -1343,6 +1218,39 @@ class Game {
     const [x0, y0] = project(...RELIEF_NW), [x1, y1] = project(...RELIEF_SE);
     this.tx = Math.min(-x0 * this.k, Math.max(innerWidth - x1 * this.k, this.tx));
     this.ty = Math.min(-y0 * this.k, Math.max(innerHeight - y1 * this.k, this.ty));
+  }
+
+  /**
+   * The chronicle under the clock: the newest momentous line of the last few days inked in as the
+   * headline, then the three newest lines, or every line once asked. A line clicked opens its
+   * why-chain under it and brings its place to the middle of the map.
+   */
+  private renderChronicle() {
+    const el = document.getElementById('chronicle')!, s = this.sim.world.state, lines = s.chronicle.lines;
+    let head = -1;
+    for (let i = lines.length - 1; i >= 0 && s.day - lines[i].day <= HEADLINE_DAYS; i--) if (lines[i].big) { head = i; break; }
+    const rest: number[] = [];
+    for (let i = lines.length - 1; i >= 0 && (this.allLines || rest.length < CHRONICLE_LINES + 1); i--) if (i !== head) rest.push(i);
+    const more = lines.length - (head >= 0 ? 1 : 0) - CHRONICLE_LINES;
+    const shown = this.allLines ? rest : rest.slice(0, CHRONICLE_LINES);
+    const line = (i: number, cls: string) => {
+      const l = lines[i], open = l === this.openLine;
+      const steps = open && l.cell >= 0 ? whyHtml(why(this.sim.world, this.sim.tally, this.sim.params, this.sim.causes, this.sim.report(), this.sim.intents, l.cell)) : '';
+      return `<div class="${cls}${open ? ' open' : ''}" data-line="${i}"><span class="d">${shortDate(l.day)}</span> ${l.text}</div>${steps}`;
+    };
+    const html = (head >= 0 ? line(head, 'headline') : '') + shown.map((i) => line(i, 'line')).join('')
+      + (more > 0 ? `<button class="more">${this.allLines ? 'Fewer' : `${more} more`}</button>` : '');
+    if (html === this.chronicleShown) return;
+    this.chronicleShown = html;
+    el.innerHTML = html;
+    el.hidden = !html;
+    for (const row of el.querySelectorAll<HTMLElement>('[data-line]')) row.addEventListener('click', () => {
+      const l = lines[Number(row.dataset.line)];
+      this.openLine = this.openLine === l ? null : l;
+      if (this.openLine && l.at >= 0) this.centreOn(l.at);
+      this.renderChronicle();
+    });
+    el.querySelector('.more')?.addEventListener('click', () => { this.allLines = !this.allLines; this.renderChronicle(); });
   }
 
   private renderAim() {
@@ -1384,7 +1292,7 @@ class Game {
     panel.querySelector<HTMLButtonElement>('button[data-peace]')?.addEventListener('click', (e) => {
       const b = Number((e.currentTarget as HTMLButtonElement).dataset.peace);
       const res = this.will({ verb: 'peace', with: b });
-      this.toast(res.ok ? `${capitalise(res.note)}.` : `Cannot make peace: ${res.reason}.`);
+      this.say(res.ok ? `${capitalise(res.note)}.` : `Cannot make peace: ${res.reason}.`);
       this.renderPanel();
       this.dirty = true;
     });
@@ -1392,7 +1300,7 @@ class Game {
       const el = e.currentTarget as HTMLButtonElement, b = Number(el.dataset.trade), open = el.dataset.open === '1';
       const res = this.will({ verb: 'trade', with: b, open });
       const name = this.sim.world.geo.owners[b].name;
-      this.toast(res.ok ? `${open ? 'Trading again with' : 'Stopped trading with'} ${name}: ${res.note}.` : `Cannot change trade with ${name}: ${res.reason}.`);
+      this.say(res.ok ? `${open ? 'Trading again with' : 'Stopped trading with'} ${name}: ${res.note}.` : `Cannot change trade with ${name}: ${res.reason}.`);
       this.renderPanel();
       this.dirty = true;
     });
@@ -1415,14 +1323,14 @@ class Game {
       el.addEventListener('click', () => {
         const on = Number(el.dataset.crackdown);
         this.will({ verb: 'change', setting: SETTING.crackdown, value: on });
-        this.toast(on ? 'Police and troops break up protests and strikes from now on.' : 'Protesters may march again.', 'order');
+        this.say(on ? 'Police and troops break up protests and strikes from now on.' : 'Protesters may march again.');
         this.renderPanel();
       });
     }
     for (const el of panel.querySelectorAll<HTMLButtonElement>('button[data-make]')) {
       el.addEventListener('click', () => {
         const res = this.will({ verb: 'produce', kind: Number(el.dataset.make) as EquipKind | -1 });
-        this.toast(res.ok ? `${capitalise(res.note)}.` : `Cannot change what the arms works make: ${res.reason}.`, 'order');
+        this.say(res.ok ? `${capitalise(res.note)}.` : `Cannot change what the arms works make: ${res.reason}.`);
         this.renderPanel();
       });
     }
@@ -1432,7 +1340,7 @@ class Game {
       el.addEventListener('change', () => {
         const v = Number(el.value) * (k === SETTING.militaryBudget ? baseMilitary(this.sim, this.sim.player) : 1);
         this.will({ verb: 'change', setting: k, value: v });
-        this.toast(`${settingLabel(k, Number(el.value))} from now on.`, 'order');
+        this.say(`${settingLabel(k, Number(el.value))} from now on.`);
         this.renderPanel();
       });
     }

@@ -83,8 +83,18 @@
   body.ordering, body.ordering * { cursor: grabbing !important; }
   #panel button.act { font: 500 13px var(--sans); margin-top: 8px; border: 1px solid var(--ink); color: var(--ink); background: none; border-radius: 0; padding: 5px 12px; cursor: pointer; letter-spacing: 0.04em; }
   #panel button.act:hover { background: var(--ink); color: var(--paper); }
-  #toasts { position: fixed; bottom: 16px; left: calc((100vw - var(--margin)) / 2); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; pointer-events: none; }
-  .toast { background: var(--paper); color: var(--ink); border-top: 1.5px solid var(--ink); border-bottom: 0.5px solid var(--ink-3); padding: 8px 14px; max-width: 460px; font: 400 15px/1.35 var(--serif); }
+  #chronicle { flex: 1 0 100%; margin-top: 10px; max-height: 45vh; overflow: auto; }
+  #chronicle[hidden] { display: none; }
+  #chronicle > div { cursor: pointer; padding: 4px 0; border-top: 0.5px solid var(--hair); }
+  #chronicle > div:hover { background: rgba(29,41,51,0.03); }
+  #chronicle .d { font: 500 10.5px var(--sans); letter-spacing: 0.06em; color: var(--ink-3); margin-right: 2px; }
+  #chronicle .line { font: 400 13px/1.35 var(--serif); color: var(--ink-2); }
+  #chronicle .headline { font: 500 17px/1.25 var(--serif); color: var(--ink); padding: 6px 0 8px; border-top: 1.5px solid var(--ink); animation: ink 1.4s ease-out; }
+  #chronicle .headline .d { display: block; margin-bottom: 2px; }
+  #chronicle .why { margin: 2px 0 6px; padding: 4px 0 4px 12px; border-left: 1.5px solid var(--hair); font-size: 12.5px; color: var(--ink-2); }
+  #chronicle .why p { margin: 2px 0; }
+  #chronicle button.more { font: 500 11px var(--sans); color: var(--ink-3); border: 0; background: none; padding: 5px 0 0; cursor: pointer; }
+  @keyframes ink { from { opacity: 0; clip-path: inset(0 100% 0 0); } to { opacity: 1; clip-path: inset(0 0 0 0); } }
   #ring { position: fixed; display: none; flex-direction: column; gap: 2px; background: var(--paper); padding: 6px; border: 0.5px solid var(--ink-3); }
   #ring button { font: 500 13px var(--sans); text-align: left; border: 0; background: transparent; padding: 6px 12px; cursor: pointer; color: var(--ink); }
   #ring button:hover { background: rgba(29,41,51,0.06); }
@@ -149,8 +159,7 @@
     #bar { border-left: 0; }
     #panel { top: auto; height: 50vh; border-left: 0; border-top: 0.5px solid var(--ink-4); padding-top: 18px; }
     #panel .close { top: 12px; }
-    #toasts { left: 50%; }
-    #top { right: 16px; top: 96px; }
+    #top { right: 16px; top: calc(var(--bar-h, 80px) + 16px); }
   }
 </style>
 </head>
@@ -168,11 +177,11 @@
   <button id="flag" class="flag" title="Drag your flag onto the map to set your aim" aria-label="Your flag: drag it onto the map to set your aim"></button>
   <button id="save" class="icon" title="Save the game to a file" aria-label="Save the game to a file"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10"/></svg></button>
   <button id="open" class="icon" title="Open a saved game" aria-label="Open a saved game"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10V2M4.5 5.5 8 2l3.5 3.5M3 13h10"/></svg></button>
+  <div id="chronicle" hidden></div>
 </div>
 <div id="top"><div id="aim" hidden></div><div id="battles" hidden></div></div>
 <div id="panel"></div>
 <div id="ring"></div>
-<div id="toasts"></div>
 <aside id="help" aria-label="How to play">
   <button class="close" aria-label="Close">×</button>
   <h2>1 January 2025. The world as it was.</h2>
@@ -185,6 +194,7 @@
     <li><b>Click</b> another nation's land to trade with it, stop trading, make peace on current lines, or read what its forces seem gathered for.</li>
     <li><b>Space</b> runs and pauses the clock.</li>
   </ul>
+  <p id="help-note" hidden></p>
   <button class="act" id="help-go">Start</button>
   <button class="alt" id="help-continue" hidden></button>
 </aside>
