@@ -4,14 +4,14 @@ Beliefs are counts of people (`beliefs.ts`, `laws/change.ts`). This feature give
 
 - **Strip.** `#backs` beside the nation picker: `42% back you`, red below the protest line.
 - **Voices.** A district panel of a deep nation that the player has looked at shows up to two voices (`src/ui/voices.ts`): the biggest pull on backing for the government and on the war today (`report.opinionLimit`), in a person's words with its number (`They take 40% of everything we make now.`). The speaker is one of the district's people: a pensioner or student in proportion to the age groups, otherwise a worker named for the district's sites (dock, refinery, power station), a farmer where it is sparse, or an office worker. A district whose views only drift back to the polls has no voices.
-- **Relief.** `SETTING.relief`, a slider from none to 5% of output a year paid to households. It covers dear living and lost work in proportion up to `reliefFull` (3%) and adds up to `reliefGain` (5 points) of backing. It cannot cover hunger or power cuts. Its cost is a spend reaction on the treasury.
+- **Relief.** `SETTING.relief`, steps of none, 1%, 2% and 3% of output a year paid to households. It covers dear living and lost work in proportion up to `reliefFull` (3%) and adds up to `reliefGain` (5 points) of backing. It cannot cover hunger or power cuts. Its cost is a spend reaction on the treasury.
 - **Crackdown.** `SETTING.crackdown`, a button. While on, protests cost no work and the street cannot topple the government (generals and elections still can), but `crackdownCost` (10 points) fewer back it. A fallen government ends it.
 
 ## Sub-features
 
 - `backs-strip`: the strip reads `N% back you`.
 - `voices-tax`: at a 40% tax, Taipei's voice names the tax and its rate.
-- `relief`: the relief slider labels its share of output; with tax back down and relief paid, backing rises.
+- `relief`: the top relief step reads 3% and is told as `Relief 3.0% of output from now on.`; with tax back down and relief paid, backing rises.
 - `crackdown`: the button turns the setting on and off.
 
 ## How to get to it (user POV)

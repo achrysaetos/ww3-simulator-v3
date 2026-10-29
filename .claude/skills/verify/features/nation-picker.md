@@ -19,7 +19,7 @@ Preconditions:
 - `doctor.sh` passes.
 
 - **Run.** `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/nation-picker.cjs`.
-- **Switch.** It selects `Play Taiwan` and clicks Taipei. The panel shows `N% back the government`; the nation's name in the hand opens Taiwan's nation card with the tax slider.
+- **Switch.** It selects `Play Taiwan` and clicks Taipei. The panel shows `N% back the government`; the nation's name in the hand opens Taiwan's nation card with the tax steps.
 - **Watch.** It selects `Watch the world`, clicks Taipei, and the panel shows `N% back the government` with no nation controls or diplomacy line, and no aim or hand in the margin. A drag from a Chinese badge gives no order.
 - **Proof.** Panel text and the intent count in `log.txt`, and a screenshot after each switch.
 

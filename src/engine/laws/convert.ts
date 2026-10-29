@@ -391,12 +391,12 @@ function makeKit(g: Geography, s: State, o: number, home: readonly number[], mon
 /** How far formation i is below its establishment of one kind. */
 const shortOf = (g: Geography, s: State, i: number, k: FormKind) => Math.max(0, s.forms.kitFull[i * FORM_KINDS + k] - s.amount[formCell(g, i, k)]);
 
-/** The nation's formations standing on home ground it holds. */
+/** The nation's formations standing on home ground it holds, but for battalions still forming, which take in only their own reservists. */
 function atHome(g: Geography, s: State, o: number): number[] {
   const f = s.forms, out: number[] = [];
   for (let i = 0; i < MAX_FORMATIONS; i++) {
     const r = f.region[i];
-    if (f.alive[i] && f.owner[i] === o && s.holder[r] === o && g.homeOwner[r] === o) out.push(i);
+    if (f.alive[i] && f.owner[i] === o && s.holder[r] === o && g.homeOwner[r] === o && !isForming(s, i)) out.push(i);
   }
   return out;
 }

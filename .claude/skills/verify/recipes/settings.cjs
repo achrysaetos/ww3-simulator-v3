@@ -1,37 +1,26 @@
-// play=CHN. Drag the tax slider in the nation card to 23% and the military budget slider up: each
-// label follows the thumb while it moves and after it is let go. A month later the government's
-// backing in Beijing has fallen, and its why-chain names the tax.
+// play=CHN. Press the 25% tax step in the nation card and the ×2 budget step on the hand's treasury
+// row: each step in force is marked and told. A month later the government's backing in Beijing has
+// fallen, and its why-chain names the tax.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   await page.locator('#hand button.nation').click();
-  const label = (k) => page.locator(`label:has(input[data-setting="${k}"]) span`).innerText();
-  /** Drags a slider's thumb with the mouse to `to`, returning the label read mid-drag, before letting go. */
-  const slide = async (k, to) => {
-    const input = page.locator(`input[data-setting="${k}"]`);
-    const [min, max, value] = (await Promise.all(['min', 'max', 'value'].map((a) => input.evaluate((el, a) => el[a], a)))).map(Number);
-    const box = await input.boundingBox();
-    const at = (v) => box.x + 8 + ((v - min) / (max - min)) * (box.width - 16);
-    await page.mouse.move(at(value), box.y + box.height / 2);
-    await page.mouse.down();
-    await page.mouse.move(at(to), box.y + box.height / 2, { steps: 8 });
-    const during = await label(k);
-    await page.mouse.up();
-    return during;
-  };
-  log('before:', await label(0), '|', await label(1));
-  const taxDuring = await slide(0, 0.23);
-  log('tax label while dragging:', taxDuring, 'after:', await label(0));
-  assert.strictEqual(taxDuring, 'Tax rate 23%', 'the tax label follows the thumb');
-  assert.strictEqual(await label(0), 'Tax rate 23%', 'the tax label stays at the new rate');
-  const milDuring = await slide(1, 2);
-  log('budget label while dragging:', milDuring, 'after:', await label(1));
-  assert.strictEqual(milDuring, 'Military budget ×2.0', 'the budget label follows the thumb');
-  assert.strictEqual(await label(1), 'Military budget ×2.0', 'the budget label stays');
+  const on = (root) => page.locator(`${root} .steps button.on`).allInnerTexts();
+  const told = async () => (await game(() => window.game.heard().join('\n'))).split('\n').filter(Boolean).pop();
+  log('steps before:', await on('#panel'), await on('#hand'));
+  assert.deepStrictEqual(await page.locator('#panel .steps').first().locator('button').allInnerTexts(), ['10%', '15%', '20%', '25%'], 'tax steps around the usual 15%');
+  assert.deepStrictEqual(await on('#panel'), ['15%', 'none'], 'the usual tax and no relief are in force');
+  await page.locator('#panel .steps button', { hasText: '25%' }).click();
+  await page.waitForTimeout(100);
+  assert.strictEqual(await told(), 'Tax rate 25% from now on.', 'the tax step is told');
+  assert.deepStrictEqual(await on('#panel'), ['25%', 'none'], 'the 25% step is marked');
+  await page.locator('#hand .steps button', { hasText: '×2' }).click();
+  await page.waitForTimeout(100);
+  assert.strictEqual(await told(), 'Military budget ×2.0 from now on.', 'the budget step is told');
+  assert.deepStrictEqual(await on('#hand'), ['×2'], 'the ×2 step is marked');
   const rate = await game(() => window.game.sim.world.state.setting[window.game.sim.player * 4]);
-  log('tax setting', rate, 'told:', (await game(() => window.game.heard().join('\n'))).replace(/\n/g, ' | '));
-  assert(Math.abs(rate - 0.23) < 0.005, 'the world taxes at the new rate');
-  assert(/relief/i.test(await label(2)), 'setting 2 is relief, not a reserve');
-  await shot('sliders');
+  log('tax setting', rate);
+  assert(Math.abs(rate - 0.25) < 0.005, 'the world taxes at the new rate');
+  await shot('steps');
 
   await game(() => window.game.zoomTo('Beijing', 45));
   await page.waitForTimeout(150);
@@ -46,6 +35,6 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await page.waitForTimeout(150);
   const chain = await page.locator('#panel .why').first().innerText();
   log('why:', chain.replace(/\n/g, ' | '));
-  assert(/China taxes 23% of output, above the \d+% its people are used to/.test(chain), 'the why-chain names the tax and its rate');
+  assert(/China taxes 25% of output, above the \d+% its people are used to/.test(chain), 'the why-chain names the tax and its rate');
   await shot('why-tax');
 };

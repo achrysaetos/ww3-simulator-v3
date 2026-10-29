@@ -14,11 +14,11 @@ Heavy equipment is counted by kind (armour, artillery, air defence) and fights b
 
 ## How to get to it (user POV)
 
-Press any army token to see its card. Press any district of your own nation to open its panel; the arms works line sits under the military budget slider.
+Press any army token to see its card. Press any district of your own nation to open its panel; the arms works line sits in the nation card; the military budget is the row of steps under the hand's treasury.
 
 ## Driving it with drive.cjs
 
-Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/arsenal.cjs play=CHN`. It presses the largest Chinese army token near Fuzhou, reads the card, opens Beijing, presses `button.makechip[data-make="0"]`, sets the budget slider to 2, advances 31 days through the hook and reads `game.heard()`.
+Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/arsenal.cjs play=CHN`. It presses the largest Chinese army token near Fuzhou, reads the card, opens Beijing, presses `button.makechip[data-make="0"]`, presses the hand's ×2 budget step, advances 31 days through the hook and reads `game.heard()`.
 
 On 2026-10-25 China at ×2 made about 1k tanks in January (measured, from its arms works capacity and the tank cost guess in kit.ts).
 

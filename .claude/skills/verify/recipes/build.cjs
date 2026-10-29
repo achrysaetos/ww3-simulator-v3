@@ -1,7 +1,7 @@
-// Playing Taiwan: press the LNG terminal chip in New Taipei's panel to build there, drag the power
-// plant chip onto Taichung, see a refusal on Chinese ground, then watch the terminal rise on the map,
-// read its panel and why-chain, and see it finish.
-// Run with the query play=TWN.
+// Playing Taiwan: drag the treasury from the hand onto New Taipei with key 3 to build an LNG terminal
+// there, then onto Taichung with key 1 for a power plant, passing over Chinese ground where the tag
+// offers a gift instead; then watch the terminal rise on the map, read its panel and why-chain, and
+// see it finish. Run with the query play=TWN.
 const assert = require('assert');
 const TERMINAL = 'New Taipei LNG terminal';
 module.exports = async ({ page, game, shot, log, mouse }) => {
@@ -12,45 +12,46 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     return o >= 0 ? g.owners[o].iso : null;
   }, [region, kind]);
   const lastTold = async () => (await game(() => window.game.heard().join('\n'))).split('\n').filter(Boolean).pop();
-  const chipBox = async (kind) => {
-    const chip = page.locator(`#panel button[data-build="${kind}"]`);
-    await chip.scrollIntoViewIfNeeded();
-    const b = await chip.boundingBox();
+  const treasury = async () => {
+    const b = await page.locator('#hand [data-hand="treasury"]').boundingBox();
     return [b.x + b.width / 2, b.y + b.height / 2];
+  };
+  /** Carries the treasury over each place in turn, pressing `key` at the first, shooting each tag, and lets go over the last. */
+  const carry = async (places, key) => {
+    const [cx, cy] = await treasury(), tags = [];
+    await page.mouse.move(cx, cy);
+    await page.mouse.down();
+    for (const [n, label] of places) {
+      const [x, y] = await game((p) => window.game.groundPoint(p), n);
+      assert.strictEqual(await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.id, [x, y]), 'map', `${n} is on the map, not under the margin`);
+      await page.mouse.move(x, y, { steps: 8 });
+      if (key) { await page.keyboard.press(key); key = null; await page.mouse.move(x + 1, y); }
+      await page.waitForTimeout(100);
+      tags.push(await game(() => window.game.tag()));
+      await shot(label);
+    }
+    await page.mouse.up();
+    await page.waitForTimeout(100);
+    return tags;
   };
 
   await game(() => window.game.zoomTo('New Taipei', 160));
   await page.waitForTimeout(200);
-  await mouse.click(await game(() => window.game.groundPoint('New Taipei')));
-  await page.waitForTimeout(200);
-  const titles = await page.locator('#panel .build button').evaluateAll((els) => els.map((e) => e.title));
-  log('build chips at New Taipei:', titles.join(' | '));
-  assert(titles.some((t) => t.startsWith('LNG terminal · $0.4bn, about 12 months')), 'New Taipei offers an LNG terminal with its cost and time');
-  await shot('build-line');
-
-  await mouse.click(await chipBox('terminal'));
+  const [terminalTag] = await carry([['New Taipei', 'drag-terminal']], '3');
+  log('tag:', terminalTag);
+  assert.strictEqual(terminalTag, 'Build an LNG terminal at New Taipei · $0.4bn, about 12 months · keys 1 to 7 pick what', 'key 3 picks an LNG terminal with its cost and time');
   const told1 = await lastTold();
   log('told:', told1);
-  assert.strictEqual(told1, 'Building an LNG terminal at New Taipei: $0.4bn from the treasury over about 12 months.', 'pressing the chip builds here');
+  assert.strictEqual(told1, 'Building an LNG terminal at New Taipei: $0.4bn from the treasury over about 12 months.', 'letting go builds there');
   assert.strictEqual(await building('New Taipei', 'terminal'), 'TWN', 'the engine has the terminal under way');
 
-  const [cx, cy] = await chipBox('power');
-  const taichung = await game(() => window.game.groundPoint('Taichung'));
-  const china = await game(() => window.game.groundPoint('Fuzhou'));
-  for (const [x, y] of [taichung, china]) assert.strictEqual(await page.evaluate(([px, py]) => document.elementFromPoint(px, py)?.id, [x, y]), 'map', 'the drop point is on the map, not under the panel');
-  await page.mouse.move(cx, cy);
-  await page.mouse.down();
-  await page.mouse.move((cx + china[0]) / 2, (cy + china[1]) / 2, { steps: 6 });
-  await page.mouse.move(china[0], china[1], { steps: 6 });
-  await page.waitForTimeout(100);
-  await shot('drag-refused');
-  await page.mouse.move(taichung[0], taichung[1], { steps: 8 });
-  await page.waitForTimeout(100);
-  await shot('drag-tag');
-  await page.mouse.up();
+  const [china, plant] = await carry([['Fuzhou', 'drag-over-china'], ['Taichung', 'drag-tag']], '1');
+  log('tags:', china, '|', plant);
+  assert(/^Give China \$[\d.]+bn from your treasury$/.test(china), 'over Chinese ground the treasury is a gift, not a building');
+  assert.strictEqual(plant, 'Build a power plant at Taichung · $1.0bn, about 3 years · keys 1 to 7 pick what', 'over Taichung it builds the power plant picked');
   const told2 = await lastTold();
   log('told:', told2);
-  assert.strictEqual(told2, 'Building a power plant at Taichung: $1.0bn from the treasury over about 3 years.', 'dropping the chip on Taichung builds there');
+  assert.strictEqual(told2, 'Building a power plant at Taichung: $1.0bn from the treasury over about 3 years.', 'dropping the treasury on Taichung builds there');
   assert.strictEqual(await building('Taichung', 'power'), 'TWN', 'the engine has the plant under way at Taichung');
   assert.strictEqual(await building('Fuzhou', 'power'), null, 'nothing was built on Chinese ground');
 

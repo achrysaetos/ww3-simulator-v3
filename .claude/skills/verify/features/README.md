@@ -30,7 +30,7 @@ This directory is the maintained source for verifying what a player can do on th
 - [The arsenal](./arsenal.md) covers kit named by type on an army's card, the arms works line that sets what war money makes, and the monthly delivery line.
 - [Battles](./battles.md) covers the margin's one battle card (place, day, troops, strength bar, odds, last moment) and a line for each other battle, Commit reserve and Pull back, the slowed clock, moment lines in the chronicle, and a formation's days in battle and history lines.
 - [Supply](./supply.md) covers the card line saying where a force draws food and fuel and how many days that place holds, the cut-off card, red supply lines to a starved front, and the out-of-supply line.
-- [Opinion](./opinion.md) covers the `N% back you` line in the clock strip, voices in a district's panel, and the relief slider and crackdown button.
+- [Opinion](./opinion.md) covers the `N% back you` line in the clock strip, voices in a district's panel, and the relief steps and crackdown button.
 - [The margin](./margin.md) covers the column at the right: the clock strip with the next calm window, the aim block, the hand with daily changes, peace offers, one battle card and lines, and the nation card with the national levers; nothing in the DOM over the map.
 - [The chronicle](./chronicle.md) covers the margin's headline and lines: every moment the player's nation knows, momentous ones inked in while the clock slows, each line's why-chain, and what an act did held on the drag tag.
 - [Presence](./presence.md) covers foreign forces in a nation's waters at peace: the cost and wear of meeting them, the weekly chronicle line, the bracket, the wing card and China's pressure in its Footing line.
@@ -64,4 +64,5 @@ This directory is the maintained source for verifying what a player can do on th
 - [Saved games](./save.md) covers the autosave, continuing from the help card, saving and opening a file, and refusing a save from another build.
 - [Nation picker](./nation-picker.md) covers switching which nation you play, or watching with no fog.
 - [Help card](./help.md) covers the card that opens every page and the ways to close it.
-- [Building](./build.md) covers the district panel's `Build` line, pressing or dragging a chip onto your ground, sites rising on the map, their panels and why-chains, and the finishing line.
+- [The hand](./hand.md) covers spending the hand on the map: the treasury dragged onto another nation (a gift) or your district (a building), the reservists dragged onto your town (a battalion forming, then raised), and the budget steps on the treasury row.
+- [Building](./build.md) covers dragging the treasury onto your ground with keys 1 to 7 picking what, sites rising on the map, their panels and why-chains, and the finishing line.

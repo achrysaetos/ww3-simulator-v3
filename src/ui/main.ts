@@ -12,17 +12,17 @@ import { createSim, type Opened, type Sim } from '../engine/sim';
 import { allSites, type RawWorld } from '../engine/snapshot';
 import type { RawGoods } from '../engine/goods';
 import type { RawOrbat } from '../engine/formations';
-import { BUILD, BUILDS, FOOTING, FORCE, FORM, KIND, SETTING, STANCE, formCell, gdp0, type BuildKind, type EquipKind, type Footing, type SiteBuildKind, type World } from '../engine/world';
+import { BUILD, BUILDS, BUILD_KINDS, FOOTING, FORCE, FORM, KIND, SETTING, STANCE, formCell, gdp0, type BuildKind, type EquipKind, type Footing, type SiteBuildKind, type World } from '../engine/world';
 import { WHY } from '../engine/will/will';
 import { national } from '../engine/beliefs';
 import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, believed, lastLook, sight, siteSeen, strikesAt, workSeen } from '../engine/knowledge';
 import { DONE, progress } from '../engine/sites';
 import { aBuild, buildTerms } from '../engine/build';
 import type { DayReport } from '../engine/report';
-import { buildRefusal, plan, type Act, type Arm, type Bound, type FormRef, type Issued } from '../engine/orders';
+import { buildRefusal, plan, raiseRefusal, type Act, type Arm, type Bound, type FormRef, type Issued } from '../engine/orders';
 import { buildShapes, project, unproject, type Geometry, type Shapes } from './shapes';
 import { commandsFor, type Commands } from './commands';
-import { ARM_KINDS, TALLY, START_READINESS, armSends, berthsAt, firesSalvos, forcesAt, fullMissiles, isSalvo, formationName, formationsAt, garrisonOf, peopleOf, pickForms, tallyOf, type TallyKind } from '../engine/formations';
+import { ARM_KINDS, BATTALION, TALLY, START_READINESS, armSends, berthsAt, firesSalvos, forcesAt, fullMissiles, isSalvo, formationName, formationsAt, garrisonOf, peopleOf, pickForms, tallyOf, type TallyKind } from '../engine/formations';
 import { watersOf } from '../engine/laws/shared';
 import { aimOf, aimRefusal } from '../engine/aims';
 import { liveBattles, reservesFor } from '../engine/battles';
@@ -35,11 +35,11 @@ import { buildDots, drawDots, type Dots } from './dots';
 import { drawBrackets, footingWords, intelBrackets, type Bracket, type FootingWord } from './brackets';
 import { cordons, drawCordons, type Cordon } from './cordon';
 import { COAST, INK, NEUTRAL, OWNER_COLOURS, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, namedGroups, type NoteDrawn, AIM_NAMES_KM, LABEL_BUDGET, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
-import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, cardBattle, flagSvg, chip, dateOf, handHtml, handOf, lanesAt, nationHtml, offersHtml, panelHtml, placeHtml, seasonOf, settingLabel, shortDate, unitHtml, whyHtml, type Hand, type UnitPick } from './panel';
+import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, cardBattle, flagSvg, dateOf, handHtml, handOf, lanesAt, nationHtml, offersHtml, panelHtml, placeHtml, seasonOf, settingLabel, shortDate, unitHtml, whyHtml, type Hand, type HandDrag, type UnitPick } from './panel';
 import { BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
 import { GOOD_DEFS } from '../engine/goods';
 import { INFRA_R, SITE_WHOLE, buildPlaces, builtPlace, byShowing, placesShown, type Place } from './places';
-import { BUILD_STYLE, PLACE_STYLE, drawGlyph, type Glyph } from './icons';
+import { BUILD_STYLE, PLACE_STYLE, drawGlyph } from './icons';
 import { loadPopGrid, loadSites, type PopGrid, type RawSites } from './sites';
 import { Flashes, Trips, motionRate, type Convoy } from './motion';
 import { Fronts } from './fronts';
@@ -159,7 +159,10 @@ class Game {
   /** The built and building sites last added to the places, so they are rebuilt only when that changes. */
   private worksKey = '';
   /** A building chip dragged out of the panel: what it builds, the district it came from, and the pointer. */
-  private buildDrag: { what: BuildKind | Craft; from: number; sx: number; sy: number; x: number; y: number; moved: boolean } | null = null;
+  /** A chip or a hand row on its way to the map; `kind` is what the treasury builds (BUILD_KINDS index, keys 1 to 7). */
+  private buildDrag: { what: Craft | HandDrag; sx: number; sy: number; x: number; y: number; moved: boolean } | null = null;
+  /** What the treasury last built, so the next drag starts there. */
+  private buildKind = 0;
   private buildHover = -1;
   /** Places as last drawn. */
   private shown: Place[] = [];
@@ -391,7 +394,7 @@ class Game {
     flag.addEventListener('pointerdown', (e) => {
       if (this.sim.player < 0) return;
       e.preventDefault();
-      this.buildDrag = { what: 'aim', from: -1, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, moved: false };
+      this.buildDrag = { what: 'aim', sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, moved: false };
       document.body.classList.add('ordering');
     });
     for (const b of document.querySelectorAll<HTMLButtonElement>('#bar button[data-speed]')) {
@@ -411,12 +414,13 @@ class Game {
       this.buildHover = -1;
       document.body.classList.remove('ordering');
       if (!d) return;
-      const at = !d.moved ? d.from : document.elementFromPoint(d.x, d.y) === c ? this.regionAt(d.x, d.y) : -1;
-      if (at >= 0) isCraft(d.what) ? (d.moved ? this.craftDrop(at, d.what).run() : undefined) : this.build(at, d.what);
+      const at = d.moved && document.elementFromPoint(d.x, d.y) === c ? this.regionAt(d.x, d.y) : -1;
+      if (at >= 0) this.craftDrop(at, d.what).run();
     });
     addEventListener('keydown', (e) => {
       if (e.key === ' ') { e.preventDefault(); this.setSpeed(this.speed ? 0 : 7); }
       if (this.drag?.from && /^[0-9]$/.test(e.key)) this.drag.share = e.key === '0' ? 1 : Number(e.key) / 10;
+      if (this.buildDrag?.what === 'treasury' && /^[1-7]$/.test(e.key)) this.buildKind = Number(e.key) - 1;
       if (e.key === 'Escape') { this.select(-1); this.hideRing(); document.getElementById('help')!.hidden = true; }
     });
     const who = document.getElementById('who') as HTMLSelectElement;
@@ -819,11 +823,29 @@ class Game {
   }
 
   /**
-   * What letting a statecraft chip go over a region does: a gift to the nation holding it, or a ban
-   * on one good (or a boycott) toggled. The tag says it before the drop and after.
+   * What letting a chip or a hand row go over a region does: the flag sets the aim; the treasury builds
+   * on the player's own district (the kind picked by keys 1 to 7) or is a gift to another nation; the
+   * reservists raise a battalion in a town of the player's own; a statecraft chip threatens, or bans one
+   * good (or boycotts) toggled. The tag says it before the drop and after.
    */
-  private craftDrop(at: number, what: Craft): { tag: string; ok: boolean; run: () => void } {
+  private craftDrop(at: number, what: Craft | HandDrag): { tag: string; ok: boolean; run: () => void } {
     const g = this.sim.world.geo, s = this.sim.world.state, p = this.sim.player, O = g.owners.length, b = s.holder[at];
+    const place = g.regions[at].name;
+    if (what === 'reservists') {
+      const refusal = raiseRefusal(g, s, this.sim.params, p, at, BATTALION);
+      if (refusal) return { tag: `Cannot raise a battalion here: ${refusal}`, ok: false, run: () => {} };
+      const P = this.sim.params;
+      return {
+        tag: `Raise a battalion of ${fmt(BATTALION)} reservists at ${place} · ${P.raiseDays} days · $${fmt(BATTALION * P.reservistCostUsd)} from the treasury`, ok: true,
+        run: () => { const res = this.will({ verb: 'raise', at, people: BATTALION }); this.say(res.ok ? `Raising the ${place} Reserve Battalion: ${res.note}.` : `Cannot raise a battalion at ${place}: ${res.reason}.`); this.dirty = true; },
+      };
+    }
+    if (what === 'treasury' && b === p) {
+      const kind = BUILD_KINDS[this.buildKind], refusal = buildRefusal(g, s, p, at, kind), keys = 'keys 1 to 7 pick what';
+      if (refusal) return { tag: `Cannot build ${aBuild(kind)} here: ${refusal} · ${keys}`, ok: false, run: () => {} };
+      const { cost, time } = buildTerms(kind);
+      return { tag: `Build ${aBuild(kind)} at ${place} · ${cost}, ${time} · ${keys}`, ok: true, run: () => this.build(at, kind) };
+    }
     if (what === 'aim') {
       const verb = b === p ? 'protect' : 'take', place = g.regions[at].name;
       const refusal = aimRefusal(this.sim.world, p, verb, at);
@@ -833,7 +855,7 @@ class Game {
         run: () => { const res = this.will({ verb: 'aim', aim: verb, at }); if (!res.ok) this.say(`Cannot aim at ${place}: ${res.reason}.`); this.dirty = true; },
       };
     }
-    if (b < 0 || b === p) return { tag: 'Drop on another nation', ok: false, run: () => {} };
+    if (b < 0 || b === p) return { tag: what === 'treasury' ? 'Drop on your own land to build, or on another nation to give' : 'Drop on another nation', ok: false, run: () => {} };
     const name = g.owners[b].name;
     if (what === 'threat') {
       const on = s.footing[p * O + b] !== FOOTING.threat, footing = on ? FOOTING.threat : g.floor[p * O + b] as Footing;
@@ -844,7 +866,7 @@ class Game {
         run: () => this.showRing(this.point.x, this.point.y, [{ label: `Threaten ${name} with nuclear use`, danger: true, run: act }, { label: 'Cancel', run: () => undefined }]),
       };
     }
-    if (what === 'aid') {
+    if (what === 'treasury') {
       const usd = STATECRAFT.giftShare.value * gdp0(g, p);
       return {
         tag: `Give ${name} $${fmt(usd)} from your treasury`, ok: true,
@@ -1328,35 +1350,27 @@ class Game {
     box.lines.forEach((l, i) => ctx.fillText(l, box.x + 10, box.y + 3 + box.line * (i + 0.5) + 0.5));
   }
 
-  /** A building chip on its way to the map: the district it would go to, the chip, and what letting go does. */
+  /** A chip or a hand row on its way to the map: the district it would go to, what the treasury would build there, and what letting go does. */
   private drawBuildDrag(ctx: CanvasRenderingContext2D, px: number, d: NonNullable<Game['buildDrag']>) {
-    const g = this.sim.world.geo, r = this.buildHover;
-    const refusal = r >= 0 && !isCraft(d.what) ? buildRefusal(g, this.sim.world.state, this.sim.player, r, d.what) : null;
-    if (r >= 0 && !refusal && (!isCraft(d.what) || this.craftDrop(r, d.what).ok)) {
+    const r = this.buildHover, drop = r >= 0 ? this.craftDrop(r, d.what) : null;
+    if (drop?.ok) {
       ctx.fillStyle = 'rgba(29,41,51,0.12)';
       ctx.fill(this.shapes.paths[r]);
       ctx.strokeStyle = 'rgba(29,41,51,0.9)';
       ctx.lineWidth = 2 * px;
       ctx.stroke(this.shapes.paths[r]);
     }
-    if (isCraft(d.what)) {
-      const drop = r >= 0 ? this.craftDrop(r, d.what) : null;
-      ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
-      if (drop) this.pill(drop.tag, d.x, d.y, drop.ok ? '#1d2933' : '#6b7280');
-      return;
+    ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+    if (d.what === 'treasury' && r >= 0 && this.sim.world.state.holder[r] === this.sim.player) {
+      const st = BUILD_STYLE[BUILD_KINDS[this.buildKind]];
+      ctx.fillStyle = st.colour;
+      ctx.beginPath();
+      ctx.arc(d.x, d.y, 11, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = ctx.strokeStyle = '#fff';
+      drawGlyph(ctx, st.glyph, d.x, d.y, 6.5);
     }
-    const st = BUILD_STYLE[d.what], dpr = devicePixelRatio;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.fillStyle = st.colour;
-    ctx.beginPath();
-    ctx.arc(d.x, d.y, 11, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = ctx.strokeStyle = '#fff';
-    drawGlyph(ctx, st.glyph, d.x, d.y, 6.5);
-    if (r < 0) return;
-    const { cost, time } = buildTerms(d.what);
-    if (refusal) this.pill(`Cannot build here: ${refusal}`, d.x, d.y, '#6b7280');
-    else this.pill(`Build ${aBuild(d.what)} at ${g.regions[r].name} · ${cost}, ${time}`, d.x, d.y, '#1d2933');
+    if (drop) this.pill(drop.tag, d.x, d.y, drop.ok ? '#1d2933' : '#6b7280');
   }
 
   /** Adds to the places each site the player knows is being built or built, and drops those whose work is gone. */
@@ -1530,7 +1544,20 @@ class Game {
     body.querySelector('.close')?.addEventListener('click', () => { this.will({ verb: 'aim', aim: null, at: -1 }); this.dirty = true; });
   }
 
-  /** What the nation holds, with the day's change; its name opens the nation card. */
+  /** Each step of a national setting is a change order at its value, told on the tag. */
+  private wireSteps(root: HTMLElement) {
+    for (const el of root.querySelectorAll<HTMLButtonElement>('button[data-step]')) {
+      el.addEventListener('click', () => {
+        const k = Number(el.dataset.step), v = Number(el.dataset.value);
+        this.will({ verb: 'change', setting: k, value: v });
+        this.say(`${settingLabel(k, k === SETTING.militaryBudget ? v / (baseMilitary(this.sim, this.sim.player) || 1) : v)} from now on.`);
+        this.renderPanel();
+        this.renderHand();
+      });
+    }
+  }
+
+  /** What the nation holds, with the day's change; its name opens the nation card, and the treasury and reservists are picked up and dragged onto the map. */
   private renderHand() {
     const el = document.getElementById('hand')!;
     const html = this.sim.player >= 0 ? handHtml(this.sim, this.handBefore) : '';
@@ -1544,6 +1571,14 @@ class Game {
       this.pickNation = open;
       this.renderPanel();
     });
+    for (const row of el.querySelectorAll<HTMLElement>('[data-hand]')) {
+      row.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        this.buildDrag = { what: row.dataset.hand as HandDrag, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, moved: false };
+        document.body.classList.add('ordering');
+      });
+    }
+    this.wireSteps(el);
   }
 
   /** Peace offered to the player, answered here. */
@@ -1605,18 +1640,10 @@ class Game {
       this.renderPanel();
       this.dirty = true;
     });
-    for (const el of panel.querySelectorAll<HTMLButtonElement>('button[data-build]')) {
-      el.innerHTML = chip(el.dataset.glyph as Glyph, el.dataset.colour!);
-      el.addEventListener('pointerdown', (e) => {
-        e.preventDefault();
-        this.buildDrag = { what: el.dataset.build as BuildKind, from: this.selected, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, moved: false };
-        document.body.classList.add('ordering');
-      });
-    }
     for (const el of panel.querySelectorAll<HTMLButtonElement>('button[data-craft]')) {
       el.addEventListener('pointerdown', (e) => {
         e.preventDefault();
-        this.buildDrag = { what: el.dataset.craft as Craft, from: this.selected, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, moved: false };
+        this.buildDrag = { what: el.dataset.craft as Craft, sx: e.clientX, sy: e.clientY, x: e.clientX, y: e.clientY, moved: false };
         document.body.classList.add('ordering');
       });
     }
@@ -1646,16 +1673,7 @@ class Game {
         this.renderPanel();
       });
     }
-    for (const el of panel.querySelectorAll<HTMLInputElement>('input[data-setting]')) {
-      const k = Number(el.dataset.setting);
-      el.addEventListener('input', () => { el.previousElementSibling!.textContent = settingLabel(k, Number(el.value)); });
-      el.addEventListener('change', () => {
-        const v = Number(el.value) * (k === SETTING.militaryBudget ? baseMilitary(this.sim, this.sim.player) : 1);
-        this.will({ verb: 'change', setting: k, value: v });
-        this.say(`${settingLabel(k, Number(el.value))} from now on.`);
-        this.renderPanel();
-      });
-    }
+    this.wireSteps(panel);
   }
 
   // ------------------------------------------------------------ verification hooks
@@ -1707,7 +1725,7 @@ class Game {
       /** The drag tag beside the pointer as last drawn, or '' when none shows. */
       tag: () => {
         const d = this.buildDrag;
-        if (d?.moved && isCraft(d.what)) return this.buildHover >= 0 ? this.craftDrop(this.buildHover, d.what).tag : '';
+        if (d?.moved) return this.buildHover >= 0 ? this.craftDrop(this.buildHover, d.what).tag : '';
         return this.drag?.from && this.drag.moved ? this.tag.drop?.tag ?? '' : '';
       },
       /** The drag tag's box as last drawn, `{ x, y, w, h, lines }` in screen pixels, and the map's right edge, or null when no tag shows. */
@@ -1764,6 +1782,8 @@ class Game {
       cordons: () => this.cordonsDrawn.map((c) => ({ owner: g.owners[c.owner].iso, toward: g.owners[c.toward].iso, zones: c.zones.map((z) => g.regions[z].name), closed: c.closed, words: c.words })),
       /** Strike flashes drawn in the last frame. */
       flashes: () => this.flashesDrawn,
+      /** The hand's counts as the margin shows them: treasury, reservists, missiles, interceptors (null for a row the nation does not keep). */
+      hand: () => handOf(this.sim).counts,
       /** The formation names drawn in the last frame, in priority order, and the budget they are held to. */
       labels: () => ({ budget: LABEL_BUDGET, names: this.named.map((gr) => ({ name: gr.name, owner: g.owners[gr.owner].iso, arm: gr.arm, x: gr.sx, y: gr.sy, regions: gr.regions.map((r) => g.regions[r].name) })) }),
       /** The tint a region's land should carry: its holder's, whatever its condition. */
@@ -1839,6 +1859,5 @@ const capitalise = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 boot();
 
-/** A statecraft chip being dragged: the treasury as a gift, or a good (BOYCOTT: the other nation's goods) to withhold. */
-type Craft = 'aid' | 'aim' | 'threat' | `ban:${number}`;
-const isCraft = (x: BuildKind | Craft): x is Craft => x === 'aid' || x === 'aim' || x === 'threat' || x.startsWith('ban:');
+/** A chip being dragged: the flag, the warheads, or a good (BOYCOTT: the other nation's goods) to withhold. */
+type Craft = 'aim' | 'threat' | `ban:${number}`;
