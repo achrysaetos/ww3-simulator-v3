@@ -96,6 +96,8 @@ function unseenTwin(sim: Sim, o: number): { w: World; t: Tally; intents: Intent[
       t.readiness[r * O + b] *= 0.5;
     }
   }
+  t.places = 0;
+  for (let ro = 0; ro < R * O; ro++) if (t.amount[ro * TALLY_KINDS + TALLY.troops] + t.amount[ro * TALLY_KINDS + TALLY.sailors] + t.amount[ro * TALLY_KINDS + TALLY.airmen] > 0) t.placed[t.places++] = ro;
   // Half go for what o holds dear: its forces, and its own, its allies' and its partners' land. Half go nowhere that matters.
   const friend = (h: number) => h === o || (h >= 0 && (s.stance[o * O + h] === STANCE.ally || g.partners[o * O + h] === 1));
   const dear = g.regions.filter((x) => forceAt(sim, x.id, o) > 0 || (x.kind === 'land' && friend(s.holder[x.id]))).map((x) => x.id);

@@ -44,7 +44,7 @@ export interface Tally {
 
 export function createTally(g: Geography): Tally {
   const n = g.regions.length * g.owners.length;
-  return { amount: new Float64Array(n * TALLY_KINDS), readiness: new Float64Array(n), head: new Int32Array(n).fill(-1), next: new Int32Array(MAX_FORMATIONS), placed: new Int32Array(MAX_FORMATIONS), places: 0 };
+  return { amount: new Float64Array(n * TALLY_KINDS), readiness: new Float64Array(n), head: new Int32Array(n).fill(-1), next: new Int32Array(MAX_FORMATIONS), placed: new Int32Array(n), places: 0 };
 }
 
 /** Count the live formations into the tally. */
