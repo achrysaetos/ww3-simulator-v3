@@ -27,9 +27,9 @@ import { meeters, wayOut } from '../engine/laws/contest';
 import { foodNeed, fuelNeed, sourceOf } from '../engine/laws/supply';
 import { voicesHtml } from './voices';
 import { levelSeen, lookedWords } from './brackets';
-import { friendly, unrestIn } from '../engine/laws/shared';
+import { friendly, knowsLosses, unrestIn } from '../engine/laws/shared';
 import { LANDING_SEASON, obstacles, type Aim, type AimVerb } from '../engine/aims';
-import { BATTALION, TALLY, aircraftCarried, isForming, formsAt, fullMissiles, isSalvo, forcesAt, formationName, formationParent, heldBy, kitAt, kitKind, kitOf, peopleOf, unitCount, type TallyKind } from '../engine/formations';
+import { BATTALION, TALLY, aircraftCarried, isForming, formsAt, fullMissiles, isSalvo, forcesAt, formationName, formationParent, heldBy, homeOf, kitAt, kitKind, kitOf, peopleOf, unitCount, type TallyKind } from '../engine/formations';
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
 import { goodDays, why, whyBelief, whyGood, whyOutput, type WhyStep } from '../engine/why';
@@ -791,7 +791,7 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
   const where = u.command ? (u.command.whole ? u.command.name : `${u.command.name}, behind the lines`) : regions.length > 1 ? `around ${g.regions[biggest].name}` : `at ${g.regions[biggest].name}`;
   const sub = [parent, mine ? where : `${g.owners[u.owner].name}, ${seenWhen(how, age)}`].filter(Boolean).join(' · ');
   const card = `<button class="close" aria-label="Close">×</button><div class="card${exact ? '' : ' ghost'}">${u.echelon ? `<div class="ech">${u.echelon}</div>` : ''}<h2>${name}</h2>`
-    + `<div class="sub"><span class="sideline" style="background:${colour};border-color:${colour}"></span>${sub}</div></div>`;
+    + `<div class="sub"><span class="sideline" style="background:${colour};border-color:${colour}"></span>${sub}</div>${named ? homeLine(sim, u.forms) : ''}</div>`;
   const list: [string, string, string?][] = [[ARM_WORD[u.arm], `${exact ? '' : '~'}${fmt(strength)}`]];
   if (named && u.arm === 'air') list.push(['people', fmt(u.forms.reduce((a, i) => a + peopleOf(g, s, i), 0))]);
   if (u.forms.length > 1) list.push(['formations', `${u.forms.length}`]);
@@ -838,6 +838,19 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
       + (rows.length > LISTED ? `<div class="row"><span class="faint">and ${rows.length - LISTED} more</span><span></span></div>` : '');
   }
   return card + facts(list) + stores + kit + parts;
+}
+
+/**
+ * Where the formations are from and the people they have lost to the enemy, as the player's nation
+ * knows them: "home Quanzhou · 212 lost". Losses show for its own, its allies' and its enemies' formations.
+ */
+function homeLine(sim: Sim, forms: readonly number[]): string {
+  const g = sim.world.geo, s = sim.world.state, f = s.forms, p = sim.player, O = g.owners.length, o = f.owner[forms[0]];
+  const homes = [...new Set(forms.map((i) => homeOf(g, f, i)))];
+  const home = homes.length === 1 && homes[0] >= 0 ? `home ${g.regions[homes[0]].name}` : '';
+  const lost = forms.reduce((a, i) => a + f.lost[i], 0), known = p < 0 || knowsLosses(s, O, p, o);
+  const text = [home, known && lost >= 1 ? `${fmt(lost)} lost` : ''].filter(Boolean).join(' · ');
+  return text ? `<div class="sub home">${text}</div>` : '';
 }
 
 /** The nations whose forces in o's waters today any of these formations meet. */

@@ -310,7 +310,6 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
           prisoners = surrenderTerms(g, s, given, r, limit, rx);
           if (prisoners >= DEAD) report.surrenders.push({ region: r, owner: o, by: worstEnemy, prisoners, names: given.map((i) => formationName(g, s.forms, i)) });
         }
-        lost[lost.length - 1] = retreatLoss * gone + prisoners;
         // A landing beaten off its beach, or an attack beaten where it went in, is over: whoever has
         // not sailed or set out stays where they are, rather than going into the same defeat one by one.
         for (const it of intents) {
@@ -321,7 +320,6 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
         continue;
       }
       const loss = Math.min(total, P.attrition * hostile);
-      lost[lost.length - 1] = loss;
       // Losses shake a force: readiness falls with the share of it lost today, and recovers in quiet.
       const shock = P.shock * (loss / Math.max(fighters, 1));
       for (const i of forms) s.forms.readiness[i] = Math.max(0, s.forms.readiness[i] - shock);

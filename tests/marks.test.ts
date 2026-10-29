@@ -39,15 +39,15 @@ describe('marks that stay', () => {
 
     w.advance(1);
     const marks = w.at(w.kinmen);
-    expect(marks.map((m) => m.kind), 'a day past the month the stamp is a scar').toEqual(['scar']);
+    expect(marks.map((m) => m.kind), 'a day past the month the stamp is a scar, and Jinhu still mourns its defenders').toEqual(['scar', 'mourning']);
 
     const fresh = createSim(raw, sites, { habits: false });
     const opened = fresh.open(w.sim.save());
     if (!opened.ok) throw new Error(opened.reason);
     opened.resume();
     w.advance(30);
-    expect(gatherMarks(fresh, w.seen, new Memory(fresh)).filter((m) => m.region === w.kinmen).map((m) => m.kind), 'an opened game keeps the scar').toEqual(['scar']);
-    expect(w.at(w.kinmen).map((m) => m.kind), '60 days on the scar is still drawn').toEqual(['scar']);
+    expect(gatherMarks(fresh, w.seen, new Memory(fresh)).filter((m) => m.region === w.kinmen).map((m) => m.kind), 'an opened game keeps the scar and the mourning').toEqual(['scar', 'mourning']);
+    expect(w.at(w.kinmen).map((m) => m.kind), '60 days on the scar is still drawn, and the mourning').toEqual(['scar', 'mourning']);
   }, 60_000);
 
   it('smoke stands over a site wrecked and struck in the last two weeks, and the first day draws nothing', () => {

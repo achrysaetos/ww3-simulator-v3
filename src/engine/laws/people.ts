@@ -9,13 +9,15 @@ import { carryBeliefs } from '../beliefs';
 
 /**
  * People's simple responses. Under an enemy at war with their own nation, those who resist bleed a
- * garrison too small to hold them down (unrestIn). Where a region is fought over, people flee to the calmest
+ * garrison too small to hold them down (unrestIn). Where a region is fought over or struck, people flee to the calmest
  * neighbouring region held by the same holder or by their own nation; where it is starving, to the
  * calmest that is better fed. They go until only those who would never leave remain.
  */
 export function peopleLaws(g: Geography, s: State, t: Tally, P: Params, prev: DayReport, rx: Reactions) {
-  const fought = new Uint8Array(g.regions.length);
+  // Where a battle was fought or a strike hit the place itself yesterday, and who struck. A strike on one named site sends nobody away.
+  const fought = new Uint8Array(g.regions.length), struckBy = new Int16Array(g.regions.length).fill(-1);
   for (const b of prev.battles) fought[b.region] = 1;
+  for (const x of prev.strikes) if (x.hit && x.site < 0 && g.regions[x.to].kind === 'land' && s.holder[x.to] >= 0 && atWar(s, g.owners.length, x.owner, s.holder[x.to])) { fought[x.to] = 1; struckBy[x.to] = x.owner; }
   for (let r = 0; r < g.regions.length; r++) {
     const reg = g.regions[r], o = s.holder[r], home = g.homeOwner[r];
     if (reg.kind !== 'land' || o < 0) continue;
@@ -42,7 +44,7 @@ export function peopleLaws(g: Geography, s: State, t: Tally, P: Params, prev: Da
         if (calm > best) { best = calm; to = v; }
       }
       if (to >= 0) {
-        rx.begin(LAW.flight, r, P.flight * pp, fought[r] ? packLimit(LIMIT.enemy, enemyOf(g, s, t, r, o)) : packLimit(LIMIT.hunger, r));
+        rx.begin(LAW.flight, r, P.flight * pp, fought[r] ? packLimit(LIMIT.enemy, struckBy[r] >= 0 ? struckBy[r] : enemyOf(g, s, t, r, o)) : packLimit(LIMIT.hunger, r));
         // Whole families leave: each age group in its share of those who go.
         for (const k of COHORTS) {
           const share = s.amount[cell(r, k)] / pp;

@@ -37,6 +37,8 @@ export interface DayReport {
   readonly captures: { region: number; from: number; to: number; order: number }[];
   /** Each region fought over today: the owners fighting, each one's strength as the day began and people lost today (prisoners among them), and those that fell back or went aboard. */
   readonly battles: { region: number; sides: number[]; str: number[]; fell: number[]; lost: number[] }[];
+  /** People who fled their district today (laws/people.ts peopleLaws): from where, to which neighbour, how many. */
+  readonly fled: { from: number; to: number; people: number }[];
   /** A beaten side's formations that went aboard its fleet off the district (slots, as of tonight), to be taken home. */
   readonly evacuations: { region: number; zone: number; owner: number; fleet: number; forms: number[]; people: number }[];
   /** A beaten side with no way off the field: its people taken prisoner by `by`, its kit abandoned, its formations ended. */
@@ -204,6 +206,7 @@ export function emptyReport(g: Geography): DayReport {
     network: new Int32Array(buf, at, R).fill(-1),
     captures: [],
     battles: [],
+    fled: [],
     evacuations: [],
     surrenders: [],
     strikes: [],

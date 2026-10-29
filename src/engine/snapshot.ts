@@ -321,6 +321,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
     warStart: new Int32Array(O).fill(-1),
     invaded: new Int32Array(O).fill(-1),
     casualties: new Float64Array(O),
+    mourned: new Float64Array(O * R),
     protesting: new Uint8Array(O),
     worldTrade: Float64Array.from({ length: GOODS }, (_, k) => owners.reduce((a, o) => a + (books[o.id] ? goods.geo.net0[o.id * GOODS + k] : 0), 0)),
     picture: createPicture(geo),

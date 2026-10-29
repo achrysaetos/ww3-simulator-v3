@@ -48,7 +48,7 @@ import { drawWeather } from './weather';
 import { drawRaidMarks, drawRaids, gatherRaids, markBox, markRaids, orbitAt, type Raid, type RaidMark } from './raids';
 import { downloadSave, pickSave, readAutosave, writeAutosave } from './saves';
 import { drawSky, skyHeld, type SkyHeld } from './sky';
-import { Memory, drawUnder, drawVoices, drawWords, gatherMarks, layoutVoices, layoutWords, placeMarks, tokenBox, type Laid, type Mark, type Placed } from './marks';
+import { Memory, drawUnder, drawVoices, drawWords, gatherMarks, layoutVoices, layoutWords, markWords, placeMarks, tokenBox, type Laid, type Mark, type Placed } from './marks';
 import { PENCIL_WORDS_K, drawRoutes, pencilOf, pencilStroke, type Pencil } from './pencil';
 import { drawLens, inLens, lensFor, lensTarget, type Lens } from './lens';
 
@@ -188,6 +188,8 @@ class Game {
   private readonly commands: Commands;
   private readonly shapes: Shapes;
   private readonly dots: Dots;
+  /** Per district: its largest city, which its refugee streams are named for. */
+  private readonly towns = new Map<number, string>();
   private readonly rail: Rail;
   private readonly shipping: Shipping;
   private shipsDrawn: Uint16Array = new Uint16Array(0);
@@ -242,6 +244,8 @@ class Game {
     this.relief.src = reliefUrl;
     this.shapes = buildShapes(g, geometry, [...project(...RELIEF_NW), ...project(...RELIEF_SE)]);
     this.places = this.basePlaces = buildPlaces(sites.sites, g);
+    const biggest = new Map<number, number>();
+    for (const s of sites.sites) if (s.kind === 'city' && s.population > (biggest.get(s.region) ?? 0)) { biggest.set(s.region, s.population); this.towns.set(s.region, s.name); }
     const bases = (kinds: Place['kind'][]) => this.places.filter((p) => kinds.includes(p.kind)).map((p) => ({ region: p.site.region, x: p.x, y: p.y }));
     this.commands = commandsFor(g);
     this.anchors = { air: anchorsFor(g, this.shapes.centre, bases(['airbase'])), fleet: anchorsFor(g, this.shapes.centre, bases(['navalbase', 'port'])) };
@@ -1213,7 +1217,7 @@ class Game {
     drawPlaces(ctx, standing.filter((p) => p.kind === 'city'), px, condition, pl?.kind === 'city' ? pl : null);
     this.drawWorks(ctx, this.shown.filter(building), px);
     const view = { k: this.k, tx: this.tx, ty: this.ty }, cities = this.citiesShown();
-    if (key !== this.dayMarks.key) this.dayMarks = { key, marks: gatherMarks(this.sim, this.seen, this.memory) };
+    if (key !== this.dayMarks.key) this.dayMarks = { key, marks: gatherMarks(this.sim, this.seen, this.memory, (r) => this.towns.get(r) ?? g.regions[r].name) };
     this.marksDrawn = placeMarks(g, this.dayMarks.marks, this.k, (r) => { const c = cities.get(r); return c ? [c.x, c.y] : null; }, this.shapes.centre);
     const marked = drawUnder(ctx, this.marksDrawn, view, (r) => cities.get(r)?.radius ?? 3, this.t);
     const voices = layoutVoices(ctx, this.marksDrawn, view, mapRight());
@@ -1222,7 +1226,7 @@ class Game {
       const [x, y] = this.shapes.centre[w.region];
       return { kind: w.kind, text: w.text, x: x * this.k + this.tx, y: y * this.k + this.ty, seed: w.region };
     });
-    this.wordsDrawn = layoutWords(ctx, [...stamped, ...pencilled], this.groups.map(tokenBox));
+    this.wordsDrawn = layoutWords(ctx, [...stamped, ...pencilled, ...markWords(this.marksDrawn, view)], this.groups.map(tokenBox));
     // A raid's arcs show for its selected target, or for a selected formation it flies from or strikes.
     const sel = this.selected, raids = gatherRaids(this.sim, this.seen, this.shapes.centre);
     const picked = (r: Raid) => r.target === sel || (!!u && (u.regions.includes(r.target) || (u.arm === 'air' && r.byOwner.has(u.owner) && u.regions.some((x) => r.from.has(x)))));

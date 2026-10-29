@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createSim } from '../src/engine/sim';
-import { BATTALION, NAMING, formationName, isForming, peopleOf } from '../src/engine/formations';
+import { BATTALION, NAMING, formationName, homeOf, isForming, peopleOf } from '../src/engine/formations';
 import { reservistsLeft } from '../src/engine/laws/convert';
 import { KIND, MAX_FORMATIONS, STANCE, cell, seatHolder } from '../src/engine/world';
 import type { Origin } from '../src/engine/orders';
@@ -30,6 +30,7 @@ describe('raising a battalion', () => {
     const [i] = w.raised(o);
     expect(formationName(w.g, w.s.forms, i)).toBe(`${town} Reserve Battalion`);
     expect(w.s.forms.region[i]).toBe(at);
+    expect(homeOf(w.g, w.s.forms, i)).toBe(at);
 
     const half = Math.floor(w.P.raiseDays / 2);
     w.sim.advance(half);

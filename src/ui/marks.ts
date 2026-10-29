@@ -3,7 +3,8 @@
 // nation's ink: a city gone dark, a queue under a hungry city, a crowd where protests run, the
 // resisters in an occupied city, smoke over a struck site, craters on a struck air base until it is
 // repaired, a stamp where a battle ended that shrinks to a scar, a stamp where one of the player's
-// orders ended, and at most two voices where people's minds moved most this month. Each is read from
+// orders ended, a black ribbon on a home district that mourns its lost, people walking out of a fought
+// or struck district, and at most two voices where people's minds moved most this month. Each is read from
 // what the player's nation knows on the day, so nothing is drawn that it could not see.
 
 import type { Sim } from '../engine/sim';
@@ -34,6 +35,10 @@ const QUEUE_BELOW = 0.9;
 const VOICE_MOVE = 0.05;
 const VOICE_DAYS = 30;
 const MAX_VOICES = 2;
+/** guess: a home district carries its mourning tally once 100 of its people have been lost; fewer would scatter marks over every air base. */
+const MOURN_FROM = 100;
+/** A stream keeps the neighbours its people walked to in the last few days while they still leave (guess), so it does not jump each day. */
+const FLIGHT_DAYS = 5;
 /** Scales of the map (window.game's k) at which marks of each reach show: section 3 of designs/look.md. */
 const THEATRE_K = 45, STRAIT_K = 100, WORDS_K = 250;
 
@@ -41,8 +46,9 @@ const GRAPHITE = '#59616a';
 /** The softer lead an order's arrival is pencilled in before it is made. */
 const PENCIL = '#7d8b96';
 const OCHRE = '#b3762c';
+const INK_DARK = '#1d2933';
 
-export type MarkKind = 'stamp' | 'order' | 'scar' | 'plume' | 'crater' | 'blackout' | 'queue' | 'crowd' | 'resisters' | 'voice';
+export type MarkKind = 'stamp' | 'order' | 'scar' | 'plume' | 'crater' | 'blackout' | 'queue' | 'crowd' | 'resisters' | 'voice' | 'mourning' | 'flight';
 
 /** One mark, as the day's facts give it: where it is true and what it says. */
 export interface Mark {
@@ -58,12 +64,17 @@ export interface Mark {
   readonly wide: boolean;
   /** For an air base's craters, how many: one to three by the share of it wrecked. */
   readonly craters?: number;
+  /** For a refugee stream, the district they walk to. */
+  readonly to?: number;
 }
 
 /** A mark placed on the screen at this view. */
 export interface Placed extends Mark {
   readonly x: number;
   readonly y: number;
+  /** For a refugee stream, where it ends. */
+  readonly ex?: number;
+  readonly ey?: number;
 }
 
 /**
@@ -92,6 +103,12 @@ export function stampOf(g: Geography, b: Battle, day: number): { readonly scar: 
   return { scar: day - b.ended > STAMP_FULL_DAYS, words: `${what} ${shortDate(b.ended)}\n${lost}` };
 }
 
+/** A count to two figures, in full: 118,220 is "120,000". */
+const about = (n: number) => {
+  const step = 10 ** Math.max(0, Math.floor(Math.log10(Math.max(n, 1))) - 1);
+  return (Math.round(n / step) * step).toLocaleString('en-US');
+};
+
 export const shortDate = (day: number) => new Date(Date.UTC(2025, 0, 1 + day)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 /**
@@ -102,6 +119,8 @@ export class Memory {
   readonly struck = new Map<number, number>();
   /** The player's orders that ended since the game was opened, by intent id: where and how, stamped on the day. */
   readonly ended = new Map<number, { readonly region: number; readonly day: number; readonly text: string }>();
+  /** Refugee streams of the last FLIGHT_DAYS, by "from to": the day last walked and the people that day. */
+  readonly fled = new Map<string, { readonly from: number; readonly to: number; readonly day: number; readonly people: number }>();
   /** Orders given before the game was opened end unstamped: the day they ended is not kept. */
   private readonly firstIntent: number;
   private shares: { readonly day: number; readonly backing: Float32Array; readonly war: Float32Array }[] = [];
@@ -122,6 +141,8 @@ export class Memory {
       if (x.site < 0 || !x.hit) continue;
       if (p < 0 || x.owner === p || s.holder[x.to] === p || g.sites[x.site].operator === p || seen[x.to]) this.struck.set(x.site, s.day - 1);
     }
+    for (const x of rep.fled) this.fled.set(`${x.from} ${x.to}`, { ...x, day: s.day });
+    for (const [key, x] of this.fled) if (s.day - x.day > FLIGHT_DAYS) this.fled.delete(key);
     for (const it of sim.intents) {
       if (it.id < this.firstIntent || this.ended.has(it.id) || it.owner !== p || it.origin !== 'will' || it.verb === 'fly' || it.status === 'moving' || it.status === 'flying') continue;
       const end = orderEnd(it, s.day);
@@ -145,7 +166,7 @@ export class Memory {
 }
 
 /** The day's marks as the player's nation knows them, before any is placed on the screen. */
-export function gatherMarks(sim: Sim, seen: Uint8Array, memory: Memory): Mark[] {
+export function gatherMarks(sim: Sim, seen: Uint8Array, memory: Memory, town = (r: number) => sim.world.geo.regions[r].name): Mark[] {
   const w = sim.world, g = w.geo, s = w.state, p = sim.player, rep = sim.report(), P = sim.params, O = g.owners.length;
   const day = s.day, out: Mark[] = [];
   // A city's lights and queues are known where the nation sees today, or looked in the last few days (a strike's damage assessment among them).
@@ -201,6 +222,21 @@ export function gatherMarks(sim: Sim, seen: Uint8Array, memory: Memory): Mark[] 
     }
   }
 
+  // Home districts mourn the people they lost, as the nation knows them; watching, every nation's own count.
+  const R = g.regions.length;
+  for (let r = 0; r < R; r++) {
+    const n = s.mourned[(p >= 0 ? p : Math.max(0, g.homeOwner[r])) * R + r];
+    if (n >= MOURN_FROM) mark('mourning', r, `${g.regions[r].name} mourns ${fmt(n)}`);
+  }
+  // People walking out of a fought or struck district, while they still leave today.
+  const leaving = new Map<number, number>();
+  for (const x of sim.report().fled) leaving.set(x.from, (leaving.get(x.from) ?? 0) + x.people);
+  for (const x of memory.fled.values()) {
+    const today = leaving.get(x.from);
+    if (today === undefined || !(known(x.from) || s.holder[x.from] === p)) continue;
+    out.push({ kind: 'flight', region: x.from, to: x.to, site: -1, text: `about ${about(today)} a day leaving ${town(x.from)}`, day, wide: false });
+  }
+
   out.push(...voices(sim, memory));
   return out;
 }
@@ -237,10 +273,12 @@ export function placeMarks(g: Geography, marks: readonly Mark[], k: number, city
   const out: Placed[] = [];
   for (const m of marks) {
     if (k < THEATRE_K && !m.wide) continue;
-    if (k < STRAIT_K && (m.kind === 'scar' || m.kind === 'voice')) continue;
+    if (k < STRAIT_K && (m.kind === 'scar' || m.kind === 'voice' || m.kind === 'flight')) continue;
     const at = m.site >= 0 ? project(g.sites[m.site].lon, g.sites[m.site].lat)
-      : m.kind === 'stamp' || m.kind === 'order' || m.kind === 'scar' ? centre[m.region] : cityAt(m.region) ?? (m.kind === 'voice' || m.kind === 'resisters' ? centre[m.region] : null);
-    if (at) out.push({ ...m, x: at[0], y: at[1] });
+      : m.kind === 'stamp' || m.kind === 'order' || m.kind === 'scar' ? centre[m.region] : cityAt(m.region) ?? (m.kind === 'voice' || m.kind === 'resisters' || m.kind === 'mourning' ? centre[m.region] : null);
+    if (!at) continue;
+    const end = m.to !== undefined ? cityAt(m.to) ?? centre[m.to] : null;
+    out.push(end ? { ...m, x: at[0], y: at[1], ex: end[0], ey: end[1] } : { ...m, x: at[0], y: at[1] });
   }
   return out;
 }
@@ -255,6 +293,12 @@ export function drawUnder(ctx: CanvasRenderingContext2D, marks: readonly Placed[
   for (const m of marks) {
     const x = m.x * v.k + v.tx, y = m.y * v.k + v.ty, rad = radius(m.region);
     switch (m.kind) {
+      case 'mourning':
+        if (v.k < STRAIT_K) ribbon(ctx, x - rad - 7, y - 1);
+        break;
+      case 'flight':
+        walk(ctx, x, y, m.ex! * v.k + v.tx, m.ey! * v.k + v.ty, t, m.region * 7 + (m.to ?? 0));
+        break;
       case 'blackout':
         ctx.fillStyle = 'rgba(29,41,51,0.16)';
         ctx.beginPath();
@@ -359,6 +403,35 @@ export function drawVoices(ctx: CanvasRenderingContext2D, voices: readonly Voice
 const QUOTE = `italic 400 12.5px ${SERIF}`, WHO = `400 10.5px ${SANS}`;
 const CROWD: readonly [number, number][] = [[0, 0], [3.6, -0.8], [7.2, 0.2], [1.8, -3.4], [5.4, -3.8]];
 
+/** A black mourning ribbon: a loop with its two tails crossed under it. */
+function ribbon(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.strokeStyle = INK_DARK;
+  ctx.lineWidth = 2;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(x - 3, y + 6);
+  ctx.bezierCurveTo(x + 4, y - 1, x + 3.5, y - 7, x, y - 7);
+  ctx.bezierCurveTo(x - 3.5, y - 7, x - 4, y - 1, x + 3, y + 6);
+  ctx.stroke();
+  ctx.lineCap = 'butt';
+}
+
+/** People walking out along the road to the next district: a file of dots that never stops while they still leave. */
+function walk(ctx: CanvasRenderingContext2D, x0: number, y0: number, x1: number, y1: number, t: number, seed: number) {
+  const len = Math.hypot(x1 - x0, y1 - y0);
+  if (len < 4) return;
+  const nx = -(y1 - y0) / len, ny = (x1 - x0) / len, n = Math.min(28, Math.max(6, Math.round(len / 6)));
+  ctx.fillStyle = INK_DARK;
+  for (let i = 0; i < n; i++) {
+    const u = (i / n + t * 0.08 + (seed % 13) * 0.07) % 1, side = Math.sin(i * 2.3 + seed) * 2.2;
+    ctx.globalAlpha = 0.7 * Math.min(1, u * 5, (1 - u) * 5);
+    ctx.beginPath();
+    ctx.arc(x0 + (x1 - x0) * u + nx * side, y0 + (y1 - y0) * u + ny * side, 1.7, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
 /** Four strokes and a fifth across: the count of those who resist, in graphite. */
 function tally(ctx: CanvasRenderingContext2D, x: number, y: number) {
   ctx.strokeStyle = GRAPHITE;
@@ -391,7 +464,7 @@ function note(ctx: CanvasRenderingContext2D, text: string, x: number, y: number,
  * arrival pencilled in a ruled box above where it was sent, or the stall words beside a knot where troops wait.
  */
 export interface Words {
-  readonly kind: 'stamp' | 'arrival' | 'knot';
+  readonly kind: 'stamp' | 'arrival' | 'knot' | 'note' | 'mourning';
   readonly text: string;
   /** The screen point of its place. */
   readonly x: number;
@@ -418,7 +491,7 @@ export function layoutWords(ctx: CanvasRenderingContext2D, words: readonly Words
   const out: Laid[] = [], taken = [...avoid];
   for (const word of words) {
     let w = word, lines = w.text.split('\n'), tries: Box[];
-    if (w.kind !== 'knot') {
+    if (w.kind === 'stamp' || w.kind === 'arrival') {
       ctx.font = STAMP_HEAD;
       const tw = ctx.measureText(spaced(lines[0])).width;
       ctx.font = STAMP_FOOT;
@@ -426,12 +499,17 @@ export function layoutWords(ctx: CanvasRenderingContext2D, words: readonly Words
       tries = [0, 1, 2, 3].map((n) => ({ x0: w.x - bw / 2, y0: w.y - STAMP_UP - n * STAMP_STEP - bh / 2, x1: w.x + bw / 2, y1: w.y - STAMP_UP - n * STAMP_STEP + bh / 2 }));
     } else {
       ctx.font = NOTE;
-      lines = wrap(ctx, w.text, NOTE_W);
+      lines = w.kind === 'knot' ? wrap(ctx, w.text, NOTE_W) : [w.text];
       w = { ...w, text: lines.join('\n') };
-      const lw = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 8, lh = lines.length * 14 + 4;
+      const lw = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 8 + (w.kind === 'mourning' ? RIBBON_W : 0), lh = lines.length * 14 + 4;
       tries = [{ x0: w.x + 10, y0: w.y - lh / 2, x1: w.x + 10 + lw, y1: w.y + lh / 2 }, { x0: w.x - 10 - lw, y0: w.y - lh / 2, x1: w.x - 10, y1: w.y + lh / 2 }, { x0: w.x - lw / 2, y0: w.y + 12, x1: w.x + lw / 2, y1: w.y + 12 + lh }];
+      if (w.kind !== 'knot') tries.push({ x0: w.x - lw / 2, y0: w.y - 12 - lh, x1: w.x + lw / 2, y1: w.y - 12 }, { x0: w.x + 10, y0: w.y + 10, x1: w.x + 10 + lw, y1: w.y + 10 + lh }, { x0: w.x - 10 - lw, y0: w.y + 10, x1: w.x - 10, y1: w.y + 10 + lh }, { x0: w.x - lw / 2, y0: w.y + 26 + lh, x1: w.x + lw / 2, y1: w.y + 26 + 2 * lh });
     }
-    const box = tries.find((b) => !taken.some((t) => overlaps(b, t))) ?? tries[0];
+    const free = tries.find((b) => !taken.some((t) => overlaps(b, t)));
+    // A mark's note with no room waits for a closer view, a mourning tally keeping its ribbon; stamps and the pencil always stand.
+    if (!free && w.kind === 'mourning') out.push({ ...w, text: '', box: { x0: w.x - 16, y0: w.y - 7, x1: w.x - 5, y1: w.y + 7 } });
+    if (!free && (w.kind === 'note' || w.kind === 'mourning')) continue;
+    const box = free ?? tries[0];
     taken.push(box);
     out.push({ ...w, box });
   }
@@ -444,6 +522,7 @@ export function drawWords(ctx: CanvasRenderingContext2D, laid: readonly Laid[]) 
   ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
   for (const w of laid) {
     if (w.kind === 'knot') knotNote(ctx, w);
+    else if (w.kind === 'note' || w.kind === 'mourning') plainNote(ctx, w);
     else stamp(ctx, w);
   }
   ctx.restore();
@@ -479,6 +558,38 @@ function stamp(ctx: CanvasRenderingContext2D, { kind, text, box, seed }: Laid) {
   }
   ctx.restore();
 }
+
+/**
+ * The words of the strait view's marks, to be set beside their places over the tokens: once for each
+ * district people leave, how many go a day, then each home district's mourning.
+ */
+export function markWords(marks: readonly Placed[], v: View): Words[] {
+  if (v.k < STRAIT_K) return [];
+  const out: Words[] = [], told = new Set<number>();
+  for (const m of [...marks].sort((x, y) => Number(x.kind === 'mourning') - Number(y.kind === 'mourning'))) {
+    if (m.kind === 'flight' && told.has(m.region)) continue;
+    if (m.kind === 'flight') told.add(m.region);
+    if (m.kind === 'mourning' || m.kind === 'flight') out.push({ kind: m.kind === 'mourning' ? 'mourning' : 'note', text: m.text, x: m.x * v.k + v.tx, y: m.y * v.k + v.ty, seed: m.region });
+  }
+  return out;
+}
+
+/** A mark's words on a little paper beside its place; a mourning tally carries its ribbon at the head. */
+function plainNote(ctx: CanvasRenderingContext2D, { kind, text, box }: Laid) {
+  const indent = kind === 'mourning' ? RIBBON_W : 0;
+  if (text) {
+    ctx.fillStyle = 'rgba(245,246,244,0.82)';
+    ctx.fillRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+  }
+  if (indent) ribbon(ctx, box.x0 + 7, (box.y0 + box.y1) / 2);
+  ctx.font = NOTE;
+  ctx.fillStyle = INK_DARK;
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  text.split('\n').forEach((l, i) => ctx.fillText(l, box.x0 + 4 + indent, box.y0 + 3 + i * 14));
+}
+/** Room a ribbon takes at the head of a note, in pixels. */
+const RIBBON_W = 11;
 
 /** The stall words in pencil beside the place, on a little paper, a loop drawn at their head where the road knots. */
 function knotNote(ctx: CanvasRenderingContext2D, { text, box, x, y }: Laid) {

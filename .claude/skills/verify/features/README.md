@@ -45,7 +45,7 @@ This directory is the maintained source for verifying what a player can do on th
 - [Fronts](./fronts.md) covers ground held by degrees: a front drawn inside a district as far as a side has pushed across it, the ground behind it hatched, and the line moving day by day.
 - [Screens and unrest](./occupation.md) covers the screen a move leaves on held ground next to the enemy, and resistance under an occupier: the unrest line, the garrison it bleeds and the ground that goes back when nobody holds it.
 - [Flows](./flows.md) covers supply particles to the fronts and a blockade stopping the merchant ships on the lanes.
-- [Marks that stay](./scars.md) covers the battle stamp that shrinks to a scar, smoke and damage on struck sites, dark cities, queues, crowds, resisters and the two voices, and the `marks()` hook.
+- [Marks that stay](./scars.md) covers the battle stamp that shrinks to a scar, smoke and damage on struck sites, dark cities, queues, crowds, resisters, mourning tallies, refugee streams and the two voices, and the `marks()` hook.
 - [The commander's pencil](./pencil.md) covers the player's live orders as pencil roads with the beach ticked, the planned arrival, the knot where troops wait, the stamp when an order ends, and the `pencil()` hook.
 - [The calm screen](./calm.md) covers the label budget and which formations are named, no lane web until a port is selected, and land carrying only its holder's tint.
 - [People dots](./people-dots.md) covers the dots that show where civilians live, and how they thin out where people die, flee or are called up.
