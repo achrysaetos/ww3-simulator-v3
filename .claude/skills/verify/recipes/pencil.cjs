@@ -2,7 +2,7 @@
 // pencil road runs to Jinhu with the beach ticked and its arrival stamped as the plan gave it
 // (intent.eta). A day on, more troops wait than the lift carries: a knot at Quanzhou carries the stall
 // words. When the order ends, its road goes and a stamp at Jinhu reads how it ended, set where no
-// token covers it. Taiwan's own orders are never drawn. The 614 Brigade, a missile brigade, wears a
+// token covers it, and a click on it opens its chronicle line. Taiwan's own orders are never drawn. The 614 Brigade, a missile brigade, wears a
 // launcher, not a tank.
 const assert = require('assert');
 const date = (day) => new Date(Date.UTC(2025, 0, 1 + day)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
@@ -88,8 +88,8 @@ module.exports = async ({ page, game, shot, log }) => {
   const opened = page.locator('#chronicle .open');
   const openText = (await opened.count()) ? await opened.first().innerText() : '';
   log('clicking the stamp opens:', openText);
-  assert(/Jinhu/.test(openText), 'clicking the stamp opens the chronicle line told of Jinhu');
-  assert(/Jinhu/.test(await game(() => window.game.panelText())), 'and the margin shows Jinhu');
+  assert((head === 'Taken' ? /^\d+ \w+ Jinhu taken/ : /Jinhu/).test(openText), 'clicking the stamp opens the chronicle line told of Jinhu that day');
+  assert(await opened.first().isVisible(), 'the opened line is in view in the margin');
   await shot('stamp-opens-line');
 
   await game(() => window.game.zoomToPoint(117.6, 26.3, 260));

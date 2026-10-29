@@ -590,18 +590,20 @@ class Game {
     return -1;
   }
 
-  /** The chronicle line told of the mark whose words or voice are under the pointer: of its place, nearest the day it happened. */
+  /** The chronicle line told of the mark whose words or voice are under the pointer: of its place, nearest the day it happened, a momentous one first. */
   private markLineAt(px: number, py: number): Line | null {
     const inside = (b: Box) => px >= b.x0 && px <= b.x1 && py >= b.y0 && py <= b.y1;
     const word = this.wordsDrawn.find((w) => w.day !== undefined && inside(w.box));
     const voice = word ? undefined : this.voicesDrawn.find((v) => inside(v.box));
     const region = word ? word.seed : voice ? voice.region : -1, day = word?.day ?? voice?.day ?? 0;
     let best: Line | null = null;
-    for (const l of this.sim.world.state.chronicle.lines) if (l.at === region && (!best || Math.abs(l.day - day) <= Math.abs(best.day - day))) best = l;
+    // guess: a momentous line counts as three days nearer, so a stamp opens the capture, not the skirmish after it.
+    const far = (l: Line) => Math.abs(l.day - day) + (l.big ? 0 : 3);
+    for (const l of this.sim.world.state.chronicle.lines) if (l.at === region && (!best || far(l) < far(best))) best = l;
     return best;
   }
 
-  /** A click picks, in order, a token's posture mark, a raid mark or orbit, a mark's words (opening its chronicle line), a formation, a real place, or the district under the pointer. */
+  /** A click picks, in order, a token's posture mark, a raid mark or orbit, a mark's words or voice (opening its chronicle line), a formation, a real place, or the district under the pointer. */
   private pickAt(px: number, py: number) {
     const marked = this.postureAt(px, py);
     if (marked) return this.switchPosture(marked);
@@ -613,7 +615,8 @@ class Game {
       this.openLine = told;
       this.allLines ||= lines.indexOf(told) < lines.length - CHRONICLE_LINES;
       this.renderChronicle();
-      return this.select(told.at);
+      document.querySelector('#chronicle .open')?.scrollIntoView({ block: 'nearest' });
+      return;
     }
     // A port, plant or base's mark is drawn over the tokens and wins; inside a token's frame the token
     // wins over a city beneath it; then whatever is near.

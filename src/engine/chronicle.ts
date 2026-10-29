@@ -194,7 +194,7 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
   for (const c of rep.captures) {
     const ours = p < 0 || c.from === p || c.to === p;
     if (!ours && !(seen ??= sight(w, t, p))[c.region]) continue;
-    write(s, today, `${g.regions[c.region].name} taken by ${g.owners[c.to].the}${c.from >= 0 ? ` from ${g.owners[c.from].the}` : ''}.`, ours, c.region);
+    write(s, today, `${g.regions[c.region].name} taken by ${c.to === p ? 'you' : g.owners[c.to].the}${c.from >= 0 ? ` from ${c.from === p ? 'you' : g.owners[c.from].the}` : ''}.`, ours, c.region);
   }
   if (p >= 0) {
     for (let e = 0; e < EQUIP_KINDS; e++) s.chronicle.made[e] += rep.made[p * EQUIP_KINDS + e];
