@@ -18,6 +18,7 @@ module.exports = async ({ page, game, shot, log }) => {
   await view('Quanzhou', 136);
   const army = (await game(() => window.game.badges())).find((b) => b.owner === 'CHN' && b.arm === 'army' && b.regions.includes('Quanzhou') && b.moving < 0);
   assert(army, 'the Quanzhou army is in view');
+  const atQuanzhou = await game(() => window.game.sim.pick(window.game.sim.player, window.game.regionId('Quanzhou'), 'army', 1).map((r) => r.slot).sort((a, b) => a - b));
   const [jx, jy] = await game(() => window.game.screenPoint('Jinhu'));
   await page.mouse.move(army.x, army.y);
   await page.mouse.down();
@@ -32,6 +33,8 @@ module.exports = async ({ page, game, shot, log }) => {
   await page.waitForTimeout(250);
 
   const order = await game(() => { const it = window.game.sim.intents.filter((i) => i.verb === 'take' && i.origin === 'will' && i.status === 'moving').pop(); return { id: it.id, first: it.eta.first, last: it.eta.last }; });
+  const dragged = await game((i) => { const s = window.game.sim.world.state; return window.game.sim.intents.find((x) => x.id === i).forms.filter((f) => s.forms.arm[f] === 0).sort((a, b) => a - b); }, order.id);
+  assert.deepStrictEqual(dragged, atQuanzhou, 'the drag sends every army formation at Quanzhou, as an order for Quanzhou does, the ones too small to draw too');
   const drawn = await pencil();
   log('ordered:', JSON.stringify(order), JSON.stringify(drawn));
   assert.deepStrictEqual(drawn.routes.map((r) => [r.to, r.posture, r.beach]), [['Jinhu', false, true]], 'one pencil road to Jinhu, the beach ticked');
