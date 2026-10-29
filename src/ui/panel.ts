@@ -27,7 +27,7 @@ import type { Site, SiteSource } from './sites';
 import { goodDays, why, whyBelief, whyGood, whyOutput, type WhyStep } from '../engine/why';
 import { DONE, SITE_KINDS, gridShares, powerLoss, nationShares, regionShare, restOf, siteSize, siteWord } from '../engine/sites';
 import { BUILD_DEFS, aBuild, buildTerms } from '../engine/build';
-import { buildRefusal } from '../engine/orders';
+import { buildRefusal, stallText } from '../engine/orders';
 import { reservistsLeft } from '../engine/laws/convert';
 import { seaState, seasonWord } from '../engine/season';
 import { BOYCOTT, LEDGER, STATECRAFT, bans, favourSource, sells } from '../engine/statecraft';
@@ -658,7 +658,7 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
     const sup = Math.min(...regions.map((r) => rep.supplied[r * O + u.owner]));
     list.push(['supplied', `${Math.round(sup * 100)}%`, sup < 0.5 ? 'bad' : sup < 0.95 ? 'warn' : 'ok']);
   }
-  const stores = mine && named ? storesHtml(sim, u.forms, regions.length === 1 ? regions[0] : biggest, u.owner) : '';
+  const stores = (mine && named ? orderLine(sim, u.forms) : '') + (mine && named ? storesHtml(sim, u.forms, regions.length === 1 ? regions[0] : biggest, u.owner) : '');
   let kit = '';
   if (named && u.arm === 'army') {
     for (const [e, k, word] of KIT_ROWS) {
@@ -683,6 +683,16 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
       : u.arm === 'fleet' ? 'Drag the token onto a sea zone to sail, or onto an enemy coast to blockade it.'
         : 'The ring is its reach. Drag the token onto a target inside it to strike every day.';
   return card + facts(list) + stores + kit + parts + hint(u.command ? `${text} Zoom in to see its formations.` : text);
+}
+
+/** Where its order has the formation, in a line: aboard which fleet, and what holds its troops up today. */
+function orderLine(sim: Sim, forms: readonly number[]): string {
+  const g = sim.world.geo, f = sim.world.state.forms, set = new Set(forms);
+  const it = sim.intents.find((x) => x.status === 'moving' && x.forms.some((i) => set.has(i)));
+  if (!it) return '';
+  const ship = forms.find((i) => f.aboard[i] >= 0);
+  const parts = [ship !== undefined ? `Aboard ${formationName(g, f, f.aboard[ship])}` : '', it.stall ? capital(stallText(g, it.stall)) : ''].filter(Boolean);
+  return parts.length ? `<div class="supplies">${parts.join('. ')}.</div>` : '';
 }
 
 /**

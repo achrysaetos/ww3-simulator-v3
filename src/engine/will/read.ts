@@ -11,9 +11,10 @@
 import { believed, raidsSeen, siteSeen, strikeUnseen, workSeen, type Raid } from '../knowledge';
 
 export type { Raid };
-import { TALLY, forcesAt, type TallyKind, type Tally } from '../formations';
+import { TALLY, berthsAt, forcesAt, type TallyKind, type Tally } from '../formations';
 import { obstacles, type Aim, type Obstacle } from '../aims';
-import { findSafePath, type Arm, type Intent } from '../orders';
+import { findSafePath, liftPerDay, type Arm, type Intent } from '../orders';
+import { distanceKm } from '../laws/shared';
 import { nationalShares } from '../beliefs';
 import type { Params } from '../rules';
 import type { DayReport } from '../report';
@@ -39,6 +40,8 @@ export interface Reading {
   forces(b: number, r: number, k: TallyKind): number;
   /** o's own forces in region r, exactly. */
   own(r: number, k: TallyKind): number;
+  /** Troops a calm day's lift of o's own fleets standing in region r lands across a crossing to `to`. */
+  lift(r: number, to: number): number;
   /** The readiness of o's own forces in region r. */
   readiness(r: number): number;
   /** A nation's poll: the share of its people holding a belief, or -1 where it has no people on the map. */
@@ -82,6 +85,7 @@ export function read(w: World, t: Tally, o: number, report: DayReport, intents: 
     raids: raidsSeen(w, o, RAID_DAYS),
     forces,
     own: (r, k) => forcesAt(t, O, r, o, k),
+    lift: (r, to) => liftPerDay(P, berthsAt(w.geo, w.state, t, o, r), P.seaDetour * distanceKm(w.geo, r, to), 1),
     readiness: (r) => t.readiness[r * O + o],
     poll: (b, belief) => (polls ??= nationalShares(g, s))[b * 3 + beliefIndex(belief)],
     budget: (b) => s.setting[b * SETTINGS + SETTING.militaryBudget],

@@ -230,9 +230,7 @@ function explain(w: World, t: Tally, P: Params, report: DayReport, intents: read
       const zone = it?.path.find((r) => g.regions[r].kind === 'sea');
       if (it && zone !== undefined) {
         const st = seaStateIn(g, zone, s.day - 1);
-        steps.push({ text: it.seaCut >= 0.1
-          ? `In ${st.sea}, ${WEATHER_TEXT[st.weather]} kept ${Math.round(it.seaCut * 100)}% of the troops from embarking (guess).`
-          : `In ${st.sea}, ${WEATHER_TEXT[st.weather]} slowed landing over open beaches to ${Math.round(st.share * 100)}% of a calm day's pace (guess).`, region: zone });
+        steps.push({ text: `In ${st.sea}, ${WEATHER_TEXT[st.weather]} held the crossing to ${Math.round(st.share * 100)}% of a calm day's lift and landings, so the troops crossed in smaller waves (guess).`, region: zone });
       }
       return explain(w, t, P, report, intents, { kind: LIMIT.order, index: lim.index }, steps);
     }

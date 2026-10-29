@@ -98,8 +98,11 @@ export const PARAM_DEFS = {
   assaultRatio: p(3, 'sourced', 'odds at which a push reaches breakthrough pace: the 3:1 rule of thumb for an attack on a held line'),
   shipWeight: p(1.0, 'guess', 'strength per ship crew member, relative to a soldier'),
   planeWeight: p(2.0, 'guess', 'strength per air force member, relative to a soldier'),
-  liftPerShip: p(0.1, 'guess', 'troops one naval crew member can carry across a sea zone in one wave; China\'s amphibious fleet is usually put at one or two divisions, about 20 to 40 thousand troops, per wave'),
-  minLanding: p(100, 'guess', 'the fewest troops worth putting to sea: ships where an army stands that can lift fewer than about a company are no lift at all, and the landing is not ordered'),
+  turnDays: p(0.5, 'guess', 'days a landing ship spends loading at the port and unloading at the beach on each trip, besides sailing there and back'),
+  maxTrips: p(2, 'guess', 'most round trips a landing ship makes in a day however short the crossing: loading, unloading and the tides set a floor on each'),
+  seaDetour: p(1.2, 'guess', 'km a landing fleet sails per km between the port and the beach in a straight line: swept channels and forming up; sea-zone centres would overstate a strait'),
+  minWave: p(1000, 'guess', 'the fewest troops sent across as a wave of their own when a crossing cannot take the whole formation today: about a battalion, a unit that can fight on the far side; a crossing whose whole day passes fewer sends what it passes'),
+  shortCrossingKm: p(100, 'guess', 'km between port and beach under which a crossing runs inshore and ignores the season\'s open-sea weather: Kinmen and Wuqiu lie 2 to 15 km off the mainland coast, the Taiwan Strait is 130 to 180 km wide'),
 
   // Supply
   foodPerMember: p(1, 'guess', 'person-days of food each soldier, sailor or airman eats a day, drawn where they are supplied'),

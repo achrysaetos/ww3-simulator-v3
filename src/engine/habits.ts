@@ -613,14 +613,14 @@ function land(v: View, e: number, out: Order[]) {
       if (v.own(r, TALLY.sailors) <= 0) continue;
       from.push(r);
       // Only as many troops sail as the ships in port can lift through today's seas.
-      troops += Math.min(v.own(r, TALLY.troops), v.own(r, TALLY.sailors) * v.P.liftPerShip) * seas;
+      troops += Math.min(v.own(r, TALLY.troops) * seas, v.rd.lift(r, t) * seas);
     }
     // A beachhead must hold against the troops next to it as well as those on it: they arrive overland
     // faster than a second wave by sea.
     const need = Math.max(MIN_SEND, ATTACK_ODDS * (v.enemyTroops[t] + nearby));
     if (!window || troops < need) {
       // Troops enough but too few ships: the target waits for the lift to gather.
-      if (port >= 0 && v.own(port, TALLY.troops) * LANDING_SEASON >= need && v.own(port, TALLY.sailors) * v.P.liftPerShip * LANDING_SEASON < need &&
+      if (port >= 0 && v.own(port, TALLY.troops) * LANDING_SEASON >= need && v.rd.lift(port, t) * LANDING_SEASON < need &&
         (short < 0 || v.enemyTroops[t] < v.enemyTroops[short])) { short = t; staging = port; }
       continue;
     }

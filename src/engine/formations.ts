@@ -148,6 +148,11 @@ export interface Formations {
   readonly readiness: Float64Array;
   /** Days of battle its people have lived through, on average: new people dilute it. */
   readonly seasoned: Float32Array;
+  /** On its order's path: the index of the region it last reached, and km made toward the next (or across the sea leg while aboard). */
+  readonly hop: Int32Array;
+  readonly km: Float64Array;
+  /** The fleet carrying it at sea, -1 when ashore: an army or air formation in a sea region is always aboard a fleet standing there. */
+  readonly aboard: Int32Array;
 }
 
 export function createFormations(): Formations {
@@ -155,7 +160,7 @@ export function createFormations(): Formations {
   return {
     alive: new Uint8Array(M), gen: new Uint32Array(M), born: new Int32Array(M), owner: new Int16Array(M), region: new Int32Array(M), arm: new Uint8Array(M),
     naming: new Uint8Array(M), nameOf: new Int32Array(M), full: new Float64Array(M), kitFull: new Float64Array(M * FORM_KINDS),
-    readiness: new Float64Array(M), seasoned: new Float32Array(M),
+    readiness: new Float64Array(M), seasoned: new Float32Array(M), hop: new Int32Array(M), km: new Float64Array(M), aboard: new Int32Array(M).fill(-1),
   };
 }
 
@@ -192,7 +197,8 @@ export function addFormation(g: Geography, s: State, owner: number, region: numb
   f.arm[i] = arm;
   f.naming[i] = naming;
   f.nameOf[i] = nameOf;
-  f.full[i] = f.seasoned[i] = 0;
+  f.full[i] = f.seasoned[i] = f.km[i] = f.hop[i] = 0;
+  f.aboard[i] = -1;
   f.readiness[i] = readiness;
   f.kitFull.fill(0, i * FORM_KINDS, (i + 1) * FORM_KINDS);
   s.amount.fill(0, formCell(g, i, 0), formCell(g, i + 1, 0));
@@ -254,10 +260,13 @@ export function splitOff(g: Geography, s: State, i: number, claims: readonly num
 /**
  * Inside the step: `share` of everything formation i holds moves to a new detachment beside it, as one
  * reaction, so the split has a cause. `held` is the share of it i keeps once today's other splits
- * apply, which its establishment and its unasked rounds and stores already count. Returns the detachment.
+ * apply, which its establishment and its unasked rounds and stores already count. With `into`, the
+ * share joins that formation (a later wave catching up with the first) instead of a new one. Returns
+ * the formation that holds the share.
  */
-export function detach(g: Geography, s: State, i: number, share: number, limit: number, rx: Reactions, held = 1): number {
-  const j = sibling(g, s, i);
+export function detach(g: Geography, s: State, i: number, share: number, limit: number, rx: Reactions, held = 1, into = -1): number {
+  const j = into >= 0 ? into : sibling(g, s, i);
+  if (into >= 0) mixIn(g, s, j, share * peopleOf(g, s, i), s.forms.readiness[i]);
   shareEstablishment(s.forms, i, j, held > 0 ? share / held : 0);
   rx.begin(LAW.move, s.forms.region[i], share, limit);
   const ci = formCell(g, i, 0), cj = formCell(g, j, 0);
@@ -442,13 +451,42 @@ export function retire(g: Geography, s: State) {
 /** Where moving or beaten formations stand once the day's reactions are applied: (slot, region, owner) triples. */
 export type Relocations = number[];
 
-export function relocate(s: State, moves: Relocations) {
+export function relocate(g: Geography, s: State, moves: Relocations) {
   const f = s.forms;
   for (let k = 0; k < moves.length; k += 3) {
     f.region[moves[k]] = moves[k + 1];
     f.owner[moves[k]] = moves[k + 2];
   }
   moves.length = 0;
+  board(g, s);
+}
+
+/**
+ * Nobody stands at sea on their own: an army or air formation ashore is aboard nothing, and one at sea
+ * that is not aboard a fleet standing beside it boards the largest of its owner's fleets there.
+ */
+function board(g: Geography, s: State) {
+  const f = s.forms;
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    if (!f.alive[i] || f.arm[i] === FORCE.ships) continue;
+    const r = f.region[i], k = f.aboard[i];
+    if (g.regions[r].kind !== 'sea') { f.aboard[i] = -1; continue; }
+    if (k >= 0 && f.alive[k] && f.region[k] === r && f.owner[k] === f.owner[i] && f.arm[k] === FORCE.ships) continue;
+    let best = -1, most = -1;
+    for (let j = 0; j < MAX_FORMATIONS; j++) {
+      if (!f.alive[j] || f.arm[j] !== FORCE.ships || f.region[j] !== r || f.owner[j] !== f.owner[i]) continue;
+      const lift = holds(g, s, j, FORM.lift);
+      if (lift > most) { most = lift; best = j; }
+    }
+    f.aboard[i] = best;
+  }
+}
+
+/** The troop berths of an owner's fleets standing in a region, as of the last count. */
+export function berthsAt(g: Geography, s: State, t: Tally, o: number, r: number): number {
+  let x = 0;
+  for (let i = t.head[r * g.owners.length + o]; i >= 0; i = t.next[i]) if (s.forms.arm[i] === FORCE.ships) x += holds(g, s, i, FORM.lift);
+  return x;
 }
 
 /** Where owner o's formations hold less of kind k than `target` (-1 for none), the rest is added to them by `weight`. */
