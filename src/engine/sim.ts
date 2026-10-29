@@ -11,6 +11,7 @@ import { fillStores } from './laws/supply';
 import { MAX_FORMATIONS, pickForms, tallyOf, type Tally } from './formations';
 import { issue, type Arm, type FormRef, type Intent, type Issued, type Order } from './orders';
 import { decide } from './habits';
+import { POSTURES, standing } from './postures';
 import { watch } from './knowledge';
 import { distanceKm } from './laws/shared';
 import { kmToPoint } from './sites';
@@ -82,6 +83,9 @@ export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {})
         if (habits) {
           for (const order of decide(world, scratch.tally, intents, scratch.report, params, sim.player)) issue(world, scratch.tally, params, intents, order, nextId);
         }
+        for (let o = 0; o < world.geo.owners.length; o++) {
+          for (const order of standing(world, scratch.tally, params, intents, scratch.report, o)) issue(world, scratch.tally, params, intents, order, nextId);
+        }
         out.push(step(world, intents, params, causes, scratch, sim.player));
         // Keep the intent list short: finished intents older than a month are dropped.
         for (let i = intents.length - 1; i >= 0; i--) {
@@ -146,6 +150,7 @@ function malformed(w: World, order: Order): string | null {
       return Number.isInteger(act.site) && act.site >= 0 && act.site < w.geo.sites.length ? (w.geo.sites[act.site].region === act.to ? null : 'that site is not in that place') : 'no such site';
     case 'blockade': return place(act.coast) ? null : 'no such place';
     case 'hold': return null;
+    case 'posture': return POSTURES.some((row) => (row as readonly string[]).includes(act.posture)) ? null : 'no such posture';
     case 'produce': return act.kind === -1 || (Number.isInteger(act.kind) && act.kind >= 0 && act.kind < EQUIP_KINDS) ? null : 'no such equipment';
     case 'aim': return act.aim === null || AIM_VERBS.includes(act.aim) ? (act.aim === null || place(act.at) ? null : 'no such place') : 'no such aim';
     case 'peace': case 'trade': return nation(act.with) ? null : 'no such nation';

@@ -1,0 +1,204 @@
+// Postures: what a formation does when no order says otherwise. Each arm has two, the first its
+// default: an army holds or counter-attacks, a fleet stays in port or patrols, an air wing defends or
+// supports the troops fighting. A posture never acts by itself. Each day `standing` turns the postures
+// of a nation at war into ordinary orders (origin 'posture'), read from its picture, which `issue`
+// handles like any other and the map draws. So nothing moves or fires unless an order or a posture
+// shown on its token says so, for the player and every AI nation alike.
+
+import { FORCE, MAX_FORMATIONS, STANCE, type Geography, type State, type World } from './world';
+import { TALLY, peopleOf, type Formations, type Tally } from './formations';
+import { distanceKm, fightingWeight, friendly } from './laws/shared';
+import { read, type Reading } from './will/read';
+import type { Params } from './rules';
+import type { DayReport } from './report';
+import type { FormRef, Intent, Order } from './orders';
+
+/** Per arm (FORCE order: army, fleet, air), its postures; the first is every formation's default. */
+export const POSTURES = [['hold', 'counter'], ['port', 'patrol'], ['defend', 'support']] as const;
+export type PostureName = (typeof POSTURES)[number][number];
+
+export const postureOf = (f: Formations, i: number): PostureName => POSTURES[f.arm[i]][f.posture[i]];
+/** Its index among the arm's postures, or -1 where the arm has no such posture. */
+export const postureIndex = (arm: number, name: PostureName) => (POSTURES[arm] as readonly string[]).indexOf(name);
+
+/** What each posture does, in the words the token's toast uses. */
+export const POSTURE_SAYS: Record<PostureName, string> = {
+  hold: 'holds where it stands',
+  counter: 'counter-attacks enemy troops on its side\'s ground next to it when they look weaker',
+  port: 'stays in port and lends its ships to orders sailing from there',
+  patrol: 'goes after enemy warships in its waters and the next when it looks a match for them',
+  defend: 'defends the skies over its base and strikes nothing',
+  support: 'strikes the enemy in battles its side fights within reach',
+};
+
+/**
+ * guess: how many times its strength, as seen, a counter-attack wants to gather against the enemy it
+ * attacks. Half or less is "weaker" by a margin a commander would trust; the habit it replaced used 2.
+ */
+const COUNTER_ODDS = 2;
+/** guess: a patrol sails at enemy warships it matches, as seen, one for one. */
+const PATROL_ODDS = 1;
+
+/**
+ * The standing orders o's postures give today. Only a nation at war has any: counter-attacks from
+ * ground next to enemy troops on its side's land or on its own land the enemy took, patrols at enemy
+ * warships in the next waters, and strikes in support of yesterday's battles. A formation already on
+ * a live order is left to it. A support strike whose battle has ended is stood down by restating the
+ * posture, which ends the orders it gave.
+ */
+export function standing(w: World, t: Tally, P: Params, intents: readonly Intent[], report: DayReport, o: number): Order[] {
+  const g = w.geo, s = w.state, f = s.forms, O = g.owners.length;
+  let war = false;
+  for (let b = 0; b < O && !war; b++) war = s.stance[o * O + b] === STANCE.war;
+  if (!war) return [];
+  const rd = read(w, t, o, report, intents, P);
+  const busy = new Set<number>(), striking = new Set<number>();
+  for (const it of rd.intents) {
+    if (it.status === 'striking') striking.add(it.path[0]);
+    if (it.status !== 'moving') continue;
+    for (const i of it.forms) busy.add(i);
+    for (const r of it.split) busy.add(r.slot);
+  }
+  const by: number[][][] = [[], [], []];
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    if (!f.alive[i] || f.owner[i] !== o || f.posture[i] === 0 || busy.has(i)) continue;
+    (by[f.arm[i]][f.region[i]] ??= []).push(i);
+  }
+  const out: Order[] = [];
+  counter(rd, by[FORCE.troops], out);
+  patrol(rd, by[FORCE.ships], out);
+  support(rd, by[FORCE.planes], striking, out);
+  return out;
+}
+
+const refs = (f: Formations, slots: readonly number[]): FormRef[] => slots.map((i) => ({ slot: i, gen: f.gen[i] }));
+const people = (rd: Reading, slots: readonly number[]) => slots.reduce((a, i) => a + peopleOf(rd.w.geo, rd.w.state, i), 0);
+
+/** The nations o is at war with. */
+const enemiesOf = (s: State, O: number, o: number) => Array.from({ length: O }, (_, b) => b).filter((b) => s.stance[o * O + b] === STANCE.war);
+
+/** Enemy fighting weight in r as o last saw it. */
+function enemyAt(rd: Reading, enemies: readonly number[], r: number): { weight: number; troops: number; sailors: number } {
+  const g = rd.w.geo;
+  let weight = 0, troops = 0, sailors = 0;
+  for (const b of enemies) {
+    const tr = rd.forces(b, r, TALLY.troops), sa = rd.forces(b, r, TALLY.sailors);
+    weight += fightingWeight(g, rd.P, r, tr, sa, rd.forces(b, r, TALLY.airmen));
+    troops += tr;
+    sailors += sa;
+  }
+  return { weight, troops, sailors };
+}
+
+function neighbours(g: Geography, r: number, fn: (n: number, link: number) => void) {
+  for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
+    const l = g.links[g.adjLink[k]];
+    fn(l.a === r ? l.b : l.a, g.adjLink[k]);
+  }
+}
+
+/**
+ * Counter: where enemy troops, as seen, stand on its side's ground, or hold land of its own nation,
+ * the counter formations on its side's ground next to it, over land, attack together when they gather
+ * COUNTER_ODDS against them. Those already facing an enemy where they stand fight there instead.
+ */
+function counter(rd: Reading, at: readonly number[][], out: Order[]) {
+  const { w, o } = rd, g = w.geo, s = w.state, O = g.owners.length, enemies = enemiesOf(s, O, o);
+  const used = new Set<number>();
+  for (let n = 0; n < g.regions.length; n++) {
+    if (g.regions[n].kind !== 'land') continue;
+    const h = s.holder[n], ours = h >= 0 && friendly(s, O, o, h), lost = g.homeOwner[n] === o && h >= 0 && enemies.includes(h);
+    if (!ours && !lost) continue;
+    const enemy = enemyAt(rd, enemies, n);
+    if (ours && enemy.troops < 1) continue;
+    const from: number[] = [];
+    let strength = 0;
+    neighbours(g, n, (m, link) => {
+      const here = at[m];
+      if (!here || used.has(m) || g.links[link].kind !== 'land' || s.holder[m] < 0 || !friendly(s, O, o, s.holder[m]) || enemyAt(rd, enemies, m).troops >= 1) return;
+      from.push(m);
+      strength += people(rd, here);
+    });
+    if (!from.length || strength < COUNTER_ODDS * Math.max(enemy.weight, 1)) continue;
+    for (const m of from) {
+      out.push({ owner: o, origin: 'posture', act: { verb: ours ? 'move' : 'take', forms: refs(s.forms, at[m]), to: n } });
+      used.add(m);
+    }
+  }
+}
+
+/**
+ * Patrol: the patrol fleets standing in one place sail together at the strongest enemy squadron seen
+ * in the next waters that they match PATROL_ODDS to one. One in their own waters they fight there.
+ */
+function patrol(rd: Reading, at: readonly number[][], out: Order[]) {
+  const { w, o } = rd, g = w.geo, s = w.state, enemies = enemiesOf(s, g.owners.length, o);
+  for (let r = 0; r < at.length; r++) {
+    const here = at[r];
+    if (!here) continue;
+    if (g.regions[r].kind === 'sea' && enemyAt(rd, enemies, r).sailors >= 1) continue;
+    const own = people(rd, here);
+    let best = -1, most = 0;
+    neighbours(g, r, (z) => {
+      if (g.regions[z].kind !== 'sea') return;
+      const seen = enemyAt(rd, enemies, z).sailors;
+      if (seen >= 1 && own >= PATROL_ODDS * seen && seen > most) { most = seen; best = z; }
+    });
+    if (best >= 0) out.push({ owner: o, origin: 'posture', act: { verb: 'move', forms: refs(s.forms, here), to: best } });
+  }
+}
+
+/**
+ * Support: the support wings at one base strike, from the picture, the enemy in the biggest of
+ * yesterday's battles that its side fought within reach, where enemy planes as seen do not outnumber
+ * them. Once no battle its side fights stands where a support strike is flying, the posture is
+ * restated for the wings at that base, which ends the strike.
+ */
+function support(rd: Reading, at: readonly number[][], striking: ReadonlySet<number>, out: Order[]) {
+  const { w, o, P } = rd, g = w.geo, s = w.state, O = g.owners.length, enemies = enemiesOf(s, O, o);
+  const fights = rd.report.battles.filter((b) => b.sides.some((x) => friendly(s, O, o, x)) && b.sides.some((x) => enemies.includes(x)) && !rd.strikeUnseen(b.region));
+  const fought = new Set(fights.map((b) => b.region));
+  for (const it of rd.intents) {
+    if (it.origin !== 'posture' || it.status !== 'striking' || fought.has(it.path[1])) continue;
+    const wings = at[it.path[0]];
+    if (wings) out.push({ owner: o, origin: 'posture', act: { verb: 'posture', forms: refs(s.forms, wings), posture: 'support' } });
+  }
+  for (let r = 0; r < at.length; r++) {
+    const here = at[r];
+    if (!here || striking.has(r) || !canFlyFrom(g, s, o, r)) continue;
+    const planes = people(rd, here);
+    let best = -1, most = 0;
+    for (const b of fights) {
+      if (distanceKm(g, r, b.region) > P.airRangeKm || airDefence(rd, b.region) >= planes) continue;
+      const e = enemyAt(rd, enemies, b.region).weight;
+      if (e > most) { most = e; best = b.region; }
+    }
+    if (best >= 0) out.push({ owner: o, origin: 'posture', act: { verb: 'strike', forms: refs(s.forms, here), to: best } });
+  }
+}
+
+/**
+ * Where o's air wings may fly from: its own land, the sea (a carrier, or Guam's wing), and an ally's
+ * land once that ally is at war with one of its enemies too. An ally at peace has not let its bases
+ * be used: the US flies combat missions from Japan only after consultation (1960 exchange of notes).
+ */
+export function canFlyFrom(g: Geography, s: State, o: number, r: number): boolean {
+  const h = s.holder[r], O = g.owners.length;
+  if (g.regions[r].kind === 'sea' || h === o) return true;
+  if (h < 0 || s.stance[o * O + h] !== STANCE.ally) return false;
+  for (let e = 0; e < O; e++) if (s.stance[o * O + e] === STANCE.war && s.stance[h * O + e] === STANCE.war) return true;
+  return false;
+}
+
+/** Enemy planes, as last seen, that would meet a strike on r: there, and half of those next to it. */
+export function airDefence(rd: Reading, r: number): number {
+  const g = rd.w.geo, s = rd.w.state, O = g.owners.length;
+  const planes = (x: number) => {
+    let p = 0;
+    for (let b = 0; b < O; b++) if (s.stance[rd.o * O + b] === STANCE.war) p += rd.forces(b, x, TALLY.airmen);
+    return p;
+  };
+  let d = planes(r);
+  neighbours(g, r, (n) => { d += 0.5 * planes(n); });
+  return d;
+}
