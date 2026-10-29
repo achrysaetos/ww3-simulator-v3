@@ -1,12 +1,11 @@
 import { type Params } from '../rules';
 import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, FORM, KIND, MAX_FORMATIONS, buildCell, cell, depthKm, formCell, peopleIn, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
 import { KIT } from '../kit';
-import { loadOf, moveDay, seaLegOf, stallText, stopOf, type Intent, type Walker } from '../orders';
+import { legCapacity, loadOf, moveDay, seaLegOf, stallText, stopOf, type Intent, type Walker } from '../orders';
 import { NAMING, TALLY, TALLY_KINDS, detach, forceTotal, forcesAt, formsAt, holds, kitAt, kitOf, lossTerms, peopleOf, splitOff, type Formations, type Relocations, type Tally } from '../formations';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { condition, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
-import { seaStateIn } from '../season';
 import { atWar, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, fleetsAt, friendly, inNationAtWar, strengthOf } from './shared';
 import { carryBeliefs } from '../beliefs';
 import { believedEnemies } from '../knowledge';
@@ -98,13 +97,13 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
       const own = fightingWeight(g, P, r, t.amount[c], t.amount[c + TALLY.sailors], t.amount[c + TALLY.airmen]) * g.quality[it.owner] * t.readiness[r * O + it.owner];
       return enemy >= P.pinShare * own;
     };
-    const limit = packLimit(LIMIT.order, it.id), weather = packLimit(LIMIT.weather, it.id);
+    // A wave the season's seas cut short names the weather as its cause.
+    const limit = packLimit(LIMIT.order, it.id), weather = leg && legCapacity(g, s, P, path, leg, berths, s.day).share < 0.9 ? packLimit(LIMIT.weather, it.id) : limit;
     const stall = moveDay(g, s, P, path, leg, it.id, berths, walkers, {
       day: s.day, left, barred, pinned, enemyAt: (r) => enemyStrength(g, s, t, P, r, it.owner) > 0,
       split: (m, people, into) => {
         const i = slots[walkers.indexOf(m)], held = part.get(i) ?? 1, p = peopleOf(g, s, i);
-        const bound = leg && m.hop === 0 && leg.km >= P.seaDetour * P.shortCrossingKm && seaStateIn(g, path[1], s.day).share < 0.9;
-        const j = detach(g, s, i, p > 0 ? people / p : 0, bound ? weather : limit, rx, held, into ? slots[walkers.indexOf(into)] : -1);
+        const j = detach(g, s, i, p > 0 ? people / p : 0, leg && m.hop === 0 ? weather : limit, rx, held, into ? slots[walkers.indexOf(into)] : -1);
         if (into) return into;
         slots.push(j);
         it.forms.push(j);

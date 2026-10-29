@@ -406,7 +406,13 @@ export const stopOf = (m: Walker, path: readonly number[], leg: SeaLeg | null) =
 export function moveDay(g: Geography, s: State, P: Params, path: readonly number[], leg: SeaLeg | null, id: number, berths: number, walkers: Walker[], ground: Ground): Stall | null {
   const sea = (r: number) => g.regions[r].kind === 'sea', n = walkers.length;
   let stall: Stall | null = null;
-  const wait = (st: Stall) => { if (!stall || st.waiting > stall.waiting) stall = st; };
+  // Walkers held at the same crossing add up; of different crossings the one holding most is told.
+  const held = new Map<string, Stall>();
+  const wait = (st: Stall) => {
+    const key = `${st.bound} ${st.region} ${st.to}`, was = held.get(key), now = was ? { ...was, waiting: was.waiting + st.waiting } : st;
+    held.set(key, now);
+    if (!stall || now.waiting > stall.waiting) stall = now;
+  };
   const left = (key: number, full: number) => ground.left.get(key) ?? full;
   const kinAt = (m: Walker, hop: number) => walkers.find((x) => x !== m && x.kin === m.kin && x.arm === m.arm && x.hop === hop && !x.aboard && x.people > 0) ?? null;
   const wave = (m: Walker, go: number, hop: number, km: number, aboard: boolean) => {
