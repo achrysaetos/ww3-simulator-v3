@@ -2,7 +2,7 @@ import { type Params } from '../rules';
 import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, FORM, KIND, MAX_FORMATIONS, buildCell, cell, depthKm, formCell, peopleIn, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
 import { KIT } from '../kit';
 import { hopCapacity, legCapacity, loadOf, moveDay, seaLegOf, stallText, stopOf, type Intent, type Walker } from '../orders';
-import { NAMING, TALLY, TALLY_KINDS, detach, forceTotal, forcesAt, formationName, formsAt, holds, kitAt, kitOf, lossTerms, peopleOf, splitOff, type Formations, type Relocations, type Tally } from '../formations';
+import { DEAD, NAMING, TALLY, TALLY_KINDS, detach, forceTotal, forcesAt, formationName, formsAt, holds, kitAt, kitOf, lossTerms, peopleOf, splitOff, type Formations, type Relocations, type Tally } from '../formations';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { condition, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
@@ -178,7 +178,7 @@ function lostReason(g: Geography, it: Intent, supplied: number): string {
  * side's strength per day, spread over its forces in proportion. Defenders of their own land fight
  * at a bonus. Sides are grouped by alliance with the region's holder.
  */
-export function battleLaws(g: Geography, s: State, t: Tally, P: Params, report: DayReport, rx: Reactions, moves: Relocations) {
+export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents: Intent[], report: DayReport, rx: Reactions, moves: Relocations) {
   const O = g.owners.length;
   const str = new Float64Array(O);
   let seasoned: Float64Array | undefined;
@@ -232,7 +232,7 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, report: 
       // Fresh enemy reserves behind the enemy's front counter-attack and pursue, so a beaten side
       // loses more falling back from a deep enemy than from one with nothing left to send.
       const forms = formsAt(t, O, r, o);
-      if (t.readiness[r * O + o] < P.breakReadiness && str[o] < hostile) {
+      if ((t.readiness[r * O + o] < P.breakReadiness || P.attrition * hostile >= total) && str[o] < hostile) {
         const out = wayOut(g, s, t, P, r, o, moves);
         let fresh = 0;
         for (let b = 0; b < O; b++) if (b !== o && str[b] > 0 && atWar(s, O, o, b)) fresh += depthOf(g, t, P, r, b);
@@ -260,9 +260,15 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, report: 
         if (given.length) {
           rx.begin(LAW.battle, r, 1, limit);
           lossTerms(g, s, given, 1, true, rx);
-          report.surrenders.push({ region: r, owner: o, by: worstEnemy, prisoners, names: given.map((i) => formationName(g, s.forms, i)) });
+          if (prisoners >= DEAD) report.surrenders.push({ region: r, owner: o, by: worstEnemy, prisoners, names: given.map((i) => formationName(g, s.forms, i)) });
         }
         losses += retreatLoss * gone + prisoners;
+        // A landing beaten off its beach is over; whoever has not sailed stays in port.
+        for (const it of intents) {
+          if (it.owner !== o || it.status !== 'moving' || it.beach !== r) continue;
+          it.status = 'impossible';
+          it.reason = `beaten off the beach at ${g.regions[r].name}`;
+        }
         continue;
       }
       const loss = Math.min(total, P.attrition * hostile);

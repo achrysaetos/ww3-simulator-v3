@@ -100,8 +100,9 @@ function evacuations(w: World, intents: readonly Intent[], report: DayReport, o:
  * nearest port o holds; -1 while it sails on another order, which it keeps.
  */
 export function homePort(w: World, intents: readonly Intent[], o: number, fleet: number): number {
-  const it = intents.find((x) => x.owner === o && x.status === 'moving' && x.forms.includes(fleet));
-  if (it && it.beach < 0) return -1;
+  const live = intents.find((x) => x.owner === o && x.status === 'moving' && x.forms.includes(fleet));
+  if (live && live.beach < 0) return -1;
+  const it = live ?? [...intents].reverse().find((x) => x.owner === o && x.beach >= 0 && x.forms.includes(fleet));
   return it && w.state.holder[it.path[0]] === o ? it.path[0] : nearestPort(w, o, w.state.forms.region[fleet]);
 }
 
