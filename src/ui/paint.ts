@@ -406,12 +406,53 @@ export function pillBox(text: string, width: (s: string) => number, x: number, y
 const CREW: Record<Group['arm'], string> = { army: 'troops', fleet: 'sailors', air: 'airmen' };
 const SERVICE_WORD: Record<Group['arm'], string> = { army: 'ground forces', fleet: 'warships', air: 'air wing' };
 
+/** Formation names drawn per view at most, kept in `namedGroups`' order when more would show. A guess, checked by calm.cjs. */
+export const LABEL_BUDGET = 20;
+/** The player's own formations this close to the aim are named. A guess. */
+export const AIM_NAMES_KM = 300;
+/** From this scale up every formation is named, foreign ones with their estimate. */
+const ALL_NAMES_K = 250;
+
+/** What decides which formations are named: the view, the aim's district and point, what is selected, hovered or fighting. */
+export interface Naming {
+  readonly player: number;
+  readonly k: number;
+  readonly aim: { readonly at: number; readonly x: number; readonly y: number; readonly reach: number } | null;
+  readonly selected: Group | null;
+  readonly hovered: Group | null;
+  /** Regions where a battle the player's side fights goes on. */
+  readonly fighting: ReadonlySet<number>;
+}
+
 /**
- * Names, quiet to loud: seas and nations underneath, then formations, then cities by size, then
- * infrastructure when zoomed in, then district names wherever no city already names the place. A
- * name that would cover a formation or a louder name is skipped.
+ * The formations to name, most wanted first: the hovered token, the selected one, those at the aim,
+ * those in battle, the player's own within reach of the aim, then the player's own by size while it
+ * has no aim. Foreign sightings are named only by those ranks or close in. A token left out keeps
+ * its name on hover.
  */
-export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: readonly [number, number][], k: number, badges: readonly Group[], shown: readonly Place[], avoid: readonly Box[]) {
+export function namedGroups(groups: readonly Group[], n: Naming): Group[] {
+  const own = (b: Group) => n.player < 0 || b.owner === n.player;
+  const near = (b: Group) => (n.aim ? Math.hypot(b.x - n.aim.x, b.y - n.aim.y) : Infinity);
+  const rank = (b: Group) =>
+    b === n.hovered ? 0
+      : b === n.selected ? 1
+        : n.aim && b.regions.includes(n.aim.at) ? 2
+          : b.regions.some((r) => n.fighting.has(r)) ? 3
+            : own(b) && n.aim && near(b) <= n.aim.reach ? 4
+              : own(b) && (!n.aim || n.k > ALL_NAMES_K) ? 5
+                : n.k > ALL_NAMES_K ? 6 : Infinity;
+  return groups.map((b) => ({ b, r: rank(b) })).filter((x) => x.r < Infinity)
+    .sort((x, y) => x.r - y.r || (x.r === 4 ? near(x.b) - near(y.b) : y.b.total - x.b.total))
+    .map((x) => x.b);
+}
+
+/**
+ * Names, quiet to loud: seas and nations underneath, then formations by `named` up to the budget,
+ * then cities by size, then infrastructure when zoomed in, then district names wherever no city
+ * already names the place. A name that would cover a formation or a louder name is skipped. Returns
+ * the formations named.
+ */
+export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: readonly [number, number][], k: number, badges: readonly Group[], named: readonly Group[], hovered: Group | null, shown: readonly Place[], avoid: readonly Box[]): Group[] {
   // Text is set in screen pixels: fonts a fraction of a world unit tall render with broken metrics.
   const m = ctx.getTransform(), dpr = devicePixelRatio, W = ctx.canvas.width / dpr;
   const toScreen = (x: number, y: number): [number, number] => [(m.a * x + m.e) / dpr, (m.d * y + m.f) / dpr];
@@ -461,13 +502,12 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
   // A name that would run off the canvas, as one beside forces drawn at the map's edge would, takes another spot.
   const overlaps = (a: Box, list: Box[]) => a.x0 < 0 || a.x1 > W || list.some((b) => a.x0 < b.x1 && b.x0 < a.x1 && a.y0 < b.y1 && b.y0 < a.y1);
   // A formation's name sits to its right, else its left, else below, with what it is in italics under
-  // it once zoomed in; the player's own first, then the strongest. A command's fleet and air wing
-  // leave the name to its army.
-  const sub = k >= 140;
-  const order = [...badges].sort((a, b) => Number(b.how === LOOK.own) - Number(a.how === LOOK.own) || b.total - a.total);
-  for (const b of order) {
+  // it once zoomed in or hovered. A command's fleet and air wing leave the name to its army.
+  const drawn: Group[] = [];
+  for (const b of named) {
+    if (drawn.length >= LABEL_BUDGET) break;
     if (b.command >= 0 && b.arm !== 'army' && badges.some((o) => o.command === b.command && o.arm === 'army')) continue;
-    const own = b.how === LOOK.own;
+    const own = b.how === LOOK.own, sub = k >= 140 || b === hovered;
     const name = b.name || `${g.owners[b.owner].name} ${SERVICE_WORD[b.arm]}`;
     const note = own ? `${fmt(b.total)} ${CREW[b.arm]}` : `about ${fmt(b.total)}${b.age > 1 ? `, seen ${b.age} days ago` : ''}`;
     ctx.font = `500 12px ${SANS}`;
@@ -481,6 +521,7 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
       const box = { x0, y0: y - 10, x1: x0 + w, y1: y - 10 + h };
       if (overlaps(box, taken)) continue;
       taken.push(box);
+      drawn.push(b);
       ctx.globalAlpha = inkOf(b);
       ctx.textAlign = align;
       ctx.font = `500 12px ${SANS}`;
@@ -524,15 +565,16 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
       label(p.site.name, x, y, INFRA_R + 12, `500 10px ${SANS}`, PLACE_STYLE[p.kind].colour);
     }
   }
-  if (k < 40) { ctx.restore(); return; }
+  if (k < 40) { ctx.restore(); return drawn; }
   const minPeople = k > 200 ? 0 : k > 120 ? 2e6 : 6e6;
-  const named = new Set(cities.map(({ p }) => p.site.name));
+  const cityNames = new Set(cities.map(({ p }) => p.site.name));
   const cityXY = cities.map(({ p }) => toScreen(p.x, p.y));
   const regions = g.regions.filter((r) => r.kind === 'land' && r.people0 >= minPeople).sort((a, b) => b.people0 - a.people0);
   for (const r of regions) {
     const [x, y] = toScreen(...centre[r.id]);
-    if (named.has(r.name) || cityXY.some(([cx, cy]) => Math.hypot(cx - x, cy - y) < 0.3 * k)) continue;
+    if (cityNames.has(r.name) || cityXY.some(([cx, cy]) => Math.hypot(cx - x, cy - y) < 0.3 * k)) continue;
     label(r.name.toUpperCase(), x, y, 4, `500 9.5px ${SANS}`, INK.ink3);
   }
   ctx.restore();
+  return drawn;
 }

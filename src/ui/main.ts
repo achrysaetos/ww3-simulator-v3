@@ -29,7 +29,7 @@ import { fillStore } from '../engine/laws/supply';
 import { ARMS, ARM_FORCE, THEATRE_K, TOKEN_H, TOKEN_W, anchorsFor, drawBadges, echelonOf, groupForces, postureMark, postureOfGroup, type Anchors, type BadgeArm, type Group } from './badges';
 import { POSTURES, POSTURE_SAYS, homePort } from '../engine/postures';
 import { buildDots, drawDots, type Dots } from './dots';
-import { COAST, INK, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, drawOrders, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
+import { COAST, INK, NEUTRAL, OWNER_COLOURS, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, drawOrders, namedGroups, AIM_NAMES_KM, LABEL_BUDGET, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
 import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, beatText, deliveredText, flagSvg, chip, dateOf, lanesAt, panelHtml, placeHtml, seasonOf, settingLabel, unitHtml, worksAdd, type UnitPick } from './panel';
 import { atWarWords, sayWord } from './said';
 import { BANS, BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
@@ -173,6 +173,10 @@ class Game {
   /** Force badges as last drawn: one per owner per screen cell, so a national view stays readable. */
   private groups: Group[] = [];
   private hover = -1;
+  /** The pointer over the map, for the token under it to show its name; null once it leaves. */
+  private pointer: [number, number] | null = null;
+  /** The formations named in the last frame. */
+  private named: Group[] = [];
   /** The enemy site under an air wing being dragged, which letting go strikes. */
   private hoverSite: Place | null = null;
   private seen: Uint8Array;
@@ -307,6 +311,7 @@ class Game {
       c.classList.add(mine ? 'ordering' : 'dragging');
     });
     c.addEventListener('pointermove', (e) => {
+      this.pointer = [e.clientX, e.clientY];
       if (!this.drag) return;
       const d = this.drag;
       if (Math.hypot(e.clientX - d.sx, e.clientY - d.sy) > 5) d.moved = true;
@@ -322,6 +327,7 @@ class Game {
       d.x = e.clientX;
       d.y = e.clientY;
     });
+    c.addEventListener('pointerleave', () => { this.pointer = null; });
     c.addEventListener('pointerup', (e) => {
       const d = this.drag;
       this.drag = null;
@@ -1038,6 +1044,20 @@ class Game {
     return c;
   }
 
+  /** The player's aim as the naming of formations needs it: its district, its world point and the reach around it. */
+  private aimPoint() {
+    const p = this.sim.player, aim = p >= 0 ? aimOf(this.sim.world, p) : null;
+    if (!aim) return null;
+    const [x, y] = this.shapes.centre[aim.at];
+    return { at: aim.at, x, y, reach: AIM_NAMES_KM / KM_PER_UNIT };
+  }
+
+  /** Regions where a battle goes on that the player's side fights, or any battle while watching. */
+  private fighting(): Set<number> {
+    const s = this.sim.world.state, p = this.sim.player;
+    return new Set((p >= 0 ? liveBattles(s, this.sim.world.geo.owners.length, p) : s.battles.filter((b) => b.ended < 0)).map((b) => b.region));
+  }
+
   /** The player's aim on the map: its district ruled round in ink, with the player's pennant planted at its centre. */
   private drawAim(ctx: CanvasRenderingContext2D, px: number) {
     const p = this.sim.player, aim = p >= 0 ? aimOf(this.sim.world, p) : null;
@@ -1141,7 +1161,9 @@ class Game {
     this.linesDrawn = { raids: drawRaids(ctx, this.sim, raids, this.shapes.centre, this.k, this.t, picked), lanes, routes: [...lit].filter((id) => this.shipping.lanes[id]).length, orders };
     this.flashesDrawn = this.flashes.draw(ctx, this.t, px);
     this.raidMarks = markRaids(raids, this.k, picked);
-    drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, this.shown, this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty)));
+    const hovered = this.pointer && !this.drag ? this.groupAt(...this.pointer) : null;
+    const named = namedGroups(this.groups, { player: this.sim.player, k: this.k, aim: this.aimPoint(), selected: selGroup ?? null, hovered, fighting: this.fighting() });
+    this.named = drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, named, hovered, this.shown, this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty)));
     drawBadges(ctx, w, this.groups, px, selGroup);
     drawPlaces(ctx, standing.filter((p) => p.kind !== 'city'), px, condition, pl?.kind === 'city' ? null : pl);
     drawRaidMarks(ctx, this.raidMarks);
@@ -1524,6 +1546,10 @@ class Game {
       }),
       /** Strike flashes drawn in the last frame. */
       flashes: () => this.flashesDrawn,
+      /** The formation names drawn in the last frame, in priority order, and the budget they are held to. */
+      labels: () => ({ budget: LABEL_BUDGET, names: this.named.map((gr) => ({ name: gr.name, owner: g.owners[gr.owner].iso, arm: gr.arm, x: gr.sx, y: gr.sy, regions: gr.regions.map((r) => g.regions[r].name) })) }),
+      /** The tint a region's land should carry: its holder's, whatever its condition. */
+      holderTint: (name: string) => { const h = this.sim.world.state.holder[byName(name)]; return h >= 0 ? OWNER_COLOURS[g.owners[h].iso] ?? NEUTRAL : NEUTRAL; },
       /** Lines drawn in the last frame: raid arcs, denied-lane stubs, the selected port's lane routes and order segments. */
       lines: () => ({ ...this.linesDrawn }),
       weather: () => this.weatherDrawn,
