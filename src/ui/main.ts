@@ -698,7 +698,7 @@ class Game {
 
   private blockade(group: Group, from: number[], coast: number, share: number) {
     const g = this.sim.world.geo;
-    const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'blockade', forms: this.refsAt(group, r, 'fleet', share), coast })));
+    const { sent, reason, note } = this.orders([{ verb: 'blockade', forms: from.flatMap((r) => this.refsAt(group, r, 'fleet', share)), coast }]);
     this.toast(sent ? `Fleet sailing to blockade ${g.owners[this.sim.world.state.holder[coast]].name}: ${note}.` : `Cannot blockade: ${reason}.`, 'order');
     this.dirty = true;
   }

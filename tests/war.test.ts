@@ -346,6 +346,22 @@ describe('the treasury', () => {
   }, 30_000);
 });
 
+describe('a blockade by many fleets', () => {
+  it('sends its fleets mostly whole, one zone each, and still covers every zone', () => {
+    const { sim, chn, id } = china();
+    const forms = ['Shanghai', 'Ningbo', 'Zhanjiang', 'Sanya', 'Quanzhou'].flatMap((p) => sim.pick(chn, id(p), 'fleet'));
+    const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms, coast: id('Kaohsiung') } });
+    if (!res.ok) throw new Error(res.reason);
+    const zones = Number(/from (\d+) sea zones/.exec(res.note)![1]);
+    sim.advance(1);
+    const moves = sim.intents.filter((it) => it.status === 'moving' && it.owner === chn);
+    const slots = new Set(moves.flatMap((it) => it.forms));
+    expect(forms.length).toBeGreaterThan(zones);
+    expect(new Set(moves.map((it) => it.path[it.path.length - 1])).size).toBe(zones);
+    expect(slots.size).toBeLessThan(2 * forms.length);
+  }, 30_000);
+});
+
 describe('a second order for the same forces', () => {
   it('redirects them instead of splitting them between two orders', () => {
     const { sim, chn, id } = china();

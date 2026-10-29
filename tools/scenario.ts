@@ -6,7 +6,6 @@
 
 import { createSim, type Sim } from '../src/engine/sim';
 import { GOOD, GOODS, KIND, cell, goodKind, shareOf, peopleIn, type Belief } from '../src/engine/world';
-import { declareWar } from '../src/engine/orders';
 import type { DayReport } from '../src/engine/report';
 import { raw, sites } from './data';
 import { forces } from './setup';
@@ -23,18 +22,6 @@ export interface Scenario {
 }
 
 const owner = (sim: Sim, iso: string) => sim.world.geo.owners.findIndex((o) => o.iso === iso);
-
-/** Sea zones that touch any coastal region of a nation. */
-function zonesAround(sim: Sim, iso: string): number[] {
-  const g = sim.world.geo, o = owner(sim, iso);
-  const out = new Set<number>();
-  for (const l of g.links) {
-    if (l.kind !== 'coast') continue;
-    const [land, sea] = g.regions[l.a].kind === 'sea' ? [l.b, l.a] : [l.a, l.b];
-    if (sim.world.state.holder[land] === o) out.add(sea);
-  }
-  return [...out];
-}
 
 function portsWithShips(sim: Sim, iso: string): number[] {
   const g = sim.world.geo, o = owner(sim, iso);
@@ -90,15 +77,14 @@ export const SCENARIOS: Record<string, Scenario> = {
   },
 };
 
+/** The fleets of China's eastern and southern ports blockade Taiwan in one order, as a drag of them onto its coast does. */
 function blockade(sim: Sim, usePort: (r: number) => boolean) {
-  const chn = owner(sim, 'CHN'), twn = owner(sim, 'TWN');
-  declareWar(sim.world.state, sim.world.geo.owners.length, chn, twn);
-  const zones = zonesAround(sim, 'TWN');
+  const chn = owner(sim, 'CHN'), g = sim.world.geo;
   const ports = portsWithShips(sim, 'CHN')
-    .sort((a, b) => sim.world.geo.regions[a].lat - sim.world.geo.regions[b].lat)
-    .filter((r) => sim.world.geo.regions[r].lon > 115 && sim.world.geo.regions[r].lat < 32 && usePort(r));
-  // Every zone touching Taiwan gets an equal part of the fleets of China's eastern and southern ports.
-  for (const from of ports) for (const to of zones) sim.order({ owner: chn, origin: 'will', act: { verb: 'move', forms: sim.pick(chn, from, 'fleet', 1 / zones.length), to } });
+    .sort((a, b) => g.regions[a].lat - g.regions[b].lat)
+    .filter((r) => g.regions[r].lon > 115 && g.regions[r].lat < 32 && usePort(r));
+  const coast = g.regions.find((r) => r.name === 'Kaohsiung')!.id;
+  sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms: ports.flatMap((r) => sim.pick(chn, r, 'fleet')), coast } });
 }
 
 function summary(sim: Sim, iso: string, rep: DayReport, day: number) {
