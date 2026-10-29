@@ -20,7 +20,7 @@ Preconditions:
 
 - `doctor.sh` passes. The page is at `?play=CHN`.
 
-- **Strike.** Zoom to Quanzhou at k 45, drag China's air wing nearest Taipei onto Taipei, and confirm the ring. Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/strike.cjs`. The toast reads `Air wings striking Taipei every day: war with Taiwan.`.
+- **Strike.** Zoom to Quanzhou at k 45, drag China's air wing nearest Taipei onto Taipei, and confirm the ring. Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/strike.cjs`. The tag reads `Air wings striking Taipei every day: war with Taiwan.`.
 - **Damage.** After 10 days, `sim.report().strikes` has an entry with `hit: true` and a positive damage. `hit` is false when the target had no forces and no capacity left above the floor; the attacker still loses planes to air defence then.
 - **Proof.** The `striking` screenshot shows the jet mark on Taipei, and `log.txt` has the damage. `window.game.raids()` lists the marks drawn, and `window.game.lines().raids` counts the arcs; `recipes/war-view.cjs` selects a raided target by clicking its ground and logs both.
 
@@ -28,4 +28,4 @@ Preconditions:
 
 - A strike's damage goes to forces first, so a garrisoned city loses troops before its industry.
 - Already at war, or onto an enemy fleet at sea, the strike starts with no ring. Onto an ally's ground the ring offers Move and Give instead.
-- A new strike from the same base replaces the old one (`replaced by a new target`). A refusal toasts `Cannot strike <region>: <reason>.`
+- A new strike from the same base replaces the old one (`replaced by a new target`). A refusal reads on the tag `Cannot strike <region>: <reason>.`

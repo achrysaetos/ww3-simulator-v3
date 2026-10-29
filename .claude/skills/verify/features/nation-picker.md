@@ -5,7 +5,7 @@ The bar's `select#who` sets which nation the player inhabits. Fog, the panel's d
 ## Sub-features
 
 - `picker-switch` makes another nation the player. Its regions show full detail and its forces become draggable.
-- `picker-watch` with `Watch the world` shows every force exactly and every region in full, with no tint, nation controls or diplomacy, a toast for every capture and every election, and none for peace offers, war or trade.
+- `picker-watch` with `Watch the world` shows every force exactly and every region in full, with no tint, nation controls or diplomacy, a chronicle line for every capture and every election, and none for peace offers, war or trade.
 - `picker-url` starts as a nation from the URL, as in `?play=TWN`.
 
 ## How to get to it (user POV)
