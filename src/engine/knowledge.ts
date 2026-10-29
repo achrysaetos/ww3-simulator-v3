@@ -20,7 +20,7 @@ import type { Intent } from './orders';
 import { STREAM, noise } from './noise';
 
 /** How a region was last seen, worst to best. Higher looks overwrite lower ones taken the same day. */
-export const LOOK = { none: 0, open: 1, strike: 2, watched: 3, own: 4 } as const;
+export const LOOK = { none: 0, open: 1, strike: 2, watched: 3, recon: 4, own: 5 } as const;
 export type Look = (typeof LOOK)[keyof typeof LOOK];
 /** What a sighting counts: troops, ships and planes, then armour, artillery and air defence. */
 export const SEEN_KINDS = TALLY_KINDS;
@@ -75,10 +75,10 @@ export interface Raid {
   readonly site: number;
 }
 
-/** Relative error of a count, by how it was seen. Strike damage assessment is coarser than a patrol's count. */
-const ERROR: Readonly<Record<Look, number>> = { 0: 0, 1: 0.3, 2: 0.2, 3: 0.1, 4: 0 };
+/** Relative error of a count, by how it was seen. Strike damage assessment is coarser than a patrol's count, and a look flown over the place (lookAt) finer. */
+export const ERROR: Readonly<Record<Look, number>> = { 0: 0, 1: 0.3, 2: 0.2, 3: 0.1, 4: 0.05, 5: 0 };
 /** Significant figures a count is given to, by how it was seen. */
-const FIGURES: Readonly<Record<Look, number>> = { 0: 0, 1: 1, 2: 1, 3: 2, 4: 0 };
+const FIGURES: Readonly<Record<Look, number>> = { 0: 0, 1: 1, 2: 1, 3: 2, 4: 3, 5: 0 };
 
 /** Days a strike may be planned on a sighting: an army marches a day's distance in hours, a fleet farther. */
 export const STRIKE_SEEN_DAYS = 3;
@@ -283,7 +283,7 @@ function roundTo(x: number, figures: number): number {
   if (figures <= 0) return x;
   let mag = 1;
   while (mag * 10 <= x) mag *= 10;
-  if (figures >= 2 && mag >= 10) mag /= 10;
+  for (let f = 1; f < figures && mag >= 10; f++) mag /= 10;
   return Math.round(x / mag) * mag;
 }
 
@@ -474,6 +474,19 @@ function estimateStock(g: Geography, s: State, pic: Picture, o: number, b: numbe
   const x = heldBy(g, s, b, FORM.missiles);
   pic.stock[o * O + b] = roundTo(x * (1 + ERROR[LOOK.open] * (2 * noise(s.seed, o, b, STREAM.stock, day) - 1)), 1);
   pic.stockDay[o * O + b] = day;
+}
+
+/**
+ * A look o flies over r (a `fly` order with `look`): the closest there is, recorded by o, its allies
+ * and its partners as every look is. Where they had not looked closely at r before, the normal they
+ * measure a gathering against is what open sources gave them, not what the look finds.
+ */
+export function lookAt(w: World, t: Tally, o: number, r: number) {
+  const g = w.geo, s = w.state, R = g.regions.length, O = g.owners.length, pic = s.picture, sc = scratchOf(g);
+  watch(w, t, o);
+  survey(g, s, t, sc);
+  for (let j = 0; j < O; j++) if (sc.sharers[o] & (1 << j) && pic.watching[j] && s.holder[r] !== j && pic.base[j * R + r] < 0) firstLook(pic, j * R + r);
+  see(g, s, t, sc, o, r, LOOK.recon, s.day);
 }
 
 /**

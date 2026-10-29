@@ -219,6 +219,9 @@ function explain(w: World, t: Tally, P: Params, report: DayReport, intents: read
       if (out.kind !== LIMIT.idle && out.kind !== LIMIT.capacity) next = explain(w, t, P, report, intents, out, steps);
       break;
     }
+    case LIMIT.evacuated:
+      steps.push({ text: `${g.owners[s.holder[lim.index]]?.name ?? 'Its holder'} ordered the people of ${g.regions[lim.index].name} out.`, region: lim.index });
+      break;
     case LIMIT.hunger:
       steps.push({ text: `${g.regions[lim.index].name} is short of food.`, region: lim.index });
       next = cell(lim.index, KIND.food);

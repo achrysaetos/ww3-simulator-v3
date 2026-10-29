@@ -8,7 +8,7 @@
 import type { Sim } from '../engine/sim';
 import { FOOTING, FOOTING_NAMES, PRESSED, PRESSED_KINDS, STANCE } from '../engine/world';
 import { watersOf } from '../engine/laws/shared';
-import { gathering, rivalSeen } from '../engine/knowledge';
+import { ERROR, gathering, lastLook, rivalSeen } from '../engine/knowledge';
 import { forcesWords } from '../engine/chronicle';
 import { level, type Level } from '../engine/will/will';
 import { INK, OWNER_INK, SERIF, fmt, type Box } from './paint';
@@ -22,6 +22,8 @@ export interface Bracket {
   readonly lines: readonly [string, string];
   /** Which way from the guarded land the zones lie, east and south positive: where the words go. */
   readonly away: readonly [number, number];
+  /** How far its count may be off, as a share: the corners stand that much wider of the place, so a closer look draws them in. */
+  readonly err: number;
 }
 
 /** Days a zone stays inside the bracket after the intruder was last there. */
@@ -51,10 +53,10 @@ function gatheringBrackets(sim: Sim): Bracket[] {
     if (x === p || s.stance[p * O + x] === STANCE.ally) continue;
     const seen = rivalSeen(sim.world, sim.tally, p, x);
     if (!seen) continue;
-    const from = g.regions[seen.from], at = g.regions[seen.at];
+    const from = g.regions[seen.from], at = g.regions[seen.at], err = ERROR[lastLook(sim.world, p, seen.from).how];
     out.push({
-      owner: x, regions: [seen.from], away: [from.lon - at.lon, at.lat - from.lat],
-      lines: [`${g.owners[x].name} · ${forcesWords(seen)}, up from ${fmt(seen.before)}`, `${lookedWords(seen.age)} · confidence ${seen.confidence}`],
+      owner: x, regions: [seen.from], away: [from.lon - at.lon, at.lat - from.lat], err,
+      lines: [`${g.owners[x].name} · ${forcesWords(seen)}, up from ${fmt(seen.before)}`, `${lookedWords(seen.age)} · within ${Math.round(err * 100)}% · confidence ${seen.confidence}`],
     });
   }
   return out;
@@ -99,7 +101,7 @@ function pressureBrackets(sim: Sim): Bracket[] {
     const lon = zones.reduce((a, z) => a + g.regions[z].lon, 0) / zones.length, lat = zones.reduce((a, z) => a + g.regions[z].lat, 0) / zones.length;
     const home = g.regions[g.capital[p]];
     out.push({
-      owner: x, regions: zones, away: [lon - home.lon, home.lat - lat],
+      owner: x, regions: zones, away: [lon - home.lon, home.lat - lat], err: 0,
       lines: [`${g.owners[x].name} · ${ships} ship${ships === 1 ? '' : 's'}, ${aircraft} aircraft a day`, `${lastWeek ? 'last week' : 'this week'} · you met ${met >= 0.995 ? 'all' : `${Math.round(met * 100)}%`}`],
     });
   }
@@ -119,7 +121,7 @@ export function drawBrackets(ctx: CanvasRenderingContext2D, brackets: readonly B
       const [a, c, d, e] = shapes.bounds[z];
       x0 = Math.min(x0, a); y0 = Math.min(y0, c); x1 = Math.max(x1, d); y1 = Math.max(y1, e);
     }
-    const pad = 6 * px;
+    const pad = (6 + 40 * b.err) * px;
     x0 -= pad; y0 -= pad; x1 += pad; y1 += pad;
     const arm = Math.min(28 * px, (x1 - x0) / 3, (y1 - y0) / 3), ink = OWNER_INK[iso[b.owner]] ?? INK.ink2;
     ctx.save();

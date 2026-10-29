@@ -35,7 +35,7 @@ import type { Site, SiteSource } from './sites';
 import { goodDays, why, whyBelief, whyGood, whyOutput, type WhyStep } from '../engine/why';
 import { DONE, SITE_KINDS, gridShares, powerLoss, nationShares, regionShare, restOf, siteSize } from '../engine/sites';
 import { BUILD_DEFS, aBuild } from '../engine/build';
-import { stallText } from '../engine/orders';
+import { REST_BACK, restingOf, stallText } from '../engine/orders';
 import { reservistsLeft } from '../engine/laws/convert';
 import { seaState, seasonWord } from '../engine/season';
 import { BOYCOTT, LEDGER, bans, favourSource, sells } from '../engine/statecraft';
@@ -45,7 +45,7 @@ export function seenWhen(how: Look, age: number): string {
   const when = age <= 0 ? 'today' : age === 1 ? 'yesterday' : `${age} days ago`;
   return how === LOOK.open ? `open sources, ${when}` : `seen ${when} ${HOW_SEEN[how]}`;
 }
-const HOW_SEEN: Readonly<Record<Look, string>> = { 0: '', 1: '', 2: 'by its strikes', 3: 'by patrols and radar', 4: '' };
+const HOW_SEEN: Readonly<Record<Look, string>> = { 0: '', 1: '', 2: 'by its strikes', 3: 'by patrols and radar', 4: 'by a reconnaissance flight', 5: '' };
 
 /** A game day as a calendar date. */
 export function dateOf(day: number): string {
@@ -77,6 +77,7 @@ export function panelHtml(sim: Sim, r: number, whyFor: number, header?: string):
   if (reg.kind === 'land' && holder >= 0) {
     const people = peopleIn(s, r);
     rows.push({ label: 'People', value: fmt(people), cell: cell(r, KIND.working) });
+    if (own && s.evacuating[r] === holder) rows.push({ label: 'Evacuating', value: `${fmt(Math.max(0, reg.people0 - people))} gone of ${fmt(reg.people0)}`, cls: 'warn', cell: cell(r, KIND.working) });
     if (own) {
       const ages = [KIND.young, KIND.working, KIND.old].map((k) => fmt(s.amount[cell(r, k)]));
       rows.push({ label: 'Children, working age, elderly', value: ages.join(' · '), cell: cell(r, KIND.old) });
@@ -837,6 +838,14 @@ export function unitHtml(sim: Sim, u: UnitPick, colour: string): string {
     const sup = Math.min(...regions.map((r) => rep.supplied[r * O + u.owner]));
     list.push(['supplied', `${Math.round(sup * 100)}%`, sup < 0.5 ? 'bad' : sup < 0.95 ? 'warn' : 'ok']);
     const meeting = named ? meetingWho(sim, u.owner, u.forms) : [];
+    const rest = named ? restingOf(s, sim.intents) : null, resting = u.forms.find((i) => rest!.has(i));
+    if (named && !meeting.length) {
+      const people = u.forms.reduce((a, i) => a + peopleOf(g, s, i), 0);
+      const ready = u.forms.reduce((a, i) => a + f.readiness[i] * peopleOf(g, s, i), 0) / Math.max(1, people);
+      const it = resting === undefined ? null : rest!.get(resting)!, back = it && it.path.length > 1 ? `, then back to ${g.regions[it.path[0]].name}` : '';
+      if (it) list.push([`ready, resting until ${Math.round(REST_BACK * 100)}%${back}`, `${Math.round(ready * 100)}%`, 'warn']);
+      else if (ready < REST_BACK) list.push(['ready', `${Math.round(ready * 100)}%`, ready < 0.5 ? 'bad' : 'warn']);
+    }
     if (meeting.length) {
       const people = u.forms.reduce((a, i) => a + peopleOf(g, s, i), 0);
       const ready = u.forms.reduce((a, i) => a + f.readiness[i] * peopleOf(g, s, i), 0) / Math.max(1, people);

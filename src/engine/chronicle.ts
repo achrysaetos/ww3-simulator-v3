@@ -12,7 +12,7 @@ import type { Intent } from './orders';
 import type { Params } from './rules';
 import type { Causes } from './reactions';
 import { why as explain } from './why';
-import { gathering, sight, skyPartners, skySeen, type RivalSeen } from './knowledge';
+import { believed, gathering, sight, skyPartners, skySeen, type RivalSeen } from './knowledge';
 import { claims } from './aims';
 import { sayReasons } from './will/stakes';
 import { TALLY, forcesAt, formationName, formationsAt, peopleOf, type Tally } from './formations';
@@ -73,6 +73,17 @@ function write(s: State, day: number, text: string, big: boolean, at = -1, why: 
 
 /** A formation's people cell while it lives, for a line whose why-chain follows it. */
 const formWhy = (g: Geography, s: State, [i, gen]: readonly [number, number]) => (i >= 0 && s.forms.alive[i] && s.forms.gen[i] === gen ? formCell(g, i, FORM.people) : -1);
+
+/** What a look over r found, as the player's nation now sees it, and what it cost: "A reconnaissance flight over Zhangpingxian counted about 120k China troops." */
+function lookWords(w: World, t: Tally, p: number, r: number, cost: string): string {
+  const g = w.geo, O = g.owners.length, found: string[] = [];
+  for (let b = 0; b < O; b++) {
+    if (b === p) continue;
+    const troops = believed(w, t, p, r, b, TALLY.troops), sailors = believed(w, t, p, r, b, TALLY.sailors);
+    if (troops + sailors >= 1) found.push(`${forcesWords({ troops, sailors })} of ${g.owners[b].the}`);
+  }
+  return `A reconnaissance flight over ${g.regions[r].name} counted ${found.length ? `about ${found.join(' and ')}` : 'no foreign forces'}${cost ? `; ${cost}` : ''}.`;
+}
 
 /**
  * What changed in the player's ties since `before`: wars begun and ended, peace offered, trade cut and
@@ -152,7 +163,8 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
     if (it.owner !== p || it.origin !== 'will') continue;
     const place = g.regions[it.to].name;
     const text = it.status === 'impossible' ? `The order to ${it.verb} ${place} ended: ${it.reason}.`
-      : it.status === 'arrived' && it.verb !== 'take' && g.regions[it.to].kind === 'land' ? (it.verb === 'give' ? `The gift reached ${place}.` : `Forces arrived at ${place}.`) : '';
+      : it.status === 'arrived' && it.verb === 'fly' ? lookWords(w, t, p, it.to, it.reason)
+        : it.status === 'arrived' && it.verb !== 'take' && g.regions[it.to].kind === 'land' ? (it.verb === 'give' ? `The gift reached ${place}.` : `Forces arrived at ${place}.`) : '';
     // One drag sends an order from each region of its badge: each way they end is told once.
     const issued = intents.find((x) => x.id === it.id)?.issuedDay ?? s.day;
     if (text && !s.chronicle.lines.some((l) => l.day >= issued && l.text === text)) write(s, today, text, false, it.to);

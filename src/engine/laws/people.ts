@@ -6,6 +6,7 @@ import type { DayReport } from '../report';
 import { atWar, people, unrestIn } from './shared';
 import { DEAD, forceTotal, lossTerms, peopleOf, type Tally } from '../formations';
 import { carryBeliefs } from '../beliefs';
+import { refuges } from '../orders';
 
 /**
  * People's simple responses. Under an enemy at war with their own nation, those who resist bleed a
@@ -31,20 +32,23 @@ export function peopleLaws(g: Geography, s: State, t: Tally, P: Params, prev: Da
       lossTerms(g, s, unrest.forms, 1 / unrest.garrison, false, rx);
     }
 
-    if ((fought[r] || prev.foodMet[r] < P.fleeFoodMet) && pp > P.stayShare * reg.people0) {
+    // People flee a fight or hunger until only those who would never leave remain; an evacuation
+    // ordered by their holder moves them faster and leaves fewer behind.
+    const flees = (fought[r] || prev.foodMet[r] < P.fleeFoodMet) && pp > P.stayShare * reg.people0;
+    const ordered = s.evacuating[r] === o && pp > P.evacStay * reg.people0;
+    if (flees || ordered) {
       let to = -1, best = -Infinity;
-      for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
-        const l = g.links[g.adjLink[k]];
-        const v = l.a === r ? l.b : l.a;
-        if ((s.holder[v] !== o && s.holder[v] !== home) || fought[v] || g.regions[v].kind !== 'land') continue;
+      for (const v of refuges(g, s, r)) {
+        if (fought[v]) continue;
         // The hungry go only where there is more to eat; under one ration there is nowhere better.
-        if (!fought[r] && prev.foodMet[v] < prev.foodMet[r] + P.fleeFoodGap) continue;
+        if (!fought[r] && !ordered && prev.foodMet[v] < prev.foodMet[r] + P.fleeFoodGap) continue;
         // People under an enemy go to their own side when they can.
         const calm = prev.foodMet[v] + shareOf(s, v, KIND.backing) + (o !== home && s.holder[v] === home ? 10 : 0);
         if (calm > best) { best = calm; to = v; }
       }
       if (to >= 0) {
-        rx.begin(LAW.flight, r, P.flight * pp, fought[r] ? packLimit(LIMIT.enemy, struckBy[r] >= 0 ? struckBy[r] : enemyOf(g, s, t, r, o)) : packLimit(LIMIT.hunger, r));
+        const why = ordered ? packLimit(LIMIT.evacuated, r) : fought[r] ? packLimit(LIMIT.enemy, struckBy[r] >= 0 ? struckBy[r] : enemyOf(g, s, t, r, o)) : packLimit(LIMIT.hunger, r);
+        rx.begin(LAW.flight, r, Math.max(flees ? P.flight : 0, ordered ? P.evacShare : 0) * pp, why);
         // Whole families leave: each age group in its share of those who go.
         for (const k of COHORTS) {
           const share = s.amount[cell(r, k)] / pp;

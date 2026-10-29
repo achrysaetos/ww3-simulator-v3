@@ -52,7 +52,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('gathering bracket:', JSON.stringify(ring));
   assert(ring && ring.owner === 'CHN' && ring.regions.length === 1, 'one bracket in China\'s ink rings Quanzhou');
   assert.strictEqual(ring.lines[0], `China · ${intel[1]}, up from ${intel[2]}`, 'the bracket counts what the intelligence line counts');
-  assert.strictEqual(ring.lines[1], `${intel[3]} · confidence ${intel[4]}`, 'the bracket gives the line\'s age and confidence');
+  assert.match(ring.lines[1], new RegExp(`^${intel[3]} · within \\d+% · confidence ${intel[4]}$`), 'the bracket gives the line\'s age, how close its count is, and its confidence');
   const strait = await game(() => window.game.footings());
   log('footing words at the strait:', JSON.stringify(strait));
   assert.deepStrictEqual(strait.map((f) => [f.owner, f.word]), [['CHN', 'pressing']], 'at the strait view, Beijing out of sight, China\'s word stands under its name');

@@ -157,13 +157,16 @@ function malformed(w: World, order: Order): string | null {
   if ('forms' in act && !refs(act.forms)) return 'no such formation';
   switch (act.verb) {
     case 'move': case 'take': case 'give':
+      if (act.attack !== undefined && !nation(act.attack)) return 'no such nation';
       return place(act.to) ? null : 'no such place';
     case 'fly':
       if (!place(act.to)) return 'no such place';
+      if (act.attack !== undefined && !nation(act.attack)) return 'no such nation';
       if (act.site === undefined) return null;
       return Number.isInteger(act.site) && act.site >= 0 && act.site < w.geo.sites.length ? (w.geo.sites[act.site].region === act.to ? null : 'that site is not in that place') : 'no such site';
     case 'blockade': return place(act.coast) ? null : 'no such place';
     case 'hold': return null;
+    case 'evacuate': return place(act.at) ? (typeof act.on === 'boolean' ? null : 'say whether to evacuate') : 'no such place';
     case 'posture': return POSTURES.some((row) => (row as readonly string[]).includes(act.posture)) ? null : 'no such posture';
     case 'produce': return act.kind === -1 || (Number.isInteger(act.kind) && act.kind >= 0 && act.kind < EQUIP_KINDS) ? null : 'no such equipment';
     case 'aim': return act.aim === null || AIM_VERBS.includes(act.aim) ? (act.aim === null || place(act.at) ? null : 'no such place') : 'no such aim';

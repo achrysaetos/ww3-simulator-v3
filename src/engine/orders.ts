@@ -13,10 +13,10 @@ import {
 } from './world';
 import { buildTerms } from './build';
 import { effectivePorts, isBuilt, progress, siteWord, slotOf } from './sites';
-import { strikeUnseen, strikesAt, watch } from './knowledge';
+import { believed, believedEnemies, strikeUnseen, strikesAt, watch } from './knowledge';
 import type { Params } from './rules';
 import { BANS, banAt, giveMoney } from './statecraft';
-import { ARM_KINDS, MAX_FORMATIONS, NAMING, TALLY, addFormation, firesSalvos, isForming, flies, forcesAt, holds, kitOf, peopleOf, refPeople, type FormRef, type Tally, type TallyKind } from './formations';
+import { ARM_KINDS, MAX_FORMATIONS, NAMING, START_READINESS, TALLY, addFormation, firesSalvos, isForming, flies, forcesAt, holds, kitOf, peopleOf, refPeople, type FormRef, type Tally, type TallyKind } from './formations';
 import { seaStateIn } from './season';
 import { reservistsLeft } from './laws/convert';
 import { POSTURE_SAYS, postureIndex, type PostureName } from './postures';
@@ -31,12 +31,23 @@ export type Arm = 'all' | 'fleet' | 'army' | 'air' | 'flying' | 'landing';
 
 /** Orders that send forces name the formations they send (formations.ts pickForms turns "half of Seoul" into refs). */
 export type Act =
-  | { readonly verb: 'move' | 'take' | 'give'; readonly forms: readonly FormRef[]; readonly to: number }
+  /**
+   * With `attack`, a move at sea is an attack on that nation's ships there, at peace with it until now:
+   * it means war. With `rest`, the formations rest at `to`, ground of their side's, until ready again,
+   * then go back to where they set out from (restingOf).
+   */
+  | { readonly verb: 'move' | 'take' | 'give'; readonly forms: readonly FormRef[]; readonly to: number; readonly attack?: number; readonly rest?: true }
+  /** The holder's people leave a district of its own along its links while `on` holds, ahead of a battle (laws/people). */
+  | { readonly verb: 'evacuate'; readonly at: number; readonly on: boolean }
   /** The fleets spread over the seas along that coast. */
   /** With `quarantine`, a nation at peace with the coast's holder inspects its energy shipping instead: no war (designs/ladder.md 2.2). */
   | { readonly verb: 'blockade'; readonly forms: readonly FormRef[]; readonly coast: number; readonly quarantine?: true }
   /** A day's flying by these air wings over a place, or with `site` at one site in it (`to` is then the site's region): over hostile ground or enemy forces they strike, anywhere else they cover the sky. */
-  | { readonly verb: 'fly'; readonly forms: readonly FormRef[]; readonly to: number; readonly site?: number }
+  /**
+   * With `attack`, the wings strike that nation's forces seen at sea there, at peace with it until now: it
+   * means war. With `look`, a pair of its aircraft flies one look over the place, at peace or at war, and strikes nothing.
+   */
+  | { readonly verb: 'fly'; readonly forms: readonly FormRef[]; readonly to: number; readonly site?: number; readonly attack?: number; readonly look?: true }
   /** These formations stop where they stand; wings on a mission stand down. */
   | { readonly verb: 'hold'; readonly forms: readonly FormRef[] }
   /** These formations take up a posture of their arm (postures.ts); the orders their old one gave end. */
@@ -98,6 +109,10 @@ export interface Intent {
   readonly recipient: number;
   /** For a strike aimed at one site, the site; -1 otherwise. */
   readonly site: number;
+  /** A move to rest at the end of its path: once ready again its formations go back to where it set out from (postures.ts rejoin). */
+  readonly rest?: true;
+  /** A one-day look over the target by a pair of aircraft, which strikes nothing (laws/contest airLaws). */
+  readonly look?: true;
   /** Troops, ships and planes this group carries: what its formations hold where they stand, refreshed each day. */
   readonly carry: number[];
   /** Armour, artillery and air defence moving with the troops: the kit of the formations it carries. */
@@ -655,13 +670,35 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       if (act.verb === 'give' && s.stance[order.owner * O + recipient] === STANCE.war) return { ok: false, reason: 'at war with them' };
       if (act.verb === 'take' && g.regions[act.to].kind === 'outside') return { ok: false, reason: 'beyond the map' };
       if (act.verb === 'take' && recipient >= 0 && s.stance[order.owner * O + recipient] === STANCE.ally) return { ok: false, reason: `${g.owners[recipient].the} is an ally; move there instead` };
+      const attacked = act.verb === 'move' ? attackRefusal(w, t, order.owner, act.to, act.attack) : null;
+      if (attacked) return { ok: false, reason: attacked };
+      const rest = act.verb === 'move' && act.rest === true;
+      if (rest) {
+        const why = restRefusal(w, t, order.owner, act.to);
+        if (why) return { ok: false, reason: why };
+        const live = forms.filter((r) => s.forms.alive[r.slot] && s.forms.gen[r.slot] === r.gen && s.forms.owner[r.slot] === order.owner);
+        if (live.length && live.every((r) => s.forms.region[r.slot] === act.to)) {
+          leave(intents, takenOver(g, s, intents, order, live), live);
+          const { carry, kit } = loadOf(g, s, live);
+          const intent: Intent = {
+            id: nextId(), owner: order.owner, verb: 'move', origin: order.origin, path: [act.to], at: 0, progressKm: 0, stall: null, recipient: -1, site: -1, rest: true,
+            carry, kit, forms: live.map((r) => r.slot), split: [], beach: -1, eta: { first: s.day, last: s.day, bound: 'march' }, status: 'arrived', reason: '', issuedDay: s.day,
+          };
+          intents.push(intent);
+          return { ok: true, intent, note: `resting at ${g.regions[act.to].name}` };
+        }
+      }
       const over = takenOver(g, s, intents, order, forms);
       const p = plan(w, P, intents.filter((it) => !over.has(it)), order.owner, forms, act.to);
       if ('refusal' in p) return { ok: false, reason: p.refusal };
       const sent = [...forms, ...p.lift].filter((r) => s.forms.alive[r.slot] && s.forms.gen[r.slot] === r.gen && s.forms.owner[r.slot] === order.owner);
       const redirected = leave(intents, p.lift.length ? takenOver(g, s, intents, order, sent) : over, sent);
-      let note = act.verb === 'give' ? `${g.owners[recipient].the} takes them on arrival`
+      let note = rest ? `back to ${g.regions[p.from].name} once ready` : act.verb === 'give' ? `${g.owners[recipient].the} takes them on arrival`
         : redirected ? redirected.verb === act.verb ? `redirected from ${g.regions[redirected.to].name}` : `took the forces on their way to ${g.regions[redirected.to].name}` : '';
+      if (act.verb === 'move' && act.attack !== undefined && s.stance[order.owner * O + act.attack] === STANCE.peace) {
+        declareWar(s, O, order.owner, act.attack);
+        note = `war with ${g.owners[act.attack].the}`;
+      }
       if (act.verb === 'take') {
         const target = s.holder[act.to];
         if (target >= 0 && target !== order.owner && s.stance[order.owner * O + target] !== STANCE.war) {
@@ -671,7 +708,7 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       }
       const { carry, kit } = loadOf(g, s, sent);
       const intent: Intent = {
-        id: nextId(), owner: order.owner, verb: act.verb, origin: order.origin, path: p.path, at: 0, progressKm: 0, stall: null, recipient: act.verb === 'give' ? recipient : -1, site: -1,
+        id: nextId(), owner: order.owner, verb: act.verb, origin: order.origin, path: p.path, at: 0, progressKm: 0, stall: null, recipient: act.verb === 'give' ? recipient : -1, site: -1, ...(rest && { rest: true as const }),
         carry, kit, forms: sent.filter((r) => r.people === undefined).map((r) => r.slot), split: sent.filter((r) => r.people !== undefined),
         beach: p.beach, eta: p.arrival, status: 'moving', reason: '', issuedDay: s.day,
       };
@@ -721,8 +758,23 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       const people = wings.reduce((a, r) => a + refPeople(g, s, r), 0);
       watch(w, t, order.owner);
       const target = s.holder[act.to];
+      if (act.look) {
+        if (salvo) return { ok: false, reason: 'rocket forces have no aircraft to look with' };
+        if (target === order.owner || (target >= 0 && s.stance[order.owner * O + target] === STANCE.ally)) return { ok: false, reason: 'your nation sees its own side\'s ground already' };
+        const crews = wings.reduce((a, r) => a + peopleOf(g, s, r.slot), 0), aircraft = wings.reduce((a, r) => a + holds(g, s, r.slot, FORM.aircraft), 0);
+        const flown = aircraft > 0 ? Math.min(people, (LOOK_AIRCRAFT * crews) / aircraft) : 0;
+        const intent: Intent = {
+          id: nextId(), owner: order.owner, verb: 'fly', origin: order.origin, path: [from, act.to], at: 0, progressKm: 0, stall: null, recipient: -1, site: -1, look: true,
+          carry: [0, 0, flown], kit: [0, 0, 0], forms: wings.map((r) => r.slot), split: [], beach: -1, eta: { first: s.day, last: s.day, bound: 'march' }, status: 'flying', reason: '', issuedDay: s.day,
+        };
+        intents.push(intent);
+        return { ok: true, intent, note: `a pair of aircraft looks over ${g.regions[act.to].name} today${target >= 0 && target !== order.owner ? `, under ${g.owners[target].whose} air defence` : ''}` };
+      }
+      const attacked = attackRefusal(w, t, order.owner, act.to, act.attack);
+      if (attacked) return { ok: false, reason: attacked };
+      const opens = act.attack !== undefined && s.stance[order.owner * O + act.attack] === STANCE.peace;
       const foreign = target >= 0 && target !== order.owner && s.stance[order.owner * O + target] !== STANCE.ally;
-      const covers = act.site === undefined && !foreign && !strikesAt(w, t, order.owner, act.to);
+      const covers = act.site === undefined && !foreign && !opens && !strikesAt(w, t, order.owner, act.to);
       if (salvo && covers) return { ok: false, reason: 'rocket forces fire only at the enemy' };
       const blind = act.site === undefined && !covers ? strikeUnseen(w, order.owner, act.to) : null;
       if (blind) return { ok: false, reason: blind };
@@ -736,6 +788,10 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
         return { ok: false, reason: operator === order.owner ? 'you run it' : `${g.owners[operator].the}, an ally, runs it` };
       }
       const wars: string[] = [];
+      if (opens) {
+        declareWar(s, O, order.owner, act.attack!);
+        wars.push(g.owners[act.attack!].the);
+      }
       if (target >= 0 && target !== order.owner && s.stance[order.owner * O + target] === STANCE.peace) {
         declareWar(s, O, order.owner, target);
         wars.push(g.owners[target].the);
@@ -812,6 +868,14 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
         it.reason = 'its posture changed';
       }
       return { ok: true, note: POSTURE_SAYS[act.posture] };
+    }
+    case 'evacuate': {
+      const r = act.at, name = g.regions[r].name;
+      if (g.regions[r].kind !== 'land' || s.holder[r] !== order.owner) return { ok: false, reason: 'a nation evacuates only districts it holds' };
+      if ((s.evacuating[r] === order.owner) === act.on) return { ok: false, reason: act.on ? `already evacuating ${name}` : `not evacuating ${name}` };
+      if (act.on && !refuges(g, s, r).length) return { ok: false, reason: `${name}'s people have no road out to ground your nation holds` };
+      s.evacuating[r] = act.on ? order.owner : -1;
+      return { ok: true, note: act.on ? `${name}'s people leave along its roads, and its work falls with them` : `${name}'s people stay where they are` };
     }
     case 'change': {
       s.setting[order.owner * SETTINGS + act.setting] = act.value;
@@ -993,12 +1057,67 @@ export function loadOf(g: Geography, s: State, forms: readonly (number | FormRef
   return { carry, kit };
 }
 
-/** Whether an order is an attack on a nation its owner is at peace with, counting the nation that runs a struck base. */
+/** Whether an order is an attack on a nation its owner is at peace with, counting the nation that runs a struck base and the nation whose ships it attacks at sea. A look strikes nothing. */
 function wouldStartWar(g: Geography, s: State, order: Order): boolean {
   const act = order.act, O = g.owners.length;
+  if (act.verb === 'fly' && act.look) return false;
   const target = act.verb === 'take' || act.verb === 'fly' ? s.holder[act.to] : act.verb === 'blockade' && !act.quarantine ? s.holder[act.coast] : -1;
   const operator = act.verb === 'fly' && act.site !== undefined ? g.sites[act.site].operator : -1;
-  return [target, operator].some((x) => x >= 0 && x !== order.owner && s.stance[order.owner * O + x] === STANCE.peace);
+  const attacked = (act.verb === 'fly' || act.verb === 'move') && act.attack !== undefined ? act.attack : -1;
+  return [target, operator, attacked].some((x) => x >= 0 && x !== order.owner && s.stance[order.owner * O + x] === STANCE.peace);
+}
+
+/** The land next to r its people can go to by road: held by r's holder or by the nation r belongs to (laws/people). */
+export function refuges(g: Geography, s: State, r: number): number[] {
+  const out: number[] = [];
+  for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
+    const l = g.links[g.adjLink[k]], v = l.a === r ? l.b : l.a;
+    if (g.regions[v].kind === 'land' && (s.holder[v] === s.holder[r] || s.holder[v] === g.homeOwner[r])) out.push(v);
+  }
+  return out;
+}
+
+/** guess: the readiness a resting formation recovers to before it goes back: a trained force's at peace (START_READINESS). */
+export const REST_BACK = START_READINESS;
+/** guess: the longest a formation rests from its order before it goes back however ready it is: three weeks out of the line. */
+export const REST_DAYS = 21;
+
+/** Why formations of o cannot rest at r: it must be land of its side's with no enemy seen there. Null when they can. */
+export function restRefusal(w: World, t: Tally, o: number, r: number): string | null {
+  const g = w.geo, s = w.state, h = s.holder[r];
+  if (g.regions[r].kind !== 'land' || h < 0 || !friendly(s, g.owners.length, o, h)) return 'forces rest on their own side\'s ground';
+  return believedEnemies(w, t, o, r) > 0 ? `the enemy stands at ${g.regions[r].name}` : null;
+}
+
+/**
+ * The formations resting today, each with its rest order: those whose latest order is a rest, who stand
+ * where it ends, ashore, under REST_BACK and within REST_DAYS of the order. Early waves rest while the
+ * rest arrive. Kept in no state of its own: the orders and the formations say it.
+ */
+export function restingOf(s: State, intents: readonly Intent[]): Map<number, Intent> {
+  const f = s.forms, latest = new Map<number, Intent>();
+  for (const it of intents) {
+    if (it.status !== 'moving' && it.status !== 'arrived' && it.status !== 'flying') continue;
+    for (const i of it.forms) latest.set(i, it);
+  }
+  const out = new Map<number, Intent>();
+  for (const [i, it] of latest) {
+    if (it.rest && f.alive[i] && f.aboard[i] < 0 && f.region[i] === it.path[it.path.length - 1] && f.readiness[i] < REST_BACK && s.day - it.issuedDay <= REST_DAYS) out.set(i, it);
+  }
+  return out;
+}
+
+/** guess: aircraft a look flies, a pair, as reconnaissance flights go: the rest of the wing stays on its mission. */
+export const LOOK_AIRCRAFT = 2;
+
+/** Why an attack on nation x's forces at r cannot be ordered: none seen there, or x is the attacker or its ally. Null when there is no attack or it can be. */
+function attackRefusal(w: World, t: Tally, o: number, r: number, x: number | undefined): string | null {
+  if (x === undefined) return null;
+  const g = w.geo, s = w.state, O = g.owners.length;
+  if (x === o) return 'a nation cannot attack itself';
+  if (s.stance[o * O + x] === STANCE.ally) return `${g.owners[x].the} is an ally`;
+  if (g.regions[r].kind !== 'sea') return 'an attack on ships is made at sea';
+  return believed(w, t, o, r, x, TALLY.sailors) >= 1 ? null : `your nation sees no ${g.owners[x].name} ships there`;
 }
 
 /** Why an owner cannot build this here, or null when it can. */

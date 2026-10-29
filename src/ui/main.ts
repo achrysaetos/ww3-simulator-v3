@@ -12,14 +12,14 @@ import { createSim, type Opened, type Sim } from '../engine/sim';
 import { allSites, type RawWorld } from '../engine/snapshot';
 import type { RawGoods } from '../engine/goods';
 import type { RawOrbat } from '../engine/formations';
-import { BUILD, BUILDS, BUILD_KINDS, FOOTING, FORCE, FORM, KIND, SETTING, STANCE, cap, formCell, gdp0, type BuildKind, type EquipKind, type Footing, type SiteBuildKind, type World } from '../engine/world';
+import { BUILD, BUILDS, BUILD_KINDS, FOOTING, FORCE, FORM, KIND, SETTING, STANCE, cap, formCell, gdp0, peopleIn, type BuildKind, type EquipKind, type Footing, type SiteBuildKind, type World } from '../engine/world';
 import { WHY } from '../engine/will/will';
 import { national } from '../engine/beliefs';
-import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, believed, lastLook, sight, siteSeen, strikesAt, workSeen } from '../engine/knowledge';
+import { ERROR, FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, believed, lastLook, sight, siteSeen, strikesAt, workSeen } from '../engine/knowledge';
 import { DONE, progress } from '../engine/sites';
 import { aBuild, buildTerms } from '../engine/build';
 import type { DayReport } from '../engine/report';
-import { buildRefusal, plan, raiseRefusal, type Act, type Arm, type Bound, type FormRef, type Issued } from '../engine/orders';
+import { REST_BACK, buildRefusal, plan, raiseRefusal, restRefusal, type Act, type Arm, type Bound, type FormRef, type Issued } from '../engine/orders';
 import { buildShapes, project, unproject, type Geometry, type Shapes } from './shapes';
 import { commandsFor, type Commands } from './commands';
 import { ARM_KINDS, BATTALION, TALLY, START_READINESS, armSends, berthsAt, firesSalvos, forcesAt, fullMissiles, isSalvo, formationName, formationsAt, garrisonOf, peopleOf, pickForms, tallyOf, type TallyKind } from '../engine/formations';
@@ -706,6 +706,14 @@ class Game {
       return !foreign || ally || stance === STANCE.war ? { tag: `Fire on ${name}${salvo}`, war: false, drop: fire }
         : { tag: `Fire on ${name}${salvo} · means war`, war: true, drop: asks([{ label: `Fire on ${name} (war with ${nation})`, danger: true, run: fire }, cancel]) };
     }
+    // Onto ships of a nation at peace seen at sea, the ring offers the attack, which means war.
+    const rival = holder < 0 && (group.arm === 'air' || group.arm === 'fleet') ? this.shipsAt(to) : -1;
+    if (rival >= 0) {
+      const them = g.owners[rival].the, theirs = g.owners[rival].whose, verb = group.arm === 'air' ? 'Cover' : 'Move to';
+      const stay: RingItem = { label: `${verb} ${name}`, run: () => (group.arm === 'air' ? this.fly(group, from, to, share) : this.send('move', group, from, to, group.arm, share)) };
+      const attack: RingItem = { label: `Attack ${theirs} ships (war with ${them})`, danger: true, run: () => this.attack(group, from, to, share, rival) };
+      return { tag: `${verb} ${name} or attack ${theirs} ships${size}`, war: false, drop: asks([stay, attack, cancel]) };
+    }
     // A wing onto its own side's ground or the sea covers the sky there, unless it has seen enemies there to strike.
     if (group.arm === 'air' && (!foreign || ally) && !strikesAt(w, this.sim.tally, p, to)) {
       return { tag: `Cover ${name}${size}`, war: false, drop: () => this.fly(group, from, to, share) };
@@ -719,7 +727,15 @@ class Game {
     }
     if (!foreign && !hostileAtSea) {
       if (lift && !lift.ok) return { tag: cap(lift.refusal), war: false, drop: () => this.say(`Cannot move to ${name}: ${lift.refusal}.`) };
-      return { tag: `Move to ${name}${size}${lifted}`, war: false, drop: () => this.send('move', group, from, to, group.arm, share) };
+      const move = () => this.send('move', group, from, to, group.arm, share);
+      // A worn force onto quiet ground of its side may rest there instead, and come back once ready. A
+      // force a step under REST_BACK from drift is not worn, and its march stays one drop.
+      const ready = this.readinessOf(group);
+      if (ready < REST_BACK - 0.1 && !restRefusal(w, this.sim.tally, p, to)) {
+        const rest: RingItem = { label: `Rest at ${name} until ${Math.round(REST_BACK * 100)}% ready, then back`, run: () => this.send('move', group, from, to, group.arm, share, true) };
+        return { tag: `Move to or rest at ${name} · ${Math.round(ready * 100)}% ready${size}${lifted}`, war: false, drop: asks([{ label: `Move to ${name}`, run: move }, rest, cancel]) };
+      }
+      return { tag: `Move to ${name}${size}${lifted}`, war: false, drop: move };
     }
     const act: RingItem = group.arm === 'fleet' ? { label: `Blockade ${whose} coast`, run: () => this.blockade(group, from, to, share) }
       : group.arm === 'air' ? { label: `Strike ${name}`, run: () => this.fly(group, from, to, share) }
@@ -728,6 +744,11 @@ class Game {
     if (lift && !lift.ok) return { tag: cap(lift.refusal), war: false, drop: () => this.say(`Cannot ${friend ? 'give' : 'take'} ${name}: ${lift.refusal}.`) };
     if (hostileAtSea || stance === STANCE.war) return { tag: `${act.label}${size}${lifted}`, war: false, drop: act.run };
     const war: RingItem = { label: `${act.label} (war with ${nation}${group.arm === 'fleet' ? this.escortsIn(holder) : ''})`, danger: true, run: act.run };
+    // A wing onto a nation at peace may only look: a pair of its aircraft over the place for a day, under its air defence.
+    if (group.arm === 'air' && !friend) {
+      const look: RingItem = { label: `Look over ${name} (not war)`, run: () => this.look(group, from, to) };
+      return { tag: `Look over or strike ${name}${size} · ${this.lookWords(to)}`, war: false, drop: asks([look, war, cancel]) };
+    }
     if (group.arm === 'fleet' && !friend) {
       const quarantine: RingItem = { label: `Quarantine ${whose} energy (not war)`, run: () => this.blockade(group, from, to, share, true) };
       return { tag: `Quarantine or blockade ${whose} coast${size}`, war: false, drop: asks([quarantine, war, cancel]) };
@@ -735,6 +756,49 @@ class Game {
     return friend
       ? { tag: `Give to ${nation}${size}${lifted}`, war: false, drop: asks([give, war, cancel]) }
       : { tag: `${act.label}${size}${lifted} · means war`, war: true, drop: asks([war, give, cancel]) };
+  }
+
+  /** The nation at peace with the player's, neither an ally nor itself, whose ships the player sees most of at sea zone z, or -1. */
+  private shipsAt(z: number): number {
+    const w = this.sim.world, g = w.geo, s = w.state, p = this.sim.player, O = g.owners.length;
+    let best = -1, most = 0;
+    for (let x = 0; x < O; x++) {
+      if (x === p || s.stance[p * O + x] !== STANCE.peace) continue;
+      const n = believed(w, this.sim.tally, p, z, x, TALLY.sailors);
+      if (n >= 1 && n > most) { most = n; best = x; }
+    }
+    return best;
+  }
+
+  /** The readiness of a group's own formations, weighed by their people; 1 for a group with none named. */
+  private readinessOf(group: Group): number {
+    const g = this.sim.world.geo, s = this.sim.world.state;
+    let people = 0, ready = 0;
+    for (const i of group.forms) { const n = peopleOf(g, s, i); people += n; ready += n * s.forms.readiness[i]; }
+    return people > 0 ? ready / people : 1;
+  }
+
+  /** How the player's nation last saw a place, for a look's tag: when, how close the count. */
+  private lookWords(r: number): string {
+    const s = this.sim.world.state, look = lastLook(this.sim.world, this.sim.player, r);
+    if (look.how === LOOK.none) return 'never seen';
+    const age = s.day - look.day;
+    return `${age <= 1 ? 'seen today' : `last seen ${age} days ago`}, counts within ${Math.round(ERROR[look.how] * 100)}%`;
+  }
+
+  private look(group: Group, from: number[], to: number) {
+    const name = this.sim.world.geo.regions[to].name;
+    const { sent, reason, note } = this.orders(from.slice(0, 1).map((r) => ({ verb: 'fly', forms: this.refsAt(group, r, 'flying', 1), to, look: true })));
+    this.say(sent ? `Looking over ${name}: ${note}.` : `Cannot look over ${name}: ${reason}.`);
+    this.dirty = true;
+  }
+
+  private attack(group: Group, from: number[], zone: number, share: number, x: number) {
+    const g = this.sim.world.geo, arm = group.arm === 'air' ? 'flying' : 'fleet';
+    const { sent, reason, note } = this.orders(from.map((r): Act => (arm === 'flying' ? { verb: 'fly', forms: this.refsAt(group, r, arm, share), to: zone, attack: x } : { verb: 'move', forms: this.refsAt(group, r, arm, share), to: zone, attack: x })));
+    this.say(sent ? `Attacking ${g.owners[x].whose} ships at ${g.regions[zone].name}: ${note}.` : `Cannot attack: ${reason}.`);
+    this.seen = sight(this.sim.world, this.sim.tally, this.sim.player);
+    this.dirty = true;
   }
 
   /** A nation the player's nation is tied to through one ally or partner, or directly as a partner. */
@@ -845,12 +909,12 @@ class Game {
     return [...from].sort((a, b) => lift(b) - lift(a));
   }
 
-  private send(verb: 'move' | 'take' | 'give', group: Group, from: number[], to: number, arm: Arm = 'all', share = 1) {
+  private send(verb: 'move' | 'take' | 'give', group: Group, from: number[], to: number, arm: Arm = 'all', share = 1, rest = false) {
     const g = this.sim.world.geo;
-    const acts = this.liftFirst(from).map((r): Act => ({ verb, forms: this.refsAt(group, r, arm, share), to }));
+    const acts = this.liftFirst(from).map((r): Act => ({ verb, forms: this.refsAt(group, r, arm, share), to, ...(rest && { rest: true as const }) }));
     const { sent, reason, note } = this.orders(acts);
     const left = sent < from.length ? ` ${from.length - sent} of ${from.length} places could not go: ${reason}.` : '';
-    const doing = { move: 'Moving to', take: 'Taking', give: 'Sending a gift to' }[verb];
+    const doing = rest ? 'Resting at' : { move: 'Moving to', take: 'Taking', give: 'Sending a gift to' }[verb];
     this.say(sent ? `${doing} ${g.regions[to].name}${note ? `: ${note}` : ''}.${left}` : `Cannot ${verb} ${g.regions[to].name}: ${reason}.`);
     this.seen = sight(this.sim.world, this.sim.tally, this.sim.player);
     this.dirty = true;
@@ -883,11 +947,17 @@ class Game {
     if (what === 'aim') {
       const verb = b === p ? 'protect' : 'take', place = g.regions[at].name;
       const refusal = aimRefusal(this.sim.world, p, verb, at);
+      const aim = () => { const res = this.will({ verb: 'aim', aim: verb, at }); if (!res.ok) this.say(`Cannot aim at ${place}: ${res.reason}.`); this.dirty = true; };
+      // Onto a district of its own the flag can also send its people away, ahead of a battle.
+      if (b === p && g.regions[at].kind === 'land') {
+        const on = s.evacuating[at] !== p, n = fmt(peopleIn(s, at));
+        const evac = () => { const res = this.will({ verb: 'evacuate', at, on }); this.say(res.ok ? `${on ? 'Evacuating' : 'No longer evacuating'} ${place}: ${res.note}.` : `Cannot evacuate ${place}: ${res.reason}.`); this.renderPanel(); this.dirty = true; };
+        const items: { label: string; danger?: boolean; run: () => void }[] = [{ label: on ? `Evacuate ${place} (${n} people)` : `Let ${place}'s people stay`, run: evac }, { label: 'Cancel', run: () => undefined }];
+        if (!refusal) items.unshift({ label: `Aim to protect ${place}`, run: aim });
+        return { tag: `${refusal ? (on ? 'Evacuate' : 'Stop evacuating') : `Aim to protect or ${on ? 'evacuate' : 'stop evacuating'}`} ${place}`, ok: true, run: () => this.showRing(this.point.x, this.point.y, items) };
+      }
       if (refusal) return { tag: `No aim here: ${refusal}`, ok: false, run: () => {} };
-      return {
-        tag: `Aim to ${verb} ${place}`, ok: true,
-        run: () => { const res = this.will({ verb: 'aim', aim: verb, at }); if (!res.ok) this.say(`Cannot aim at ${place}: ${res.reason}.`); this.dirty = true; },
-      };
+      return { tag: `Aim to ${verb} ${place}`, ok: true, run: aim };
     }
     if (b < 0 || b === p) return { tag: what === 'treasury' ? 'Drop on your own land to build, or on another nation to give' : 'Drop on another nation', ok: false, run: () => {} };
     const name = g.owners[b].the;
@@ -1829,7 +1899,7 @@ class Game {
         tallyOf(g, this.sim.world.state, this.sim.tally);
         this.dirty = true;
       },
-      /** The player's nation's latest look at a region: days ago, and how (LOOK: 1 open sources, 2 strike, 3 patrols and radar, 4 own ground). */
+      /** The player's nation's latest look at a region: days ago, and how (LOOK: 1 open sources, 2 strike, 3 patrols and radar, 4 a reconnaissance flight, 5 own ground). */
       look: (name: string) => { const l = lastLook(this.sim.world, this.sim.player, byName(name)); return { age: this.sim.world.state.day - l.day, how: l.how }; },
       /** Supply particles drawn in the last frame on the roads to the fronts, and where a hostile fleet stops a lane's traffic. */
       flows: () => {

@@ -9,7 +9,8 @@ import { condition, isBuilt, kmToPoint, nationShares, progress, regionShare, sit
 import { postureOf } from '../postures';
 import { atWar, coastsOf, intrudes, linkBetween, skyNeighbours, skyReaches, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, fleetsAt, friendly, inNationAtWar, sameSide, strengthOf } from './shared';
 import { carryBeliefs } from '../beliefs';
-import { strikesAt } from '../knowledge';
+import { lookAt, strikesAt } from '../knowledge';
+import { STREAM, noise } from '../noise';
 
 /**
  * The parts of formations that orders given since yesterday send split off, as reactions. The first
@@ -160,8 +161,8 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
     if (lead >= 0) { it.at = walkers[lead].hop; it.progressKm = walkers[lead].km; }
     if (!done) {
       // Nobody waits for the tail: a wave that has got where it was sent is free for its next order. A
-      // take keeps its waves until the place falls, and a landing its fleets until the last wave is ashore.
-      if (it.verb !== 'take') it.forms = slots.filter((i, k) => !(walkers[k].hop >= stopOf(walkers[k], path, leg) && !walkers[k].aboard && !(leg && f.arm[i] === FORCE.ships)));
+      // take keeps its waves until the place falls, a landing its fleets until the last wave is ashore, and a rest the formations it sends to rest.
+      if (it.verb !== 'take' && !it.rest) it.forms = slots.filter((i, k) => !(walkers[k].hop >= stopOf(walkers[k], path, leg) && !walkers[k].aboard && !(leg && f.arm[i] === FORCE.ships)));
       continue;
     }
     // A take is done once the place is held by its side, and over if nobody there is its enemy any more.
@@ -261,6 +262,7 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
     seasoned ??= seasonedAt(g, s);
     for (let o = 0; o < O; o++) if (str[o] > 0) str[o] *= 1 + P.veteranBonus * Math.min(1, seasoned[r * O + o] / P.veteranDays);
     const sides: number[] = [], fell: number[] = [], lost: number[] = [];
+    let fought = 0;
     for (let o = 0; o < O; o++) {
       if (str[o] <= 0) continue;
       let hostile = 0, worstEnemy = -1, worstStr = 0;
@@ -320,12 +322,23 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
         continue;
       }
       const loss = Math.min(total, P.attrition * hostile);
+      fought += loss;
       // Losses shake a force: readiness falls with the share of it lost today, and recovers in quiet.
       const shock = P.shock * (loss / Math.max(fighters, 1));
       for (const i of forms) s.forms.readiness[i] = Math.max(0, s.forms.readiness[i] - shock);
       // Every formation there loses its share; kit less where it is well protected, and all of it once nobody is left to man it.
       rx.begin(LAW.battle, r, loss, packLimit(LIMIT.enemy, worstEnemy));
       lossTerms(g, s, forms, 1 / total, loss >= total, rx);
+    }
+    // Civilians die with the fighting, as many as the troops where they crowd as close as a city's
+    // streets, fewer where they are spread thin or have been evacuated.
+    const civilians = peopleIn(s, r), dense = Math.min(1, civilians / Math.max(g.regions[r].areaKm2, 1) / P.denseKm2);
+    if (g.regions[r].kind === 'land' && holder >= 0 && civilians > 0 && fought > 0) {
+      let by = -1;
+      for (const o of sides) if (atWar(s, O, o, holder) && (by < 0 || str[o] > str[by])) by = o;
+      rx.begin(LAW.battle, r, Math.min(civilians, P.civiliansPerLoss * dense * fought), packLimit(LIMIT.enemy, Math.max(by, 0)));
+      for (const k of COHORTS) rx.term(cell(r, k), -s.amount[cell(r, k)] / civilians);
+      carryBeliefs(rx, s, r, 1);
     }
     report.battles.push({ region: r, sides, str: sides.map((o) => str[o]), fell, lost });
   }
@@ -406,6 +419,13 @@ export function airLaws(g: Geography, s: State, t: Tally, P: Params, intents: In
     if (salvo && it.forms.every((i) => holds(g, s, i, FORM.missiles) < 1)) { it.status = 'impossible'; it.reason = 'its missiles are spent'; continue; }
     const km = aim >= 0 ? kmToPoint(g, base, g.sites[aim].lon, g.sites[aim].lat) : distanceKm(g, base, target);
     if (km > P.airRangeKm) { it.status = 'impossible'; it.reason = 'the target is out of range'; continue; }
+    if (it.look) {
+      const lost = lookLosses(g, s, t, P, it, planes, rx);
+      lookAt(w, t, o, target);
+      it.status = 'arrived';
+      it.reason = lost > 0 ? `${g.owners[s.holder[target]].whose} air defence brought down ${lost === 1 ? 'one' : lost} of the ${Math.round(planes)} aircraft` : '';
+      continue;
+    }
     const holder = s.holder[target];
     if (aim >= 0 && !(holder >= 0 && atWar(s, O, o, holder))) { it.status = 'impossible'; it.reason = 'its holder is no longer an enemy'; continue; }
     // A wing flies at what its nation last saw there, so a force that has slipped away is missed once:
@@ -510,6 +530,25 @@ export function airLaws(g: Geography, s: State, t: Tally, P: Params, intents: In
     for (let b = 0; b < O; b++) { report.skyAir[r * O + b] = air[r * O + b]; report.skySam[r * O + b] = sam[r * O + b]; }
   }
   return sky;
+}
+
+/**
+ * Aircraft a look loses to the launchers of the holder of the ground it flies over, at peace or at
+ * war: reconLoss of them as far as the launchers there outweigh them, as samLoss weighs a raid. Whole
+ * aircraft, the fraction settled by the run's noise on the place and the day. None over its own
+ * side's ground or the sea.
+ */
+function lookLosses(g: Geography, s: State, t: Tally, P: Params, it: Intent, planes: number, rx: Reactions): number {
+  const O = g.owners.length, o = it.owner, base = it.path[0], r = it.path[1], h = s.holder[r];
+  if (h < 0 || friendly(s, O, o, h)) return 0;
+  const S = kitAt(t, O, r, h, EQUIP.airDefence) * KIT[EQUIP.airDefence].airCover.value * g.quality[h], A = planes * g.quality[o] * t.readiness[base * O + o];
+  if (S <= 0) return 0;
+  const lost = Math.min(Math.floor(planes), Math.floor((planes * P.lookLoss * S) / (A + S) + noise(s.seed, o, r, STREAM.look, s.day)));
+  if (lost <= 0) return 0;
+  const held = it.forms.map((i) => holds(g, s, i, FORM.aircraft)), all = held.reduce((a, x) => a + x, 0);
+  rx.begin(LAW.air, r, lost, packLimit(LIMIT.enemy, h));
+  aircraftLossTerms(g, it.forms, held.map((x) => x / all), P.crewPerAircraft, rx);
+  return lost;
 }
 
 /** The fight over r, closed form: each owner loses its side's loss in proportion to what it put over the region. */
@@ -892,9 +931,10 @@ export function sayPressure(g: Geography, s: State, words: Word[]) {
 /**
  * Each formation's readiness settles toward how well it was supplied today. Fleets settle lower as
  * their nation's naval bases are wrecked, and formations meeting foreign forces in their nation's
- * waters lower by their load of them (presenceLaws).
+ * waters lower by their load of them (presenceLaws). A formation resting out of battle (orders.ts
+ * restingOf) settles over restTauDays instead.
  */
-export function readinessDrift(g: Geography, s: State, P: Params, supplied: Float64Array, load: Float64Array | null) {
+export function readinessDrift(g: Geography, s: State, P: Params, supplied: Float64Array, load: Float64Array | null, resting: ReadonlySet<number>, fought: ReadonlySet<number>) {
   const O = g.owners.length, f = s.forms;
   const bases = new Float64Array(O), unused = new Int32Array(O);
   nationShares(g, s, 'navalbase', bases, unused);
@@ -904,7 +944,8 @@ export function readinessDrift(g: Geography, s: State, P: Params, supplied: Floa
     let target = 0.9 * supplied[f.region[i] * O + o];
     if (f.arm[i] === FORCE.ships) target *= 1 - P.navalBaseNeed * (1 - bases[o]);
     if (load) target *= 1 - P.meetWear * Math.min(1, load[i]);
-    f.readiness[i] += (target - f.readiness[i]) / P.readinessTauDays;
+    const rests = resting.has(i) && !fought.has(f.region[i]);
+    f.readiness[i] += (target - f.readiness[i]) / (rests ? P.restTauDays : P.readinessTauDays);
   }
 }
 

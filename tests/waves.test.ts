@@ -79,7 +79,7 @@ describe('waves and lift', () => {
     sim.advance(1);
     const stall = res.intent.stall;
     expect(stall?.bound).toBe('lift');
-    expect(stallText(g, stall!)).toMatch(/^waiting on lift at Quanzhou: \d+(\.\d)?k berths for \d+(\.\d)?k troops$/);
+    expect(stallText(g, stall!)).toMatch(/^waiting on lift at Quanzhou: it carries \d+(\.\d)?k a day; \d+(\.\d)?k wait$/);
   }, 30_000);
 
   // Catches troops standing at sea on their own: on a crossing longer than half a day's sail they spend nights aboard a fleet, then land.
