@@ -1,12 +1,15 @@
 // The chronicle: every moment the player's nation knows of, written down as one plain line on the
 // day it happens, kept in the state so a saved game keeps its story. Wars, entries, warnings, peace
 // and fallen governments are momentous: the margin inks the newest in as its headline and the clock
-// slows. Each line names a place and, where one tells it, the cell whose why-chain explains it.
+// slows. Each line names a place and, where one tells it, the why-chain of the number behind it as
+// it stood that day.
 // The lines say what is true and never what to do.
 
 import type { DayReport, StandDownWord, Word } from './report';
 import type { Intent } from './orders';
 import type { Params } from './rules';
+import type { Causes } from './reactions';
+import { why as explain } from './why';
 import { gathering, sight, type RivalSeen } from './knowledge';
 import { claims } from './aims';
 import { sayReasons } from './will/stakes';
@@ -26,8 +29,8 @@ export interface Line {
   readonly big: boolean;
   /** The region it happened in, or -1. */
   readonly at: number;
-  /** The cell whose why-chain explains it, or -1. */
-  readonly cell: number;
+  /** The why-chain of the number behind it, as it stood when the line was written; empty when the line is its own reason. */
+  readonly why: readonly string[];
 }
 
 export interface Chronicle {
@@ -55,9 +58,9 @@ export function tiesOf(w: World, p: number): Ties | null {
   };
 }
 
-function write(s: State, text: string, big: boolean, at = -1, c = -1) {
+function write(s: State, text: string, big: boolean, at = -1, why: readonly string[] = []) {
   const lines = s.chronicle.lines;
-  lines.push({ day: s.day, text, big, at, cell: c });
+  lines.push({ day: s.day, text, big, at, why });
   if (lines.length > MAX_LINES) lines.splice(0, lines.length - MAX_LINES);
 }
 
@@ -107,8 +110,9 @@ export function cutOff(w: World, t: Tally, rep: DayReport, p: number): Set<numbe
 }
 
 /** The day's moments as the player's nation knows them, after its step; p < 0 watches the whole world. */
-export function tellDay(w: World, t: Tally, P: Params, intents: readonly Intent[], rep: DayReport, p: number, before: Ties | null, short: Set<number>) {
+export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: readonly Intent[], rep: DayReport, p: number, before: Ties | null, short: Set<number>) {
   const g = w.geo, s = w.state, O = g.owners.length, today = s.day - 1;
+  const chain = (c: number) => (c < 0 ? [] : explain(w, t, P, causes, rep, intents, c).map((x) => x.text));
   tellTies(w, p, before, rep.words);
   for (const word of rep.words) {
     const text = sayWord(w, t, word, p);
@@ -120,8 +124,8 @@ export function tellDay(w: World, t: Tally, P: Params, intents: readonly Intent[
     const fresh = [...cutOff(w, t, rep, p)].filter((r) => !short.has(r));
     if (fresh.length) write(s, `Your troops at ${fresh.slice(0, 3).map((r) => g.regions[r].name).join(', ')}${fresh.length > 3 ? ` and ${fresh.length - 3} more` : ''} are out of supply: their own stores are spent and food and fuel are not getting through.`, false, fresh[0]);
     for (const b of liveBattles(s, O, p)) {
-      if (b.started === today) write(s, battleWords(w, intents, b, p), b.sides.includes(p), b.region, formWhy(g, s, lead(g, s, b, p)));
-      for (const beat of b.beats) if (beat.day === today) write(s, beatText(w, p, b, beat), false, b.region, formWhy(g, s, beat.form));
+      if (b.started === today) write(s, battleWords(w, intents, b, p), b.sides.includes(p), b.region, chain(formWhy(g, s, lead(g, s, b, p))));
+      for (const beat of b.beats) if (beat.day === today) write(s, beatText(w, p, b, beat), false, b.region, chain(formWhy(g, s, beat.form)));
     }
     for (const b of s.battles) {
       if (b.ended !== today || b.outcome !== 'held' || sideOf(s, O, b, p) !== 1) continue;
@@ -155,7 +159,7 @@ export function tellDay(w: World, t: Tally, P: Params, intents: readonly Intent[
     const enemy = p >= 0 && s.stance[p * O + ev.owner] === STANCE.war;
     const big = (mine && ev.kind !== 'protests' && ev.kind !== 'calm') || (enemy && ev.kind !== 'held' && ev.kind !== 'postponed' && ev.kind !== 'calm' && ev.kind !== 'protests');
     const seat = g.capital[ev.owner];
-    write(s, text, big, seat, seat >= 0 ? cell(seat, KIND.backing) : -1);
+    write(s, text, big, seat, chain(seat >= 0 ? cell(seat, KIND.backing) : -1));
   }
   for (const ev of rep.builds) {
     if (ev.owner !== p) continue;
@@ -168,7 +172,7 @@ export function tellDay(w: World, t: Tally, P: Params, intents: readonly Intent[
   }
   for (const e of rep.evacuations) {
     if (p >= 0 && e.owner !== p) continue;
-    write(s, `Beaten at ${g.regions[e.region].name}, ${fmt(e.people)} ${e.owner === p ? 'of your troops' : `${g.owners[e.owner].name} troops`} went aboard ${formationName(g, s.forms, e.fleet)} to sail home.`, false, e.region, e.forms.length ? formCell(g, e.forms[0], FORM.people) : -1);
+    write(s, `Beaten at ${g.regions[e.region].name}, ${fmt(e.people)} ${e.owner === p ? 'of your troops' : `${g.owners[e.owner].name} troops`} went aboard ${formationName(g, s.forms, e.fleet)} to sail home.`, false, e.region, chain(e.forms.length ? formCell(g, e.forms[0], FORM.people) : -1));
   }
   let seen: Uint8Array | null = null;
   for (const c of rep.captures) {
@@ -181,7 +185,7 @@ export function tellDay(w: World, t: Tally, P: Params, intents: readonly Intent[
     if (new Date(Date.UTC(2025, 0, 1 + s.day)).getUTCDate() === 1) {
       const base = (g.owners[p].facts.militaryUsd?.value ?? 0) / 365;
       const text = deliveredText(g.owners[p].iso, s.chronicle.made, s.setting[p * SETTINGS + SETTING.militaryBudget] > base * 1.01);
-      if (text) write(s, text, false, -1, cell(seatHolder(g, p), KIND.money));
+      if (text) write(s, text, false, -1, chain(cell(seatHolder(g, p), KIND.money)));
       s.chronicle.made.fill(0);
     }
   }

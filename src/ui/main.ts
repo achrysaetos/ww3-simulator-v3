@@ -24,7 +24,6 @@ import { commandsFor, type Commands } from './commands';
 import { ARM_KINDS, START_READINESS, forceTotal, forcesAt, formationName, formationsAt, garrisonOf, peopleOf, pickForms, tallyOf, type TallyKind } from '../engine/formations';
 import { aimOf, aimRefusal } from '../engine/aims';
 import { reservesFor } from '../engine/battles';
-import { why } from '../engine/why';
 import type { Line } from '../engine/chronicle';
 import { wayOut } from '../engine/laws/contest';
 import { fillStore } from '../engine/laws/supply';
@@ -181,6 +180,7 @@ class Game {
   /** The newest chronicle line already told, the line whose why-chain is open, and whether every line shows. */
   private lastLine: Line | undefined;
   private openLine: Line | null = null;
+  private headShown: Line | null = null;
   private allLines = false;
   private chronicleShown = '';
   /** Force badges as last drawn: one per owner per screen cell, so a national view stays readable. */
@@ -1235,10 +1235,13 @@ class Game {
     const shown = this.allLines ? rest : rest.slice(0, CHRONICLE_LINES);
     const line = (i: number, cls: string) => {
       const l = lines[i], open = l === this.openLine;
-      const steps = open && l.cell >= 0 ? whyHtml(why(this.sim.world, this.sim.tally, this.sim.params, this.sim.causes, this.sim.report(), this.sim.intents, l.cell)) : '';
+      const steps = open && l.why.length ? whyHtml(l.why.map((text) => ({ text }))) : '';
       return `<div class="${cls}${open ? ' open' : ''}" data-line="${i}"><span class="d">${shortDate(l.day)}</span> ${l.text}</div>${steps}`;
     };
-    const html = (head >= 0 ? line(head, 'headline') : '') + shown.map((i) => line(i, 'line')).join('')
+    // The headline inks in once, when it first shows.
+    const fresh = head >= 0 && lines[head] !== this.headShown;
+    this.headShown = head >= 0 ? lines[head] : null;
+    const html = (head >= 0 ? line(head, fresh ? 'headline fresh' : 'headline') : '') + shown.map((i) => line(i, 'line')).join('')
       + (more > 0 ? `<button class="more">${this.allLines ? 'Fewer' : `${more} more`}</button>` : '');
     if (html === this.chronicleShown) return;
     this.chronicleShown = html;
@@ -1387,7 +1390,7 @@ class Game {
       },
       panelText: () => document.getElementById('panel')!.innerText,
       /** The chronicle's lines, oldest first, with where each happened. */
-      chronicle: () => this.sim.world.state.chronicle.lines.map((l) => ({ day: l.day, text: l.text, big: l.big, at: l.at >= 0 ? g.regions[l.at].name : '', why: l.cell >= 0 })),
+      chronicle: () => this.sim.world.state.chronicle.lines.map((l) => ({ day: l.day, text: l.text, big: l.big, at: l.at >= 0 ? g.regions[l.at].name : '', why: l.why })),
       /** Everything the player was told this session, in order: what each act did, then the chronicle's lines as they came. */
       heard: () => [...this.heard],
       /** What the last act did while it still shows on the drag tag, or ''. */

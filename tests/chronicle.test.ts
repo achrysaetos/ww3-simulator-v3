@@ -41,7 +41,7 @@ describe('the chronicle', () => {
     expect([war, landing, beaten, aboard].every((i) => i >= 0), lines.map((l) => l.text).join('\n')).toBe(true);
     expect(war < landing && landing < beaten && beaten < aboard).toBe(true);
     expect(lines[landing]).toMatchObject({ big: true, at: r('Jinhu') });
-    expect(lines[landing].cell, 'the landing opens the why-chain of the troops that landed').toBeGreaterThanOrEqual(0);
+    expect(lines[aboard].why.join(' '), 'the evacuation opens the why-chain of the troops that went aboard').toMatch(/battle in Jinhu/);
     for (const l of lines) expect(l.text).not.toMatch(ADVICE);
 
     expect(mid, 'saved while the battle was on').not.toBeNull();

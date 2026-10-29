@@ -96,7 +96,7 @@ export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {})
         }
         const report = step(world, intents, params, causes, scratch, sim.player);
         report.words.push(...said);
-        tellDay(world, scratch.tally, params, intents, report, player, ties, short);
+        tellDay(world, scratch.tally, params, causes, intents, report, player, ties, short);
         out.push(report);
         // Keep the intent list short: finished intents older than a month are dropped.
         for (let i = intents.length - 1; i >= 0; i--) {
