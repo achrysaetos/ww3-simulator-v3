@@ -42,20 +42,27 @@ export function inNationAtWar(s: State, O: number, o: number): boolean {
  * never thin out the kit that fights.
  */
 export function strengthOf(g: Geography, s: State, t: Tally, P: Params, r: number, o: number, defending = false): number {
-  const a = t.amount, c = (r * g.owners.length + o) * TALLY_KINDS;
-  const raw = fightingWeight(g, P, r, a[c], a[c + TALLY.sailors], a[c + TALLY.airmen]);
+  const a = t.amount, c = (r * g.owners.length + o) * TALLY_KINDS, morale = g.quality[o] * t.readiness[r * g.owners.length + o];
+  if (g.regions[r].kind !== 'sea') return landStrength(g, P, r, a.subarray(c, c + TALLY_KINDS), morale, defending);
+  const front = Math.min(fightingWeight(g, P, r, a[c], a[c + TALLY.sailors], a[c + TALLY.airmen]), P.frontDensity * depthKm(g, r));
+  return front * morale * (1 - P.seaMissileShare * (1 - seaFire(g, s, t, P, r, o)));
+}
+
+/**
+ * strengthOf on land for troops and kit counted by tally kind, at a quality times readiness: what a
+ * battle weighs, and what a nation reckons an attack it could make would weigh.
+ */
+export function landStrength(g: Geography, P: Params, r: number, a: ArrayLike<number>, morale: number, defending: boolean): number {
+  const raw = a[TALLY.troops];
   if (raw <= 0) return 0;
   const front = Math.min(raw, P.frontDensity * depthKm(g, r));
-  const morale = g.quality[o] * t.readiness[r * g.owners.length + o];
-  if (g.regions[r].kind === 'sea') return front * morale * (1 - P.seaMissileShare * (1 - seaFire(g, s, t, P, r, o)));
   const rugged = g.regions[r].rugged;
-  const k0 = c + TALLY.armour;
-  const hasKit = a[k0] > 0 || a[k0 + 1] > 0 || a[k0 + 2] > 0;
+  const hasKit = a[TALLY.armour] > 0 || a[TALLY.artillery] > 0 || a[TALLY.airDefence] > 0;
   if (!hasKit && !defending) return front * morale;
   const urban = urbanFactor(g, P, r);
   let crews = 0, kit = 0;
   for (const e of EQUIP_LIST) {
-    const n = a[k0 + e];
+    const n = a[TALLY.armour + e];
     if (n <= 0) continue;
     const K = KIT[e];
     crews += n * K.crew.value;
