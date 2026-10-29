@@ -2,8 +2,8 @@
 // departs from normal, at the place it is true, as one mark, in graphite or ochre and never a
 // nation's ink: a city gone dark, a queue under a hungry city, a crowd where protests run, the
 // resisters in an occupied city, smoke over a struck site, craters on a struck air base until it is
-// repaired, a stamp where a battle ended that shrinks
-// to a scar, a stamp where one of the player's orders ended, and at most two voices where people's minds moved most this month. Each is read from
+// repaired, a stamp where a battle ended that shrinks to a scar, a stamp where one of the player's
+// orders ended, and at most two voices where people's minds moved most this month. Each is read from
 // what the player's nation knows on the day, so nothing is drawn that it could not see.
 
 import type { Sim } from '../engine/sim';

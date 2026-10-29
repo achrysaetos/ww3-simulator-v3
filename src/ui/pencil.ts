@@ -36,15 +36,14 @@ export const PENCIL_WORDS_K = 45;
 /** How strongly a posture's road is drawn against one the player gave. */
 const POSTURE_INK = 0.45;
 
-const day = (d: number) => shortDate(d);
 const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** The arrival as the plan gave it when the order was made: the first wave's day, and the last's when later. */
-export function arrivalWords(g: Geography, its: readonly Intent[]): string {
+function arrivalWords(g: Geography, its: readonly Intent[]): string {
   const first = Math.min(...its.map((it) => it.eta.first)), last = Math.max(...its.map((it) => it.eta.last));
   const to = its[0].path[its[0].path.length - 1], beach = its.find((it) => it.beach >= 0)?.beach ?? -1;
-  const head = beach === to ? `Ashore ${day(first)}` : its[0].verb === 'take' && beach < 0 ? `There ${day(first)}` : `Arrives ${day(first)}`;
-  const foot = [beach >= 0 && beach !== to ? `lands at ${g.regions[beach].name}` : '', last > first ? `last wave ${day(last)}` : ''].filter(Boolean).join(', ');
+  const head = `${beach === to ? 'Ashore' : 'Arrives'} ${shortDate(first)}`;
+  const foot = [beach >= 0 && beach !== to ? `lands at ${g.regions[beach].name}` : '', last > first ? `last wave ${shortDate(last)}` : ''].filter(Boolean).join(', ');
   return foot ? `${head}\n${foot}` : head;
 }
 
