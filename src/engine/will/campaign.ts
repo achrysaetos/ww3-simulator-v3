@@ -337,15 +337,17 @@ function carries(v: View, r: number, force: Force, troops: number, held: Force, 
  * would carry it (carries), against its defenders as seen. Each sends the same share of its troops,
  * what would carry it against ATTACK_ODDS' share more defenders than it sees (it may not have seen
  * them all), at most ATTACK_SHARE; a neighbour joins only if it would still hold against the enemy
- * beside it elsewhere and its column crosses within ATTACK_DAYS. Short of that
- * anywhere, reserves gather at the start line of the attack the fewest more troops would carry, its
- * neighbour with the most of its own troops that would hold once they have gathered: as many troops
- * like its army's as would carry it, a front at least, never more.
+ * beside it elsewhere, sending only what carries the place where more would leave it open, and what
+ * its road passes within ATTACK_DAYS. Short of that anywhere, reserves gather at the start line of the
+ * attack the fewest more troops would carry, its neighbour with the most of its own troops: as many
+ * as would carry it (like those there once a front stands there, else like its army's), a front at
+ * least, and enough besides that the line still holds once they go, so a beachhead fills until it can
+ * break out.
  */
 function attack(v: View, e: number, out: Order[]): boolean {
   const { g, s, P } = v;
   const most = GATHER_SHARE * v.army.troops;
-  let any = false, best: { at: number; troops: number } | null = null;
+  let any = false, best: { at: number; need: number } | null = null;
   for (let r = 0; r < g.regions.length; r++) {
     if (g.regions[r].kind !== 'land' || s.holder[r] !== e || g.homeOwner[r] !== e || v.incoming.has(r)) continue;
     const front = P.frontDensity * depthKm(g, r), held = v.defenders(r);
@@ -386,10 +388,10 @@ function attack(v: View, e: number, out: Order[]): boolean {
       const more = beaten ? margin : 1, troops = fewest(front, most, (n) => carries(v, r, like, n, held, more));
       const stay = v.keeps(line, r, 0, most) ? fewest(0, most, (n) => v.keeps(line, r, 0, n)) : Infinity;
       const gathered = Math.max(troops / ATTACK_SHARE, troops + stay);
-      if (gathered <= most && (!best || gathered < best.troops)) best = { at: line, troops: gathered };
+      if (gathered <= most && (!best || gathered < best.need)) best = { at: line, need: gathered };
     }
   }
-  if (!any && best) gather(v, best.at, best.troops, out);
+  if (!any && best) gather(v, best.at, best.need, out);
   return any;
 }
 
