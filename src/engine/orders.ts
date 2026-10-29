@@ -257,7 +257,7 @@ export function plan(w: World, P: Params, intents: readonly Intent[], owner: num
   if (m.troops && !leg && g.regions[to].kind === 'sea') return { refusal: 'troops cannot stay at sea; send the fleets' };
   const lift: FormRef[] = [];
   if (leg) {
-    // The port's idle fleets carry them; from a beach with none, the idle fleets standing off it.
+    // The port's idle fleets carry them; from a beach on enemy ground, the fleets standing off it.
     // The ships of an order carrying these troops are theirs to sail on.
     const named = new Set(live.map((r) => r.slot)), busy = busySlots(intents.filter((it) => !it.forms.some((i) => named.has(i))), owner);
     const idle = (at: number) => {
@@ -266,7 +266,7 @@ export function plan(w: World, P: Params, intents: readonly Intent[], owner: num
       }
     };
     idle(from);
-    if (!lift.length && !live.some((r) => f.arm[r.slot] === FORCE.ships) && g.regions[from].kind === 'land') idle(path[1]);
+    if (!lift.length && !live.some((r) => f.arm[r.slot] === FORCE.ships) && s.holder[from] >= 0 && atWar(s, g.owners.length, owner, s.holder[from])) idle(path[1]);
   }
   const sent = [...live, ...lift];
   const berths = leg ? sent.reduce((a, r) => a + (f.arm[r.slot] === FORCE.ships ? holds(g, s, r.slot, FORM.lift) * refPeople(g, s, r) / Math.max(peopleOf(g, s, r.slot), 1e-9) : 0), 0) : 0;

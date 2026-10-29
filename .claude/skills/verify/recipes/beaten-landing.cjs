@@ -18,11 +18,11 @@ module.exports = async ({ page, game, shot, log }) => {
     }
     return n;
   });
-  const land = async (label) => {
-    await game(() => window.game.zoomTo('Quanzhou', 90));
+  const land = async (label, from = 'Quanzhou') => {
+    await game((n) => window.game.zoomTo(n, 90), from);
     await page.waitForTimeout(150);
-    const army = (await game(() => window.game.badges())).find((b) => b.owner === 'CHN' && b.arm === 'army' && b.regions.includes('Quanzhou') && b.moving < 0);
-    assert(army, 'the Quanzhou army badge is in view');
+    const army = (await game(() => window.game.badges())).find((b) => b.owner === 'CHN' && b.arm === 'army' && b.regions.includes(from) && b.moving < 0);
+    assert(army, `the ${from} army badge is in view`);
     const [x, y] = await game(() => window.game.screenPoint('Jinhu'));
     await page.mouse.move(army.x, army.y);
     await page.mouse.down();
@@ -84,9 +84,13 @@ module.exports = async ({ page, game, shot, log }) => {
   await shot('beaten-off');
 
   // A third landing whose ships are sent home once the troops are ashore: beaten, they surrender.
-  for (let d = 0; d < 5 && (await truth('Quanzhou')) < 1000; d++) await game(() => window.game.advance(1));
+  const homeward = () => game(() => window.game.sim.intents.filter((i) => i.origin === 'posture' && i.status === 'moving' && i.carry[0] > 0).length);
+  await game(() => window.game.advance(1));
+  const home = await game(() => { const sim = window.game.sim, it = sim.intents.filter((i) => i.origin === 'posture' && i.carry[0] > 0).pop(); return sim.world.geo.regions[it.path[it.path.length - 1]].name; });
+  for (let d = 0; d < 8 && ((await homeward()) > 0 || (await truth(home)) < 1000); d++) await game(() => window.game.advance(1));
+  log(`evacuees home at ${home}:`, Math.round(await truth(home)), 'day', await game(() => window.game.day()));
   await game(() => { window.toastsSeen = []; });
-  await land('third-landing');
+  await land('third-landing', home);
   for (let d = 0; d < 4 && (await truth('Jinhu')) < 1; d++) await game(() => window.game.advance(1));
   const zones = await game(() => {
     const sim = window.game.sim, f = sim.world.state.forms, it = sim.intents.filter((i) => i.verb === 'take' && i.origin === 'will' && i.status === 'moving').pop();

@@ -921,7 +921,7 @@ class Game {
       const place = g.regions[ev.region].name;
       this.toast(ev.done ? `The ${ev.kind === 'arms' ? 'new arms works' : buildWord(ev.kind)} at ${place} ${ev.kind === 'arms' ? 'are' : 'is'} open: ${worksAdd(this.sim, ev.kind, 1)}.` : `Work on ${aBuild(ev.kind)} at ${place} stopped: the ground was lost.`, ev.done ? 'order' : 'event');
     }
-    const names = (xs: readonly string[]) => (xs.length > 3 ? `${xs.slice(0, 3).join(', ')} and ${xs.length - 3} more` : xs.join(' and '));
+    const names = (all: readonly string[]) => { const xs = [...new Set(all)]; return xs.length > 3 ? `${xs.slice(0, 3).join(', ')} and ${xs.length - 3} more` : xs.join(' and '); };
     for (const e of rep.surrenders) {
       if (p >= 0 && e.owner !== p && e.by !== p) continue;
       this.toast(`${e.owner === p ? 'Your' : `${g.owners[e.owner].name}'s`} ${names(e.names)} surrendered at ${g.regions[e.region].name}: ${fmt(e.prisoners)} taken prisoner by ${e.by === p ? 'your forces' : g.owners[e.by].name}, their kit abandoned.`);

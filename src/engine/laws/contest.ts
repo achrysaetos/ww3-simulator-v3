@@ -156,6 +156,8 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
     const h = s.holder[to];
     if (it.verb !== 'take' || (h >= 0 && friendly(s, O, it.owner, h))) {
       it.status = 'arrived';
+      // Ships that brought troops home put into the port.
+      if (leg && it.verb === 'move' && h === it.owner) slots.forEach((i, k) => { if (f.arm[i] === FORCE.ships && walkers[k].people > 0) moves.push(i, to, it.owner); });
       const late = s.day + 1 - it.eta.last;
       const why = stall ?? before;
       if (late > 1 && why) it.reason = `${late} days late: ${stallText(g, why)}`;

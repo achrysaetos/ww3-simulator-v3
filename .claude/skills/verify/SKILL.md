@@ -60,6 +60,7 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/strike-site.cjs`
 - `recipes/strike-two.cjs`
 - `recipes/landing.cjs`
+- `recipes/beaten-landing.cjs` reinforces Kinmen, lands on Jinhu by drag, presses the battle card's Pull back and asserts the troops re-embark and are home at Quanzhou with nobody at sea alone; then a second landing breaks and a toast says who went aboard, and a third, its ships sent home, surrenders and a toast names who.
 - `recipes/sea-names.cjs` plants China's and Taiwan's fleets in the zone off Hualien and asserts the battle card, the zone's panel and the fleet there all read the zone's name in words ("Philippine Sea fleet off Hualien City"), with no coordinate.
 - `recipes/give-part.cjs` (run with `play=KOR`)
 - `recipes/statecraft.cjs` (run with `play=KOR`) drags the gift chip onto Fukuoka and the chips chip onto Qingdao, builds a factory at Busan, fast-forwards, and asserts Japan's warmer view, China's boycott and colder view in its panel, the factory's opening toast and row, the month in the nation section and the factory in the output why-chain.
