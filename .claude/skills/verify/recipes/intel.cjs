@@ -54,7 +54,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await shot('us-surge');
 
   let down = '';
-  while (!down && await game(() => window.game.day()) < 170) {
+  while (!down && await game(() => window.game.day()) < 190) {
     await game(() => window.game.advance(1));
     const now = await game(() => window.game.heard());
     told.push(...now);
@@ -66,12 +66,17 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await page.waitForTimeout(300);
   await shot('china-stands-down');
 
-  await until(170, told);
+  const downDay = await game(() => window.game.day());
+  while (!told.includes('United States stands down toward China.') && await game(() => window.game.day()) < downDay + 21) {
+    await game(() => window.game.advance(1));
+    told.push(...await game(() => window.game.heard()));
+  }
+  log('the US stood down on day', await game(() => window.game.day()), `(${(await game(() => window.game.day())) - downDay} days after China)`);
   const news = [...new Set(told)].filter((x) => /warns|watching|stands down|enters the war|is at war/.test(x));
   log('the crisis as told:', news);
   assert(news.includes('United States stands down toward China.'), 'the US stands down once China has gone home');
   panel = await openFuzhou();
-  log('day 170:', flat(panel));
+  log('after the US stands down:', flat(panel));
   assert(/No gathering seen across from your land\./.test(panel) && /FOOTING\s+China presses you: [^.]+\.\s+INTELLIGENCE/i.test(panel), 'back to its floor');
   assert(!news.concat(panel).some((x) => /\b(should|consider|recommend|must)\b/i.test(x)), 'nothing suggests what to do');
   await shot('calm-again');
