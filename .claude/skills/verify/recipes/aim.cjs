@@ -13,9 +13,10 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const strip = await page.locator('#aim').innerText();
   log('strip:', strip.replace(/\n+/g, ' | '));
   assert(/Take Taipei/.test(strip), 'the strip names the aim');
-  assert.equal(await page.locator('#aim .ob').count(), 4, 'four obstacles for a crossing: defenders, warships, air defence, weather');
+  assert.equal(await page.locator('#aim .ob').count(), 5, 'five obstacles for a crossing: defenders, warships, air defence, the air off the beach, weather');
   assert(/land .* at a time/.test(strip), 'the defenders are set against the lift in reach');
   assert(/crossing window/.test(strip), 'the weather window is counted');
+  assert(/air over the .*, as seen/.test(strip), 'who holds the air off the beach is read, as seen');
   const days = async () => Number(/(\d+)\s*days?\s*\n?\s*until/.exec(await page.locator('#aim').innerText())?.[1]);
   const d0 = await days();
   await shot('take-taipei');

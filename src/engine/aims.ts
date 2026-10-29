@@ -8,7 +8,7 @@ import { distanceKm } from './laws/shared';
 import { national } from './beliefs';
 import { EQUIP, KIND, STANCE, type World } from './world';
 import { TALLY, berthsAt, forcesAt, kitAt, type Tally } from './formations';
-import { liftPerDay, type Intent } from './orders';
+import { findPath, liftPerDay, type Intent } from './orders';
 import type { DayReport } from './report';
 import type { Params } from './rules';
 import type { Geography } from './world';
@@ -77,8 +77,8 @@ const OBSTACLES: Record<AimVerb, (w: World, t: Tally, P: Params, o: number, at: 
   /**
    * Taking ground: the troops holding it and beside it against what the nation can bring (its troops
    * next door, or what the troop berths of its ships in reach land in a calm day), the enemy's warships
-   * off it against its own, the air defence there and beside it, who holds the air over the worst of
-   * the waters off it (over the place, overland), and for a crossing the weather window.
+   * off it against its own, the air defence there and beside it, who holds the air over the
+   * waters off the beach a landing from the nearest port would make (over the place, overland), and for a crossing the weather window.
    */
   take(w, tally, P, o, t, sky) {
     const g = w.geo, s = w.state, e = s.holder[t], O = g.owners.length;
@@ -90,10 +90,11 @@ const OBSTACLES: Record<AimVerb, (w: World, t: Tally, P: Params, o: number, at: 
     const defenders = held(t) + land.filter((r) => s.holder[r] === e).reduce((a, r) => a + held(r), 0);
     const beside = land.filter((r) => s.holder[r] === o);
     // What answers the defenders: the nation's troops next door, else what the troop berths of its ships in reach land in a calm day.
-    let against = beside.reduce((a, r) => a + forcesAt(tally, O, r, o, TALLY.troops), 0);
+    let against = beside.reduce((a, r) => a + forcesAt(tally, O, r, o, TALLY.troops), 0), port = -1;
     if (!beside.length) {
       for (let r = 0; r < g.regions.length; r++) {
         if (g.regions[r].kind !== 'land' || s.holder[r] !== o || !g.regions[r].ports || distanceKm(g, r, t) > LANDING_KM) continue;
+        if (port < 0 || distanceKm(g, r, t) < distanceKm(g, port, t)) port = r;
         against += Math.min(forcesAt(tally, O, r, o, TALLY.troops), liftPerDay(P, berthsAt(g, s, tally, o, r), P.seaDetour * distanceKm(g, r, t), 1));
       }
     }
@@ -104,7 +105,9 @@ const OBSTACLES: Record<AimVerb, (w: World, t: Tally, P: Params, o: number, at: 
     }
     const ad = e >= 0 ? [t, ...land.filter((r) => s.holder[r] === e)].reduce((a, r) => a + believed(w, tally, o, r, e, TALLY.airDefence), 0) : 0;
     out.push({ key: 'airDefence', value: ad, against: -1, age });
-    out.push(sky(!beside.length && seas.length ? seas : [t], e));
+    const path = port >= 0 ? findPath(g, s, tally, o, port, t, 'all', true) : null;
+    const beach = path ? path.findIndex((r, i) => i > 0 && g.regions[r].kind === 'land' && g.regions[path[i - 1]].kind === 'sea') : -1;
+    out.push(sky(beach > 0 ? [path![beach - 1]] : seas.length && !beside.length ? seas : [t], e));
     if (!beside.length && seas.length) out.push(weather(w, seas));
     return out;
   },

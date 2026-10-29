@@ -10,7 +10,7 @@
 // Every constant is a guess unless its note says otherwise.
 
 import { AIM, LANDING_KM, inClaim } from './aims';
-import { distanceKm } from './laws/shared';
+import { distanceKm, linkBetween } from './laws/shared';
 import { isSlot, progress } from './sites';
 import { EQUIP, FOOTING, FORM, SITE_BUILDS, STANCE, buildCell, siteBase, type Geography, type State, type World } from './world';
 import { KIT } from './kit';
@@ -552,6 +552,7 @@ export function skySeen(w: World, t: Tally, report: DayReport, intents: readonly
     const planes = aircraftCarried(g, s, it);
     away.set(it.path[0], (away.get(it.path[0]) ?? 0) + planes);
     if (it.path[1] === r) ours += planes * g.quality[o];
+    else if (it.site < 0 && linkBetween(g, it.path[1], r) >= 0 && !strikesAt(w, t, o, it.path[1])) ours += 0.5 * planes * g.quality[o];
   }
   const add = (x: number, share: number) => {
     for (let b = 0; b < O; b++) {

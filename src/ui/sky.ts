@@ -45,29 +45,14 @@ function enemyLead(sim: Sim, r: number): number {
 }
 
 /** guess: how strongly a held sky's wash shows, from just held to held outright. */
-const WASH = [0.07, 0.16] as const;
+const WASH = [0.12, 0.26] as const;
 
 /** The wash over each held sea zone. Drawn over the sea and under coasts, routes and forces. */
-export function drawSky(ctx: CanvasRenderingContext2D, sim: Sim, shapes: Shapes, held: readonly SkyHeld[], face = 'wash', px = 1) {
+export function drawSky(ctx: CanvasRenderingContext2D, sim: Sim, shapes: Shapes, held: readonly SkyHeld[], px: number) {
   const g = sim.world.geo, hold = sim.params.skyHold;
   ctx.save();
-  if (face === 'none') { ctx.restore(); return; }
-  if (face === 'line') {
-    for (const h of held) {
-      ctx.save();
-      ctx.clip(shapes.paths[h.region]);
-      ctx.strokeStyle = OWNER_INK[g.owners[h.owner].iso] ?? '#555';
-      ctx.globalAlpha = 0.7;
-      ctx.setLineDash([2 * px, 3 * px]);
-      ctx.lineWidth = 3 * px;
-      ctx.stroke(shapes.paths[h.region]);
-      ctx.restore();
-    }
-    ctx.restore();
-    return;
-  }
-  // Feathered, so a held sky reads as air over the water rather than the zone's square.
-  ctx.filter = `blur(${Math.max(2, 8 * px * ctx.getTransform().a / devicePixelRatio)}px)`;
+  // Feathered, so a held sky reads as air over the water rather than as the zone's square.
+  ctx.filter = `blur(${Math.max(2, (8 * px * ctx.getTransform().a) / devicePixelRatio)}px)`;
   for (const h of held) {
     ctx.fillStyle = OWNER_INK[g.owners[h.owner].iso] ?? '#555';
     ctx.globalAlpha = WASH[0] + (WASH[1] - WASH[0]) * Math.min(1, (h.share - hold) / (1 - hold));

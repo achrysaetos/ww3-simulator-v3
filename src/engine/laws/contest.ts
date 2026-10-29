@@ -379,7 +379,8 @@ export function skyShare(g: Geography, s: State, sky: Sky, r: number, o: number)
 
 /**
  * The air fight. Every wing has one place a day: a wing on a mission is over its target, at a weight
- * that falls with the distance flown (less time on station), and covers nothing else; every other
+ * that falls with the distance flown (less time on station), a covering wing over half of each
+ * neighbour's sky as well, and covers nothing else; every other
  * aircraft of a nation at war, carriers' included, covers the sky over where it stands and half of
  * each neighbour's. The sky is reckoned over every mission's target and every sea zone where a nation
  * at war has forces, so sea battles and blockades read who holds the air over them. Where a mission
@@ -462,14 +463,16 @@ export function airLaws(g: Geography, s: State, t: Tally, P: Params, intents: In
     };
     cover(r, 1);
     neighbours(g, r, (v) => cover(v, 0.5));
+    // A mission is over its target; a cover also reaches half of each neighbour's sky, as a wing at home does.
     for (const x of raids) {
-      if (x.target !== r) continue;
+      const wt = x.target === r ? 1 : !x.strikes && linkBetween(g, x.target, r) >= 0 ? 0.5 : 0;
+      if (wt <= 0) continue;
       const o = x.it.owner;
-      air[r * O + o] += x.weight;
+      air[r * O + o] += wt * x.weight;
       const held = x.it.forms.reduce((a, i) => a + holds(g, s, i, FORM.aircraft), 0);
       for (const i of x.it.forms) {
         if (!exposed.has(i)) contributors[o].push(i);
-        exposed.set(i, (exposed.get(i) ?? 0) + (x.planes * holds(g, s, i, FORM.aircraft)) / held);
+        exposed.set(i, (exposed.get(i) ?? 0) + (wt * x.planes * holds(g, s, i, FORM.aircraft)) / held);
       }
     }
     if (meet.has(r)) {

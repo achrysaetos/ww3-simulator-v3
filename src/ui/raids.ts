@@ -100,7 +100,7 @@ export function drawRaids(ctx: CanvasRenderingContext2D, sim: Sim, raids: readon
     const b = raid.cover ? orbitAt(raid, px) : raid.at, red = lit && !raid.cover;
     if (lit || raid.mine) {
       ctx.strokeStyle = red ? RED : ink;
-      ctx.globalAlpha = red ? 1 : 0.55;
+      ctx.globalAlpha = red ? 1 : raid.cover ? 0.3 : 0.55;
       if (red) ctx.setLineDash([2 * px, 3 * px]);
       ctx.lineDashOffset = red ? -t * 30 * px : 0;
       // Bases seen from the target in about the same direction share one arc, from their middle.

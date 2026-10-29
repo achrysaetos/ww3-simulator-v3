@@ -130,7 +130,6 @@ class Game {
   private raidMarks: RaidMark[] = [];
   /** Held skies as last drawn. */
   private skyDrawn: SkyHeld[] = [];
-  skyFace = 'wash';
   /** Cover orbits as last drawn, in world units: over which region, whose, and how many aircraft. */
   private orbits: { at: readonly [number, number]; target: number; owner: number; planes: number }[] = [];
   /** Every real place, in the order they show as you zoom in. */
@@ -1076,7 +1075,7 @@ class Game {
     this.bracketsDrawn = pressureBrackets(this.sim);
     drawBrackets(ctx, this.bracketsDrawn, this.shapes, g.owners.map((o) => o.iso), px);
     this.skyDrawn = skyHeld(this.sim);
-    drawSky(ctx, this.sim, this.shapes, this.skyDrawn, this.skyFace, px);
+    drawSky(ctx, this.sim, this.shapes, this.skyDrawn, px);
     this.frontsDrawn = this.fronts.draw(ctx, this.k, this.t);
     this.flows.draw(ctx, this.t, this.k, { x0, y0, x1, y1 });
     ({ sailing: this.shipsDrawn, waiting: this.shipsWaiting } = drawShipping(ctx, this.shipping, rep.laneOpen, this.flows.block, this.t, px, { x0, y0, x1, y1 }, lit));
@@ -1581,7 +1580,6 @@ class Game {
       raids: () => this.raidMarks.map((m) => ({ x: m.x * this.k + this.tx, y: m.y * this.k + this.ty, wings: m.wings, planes: Math.round(m.planes), targets: m.targets.map((r) => g.regions[r].name), lit: m.lit, lost: Math.round(m.lost) })),
       /** Sea zones washed as held in the last frame: the zone, whose ink, whether the player's side, and the holding share. */
       sky: () => this.skyDrawn.map((h) => ({ region: g.regions[h.region].name, owner: g.owners[h.owner].iso, ours: h.ours, share: Math.round(h.share * 100) / 100 })),
-      setSkyFace: (face: string) => { this.skyFace = face; this.dirty = true; },
       /** Cover orbits as last drawn: the region covered, whose, the aircraft, and the orbit's screen point. */
       covers: () => this.orbits.map((o) => ({ region: g.regions[o.target].name, owner: g.owners[o.owner].iso, planes: Math.round(o.planes), x: o.at[0] * this.k + this.tx, y: o.at[1] * this.k + this.ty })),
       /** Groups on the move as last drawn, at their screen points along their paths. */
