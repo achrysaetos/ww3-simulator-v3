@@ -1,5 +1,5 @@
 import { type Params } from '../rules';
-import { COHORTS, COHORT_YEARS, GOOD, GOODS, KIND, SETTING, STANCE, cell, debtYears, type Belief, type Geography, type State } from '../world';
+import { COHORTS, COHORT_YEARS, FOOTING, GOOD, GOODS, KIND, SETTING, STANCE, cell, debtYears, type Belief, type Geography, type State } from '../world';
 import { BASKET } from '../goods';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
@@ -58,6 +58,9 @@ interface NationTerms {
   /** Per owner: where backing for the government and for a war settle with nothing pulling, its start plus today's drift. */
   readonly calmBacking: Float64Array;
   readonly calmWar: Float64Array;
+  /** Per owner: war support its people lose to a nuclear threat against them or a nation they back, and the threatener (-1 for none). */
+  readonly dread: Float64Array;
+  readonly threatener: Int32Array;
 }
 
 function nationTerms(g: Geography, s: State, P: Params): NationTerms {
@@ -76,7 +79,7 @@ function nationTerms(g: Geography, s: State, P: Params): NationTerms {
   const t: NationTerms = {
     rally: new Float64Array(O), casualties: new Float64Array(O), lost, won, capitalLost: new Uint8Array(O),
     tax: new Float64Array(O), prices: new Float64Array(O), blame: new Float64Array(O).fill(1), relief: new Float64Array(O),
-    calmBacking: new Float64Array(O), calmWar: new Float64Array(O),
+    calmBacking: new Float64Array(O), calmWar: new Float64Array(O), ...dreadOf(g, s, P.dread),
   };
   for (let o = 0; o < O; o++) {
     t.calmBacking[o] = seedOf(g, s, o, KIND.backing) + drift(s, P, o, KIND.backing);
@@ -107,6 +110,24 @@ function nationTerms(g: Geography, s: State, P: Params): NationTerms {
 }
 
 /**
+ * While o threatens a with nuclear use, the people of a, of a's allies and partners and of every nation at war with o
+ * back the war `full` (Params.dread) less; where one of them threatens o back, half that (extended deterrence
+ * reassures, it does not erase fear). Per owner: the pull and the threatener (-1 for none).
+ */
+export function dreadOf(g: Geography, s: State, full: number): { readonly dread: Float64Array; readonly threatener: Int32Array } {
+  const O = g.owners.length, dread = new Float64Array(O), threatener = new Int32Array(O).fill(-1);
+  for (let o = 0; o < O; o++) for (let a = 0; a < O; a++) {
+    if (s.footing[o * O + a] !== FOOTING.threat) continue;
+    const side = (x: number) => x !== o && (x === a || s.stance[a * O + x] === STANCE.ally || g.partners[a * O + x] === 1 || s.stance[x * O + o] === STANCE.war);
+    let answered = false;
+    for (let x = 0; x < O; x++) answered ||= side(x) && s.footing[x * O + o] === FOOTING.threat;
+    const d = answered ? full / 2 : full;
+    for (let x = 0; x < O; x++) if (side(x) && d > dread[x]) { dread[x] = d; threatener[x] = o; }
+  }
+  return { dread, threatener };
+}
+
+/**
  * Each belief relaxes toward a target set by what the region's people live through, at a pace set
  * by how freely news reaches them. Beliefs are about their home nation, whoever holds the region:
  * under an enemy they keep their loyalty and do not blame their own government for the occupier's
@@ -129,7 +150,8 @@ function beliefLaws(g: Geography, s: State, P: Params, prev: DayReport, lived: N
     + pick.pull(-P.hungerWar * hunger, packLimit(LIMIT.hunger, r))
     + pick.pull(-P.costLand * lived.lost[h], packLimit(LIMIT.lost, h))
     + pick.pull(P.winWar * lived.won[h], packLimit(LIMIT.won, h))
-    + pick.pull(P.anger * wrecked, packLimit(LIMIT.struck, r));
+    + pick.pull(P.anger * wrecked, packLimit(LIMIT.struck, r))
+    + pick.pull(-lived.dread[h], packLimit(LIMIT.threat, Math.max(0, lived.threatener[h])));
   relax(s, r, pp, KIND.war, target, tau, rx);
 
   // Backing for the government. Its own people blame it for hardship at home, and for a war they have turned against.

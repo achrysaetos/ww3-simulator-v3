@@ -8,6 +8,7 @@ import {
   shareOf, peopleIn, siteCell, type Belief, type BuildKind, type EquipKind, type FormKind, type Geography, type SiteBuildKind,
 } from '../engine/world';
 import { POLLS, nationalShares, seedOf } from '../engine/beliefs';
+import { dreadOf } from '../engine/laws/change';
 import { GOOD_DEFS } from '../engine/goods';
 import { turnedBack } from '../engine/laws/sea';
 import { EQUIP_LIST } from '../engine/kit';
@@ -285,8 +286,9 @@ function standingLines(sim: Sim, b: number): string[] {
   const who = g.owners[b].name, out: string[] = [];
   for (let x = 0; x < O; x++) {
     if (x === b || s.stance[b * O + x] === STANCE.ally) continue;
+    if (s.footing[b * O + x] === FOOTING.threat) out.push(threatLine(sim, b, x));
     const lv = levelSeen(sim, b, x);
-    if (lv === 'calm') continue;
+    if (lv === 'calm' || lv === 'threat') continue;
     if (lv === 'pressure') {
       out.push(pressureLine(sim, b, x));
       continue;
@@ -306,6 +308,20 @@ function standingLines(sim: Sim, b: number): string[] {
     }
   }
   return out.length ? out : [`${who} is calm toward every nation.`];
+}
+
+/**
+ * A nuclear threat, with the war support of those it bites on as their polls read today, and how far
+ * the threat holds each down: its pull settled at the nation's pace over the days it has stood (laws/change).
+ */
+function threatLine(sim: Sim, b: number, x: number): string {
+  const g = sim.world.geo, s = sim.world.state, O = g.owners.length, p = sim.player, shares = nationalShares(g, s), since = s.footingDay[b * O + x];
+  const { dread, threatener } = dreadOf(g, s, sim.params.dread);
+  const polls = g.owners.filter((v) => threatener[v.id] === b && shares[v.id * 3 + 1] >= 0).map((v) => {
+    const tau = sim.params.beliefTauDays / Math.max(0.05, g.pressFreedom[v.id]), down = dread[v.id] * (1 - (1 - 1 / tau) ** (s.day - since));
+    return `${v.id === p ? 'yours' : v.name} ${Math.round(shares[v.id * 3 + 1] * 100)}%, ${Math.round(down * 100)} points down for it`;
+  });
+  return `${g.owners[b].name} threatens ${x === p ? 'you' : g.owners[x].name} with nuclear weapons since ${dateOf(since)}, with ${fmt(g.warheads[b])} warheads (sourced). War support: ${polls.join('; ')}.`;
 }
 
 /** A nation's pressure on another, with last week's count of its forces in that nation's waters as the nation whose waters they are reported it. */
@@ -420,7 +436,7 @@ export function nationHtml(sim: Sim, whyFor: number): string {
     <label><span>${settingLabel(SETTING.taxRate, tax)}</span><input type="range" min="0.05" max="0.5" step="0.01" value="${tax}" data-setting="${SETTING.taxRate}"></label>
     <label><span>${settingLabel(SETTING.militaryBudget, mil)}</span><input type="range" min="0.5" max="4" step="0.1" value="${mil}" data-setting="${SETTING.militaryBudget}"></label>${makesLine(sim)}
     <label><span>${settingLabel(SETTING.relief, relief)}</span><input type="range" min="0" max="0.05" step="0.005" value="${relief}" data-setting="${SETTING.relief}"></label>
-    <div class="build"><span>Protests</span><button class="makechip${crack ? ' on' : ''}" data-crackdown="${crack ? 0 : 1}" aria-pressed="${crack}" title="${crack ? 'Stop breaking up protests by force' : 'Break up protests and strikes by force'}">${crack ? 'Crackdown on' : 'Let them march'}</button></div>${craftLine(sim)}`;
+    <div class="build"><span>Protests</span><button class="makechip${crack ? ' on' : ''}" data-crackdown="${crack ? 0 : 1}" aria-pressed="${crack}" title="${crack ? 'Stop breaking up protests by force' : 'Break up protests and strikes by force'}">${crack ? 'Crackdown on' : 'Let them march'}</button></div>${craftLine(sim)}${warheadLine(sim)}`;
 }
 
 /** What the nation holds that it spends: one row each, read as a count. */
@@ -504,6 +520,13 @@ function craftLine(sim: Sim): string {
   }
   chips.push(`<button class="craftchip" data-craft="ban:${BOYCOTT}" title="Drag onto another nation to boycott its goods, or buy them again">Their goods</button>`);
   return `<div class="build"><span>Give or withhold</span>${chips.join('')}</div>`;
+}
+
+/** A nuclear power's warheads, to drag onto a rival's land to threaten it, or onto it again to withdraw. */
+function warheadLine(sim: Sim): string {
+  const n = sim.world.geo.warheads[sim.player];
+  if (!(n > 0)) return '';
+  return `<div class="build"><span>Nuclear weapons</span><button class="craftchip" data-craft="threat" title="Drag onto another nation to threaten it with nuclear use, or onto it again to withdraw the threat">${fmt(n)} warheads</button></div>`;
 }
 
 /** A national setting's label, at a slider's value: the tax rate, or the military budget against its peacetime size. */

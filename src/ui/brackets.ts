@@ -61,7 +61,7 @@ function gatheringBrackets(sim: Sim): Bracket[] {
 }
 
 /** The levels said under a capital. Calm says nothing; pressure has its bracket and war its fronts. */
-const SAID: ReadonlySet<Level> = new Set(['watchful', 'ready', 'pressing', 'quarantine']);
+const SAID: ReadonlySet<Level> = new Set(['watchful', 'ready', 'pressing', 'quarantine', 'threat']);
 
 export interface FootingWord {
   readonly owner: number;
@@ -94,6 +94,8 @@ function pressureBrackets(sim: Sim): Bracket[] {
     const days = lastWeek ? 7 : Math.max(1, s.day % 7);
     const ships = Math.round(w[k + PRESSED.ships] / days), aircraft = Math.round(w[k + PRESSED.aircraft] / days);
     const seen = w[k + PRESSED.ships] + w[k + PRESSED.aircraft], met = seen > 0 ? w[k + PRESSED.met] / seen : 0;
+    // A zone's day marks any nation's waters x stood in; only x's count in the player's waters makes a bracket.
+    if (seen <= 0) continue;
     const lon = zones.reduce((a, z) => a + g.regions[z].lon, 0) / zones.length, lat = zones.reduce((a, z) => a + g.regions[z].lat, 0) / zones.length;
     const home = g.regions[g.capital[p]];
     out.push({

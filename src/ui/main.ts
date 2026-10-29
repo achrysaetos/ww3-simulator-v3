@@ -12,7 +12,7 @@ import { createSim, type Opened, type Sim } from '../engine/sim';
 import { allSites, type RawWorld } from '../engine/snapshot';
 import type { RawGoods } from '../engine/goods';
 import type { RawOrbat } from '../engine/formations';
-import { BUILD, BUILDS, FORCE, FORM, KIND, SETTING, STANCE, formCell, gdp0, type BuildKind, type EquipKind, type Footing, type SiteBuildKind, type World } from '../engine/world';
+import { BUILD, BUILDS, FOOTING, FORCE, FORM, KIND, SETTING, STANCE, formCell, gdp0, type BuildKind, type EquipKind, type Footing, type SiteBuildKind, type World } from '../engine/world';
 import { WHY } from '../engine/will/will';
 import { national } from '../engine/beliefs';
 import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, believed, lastLook, sight, siteSeen, strikesAt, workSeen } from '../engine/knowledge';
@@ -824,6 +824,15 @@ class Game {
     }
     if (b < 0 || b === p) return { tag: 'Drop on another nation', ok: false, run: () => {} };
     const name = g.owners[b].name;
+    if (what === 'threat') {
+      const on = s.footing[p * O + b] !== FOOTING.threat, footing = on ? FOOTING.threat : g.floor[p * O + b] as Footing;
+      const act = () => { const res = this.will({ verb: 'footing', toward: b, footing, why: WHY.nuclear }); this.say(res.ok ? `You ${res.note.replace(/^threatens/, 'threaten').replace(/^withdraws its/, 'withdraw your')}.` : `Cannot threaten ${name}: ${res.reason}.`); this.renderPanel(); this.dirty = true; };
+      if (!on) return { tag: `Withdraw your nuclear threat against ${name}`, ok: true, run: act };
+      return {
+        tag: `Threaten ${name} with nuclear use · its people and its backers back the war less · every people thinks less of you · no bomb falls`, ok: true,
+        run: () => this.showRing(this.point.x, this.point.y, [{ label: `Threaten ${name} with nuclear use`, danger: true, run: act }, { label: 'Cancel', run: () => undefined }]),
+      };
+    }
     if (what === 'aid') {
       const usd = STATECRAFT.giftShare.value * gdp0(g, p);
       return {
@@ -1390,14 +1399,16 @@ class Game {
   }
 
   /**
-   * The chronicle under the clock: the newest momentous line of the last few days inked in as the
-   * headline, then the three newest lines, or every line once asked. A line clicked opens its
+   * The chronicle under the clock: the first momentous line of the newest day that had one, in the
+   * last few days, inked in as the headline, then the three newest lines, or every line once asked. A line clicked opens its
    * why-chain under it and brings its place to the middle of the map.
    */
   private renderChronicle() {
     const el = document.getElementById('chronicle')!, s = this.sim.world.state, lines = s.chronicle.lines;
     let head = -1;
     for (let i = lines.length - 1; i >= 0 && s.day - lines[i].day <= HEADLINE_DAYS; i--) if (lines[i].big) { head = i; break; }
+    // Of one day's momentous lines the first leads: the day's words (a war, an entry, a threat) are told before what follows from them.
+    for (let i = head - 1; i >= 0 && head >= 0 && lines[i].day === lines[head].day; i--) if (lines[i].big) head = i;
     const rest: number[] = [];
     for (let i = lines.length - 1; i >= 0 && (this.allLines || rest.length < CHRONICLE_LINES + 1); i--) if (i !== head) rest.push(i);
     const more = lines.length - (head >= 0 ? 1 : 0) - CHRONICLE_LINES;
@@ -1742,5 +1753,5 @@ const capitalise = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 boot();
 
 /** A statecraft chip being dragged: the treasury as a gift, or a good (BOYCOTT: the other nation's goods) to withhold. */
-type Craft = 'aid' | 'aim' | `ban:${number}`;
-const isCraft = (x: BuildKind | Craft): x is Craft => x === 'aid' || x === 'aim' || x.startsWith('ban:');
+type Craft = 'aid' | 'aim' | 'threat' | `ban:${number}`;
+const isCraft = (x: BuildKind | Craft): x is Craft => x === 'aid' || x === 'aim' || x === 'threat' || x.startsWith('ban:');

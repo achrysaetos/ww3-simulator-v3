@@ -15,7 +15,7 @@ import { LAW } from '../engine/reactions';
 import { STRIKE_SEEN_DAYS, lastLook, siteSeen } from '../engine/knowledge';
 import { standing } from '../engine/sites';
 import { friendly, isOccupied, unrestIn } from '../engine/laws/shared';
-import { KIND, shareOf, siteCell, type Geography } from '../engine/world';
+import { FOOTING, KIND, shareOf, siteCell, type Geography } from '../engine/world';
 import { TOKEN_H, TOKEN_W, type Group } from './badges';
 import { project } from './shapes';
 import { said, speaker } from './voices';
@@ -183,6 +183,13 @@ export function gatherMarks(sim: Sim, seen: Uint8Array, memory: Memory, town = (
   for (const b of lastBattle.values()) {
     const st = stampOf(g, b, day);
     mark(st.scar ? 'scar' : 'stamp', b.region, st.words, -1, b.ended, b.outcome === 'taken' && isCapital(b.region));
+  }
+  // A nuclear threat is public: its stamp stands on the threatener's capital while it stands.
+  for (let o = 0; o < O; o++) {
+    const against = g.owners.filter((x) => s.footing[o * O + x.id] === FOOTING.threat);
+    if (!against.length || g.capital[o] < 0) continue;
+    const since = Math.min(...against.map((x) => s.footingDay[o * O + x.id]));
+    mark('stamp', g.capital[o], `Nuclear threat ${shortDate(since)}\nagainst ${against.map((x) => (x.id === p ? 'you' : x.name)).join(', ')}`, -1, since, true);
   }
   // An order that ended in a battle is told by the battle's stamp, with its losses.
   for (const e of memory.ended.values()) {

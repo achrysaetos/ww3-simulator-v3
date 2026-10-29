@@ -15,7 +15,7 @@
 // Determinism: loops run in index order, no randomness, and the same inputs give the same bits.
 
 import { type Params } from './rules';
-import { COHORTS, FORM, FORM_KINDS, GOOD, GOODS, KIND, KINDS, formBase, peopleIn, type Geography, type State, type World } from './world';
+import { COHORTS, FORM, FORM_KINDS, GOOD, GOODS, KIND, KINDS, STANCE, formBase, peopleIn, type Geography, type State, type World } from './world';
 import type { Intent } from './orders';
 import { LAW, Reactions, apply, ration, type Causes } from './reactions';
 import { emptyReport, snapshotReport, type DayReport } from './report';
@@ -29,10 +29,10 @@ import { airLaws, battleLaws, controlLaws, moveLaws, presenceLaws, readinessDrif
 import { politics } from './laws/politics';
 import { favourDrift, keepLedger } from './statecraft';
 import { nationalShares } from './beliefs';
-import { createGoodsDay, knowsLosses, resetGoodsDay, type GoodsDay } from './laws/shared';
+import { INVADERS, createGoodsDay, knowsLosses, resetGoodsDay, type GoodsDay } from './laws/shared';
 import { look } from './knowledge';
 import { sayFootings } from './will/will';
-import { createTally, homeOf, regroupLaws, relocate, retire, tallyOf, type Relocations, type Tally } from './formations';
+import { TALLY, createTally, forcesAt, homeOf, regroupLaws, relocate, retire, tallyOf, type Relocations, type Tally } from './formations';
 import { trackBattles } from './battles';
 import { createArmySupply, planSupply, readSupply, supplyLaws, type ArmySupply } from './laws/supply';
 
@@ -113,6 +113,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   expectTrade(g, s, P, report);
   sow(g, s, P, report);
   controlLaws(g, s, t, P, intents, report);
+  markInvaded(g, s, t);
   trackBattles(g, s, report);
   finishBuilds(s, report);
   politics(g, s, P, report, intents);
@@ -125,6 +126,18 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   s.day++;
   look(g, s, t, intents, player);
   return report;
+}
+
+/** Each nation whose home land enemy troops stand on today: the day is kept (State.invaded). */
+function markInvaded(g: Geography, s: State, t: Tally) {
+  const O = g.owners.length;
+  for (let r = 0; r < g.regions.length; r++) {
+    const h = g.homeOwner[r];
+    if (h < 0 || s.invaded[h] === s.day || s.warStart[h] < 0 || g.regions[r].kind !== 'land') continue;
+    for (let x = 0; x < O; x++) {
+      if (s.stance[h * O + x] === STANCE.war && forcesAt(t, O, r, x, TALLY.troops) >= INVADERS) { s.invaded[h] = s.day; break; }
+    }
+  }
 }
 
 /** The formations live orders carry or are about to split, which do not rejoin others until they arrive. */

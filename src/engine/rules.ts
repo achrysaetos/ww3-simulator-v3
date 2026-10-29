@@ -57,6 +57,7 @@ export const PARAM_DEFS = {
   costLand: p(0.4, 'guess', 'share backing the war lost per share of the nation\'s people under enemy rule'),
   winWar: p(0.1, 'guess', 'share backing the war gained per enemy person held, relative to the nation\'s own people (up to all of them)'),
   anger: p(0.1, 'guess', 'share backing the war gained per share of a region\'s capacity wrecked: bombing cities hardens resolve more often than it breaks it (London 1940, Pape 1996)'),
+  dread: p(0.1, 'guess', 'share backing the war lost while a nuclear power threatens the nation or one it backs; no poll found measures it (Allison, Herzog and Ko 2022 survey nuclear crises in Japan, South Korea and the US but report no such shift), so the number is a guess'),
   desertLine: p(0.3, 'guess', 'share backing the war below which soldiers start to desert'),
   desertPerDay: p(0.002, 'guess', 'share of a nation\'s troops who desert per day where no one backs the war, scaling from none at desertLine; Russia\'s army lost about two million to desertion in 1917'),
   draftLine: p(0.4, 'guess', 'share backing the war below which call-ups and recruiting slow in proportion: fewer report, more dodge'),

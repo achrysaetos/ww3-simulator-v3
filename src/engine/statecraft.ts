@@ -125,6 +125,8 @@ export function favourTarget(g: Geography, s: State, P: Params, v: number, a: nu
   if (s.embargo[a * O + v]) keep *= 1 - STATECRAFT.cutHit.value;
   if (bans(g, s, a, v).length) keep *= 1 - STATECRAFT.banHit.value;
   keep *= 1 - pressing(g, s, a, v);
+  // A nuclear threat against anyone costs a's standing with every people as a war with them would.
+  if (s.stance[v * O + a] !== STANCE.war && s.footing.subarray(a * O, a * O + O).includes(FOOTING.threat)) keep *= 1 - STATECRAFT.warHit.value;
   return { target: seed * keep + P.wander * wander(s.seed, v, a, STREAM.favour, s.day, P.wanderDays), grievance: keep < 1 };
 }
 
