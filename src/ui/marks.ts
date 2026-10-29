@@ -127,8 +127,9 @@ export function gatherMarks(sim: Sim, seen: Uint8Array, memory: Memory): Mark[] 
     mark(st.scar ? 'scar' : 'stamp', b.region, st.words, -1, b.ended, b.outcome === 'taken' && isCapital(b.region));
   }
 
+  // Air bases carry the air war's own marks.
   for (const [id, when] of memory.struck) {
-    if (day - when > PLUME_DAYS) continue;
+    if (day - when > PLUME_DAYS || g.sites[id].kind === 'airbase') continue;
     if (siteSeen(w, p, id) < PLUME_BELOW) mark('plume', g.sites[id].region, '', id, when);
   }
 
