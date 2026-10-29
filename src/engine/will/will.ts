@@ -552,6 +552,12 @@ export function stand(rd: Reading): Order[] {
     changes.set(to, list);
   }
   const out: Order[] = [...changes].map(([posture, forms]) => ({ owner: o, origin: 'habit', act: { verb: 'posture', forms, posture } }));
+  // Patrols flown at peace come home once a war begins: the wings are wanted for it.
+  for (const it of rd.intents) {
+    if (it.verb === 'fly' && it.status === 'flying' && it.origin === 'habit' && s.warStart[o] >= 0 && it.issuedDay < s.warStart[o]) {
+      out.push({ owner: o, origin: 'habit', act: { verb: 'hold', forms: it.forms.map((i) => ({ slot: i, gen: f.gen[i] })) } });
+    }
+  }
   return out.concat(coverCoast(rd));
 }
 

@@ -35,7 +35,7 @@ function run(setup: (sim: Sim, chn: number, twn: number) => void = () => {}, day
 // Catches a pressure rung with no patrols, patrols that never move, a tempo that is a swarm, a patrol
 // that starts a war, and a nation that patrols waters it does not press (designs/ladder.md R2).
 describe('the pressure tempo: a nation at pressure keeps its coast guard in the rival\'s waters', () => {
-  it('untouched, China sails a four-hull coast guard patrol to a fresh zone of Taiwan\'s waters every week, met in every week, with no war', () => {
+  it('untouched, China sails a four-hull coast guard patrol to a fresh zone of Taiwan\'s waters every week, with 8.4 aircraft a day over it, met in every week, with no war', () => {
     const { g, s, chn, twn, O, patrols, reps, presence } = run();
     expect(patrols.length).toBeGreaterThanOrEqual(10);
     for (const p of patrols) expect(p.hulls).toBeCloseTo(4, 3);
@@ -46,10 +46,19 @@ describe('the pressure tempo: a nation at pressure keeps its coast guard in the 
       const days = reps.slice(week * 7, week * 7 + 7).flatMap((r) => r.presence).filter((p) => p.by === chn && p.on === twn);
       expect(days.length, `week ${week}`).toBeGreaterThan(0);
     }
+    // The aircraft over the patrolled zone fly in at once; the hulls sail there over a day or two.
     for (const p of presence) {
-      expect(p.ships).toBeGreaterThan(3.9);
-      expect(p.ships).toBeLessThan(4.1);
+      if (p.ships > 0) {
+        expect(p.ships).toBeGreaterThan(3.9);
+        expect(p.ships).toBeLessThan(4.1);
+      }
       expect(p.met).toBe(true);
+    }
+    // About Taiwan's 2024 count, 3,070 aircraft in its air defence zone (8.4 a day): not none, not a swarm.
+    for (const r of reps.slice(7)) {
+      const aircraft = r.presence.filter((p) => p.by === chn && p.on === twn).reduce((a, p) => a + p.aircraft, 0);
+      expect(aircraft).toBeGreaterThan(8);
+      expect(aircraft).toBeLessThan(9);
     }
     for (let b = 0; b < O; b++) expect(s.stance[chn * O + b], g.owners[b].iso).not.toBe(STANCE.war);
     expect(s.footing[chn * O + twn]).toBe(FOOTING.pressure);
