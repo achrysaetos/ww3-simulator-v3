@@ -20,7 +20,6 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const held = () => game(() => { const w = window.game.sim.world; return w.geo.owners[w.state.holder[window.game.regionId('Keelung')]].iso; });
   for (let d = 0; d < 20 && (await held()) !== 'CHN'; d++) await game(() => window.game.advance(1));
   assert.equal(await held(), 'CHN', 'Keelung falls to the landing');
-  await game(() => window.game.advance(1));
   await game(() => window.game.zoomTo('Keelung', 400));
   await settle();
   await mouse.click(await game(() => window.game.groundPoint('Keelung')));
