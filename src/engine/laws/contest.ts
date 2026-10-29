@@ -105,7 +105,7 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
     };
     // A wave the season's seas cut short names the weather as its cause.
     const limit = packLimit(LIMIT.order, it.id), weather = leg && legCapacity(g, s, P, path, leg, berths, s.day).share < 0.9 ? packLimit(LIMIT.weather, it.id) : limit;
-    const stall = moveDay(g, s, P, path, leg, it.id, berths, walkers, {
+    const before = it.stall, stall = moveDay(g, s, P, path, leg, it.id, berths, walkers, {
       day: s.day, left, barred, pinned, enemyAt: (r) => enemyStrength(g, s, t, P, r, it.owner) > 0,
       split: (m, people, into) => {
         const i = slots[walkers.indexOf(m)], held = part.get(i) ?? 1, p = peopleOf(g, s, i);
@@ -147,7 +147,8 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
     if (it.verb !== 'take' || (h >= 0 && friendly(s, O, it.owner, h))) {
       it.status = 'arrived';
       const late = s.day + 1 - it.eta.last;
-      if (late > 1 && stall) it.reason = `${late} days late: ${stallText(g, stall)}`;
+      const why = stall ?? before;
+      if (late > 1 && why) it.reason = `${late} days late: ${stallText(g, why)}`;
     } else if (h < 0 || !atWar(s, O, it.owner, h)) {
       it.status = 'impossible';
       it.reason = 'its holder is no longer an enemy';
