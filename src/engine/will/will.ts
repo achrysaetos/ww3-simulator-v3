@@ -329,7 +329,6 @@ export function react(rd: Reading): Order[] {
     ready = true;
     if (q >= 0) {
       out.push(...escort(rd, q, b));
-      if (q !== o) out.push(...surge(rd, w.geo.capital[q], w.geo.capital[b]));
       continue;
     }
     if (!seen) continue;
