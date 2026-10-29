@@ -5,8 +5,6 @@ import { seaStateIn } from '../src/engine/season';
 import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
 import { forces } from '../tools/setup';
-import { LANDING_KM } from '../src/engine/aims';
-import { distanceKm } from '../src/engine/laws/shared';
 
 function game() {
   const sim = createSim(raw, sites);
@@ -46,16 +44,6 @@ describe('a nation fighting for land its constitution claims', () => {
     const { sim, g, s, o, strikeThenWatch } = game();
     const chn = o('CHN'), twn = o('TWN');
     strikeThenWatch('TWN', 'Quanzhou');
-    // Once the blockade bites, lift gathers where the troops wait, as the will is to choose (will.md
-    // section 5): China's fleets in ports beyond a landing's reach sail to the port in reach with the most troops.
-    const gather = () => {
-      const taipei = g.capital[twn], ports = g.regions.filter((x) => x.kind === 'land' && x.ports > 0 && s.holder[x.id] === chn);
-      const staging = ports.filter((x) => distanceKm(g, x.id, taipei) <= LANDING_KM)
-        .sort((a, b) => forces(sim, b.id, chn, TALLY.troops) - forces(sim, a.id, chn, TALLY.troops))[0].id;
-      for (const x of ports) {
-        if (distanceKm(g, x.id, taipei) > LANDING_KM && forces(sim, x.id, chn, TALLY.sailors) > 0) sim.order({ owner: chn, origin: 'will', act: { verb: 'move', forms: sim.pick(chn, x.id, 'fleet'), to: staging } });
-      }
-    };
     const shut = (): number => {
       const lanes = g.lanes.filter((l) => s.holder[l.to] === twn);
       return lanes.filter((l) => sim.report().laneOpen[l.id] < 0.5).length / lanes.length;
@@ -63,7 +51,7 @@ describe('a nation fighting for land its constitution claims', () => {
     let blockaded = -1, firstLanding = -1, taken = -1;
     for (let d = 1; d <= 320; d++) {
       const [rep] = sim.advance(1);
-      if (blockaded < 0 && shut() >= 0.5) { blockaded = d; gather(); }
+      if (blockaded < 0 && shut() >= 0.5) blockaded = d;
       const sail = sim.intents.find((i) => i.owner === chn && i.verb === 'take' && i.issuedDay === s.day - 1 && g.regions[i.path[1]]?.kind === 'sea');
       if (sail && firstLanding < 0) {
         firstLanding = d;
