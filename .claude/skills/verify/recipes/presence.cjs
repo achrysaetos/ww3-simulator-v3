@@ -1,5 +1,6 @@
 // play=TWN. China starts at pressure toward Taiwan, and its will keeps a coast guard patrol in Taiwan's
-// waters with no order from anyone, sailed to a fresh zone each week. Taiwan's wings meet it: a weekly
+// waters with no order from anyone, sailed to a fresh zone each week, and about 8 aircraft a day over it
+// (Taiwan's 2024 count). Taiwan's wings meet them: a weekly
 // chronicle line counts the patrol and its cost, a pencil bracket in China's ink rings the zones it
 // stood in with the same count, and the wings that meet it say so. (An AI Taiwan also turns watchful:
 // tests/presence.test.ts and tests/ladder.test.ts; the player's footing is the player's.)
@@ -28,8 +29,9 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const weekly = heard.filter((x) => /^China's forces in your waters this week: /.test(x));
   assert(weekly.length === 2, 'a weekly line counts China\'s forces in Taiwan\'s waters');
   const last = weekly[weekly.length - 1];
-  const m = /this week: (\d+) ships? and no aircraft a day\. You met all of them, at a cost of US\$([\d.]+[km]?)\.$/.exec(last);
-  assert(m, `the weekly line gives ships a day, what was met and the cost: ${last}`);
+  const m = /this week: (\d+) ships? and (\d+) aircraft a day\. You met (all|\d+%) of them, at a cost of US\$([\d.]+[km]?)\.$/.exec(last);
+  assert(m, `the weekly line gives ships and aircraft a day, what was met and the cost: ${last}`);
+  assert(Number(m[2]) >= 4 && Number(m[2]) <= 16, `China's aircraft a day near Taiwan's 2024 count of 8.4: ${m[2]}`);
   const chron = await game(() => window.game.chronicle());
   const line = chron.find((l) => l.text === last);
   log('weekly line placed at:', line && line.at);
@@ -42,8 +44,8 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert.strictEqual(brackets.length, 1, 'one bracket');
   assert.strictEqual(brackets[0].owner, 'CHN');
   assert(brackets[0].zones.length > 0 && brackets[0].zones.includes(line.at), 'the bracket rings the zones China patrolled, the weekly line\'s among them');
-  assert.strictEqual(brackets[0].lines[0], `China · ${m[1]} ships, 0 aircraft a day`, 'the bracket counts what the chronicle line counts');
-  assert.strictEqual(brackets[0].lines[1], 'last week · you met all');
+  assert.strictEqual(brackets[0].lines[0], `China · ${m[1]} ships, ${m[2]} aircraft a day`, 'the bracket counts what the chronicle line counts');
+  assert.strictEqual(brackets[0].lines[1], `last week · you met ${m[3]}`);
   await shot('presence-bracket');
 
   const wings = (await game(() => window.game.badges())).filter((b) => b.owner === 'TWN' && b.arm === 'air' && b.forms > 0);
@@ -60,6 +62,6 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
 
   panel = await openCard('Beijing');
   log('China day 15:', panel.replace(/\n+/g, ' | '));
-  assert(new RegExp(`China presses you: ${m[1]} ships and 0 aircraft a day in your waters last week, as you reported\\.`).test(panel), 'China\'s card gives last week\'s count');
+  assert(new RegExp(`China presses you: ${m[1]} ships and ${m[2]} aircraft a day in your waters last week, as you reported\\.`).test(panel), 'China\'s card gives last week\'s count');
   assert(!heard.concat(panel, card).some((x) => /\b(should|consider|recommend|must)\b/i.test(x)), 'nothing suggests what to do');
 };
