@@ -104,7 +104,7 @@ export const BASKET = Float64Array.from(GOOD_DEFS, (d) => d.basket.value);
  * `dependence`. The loss grows with the square of the shortfall: the first shortages fall on the
  * users who can best do without, and the deep ones on those who cannot.
  */
-export const shortageLoss = (dependence: number, met: number) => (met >= 1 ? 0 : dependence * (1 - Math.max(0, met)) ** 1.5);
+export const shortageLoss = (dependence: number, met: number) => dependence * (1 - Math.max(0, Math.min(1, met))) ** 1.5;
 
 /**
  * Share of its snapshot stock of munitions an AI nation keeps back from strike campaigns until the

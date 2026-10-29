@@ -191,21 +191,23 @@ function survey(g: Geography, s: State, t: Tally, sc: Scratch) {
     sc.friends[o] = m;
     sc.sharers[o] = shared;
   }
+  sc.present.fill(0);
+  for (let j = 0; j < t.places; j++) {
+    const ro = t.placed[j], c = ro * SK;
+    if (a[c] + a[c + 1] + a[c + 2] > 0) sc.present[Math.floor(ro / O)] |= 1 << ro % O;
+  }
   sc.eyeStart.fill(0);
   for (let r = 0; r < R; r++) {
-    let m = 0;
-    for (let o = 0, c = r * O * SK; o < O; o++, c += SK) if (a[c] + a[c + 1] + a[c + 2] > 0) m |= 1 << o;
-    sc.present[r] = m;
-    const h = s.holder[r];
+    const h = s.holder[r], m = sc.present[r];
     if (h >= 0) sc.eyeStart[h + 1]++;
-    for (let o = 0; o < O; o++) if (o !== h && m & (1 << o)) sc.eyeStart[o + 1]++;
+    if (m) for (let o = 0; o < O; o++) if (o !== h && m & (1 << o)) sc.eyeStart[o + 1]++;
   }
   for (let o = 0; o < O; o++) sc.eyeStart[o + 1] += sc.eyeStart[o];
   for (let o = 0; o < O; o++) sc.fill[o] = sc.eyeStart[o];
   for (let r = 0; r < R; r++) {
     const h = s.holder[r], m = sc.present[r];
     if (h >= 0) sc.eyes[sc.fill[h]++] = r;
-    for (let o = 0; o < O; o++) if (o !== h && m & (1 << o)) sc.eyes[sc.fill[o]++] = r;
+    if (m) for (let o = 0; o < O; o++) if (o !== h && m & (1 << o)) sc.eyes[sc.fill[o]++] = r;
   }
 }
 
