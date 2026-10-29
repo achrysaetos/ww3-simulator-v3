@@ -7,6 +7,7 @@ import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, depthKm, gdp0,
 import { EQUIP_LIST } from '../src/engine/kit';
 import { TALLY, forceTotal } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
+import { airCover } from '../tools/scenario';
 import { clearForces, kit, recount, setForce, setKit, forces as tallied } from '../tools/setup';
 
 /** China's biggest air wing within range of a target: real bases, wherever the data puts them. */
@@ -44,6 +45,7 @@ describe('a blockade', () => {
     const energy = () => g.regions.reduce((a, r) => a + (s.holder[r.id] === twn && r.kind === 'land' ? s.amount[cell(r.id, KIND.gas)] : 0), 0);
     const e0 = energy();
     for (const port of ['Quanzhou', 'Shanghai', 'Zhanjiang']) sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms: sim.pick(chn, id(port), 'fleet'), coast: id('Kaohsiung') } });
+    airCover(sim, chn, id('Kaohsiung'));
     sim.advance(90);
     expect(energy() / e0).toBeLessThan(0.75);
   }, 60_000);

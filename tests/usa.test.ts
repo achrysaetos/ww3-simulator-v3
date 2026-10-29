@@ -17,12 +17,15 @@ function game(player = 'CHN') {
   const site = (name: string) => g.sites.find((x) => x.name === name)!;
   const planes = (region: number, iso: string) => forces(sim, region, o(iso), TALLY.airmen);
   const pool = (iso: string) => s.amount[cell(seatHolder(g, o(iso)), KIND.reservists)];
+  let daily: ((sim: Sim, day: number) => void) | undefined;
+  /** Sets up a scenario from tools/scenario, whose daily orders `until` then gives. */
+  const start = (name: string) => { SCENARIOS[name].setup(sim); daily = SCENARIOS[name].daily; };
   /** Days until the test holds, stepping a day at a time, or -1 within the limit. */
   const until = (test: () => boolean, days: number) => {
-    for (let d = 1; d <= days; d++) { sim.advance(1); if (test()) return d; }
+    for (let d = 1; d <= days; d++) { daily?.(sim, d); sim.advance(1); if (test()) return d; }
     return -1;
   };
-  return { sim, g, s, O, o, stance, commit, site, planes, pool, until };
+  return { sim, g, s, O, o, stance, commit, site, planes, pool, start, until };
 }
 
 /** The player's air bases within range of a point, biggest wing first. */
@@ -66,9 +69,9 @@ describe('a US base', () => {
 
 describe('the United States decides whether to fight for Taiwan', () => {
   it('stays out of a blockade alone, arming Taiwan and stopping trade with China (Taiwan Relations Act, 1979)', () => {
-    const { sim, stance, o, s, O } = game();
-    SCENARIOS['blockade-taiwan'].setup(sim);
-    sim.advance(90);
+    const { sim, stance, o, s, O, start, until } = game();
+    start('blockade-taiwan');
+    until(() => false, 90);
     expect(stance('USA', 'CHN')).toBe(STANCE.peace);
     expect(stance('JPN', 'CHN')).toBe(STANCE.peace);
     expect(sim.intents.some((i) => i.owner === o('USA') && i.verb === 'give')).toBe(true);
@@ -76,8 +79,8 @@ describe('the United States decides whether to fight for Taiwan', () => {
   }, 60_000);
 
   it('enters a limited war once a blockade has starved Taiwan for months, and not in the first 120 days', () => {
-    const { sim, stance, commit, until } = game();
-    SCENARIOS['blockade-taiwan'].setup(sim);
+    const { stance, commit, start, until } = game();
+    start('blockade-taiwan');
     const entered = until(() => stance('USA', 'CHN') === STANCE.war, 300);
     expect(entered).toBeGreaterThan(120);
     expect(commit('USA', 'CHN')).toBe(COMMIT.limited);

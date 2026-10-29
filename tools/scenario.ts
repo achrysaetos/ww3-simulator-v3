@@ -5,7 +5,8 @@
 // Names: blockade-taiwan, invade-taiwan, strike-taiwan, invade-korea-north.
 
 import { createSim, type Sim } from '../src/engine/sim';
-import { GOOD, GOODS, KIND, cell, goodKind, shareOf, peopleIn, type Belief } from '../src/engine/world';
+import { FORCE, GOOD, GOODS, KIND, MAX_FORMATIONS, cell, goodKind, shareOf, peopleIn, type Belief } from '../src/engine/world';
+import { distanceKm } from '../src/engine/laws/shared';
 import { declareWar } from '../src/engine/orders';
 import type { DayReport } from '../src/engine/report';
 import { raw, sites } from './data';
@@ -48,6 +49,7 @@ export const SCENARIOS: Record<string, Scenario> = {
     setup(sim) {
       blockade(sim, () => true);
     },
+    daily: keepStation,
   },
   'invade-taiwan': {
     watch: 'TWN',
@@ -99,6 +101,34 @@ function blockade(sim: Sim, usePort: (r: number) => boolean) {
     .filter((r) => sim.world.geo.regions[r].lon > 115 && sim.world.geo.regions[r].lat < 32 && usePort(r));
   // Every zone touching Taiwan gets an equal part of the fleets of China's eastern and southern ports.
   for (const from of ports) for (const to of zones) sim.order({ owner: chn, origin: 'will', act: { verb: 'move', forms: sim.pick(chn, from, 'fleet', 1 / zones.length), to } });
+  airCover(sim, chn, sim.world.geo.capital[twn]);
+}
+
+/**
+ * China keeps its blockade on station, as a player would: a sea zone off Taiwan whose squadron is gone,
+ * with none on its way, gets a quarter of the fleet in China's port with the most ships.
+ */
+export function keepStation(sim: Sim) {
+  const g = sim.world.geo, chn = owner(sim, 'CHN');
+  const bound = new Set(sim.intents.filter((it) => it.owner === chn && it.status === 'moving').map((it) => it.path[it.path.length - 1]));
+  const gone = zonesAround(sim, 'TWN').find((z) => !bound.has(z) && forces(sim, z, chn, TALLY.sailors) < 1);
+  if (gone === undefined) return;
+  const ports = portsWithShips(sim, 'CHN').filter((r) => g.regions[r].kind === 'land');
+  if (!ports.length) return;
+  const port = ports.reduce((a, b) => (forces(sim, b, chn, TALLY.sailors) > forces(sim, a, chn, TALLY.sailors) ? b : a));
+  sim.order({ owner: chn, origin: 'will', act: { verb: 'move', forms: sim.pick(chn, port, 'fleet', 0.25), to: gone } });
+}
+
+/**
+ * Every air wing of `owner` within air range of `target` goes on support, so it strikes the enemy in
+ * the battles its side fights there: a blockade the enemy's navy and air force contest needs cover.
+ */
+export function airCover(sim: Sim, owner: number, target: number) {
+  const g = sim.world.geo, f = sim.world.state.forms, forms = [];
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    if (f.alive[i] && f.owner[i] === owner && f.arm[i] === FORCE.planes && distanceKm(g, f.region[i], target) <= sim.params.airRangeKm) forms.push({ slot: i, gen: f.gen[i] });
+  }
+  sim.order({ owner, origin: 'will', act: { verb: 'posture', forms, posture: 'support' } });
 }
 
 function summary(sim: Sim, iso: string, rep: DayReport, day: number) {
