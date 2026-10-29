@@ -69,7 +69,8 @@ describe('losses go home', () => {
     expect(linked && g.regions[to].kind === 'land' && s.holder[to] === chn, 'along a link to land China holds').toBe(true);
     expect(n).toBeGreaterThan(0.005 * before[at]);
     const moved = (x: number) => people(s, x) - before[x];
-    expect(moved(to), 'the neighbour gains those who left').toBeCloseTo(n, -2);
-    expect(Math.abs(moved(at) + moved(to)), 'nobody is lost on the road').toBeLessThan(0.01 * n);
+    const walked = sim.report().fled.reduce((a, x) => a + (x.to === to ? x.people : x.from === to ? -x.people : 0), 0);
+    expect(moved(to), 'the neighbour gains those who walked to it, less those who walked on').toBeCloseTo(walked, -2);
+    expect(Math.abs(moved(at) + n), 'Zhangzhou loses those who left').toBeLessThan(0.01 * n);
   }, 120_000);
 });
