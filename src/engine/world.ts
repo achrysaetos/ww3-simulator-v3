@@ -397,6 +397,8 @@ export interface State {
   readonly warStart: Int32Array;
   /** Per owner: its people and forces killed or wounded by the enemy since its current war began (battles and strikes). */
   readonly casualties: Float64Array;
+  /** Watchers x regions: people from that home district (formations.ts homeOf) the watcher knows were lost to the enemy; a nation knows its own and its allies' losses and those of the nations it fights. */
+  readonly mourned: Float64Array;
   /** Per owner: 1 while protests and strikes are spreading because few back the government. */
   readonly protesting: Uint8Array;
   /** Per good: the box's net purchase from the rest of the world per day, as the rest of the world has come to expect it. */
@@ -529,6 +531,7 @@ export function cloneState(s: State): State {
     unrest: s.unrest.slice(),
     warStart: s.warStart.slice(),
     casualties: s.casualties.slice(),
+    mourned: s.mourned.slice(),
     protesting: s.protesting.slice(),
     worldTrade: s.worldTrade.slice(),
     picture: { day: s.picture.day.slice(), how: s.picture.how.slice(), who: s.picture.who.slice(), amount: s.picture.amount.slice(), site: s.picture.site.slice(), work: s.picture.work.slice(), stock: s.picture.stock.slice(), stockDay: s.picture.stockDay.slice(), watching: s.picture.watching.slice(), raidDay: s.picture.raidDay.slice(), raidBy: s.picture.raidBy.slice(), raidOnto: s.picture.raidOnto.slice(), raidSite: s.picture.raidSite.slice(), base: s.picture.base.slice() },
@@ -580,6 +583,7 @@ export function fingerprint(s: State): string {
   mix(s.unrest);
   mix(s.warStart);
   mix(s.casualties);
+  mix(s.mourned);
   mix(s.protesting);
   mix(s.worldTrade);
   mix(s.picture.day);

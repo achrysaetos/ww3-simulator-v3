@@ -173,6 +173,8 @@ export interface FormationDef {
   readonly source: string;
   /** People per coast guard hull for a white-hull formation (orbat whiteHulls), 0 for any other. */
   readonly perHull: number;
+  /** The district it is from (its orbat region, or its owner's capital where that lies outside its own land): where its losses are mourned. */
+  readonly home: number;
   /** Civilian ships its owner requisitions at full war (orbat onlyAtWar): where they lie, their crews and troop berths. Not seeded at peace. */
   readonly atWar?: { readonly region: number; readonly people: number; readonly lift: number };
 }
@@ -211,6 +213,8 @@ export interface Formations {
   readonly aboard: Int32Array;
   /** What it does when no order says otherwise: an index into its arm's postures (postures.ts), 0 the default. */
   readonly posture: Uint8Array;
+  /** People it has lost to the enemy (battles, strikes, the air fight; prisoners among them), and those of its detachments that rejoined it. */
+  readonly lost: Float64Array;
 }
 
 export function createFormations(): Formations {
@@ -218,7 +222,7 @@ export function createFormations(): Formations {
   return {
     alive: new Uint8Array(M), gen: new Uint32Array(M), born: new Int32Array(M), owner: new Int16Array(M), region: new Int32Array(M), arm: new Uint8Array(M),
     naming: new Uint8Array(M), nameOf: new Int32Array(M), full: new Float64Array(M), kitFull: new Float64Array(M * FORM_KINDS),
-    readiness: new Float64Array(M), seasoned: new Float32Array(M), posture: new Uint8Array(M), hop: new Int32Array(M), km: new Float64Array(M), aboard: new Int32Array(M).fill(-1),
+    readiness: new Float64Array(M), seasoned: new Float32Array(M), posture: new Uint8Array(M), hop: new Int32Array(M), km: new Float64Array(M), aboard: new Int32Array(M).fill(-1), lost: new Float64Array(M),
   };
 }
 
@@ -236,6 +240,19 @@ export function formationName(g: Geography, f: Formations, i: number): string {
   }
   const name = g.formations[f.nameOf[i]].name;
   return f.naming[i] === NAMING.detachment ? `Detachment of ${name}` : f.naming[i] === NAMING.screen ? `Screen of ${name}` : name;
+}
+
+/**
+ * The district a formation is from, where its losses are mourned: its def's home, or for a garrison
+ * the place that raised it, if that is its owner's own land. -1 for none.
+ */
+export const homeOf = (g: Geography, f: Formations, i: number) => (f.naming[i] === NAMING.garrison ? homeDistrict(g, f.owner[i], f.nameOf[i]) : g.formations[f.nameOf[i]].home);
+
+/** r if it is o's own land, else o's capital, else its home beyond the map's edge, else -1. */
+function homeDistrict(g: Geography, o: number, r: number): number {
+  if (g.regions[r].kind === 'land' && g.homeOwner[r] === o) return r;
+  if (g.capital[o] >= 0) return g.capital[o];
+  return g.regions.findIndex((x) => x.kind === 'home' && g.homeOwner[x.id] === o);
 }
 
 /** The command a formation belongs to, or ''. */
@@ -256,7 +273,7 @@ export function addFormation(g: Geography, s: State, owner: number, region: numb
   f.arm[i] = arm;
   f.naming[i] = naming;
   f.nameOf[i] = nameOf;
-  f.full[i] = f.seasoned[i] = f.km[i] = f.hop[i] = 0;
+  f.full[i] = f.seasoned[i] = f.km[i] = f.hop[i] = f.lost[i] = 0;
   f.aboard[i] = -1;
   f.posture[i] = 0;
   f.readiness[i] = readiness;
@@ -526,6 +543,7 @@ function fold(g: Geography, s: State, i: number, j: number, rx: Reactions) {
       f.seasoned[j] = (f.seasoned[i] * pi + f.seasoned[j] * pj) / all;
     }
     shareEstablishment(f, i, j, 1);
+    if (f.nameOf[j] === f.nameOf[i] && (f.naming[i] === NAMING.garrison) === (f.naming[j] === NAMING.garrison)) f.lost[j] += f.lost[i];
   }
   rx.begin(LAW.regroup, f.region[i], 1, 0);
   const cj = j >= 0 ? formCell(g, j, 0) : -1;
@@ -652,7 +670,7 @@ export function seedFormations(g: Geography, s: State, orbat: RawOrbat, ownerInd
     if (o === undefined || row.onlyAtWar || !(row.people > 0)) continue;
     const arm = ARM_OF[row.arm];
     const i = addFormation(g, s, o, row.region, arm, NAMING.def, defs.length, readiness);
-    defs.push({ name: row.name, parent: row.parent, owner: o, arm, label: row.label, source: row.source, perHull: row.whiteHulls ? row.people / row.whiteHulls : 0 });
+    defs.push({ name: row.name, parent: row.parent, owner: o, arm, label: row.label, source: row.source, perHull: row.whiteHulls ? row.people / row.whiteHulls : 0, home: homeDistrict(g, o, f.region[i]) });
     a[formCell(g, i, FORM.people)] = row.people;
     ROW_KINDS.forEach((k, n) => { a[formCell(g, i, (FORM.armour + n) as FormKind)] = row.kit[k] ?? 0; });
     a[formCell(g, i, FORM.interceptors)] = row.magazine.interceptors;
@@ -661,7 +679,7 @@ export function seedFormations(g: Geography, s: State, orbat: RawOrbat, ownerInd
   for (const row of orbat.rows) {
     const o = ownerIndex.get(row.owner);
     if (o === undefined || !row.onlyAtWar) continue;
-    defs.push({ name: row.name, parent: row.parent, owner: o, arm: ARM_OF[row.arm], label: row.label, source: row.source, perHull: 0, atWar: { region: row.region, people: row.people, lift: row.kit.lift ?? 0 } });
+    defs.push({ name: row.name, parent: row.parent, owner: o, arm: ARM_OF[row.arm], label: row.label, source: row.source, perHull: 0, home: homeDistrict(g, o, row.region), atWar: { region: row.region, people: row.people, lift: row.kit.lift ?? 0 } });
   }
   const O = g.owners.length, N = ROUNDS.length, gd = g.goods;
   for (let o = 0; o < O; o++) {

@@ -29,10 +29,10 @@ import { airLaws, battleLaws, controlLaws, moveLaws, presenceLaws, readinessDrif
 import { politics } from './laws/politics';
 import { favourDrift, keepLedger } from './statecraft';
 import { nationalShares } from './beliefs';
-import { createGoodsDay, resetGoodsDay, type GoodsDay } from './laws/shared';
+import { atWar, createGoodsDay, friendly, resetGoodsDay, type GoodsDay } from './laws/shared';
 import { look } from './knowledge';
 import { sayFootings } from './will/will';
-import { createTally, regroupLaws, relocate, retire, tallyOf, type Relocations, type Tally } from './formations';
+import { createTally, homeOf, regroupLaws, relocate, retire, tallyOf, type Relocations, type Tally } from './formations';
 import { trackBattles } from './battles';
 import { createArmySupply, planSupply, readSupply, supplyLaws, type ArmySupply } from './laws/supply';
 
@@ -148,19 +148,12 @@ const isLive = (it: Intent) => it.status === 'moving' || it.status === 'flying';
  * moved each belief.
  */
 function readCompletion(g: Geography, s: State, sc: StepScratch, report: DayReport) {
-  const rx = sc.rx, day = sc.goods, G = GOODS, R = g.regions.length, fb = formBase(g);
+  const rx = sc.rx, day = sc.goods, G = GOODS;
   const met = (i: number) => (i < 0 || rx.want[i] <= 0 ? 1 : rx.rate[i] / rx.want[i]);
   for (let i = 0; i < rx.n; i++) {
     const law = rx.law[i], r = rx.site[i];
-    if (law === LAW.battle || law === LAW.strike || law === LAW.air) {
-      for (let t = rx.termStart[i]; t < rx.termStart[i + 1]; t++) {
-        const c = rx.termCell[t], d = rx.rate[i] * rx.termCoef[t];
-        if (d >= 0) continue;
-        const holder = Math.floor(c / KINDS);
-        const o = c >= fb ? ((c - fb) % FORM_KINDS === FORM.people ? s.forms.owner[Math.floor((c - fb) / FORM_KINDS)] : -1) : holder < R && isCohort(c % KINDS) ? g.homeOwner[holder] : -1;
-        if (o >= 0) report.casualties[o] -= d;
-      }
-    }
+    if (law === LAW.battle || law === LAW.strike || law === LAW.air) readLosses(g, s, rx, i, report);
+    if (law === LAW.flight && rx.rate[i] > 0) report.fled.push({ from: r, to: Math.floor(rx.termCell[rx.termStart[i] + 1] / KINDS), people: rx.rate[i] });
     if (law === LAW.produce) {
       report.output[r] = rx.rate[i];
       report.outputLimit[r] = rx.limit[i];
@@ -185,6 +178,34 @@ function readCompletion(g: Geography, s: State, sc: StepScratch, report: DayRepo
   for (let j = 0; j < day.trade.length; j += 3) {
     const i = day.trade[j], key = day.trade[j + 1];
     (day.trade[j + 2] > 0 ? report.imports : report.exports)[key] += rx.rate[i];
+  }
+}
+
+/**
+ * Whom one battle, strike or air reaction killed, wounded or took prisoner, as applied: civilians and
+ * forces count to their nation's casualties; forces also to their formation, to their battle side's
+ * losses, and to their home district's mourning in the eyes of every nation that knows of them.
+ */
+function readLosses(g: Geography, s: State, rx: Reactions, i: number, report: DayReport) {
+  const R = g.regions.length, O = g.owners.length, fb = formBase(g), f = s.forms;
+  const battle = rx.law[i] === LAW.battle ? report.battles.find((b) => b.region === rx.site[i]) : undefined;
+  for (let t = rx.termStart[i]; t < rx.termStart[i + 1]; t++) {
+    const c = rx.termCell[t], d = -rx.rate[i] * rx.termCoef[t];
+    if (d <= 0) continue;
+    if (c < fb) {
+      const holder = Math.floor(c / KINDS);
+      if (holder < R && isCohort(c % KINDS) && g.homeOwner[holder] >= 0) report.casualties[g.homeOwner[holder]] += d;
+      continue;
+    }
+    if ((c - fb) % FORM_KINDS !== FORM.people) continue;
+    const j = Math.floor((c - fb) / FORM_KINDS), o = f.owner[j], home = homeOf(g, f, j);
+    report.casualties[o] += d;
+    f.lost[j] += d;
+    if (battle) {
+      const k = battle.sides.indexOf(o);
+      if (k >= 0) battle.lost[k] += d;
+    }
+    if (home >= 0) for (let w = 0; w < O; w++) if (friendly(s, O, w, o) || atWar(s, O, w, o)) s.mourned[w * R + home] += d;
   }
 }
 
