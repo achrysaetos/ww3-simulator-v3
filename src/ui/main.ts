@@ -35,7 +35,7 @@ import { COAST, INK, NEUTRAL, OWNER_COLOURS, OWNER_INK, SEA, fmt, pillBox, point
 import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, flagSvg, chip, dateOf, handHtml, handOf, lanesAt, nationHtml, offersHtml, panelHtml, placeHtml, seasonOf, settingLabel, shortDate, unitHtml, whyHtml, type Hand, type UnitPick } from './panel';
 import { BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
 import { GOOD_DEFS } from '../engine/goods';
-import { INFRA_R, buildPlaces, builtPlace, byShowing, placesShown, type Place } from './places';
+import { INFRA_R, SITE_WHOLE, buildPlaces, builtPlace, byShowing, placesShown, type Place } from './places';
 import { BUILD_STYLE, PLACE_STYLE, drawGlyph, type Glyph } from './icons';
 import { loadPopGrid, loadSites, type PopGrid, type RawSites } from './sites';
 import { Flashes, Trips, motionRate, type Convoy } from './motion';
@@ -44,6 +44,7 @@ import { Flows } from './flows';
 import { drawWeather } from './weather';
 import { drawRaidMarks, drawRaids, gatherRaids, markBox, markRaids, type Raid, type RaidMark } from './raids';
 import { downloadSave, pickSave, readAutosave, writeAutosave } from './saves';
+import { Memory, drawUnder, drawVoices, gatherMarks, placeMarks, type Mark, type Placed } from './marks';
 
 /** Kilometres per world unit: the projection keeps a degree of latitude as one unit. */
 const KM_PER_UNIT = 111;
@@ -115,6 +116,9 @@ class Game {
   private real = 0;
   private trips!: Trips;
   private flashes!: Flashes;
+  private memory!: Memory;
+  private dayMarks: { key: string; marks: Mark[] } = { key: '', marks: [] };
+  private marksDrawn: Placed[] = [];
   private fronts!: Fronts;
   private flows!: Flows;
   private frontsDrawn: ReturnType<Fronts['draw']> = { fronts: 0, contested: [], pushes: [] };
@@ -400,6 +404,7 @@ class Game {
       this.handBefore = null;
       this.battlePick = -1;
       this.pickNation = false;
+      this.memory = new Memory(this.sim);
       this.seen = sight(this.sim.world, this.sim.tally, this.sim.player);
       this.dirty = true;
       this.renderPanel();
@@ -470,6 +475,7 @@ class Game {
   private resetMotion() {
     const g = this.sim.world.geo;
     this.flashes = new Flashes();
+    this.memory = new Memory(this.sim);
     this.fronts = new Fronts(this.shapes);
     this.flows = new Flows(g, this.shipping);
     // A group sets off from, and arrives at, the point its badge sits on there.
@@ -825,6 +831,7 @@ class Game {
 
   /** The day's flashes and fronts; new chronicle lines are heard, and a momentous one slows the clock to a day a second. */
   private notice(rep: DayReport) {
+    this.memory.record(this.sim, rep, this.seen);
     this.fronts.record(this.sim, rep, this.seen);
     this.flashes.record(rep, this.seen, this.sim.player, (to, site) => (site >= 0 ? project(this.sim.world.geo.sites[site].lon, this.sim.world.geo.sites[site].lat) : this.shapes.centre[to]), this.t);
     this.hear();
@@ -936,6 +943,17 @@ class Game {
     ctx.strokeStyle = COAST;
     for (const r of land) ctx.stroke(this.shapes.paths[r.id]);
     return c;
+  }
+
+  /** The largest city shown in each district: where its marks stand. */
+  private citiesShown(): Map<number, Place> {
+    const out = new Map<number, Place>();
+    for (const p of this.shown) {
+      if (p.kind !== 'city') continue;
+      const had = out.get(p.site.region);
+      if (!had || (p.site.kind === 'city' && had.site.kind === 'city' && p.site.population > had.site.population)) out.set(p.site.region, p);
+    }
+    return out;
   }
 
   /** The player's aim as the naming of formations needs it: its district, its world point and the reach around it. */
@@ -1051,6 +1069,11 @@ class Game {
     const standing = this.shown.filter((p) => !building(p));
     drawPlaces(ctx, standing.filter((p) => p.kind === 'city'), px, condition, pl?.kind === 'city' ? pl : null);
     this.drawWorks(ctx, this.shown.filter(building), px);
+    const view = { k: this.k, tx: this.tx, ty: this.ty }, cities = this.citiesShown();
+    const key = `${w.state.day}|${this.sim.player}`;
+    if (key !== this.dayMarks.key) this.dayMarks = { key, marks: gatherMarks(this.sim, this.seen, this.memory) };
+    this.marksDrawn = placeMarks(g, this.dayMarks.marks, this.k, (r) => { const c = cities.get(r); return c ? [c.x, c.y] : null; }, this.shapes.centre);
+    const marked = drawUnder(ctx, this.marksDrawn, view, (r) => cities.get(r)?.radius ?? 3, this.t);
     // A raid's arcs show for its selected target, or for a selected formation it flies from or strikes.
     const sel = this.selected, raids = gatherRaids(this.sim, this.seen, this.shapes.centre);
     const picked = (r: Raid) => r.target === sel || (!!u && (u.regions.includes(r.target) || (u.arm === 'air' && r.byOwner.has(u.owner) && u.regions.some((x) => r.from.has(x)))));
@@ -1059,10 +1082,11 @@ class Game {
     this.raidMarks = markRaids(raids, this.k, picked);
     const hovered = this.pointer && !this.drag ? this.groupAt(...this.pointer) : null;
     const named = namedGroups(this.groups, { player: this.sim.player, k: this.k, aim: this.aimPoint(), selected: selGroup ?? null, hovered, fighting: this.fighting() });
-    this.named = drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, named, hovered, this.shown, this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty)));
+    this.named = drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, named, hovered, this.shown, [...marked, ...this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty))]);
     drawBadges(ctx, w, this.groups, px, selGroup);
     drawPlaces(ctx, standing.filter((p) => p.kind !== 'city'), px, condition, pl?.kind === 'city' ? null : pl);
     drawRaidMarks(ctx, this.raidMarks);
+    drawVoices(ctx, this.marksDrawn, view);
     if (this.drag?.from && this.drag.moved) {
       const { x: fx, y: fy } = this.drag.from;
       const [hx, hy] = this.toWorld(this.drag.x, this.drag.y);
@@ -1527,6 +1551,16 @@ class Game {
       lines: () => ({ ...this.linesDrawn }),
       weather: () => this.weatherDrawn,
       /** Raid marks as last drawn: each target's screen point, the strike orders and planes it bundles, its targets, and whether it is selected. */
+      marks: () => {
+        const at = (x: number, y: number) => ({ x: x * this.k + this.tx, y: y * this.k + this.ty });
+        const site = (id: number) => (id >= 0 ? g.sites[id].name : '');
+        const own = this.marksDrawn.map((m) => ({ kind: m.kind, region: g.regions[m.region].name, site: site(m.site), text: m.text, day: m.day, ...at(m.x, m.y) }));
+        const sites = this.shown.filter((p) => p.siteId >= 0 && p.kind !== 'city').flatMap((p) => {
+          const kind = workSeen(this.sim.world, this.sim.player, p.siteId) < DONE ? 'scaffold' : siteSeen(this.sim.world, this.sim.player, p.siteId) < SITE_WHOLE ? 'scar' : '';
+          return kind ? [{ kind, region: g.regions[p.site.region].name, site: site(p.siteId), text: '', day: this.sim.world.state.day, ...at(p.x, p.y) }] : [];
+        });
+        return [...own, ...sites];
+      },
       raids: () => this.raidMarks.map((m) => ({ x: m.x * this.k + this.tx, y: m.y * this.k + this.ty, wings: m.wings, planes: Math.round(m.planes), targets: m.targets.map((r) => g.regions[r].name), lit: m.lit, lost: Math.round(m.lost) })),
       /** Groups on the move as last drawn, at their screen points along their paths. */
       convoys: () => this.convoys.map((c) => ({

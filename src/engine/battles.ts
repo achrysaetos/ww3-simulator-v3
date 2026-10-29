@@ -8,7 +8,7 @@ import { atWar, friendly } from './laws/shared';
 import type { DayReport } from './report';
 import { type Geography, type State } from './world';
 
-export type BeatKind = 'breakthrough' | 'rout' | 'last stand' | 'out of supply';
+export type BeatKind = 'breakthrough' | 'rout' | 'last stand' | 'out of supply' | 'surrender';
 
 /** A moment that turned a battle, found in its numbers. `side` 0 is the attackers, 1 the defenders. */
 export interface Beat {
@@ -34,6 +34,8 @@ export interface Battle {
   readonly beats: Beat[];
   /** Days in a row each side has fought outnumbered three to one. */
   readonly outnumbered: [number, number];
+  /** People each side has lost in it, killed, wounded or taken prisoner: the attackers, then the defenders. */
+  readonly lost: [number, number];
   ended: number;
   /** For the attackers: they took the ground, or the defenders held it. */
   outcome: 'fighting' | 'taken' | 'held';
@@ -84,7 +86,7 @@ export function trackBattles(g: Geography, s: State, report: DayReport) {
       if (!hasForm(b, i, f.gen[i])) b.forms.push(i, f.gen[i]);
     }
     const st = [0, 0];
-    day.sides.forEach((o, k) => { st[sideOf(s, O, b, o)] += day.str[k]; });
+    day.sides.forEach((o, k) => { const side = sideOf(s, O, b, o); st[side] += day.str[k]; b.lost[side] += day.lost[k]; });
     const before = strengths(b), first = b.log.length === 0;
     b.log.push(st[0], st[1]);
     const lead = (side: 0 | 1, from = -1): [number, number] => largest(g, s, b, side, from);
@@ -97,6 +99,7 @@ export function trackBattles(g: Geography, s: State, report: DayReport) {
       if (report.supplied[r * O + owner] < SUPPLIED && !b.beats.some((x) => x.kind === 'out of supply' && x.side === side)) b.beats.push({ day: s.day, kind: 'out of supply', side, form: lead(side) });
     }
     for (const o of day.fell) b.beats.push({ day: s.day, kind: 'rout', side: sideOf(s, O, b, o), form: lead(sideOf(s, O, b, o), o) });
+    for (const e of report.surrenders) if (e.region === r) b.beats.push({ day: s.day, kind: 'surrender', side: sideOf(s, O, b, e.owner), form: [-1, 0] });
   }
   for (const b of open.values()) {
     if (fought.has(b.region)) continue;
@@ -117,7 +120,7 @@ function begin(s: State, O: number, day: DayReport['battles'][number], id: numbe
   const holding = h >= 0 ? strongest((o) => friendly(s, O, o, h)) : -1;
   const defender = holding >= 0 ? holding : strongest(() => true);
   const attacker = strongest((o) => atWar(s, O, o, defender));
-  return { id, region: day.region, started: s.day, sides: [attacker, defender], holder: h, forms: [], log: [], beats: [], outnumbered: [0, 0], ended: -1, outcome: 'fighting' };
+  return { id, region: day.region, started: s.day, sides: [attacker, defender], holder: h, forms: [], log: [], beats: [], outnumbered: [0, 0], lost: [0, 0], ended: -1, outcome: 'fighting' };
 }
 
 function hasForm(b: Battle, i: number, gen: number): boolean {

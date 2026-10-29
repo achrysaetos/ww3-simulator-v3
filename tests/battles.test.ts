@@ -38,6 +38,30 @@ describe('battles', () => {
     console.log(b.outcome, b.ended - b.started, 'days', b.beats.map((x) => `${x.kind}:${x.side}`).join(' '));
   }, 60_000);
 
+  it('counts each side\'s losses over the whole battle, the same as its people killed, wounded and taken, and a save keeps them', () => {
+    const { sim, s, chn, twn, kinmen } = kinmenFight();
+    const b = s.battles.find((x) => x.region === kinmen)!;
+    let mid: unknown = null;
+    for (let d = 0; d < 60 && b.ended < 0; d++) {
+      sim.advance(1);
+      if (!mid && d === 2) mid = sim.save();
+    }
+    expect(b.ended).toBeGreaterThan(0);
+    expect(b.lost[0]).toBeGreaterThan(1000);
+    expect(b.lost[1]).toBeGreaterThan(100);
+    expect(b.lost[0], 'the war began with this battle').toBeCloseTo(s.casualties[chn], -1);
+    expect(b.lost[1]).toBeCloseTo(s.casualties[twn], -1);
+
+    const fresh = createSim(raw, sites, { habits: false });
+    const opened = fresh.open(mid);
+    if (!opened.ok) throw new Error(opened.reason);
+    opened.resume();
+    const kept = fresh.world.state.battles.find((x) => x.region === kinmen)!;
+    expect(kept.lost[0]).toBeGreaterThan(0);
+    fresh.advance(s.day - fresh.world.state.day);
+    expect(fresh.world.state.battles.find((x) => x.region === kinmen)!.lost).toEqual(b.lost);
+  }, 60_000);
+
   it('veterans fight better: the same landing by seasoned troops does more to the defenders on its first days', () => {
     const green = kinmenFight(0), seasoned = kinmenFight(30);
     green.sim.advance(1);

@@ -12,7 +12,7 @@ const pct = (x: number) => `${Math.round(x * 100)}%`;
 const count = (x: number) => (x >= 1e6 ? `${(x / 1e6).toFixed(1)} million` : x >= 1e3 ? `${Math.round(x / 1e3)} thousand` : `${Math.round(x)}`);
 
 /** One line on the government (b 0) or the war (b 1) from the cause behind today's biggest pull, or '' if nothing pulls. */
-function said(sim: Sim, r: number, b: 0 | 1): string {
+export function said(sim: Sim, r: number, b: 0 | 1): string {
   const w = sim.world, g = w.geo, s = w.state, rep = sim.report(), h = g.homeOwner[r];
   const lim = unpackLimit(rep.opinionLimit[r * 2 + b]);
   const nation = g.owners[h]?.name ?? '';
@@ -43,7 +43,7 @@ function said(sim: Sim, r: number, b: 0 | 1): string {
 }
 
 /** Who speaks: a person of the district's own people, picked the same way each month so a voice does not flicker. */
-function speaker(sim: Sim, r: number, b: 0 | 1): string {
+export function speaker(sim: Sim, r: number, b: 0 | 1): string {
   const w = sim.world, g = w.geo, s = w.state;
   const young = s.amount[cell(r, KIND.young)], working = s.amount[cell(r, KIND.working)], old = s.amount[cell(r, KIND.old)];
   const all = young + working + old;
