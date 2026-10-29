@@ -83,8 +83,6 @@ async function boot() {
   new Game(sim, geo, raw, sites, pop, saved === null ? null : sim.open(saved));
 }
 
-/** A chronicle line's date: day and month. */
-
 /** Months since the start of year 0, so that a change of month is a change of this number. */
 function monthOf(day: number): number {
   const d = new Date(Date.UTC(2025, 0, 1 + day));

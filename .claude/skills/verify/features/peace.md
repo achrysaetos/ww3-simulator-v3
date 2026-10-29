@@ -1,6 +1,6 @@
 # Peace
 
-At war, the panel of any region the enemy holds says where you stand. If neither side has offered, it offers `Offer peace on current lines`. If the enemy has offered, it offers `Accept peace`. Once you have offered, it reads `You have offered X peace on current lines.` with no button. Peace needs both sides, and it ends the war where the lines stand, with each side keeping what it holds. AI nations offer or accept peace when the war can gain them nothing, when they have lost a quarter of their people to enemy rule or fewer than 35% of their people back the war, when their government has fallen over the war, or when no land has changed hands between the two for longer than their patience: 120 days, or 360 while they hold enemy land, have land to win back or their blockade bites (a stalemate ends in talks). When an AI nation offers peace to you, a chronicle line reads `<nation> offers peace on current lines. Click any of its regions to answer.` and the clock slows. Peace made raises `Peace with <nation>.` A government that has just fallen offers every enemy peace at once, outside the weekly review (see [Politics](./politics.md)).
+At war, the panel of any region the enemy holds says where you stand. If neither side has offered, it offers `Offer peace on current lines`. If the enemy has offered, it offers `Accept peace`. Once you have offered, it reads `You have offered X peace on current lines.` with no button. Peace needs both sides, and it ends the war where the lines stand, with each side keeping what it holds. AI nations offer or accept peace when the war can gain them nothing, when they have lost a quarter of their people to enemy rule or fewer than 35% of their people back the war, when their government has fallen over the war, or when no land has changed hands between the two for longer than their patience: 120 days, or 360 while they hold enemy land, have land to win back or their blockade bites (a stalemate ends in talks). When an AI nation offers peace to you, a chronicle line reads `<nation> offers peace on current lines.` and the clock slows, and the margin's offers block (`#offers`) carries the same line with `Accept peace` while the offer stands. Peace made raises `Peace with <nation>.` A government that has just fallen offers every enemy peace at once, outside the weekly review (see [Politics](./politics.md)).
 
 ## Sub-features
 
@@ -11,7 +11,7 @@ At war, the panel of any region the enemy holds says where you stand. If neither
 
 ## How to get to it (user POV)
 
-- At war, click any region the enemy holds and use the button under the panel.
+- At war, click any region the enemy holds and use the button under the panel. An offer made to you is answered from the margin's `Accept peace`.
 
 ## Driving it with drive.cjs
 

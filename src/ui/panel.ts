@@ -1,5 +1,6 @@
-// The details panel: what the player's nation knows about one region, a why-chain under any row
-// that has one, and the nation-level controls that belong there (settings at home, peace abroad).
+// The margin's words: what the player's nation knows about one region, place or formation with a
+// why-chain under any row that has one, the nation card with the national levers, the hand, the aim,
+// the battles and the clock strip's season.
 
 import type { Sim } from '../engine/sim';
 import {
