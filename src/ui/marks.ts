@@ -498,7 +498,10 @@ export function layoutWords(ctx: CanvasRenderingContext2D, words: readonly Words
       tries = [{ x0: w.x + 10, y0: w.y - lh / 2, x1: w.x + 10 + lw, y1: w.y + lh / 2 }, { x0: w.x - 10 - lw, y0: w.y - lh / 2, x1: w.x - 10, y1: w.y + lh / 2 }, { x0: w.x - lw / 2, y0: w.y + 12, x1: w.x + lw / 2, y1: w.y + 12 + lh }];
       if (w.kind !== 'knot') tries.push({ x0: w.x - lw / 2, y0: w.y - 12 - lh, x1: w.x + lw / 2, y1: w.y - 12 }, { x0: w.x + 10, y0: w.y + 10, x1: w.x + 10 + lw, y1: w.y + 10 + lh }, { x0: w.x - 10 - lw, y0: w.y + 10, x1: w.x - 10, y1: w.y + 10 + lh }, { x0: w.x - lw / 2, y0: w.y + 26 + lh, x1: w.x + lw / 2, y1: w.y + 26 + 2 * lh });
     }
-    const box = tries.find((b) => !taken.some((t) => overlaps(b, t))) ?? tries[0];
+    const free = tries.find((b) => !taken.some((t) => overlaps(b, t)));
+    // A mark's note with no room waits for a closer view; stamps and the pencil always stand.
+    if (!free && (w.kind === 'note' || w.kind === 'mourning')) continue;
+    const box = free ?? tries[0];
     taken.push(box);
     out.push({ ...w, box });
   }
@@ -549,13 +552,13 @@ function stamp(ctx: CanvasRenderingContext2D, { kind, text, box, seed }: Laid) {
 }
 
 /**
- * The words of the strait view's marks, to be set beside their places over the tokens: a home
- * district's mourning and, once for each district people leave, how many go a day.
+ * The words of the strait view's marks, to be set beside their places over the tokens: once for each
+ * district people leave, how many go a day, then each home district's mourning.
  */
 export function markWords(marks: readonly Placed[], v: View): Words[] {
   if (v.k < STRAIT_K) return [];
   const out: Words[] = [], told = new Set<number>();
-  for (const m of marks) {
+  for (const m of [...marks].sort((x, y) => Number(x.kind === 'mourning') - Number(y.kind === 'mourning'))) {
     if (m.kind === 'flight' && told.has(m.region)) continue;
     if (m.kind === 'flight') told.add(m.region);
     if (m.kind === 'mourning' || m.kind === 'flight') out.push({ kind: m.kind === 'mourning' ? 'mourning' : 'note', text: m.text, x: m.x * v.k + v.tx, y: m.y * v.k + v.ty, seed: m.region });
