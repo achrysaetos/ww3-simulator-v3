@@ -470,15 +470,21 @@ export function seaOff(g: Geography, r: number): number[] {
 }
 
 /**
- * Its idle wings within reach of the zones cover them, each base onto the zone in reach with the least
- * of its aircraft sent so far: the drag a player makes of each wing onto the strait.
+ * Its wings within reach of the zones cover them, idle ones and those covering empty seas elsewhere,
+ * each base onto the zone in reach with the least of its aircraft sent so far: the drag a player makes
+ * of each wing onto the strait.
  */
 function cover(v: View, zones: readonly number[], out: Order[]) {
-  const { g, s, P } = v, o = v.owner, sent = new Map(zones.map((z) => [z, 0]));
-  for (const it of v.rd.intents) if (it.verb === 'fly' && it.status === 'flying' && sent.has(it.path[1])) sent.set(it.path[1], sent.get(it.path[1])! + aircraftCarried(g, s, it));
+  const { g, s, P } = v, o = v.owner, sent = new Map(zones.map((z) => [z, 0])), striking = new Set<number>();
+  for (const it of v.rd.intents) {
+    if (it.verb !== 'fly' || it.status !== 'flying' || isSalvo(s, it)) continue;
+    if (sent.has(it.path[1])) sent.set(it.path[1], sent.get(it.path[1])! + aircraftCarried(g, s, it));
+    // Wings covering other seas are called to the beach's; wings striking keep striking.
+    if (sent.has(it.path[1]) || it.site >= 0 || g.regions[it.path[1]].kind !== 'sea' || v.enemies[it.path[1]] > 0) striking.add(it.path[0]);
+  }
   for (let r = 0; r < g.regions.length; r++) {
     const planes = v.own(r, TALLY.aircraft);
-    if (planes * P.planeWeight < MIN_SEND || v.striking.has(r) || v.busy.has(r) || !canFlyFrom(g, s, o, r)) continue;
+    if (planes * P.planeWeight < MIN_SEND || striking.has(r) || v.busy.has(r) || !canFlyFrom(g, s, o, r)) continue;
     const reach = zones.filter((z) => distanceKm(g, r, z) <= P.airRangeKm);
     if (!reach.length) continue;
     const z = reach.reduce((a, b) => (sent.get(b)! < sent.get(a)! ? b : a));

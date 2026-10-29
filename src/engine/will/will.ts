@@ -620,9 +620,12 @@ export function decide(w: World, t: Tally, intents: readonly Intent[], report: D
   for (let o = 0; o < O; o++) {
     if (o === player) continue;
     const war = atWarWithAnyone(s, O, o);
-    // A war begun yesterday is reviewed today, so it opens with the nation's salvo, not a week later.
-    if ((s.day + o) % REVIEW_DAYS !== 0 && !(war && s.day === s.warStart[o] + 1)) {
-      if (war) orders.push(...stand(read(w, t, o, report, intents, P)));
+    if ((s.day + o) % REVIEW_DAYS !== 0) {
+      if (!war) continue;
+      const rd = read(w, t, o, report, intents, P);
+      orders.push(...stand(rd));
+      // A war begun yesterday opens with the nation's salvo today, not at its next review.
+      if (s.day === s.warStart[o] + 1 && s.fellDay[o] < 0) orders.push(...salvos(rd));
       continue;
     }
     const rd = read(w, t, o, report, intents, P), suing = s.fellDay[o] >= 0;

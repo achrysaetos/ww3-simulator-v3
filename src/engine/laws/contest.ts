@@ -777,7 +777,8 @@ export function controlLaws(g: Geography, s: State, t: Tally, P: Params, intents
     push[row + by] = Math.min(depth, Math.max(0, held + rate));
     if (push[row + by] < depth) continue;
     push.fill(0, row, row + O);
-    const order = intents.find((it) => it.owner === by && it.path.includes(r))?.id ?? -1;
+    // Ground is taken by troops: a mission flown over it took none.
+    const order = intents.find((it) => it.owner === by && it.verb !== 'fly' && it.path.includes(r))?.id ?? -1;
     changeHands(s, O, r, h, by);
     report.captures.push({ region: r, from: h, to: by, order });
   }
