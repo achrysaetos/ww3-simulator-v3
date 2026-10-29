@@ -892,13 +892,14 @@ function blockadeZones(g: Geography, s: State, coast: number, target: number): n
  */
 function blockadeParts(g: Geography, s: State, t: Tally, intents: readonly Intent[], owner: number, refs: readonly FormRef[], zones: readonly number[]): [number, FormRef[]][] {
   const f = s.forms, O = g.owners.length;
+  if (!zones.length) return [];
   const before = new Map(zones.map((z) => [z, forcesAt(t, O, z, owner, TALLY.sailors)]));
   for (const it of intents) {
     const z = it.path[it.path.length - 1];
     if (it.owner === owner && it.status === 'moving' && before.has(z)) before.set(z, before.get(z)! + it.carry[FORCE.ships]);
   }
   let pieces = refs.filter((r) => f.alive[r.slot] && f.gen[r.slot] === r.gen && f.owner[r.slot] === owner).map((r) => ({ slot: r.slot, gen: r.gen, people: refPeople(g, s, r), whole: r.people === undefined }));
-  const mean = (pieces.reduce((a, p) => a + p.people, 0) + [...before.values()].reduce((a, x) => a + x, 0)) / Math.max(zones.length, 1);
+  const mean = (pieces.reduce((a, p) => a + p.people, 0) + [...before.values()].reduce((a, x) => a + x, 0)) / zones.length;
   const deal = () => {
     const load = new Map(before), to: number[] = [];
     pieces.sort((a, b) => b.people - a.people || a.slot - b.slot);

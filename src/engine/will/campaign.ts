@@ -415,7 +415,7 @@ function munitionsSpare(v: View): number {
   for (const it of rd.intents) {
     if (it.verb !== 'strike' || it.status !== 'striking') continue;
     const r = it.path[0];
-    spare -= P.missilesPerSortie * v.own(r, TALLY.airmen) * g.quality[o] * rd.readiness(r);
+    spare -= P.missilesPerSortie * Math.min(it.carry[FORCE.planes], v.own(r, TALLY.airmen)) * g.quality[o] * rd.readiness(r);
   }
   return spare;
 }

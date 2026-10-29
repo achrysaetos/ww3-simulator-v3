@@ -397,12 +397,12 @@ export const DEAD = 1;
  * The day's regrouping, as reactions. A formation down to its last few folds what it still holds into
  * the largest of its owner's formations of its arm standing there, or abandons it where there is none.
  * A detachment standing idle beside the formation it came from rejoins it, and a garrison beside an
- * older garrison of the same place joins that one.
+ * older garrison of the same place joins that one. Those aboard a fleet go where its ships go.
  */
 export function regroupLaws(g: Geography, s: State, busy: ReadonlySet<number>, rx: Reactions) {
-  const f = s.forms;
+  const f = s.forms, lost = new Set<number>();
   for (let i = 0; i < MAX_FORMATIONS; i++) {
-    if (!f.alive[i]) continue;
+    if (!f.alive[i] || lost.has(i)) continue;
     const p = peopleOf(g, s, i);
     let into = -1;
     if (p < DEAD) {
@@ -421,6 +421,13 @@ export function regroupLaws(g: Geography, s: State, busy: ReadonlySet<number>, r
       if (into < 0) continue;
     } else continue;
     fold(g, s, i, into, rx);
+    if (f.arm[i] !== FORCE.ships) continue;
+    // Those aboard a fleet that folds go with what it held: into the fleet that takes it, or lost with it.
+    for (let j = 0; j < MAX_FORMATIONS; j++) {
+      if (!f.alive[j] || f.aboard[j] !== i) continue;
+      if (into >= 0) f.aboard[j] = into;
+      else if (!lost.has(j)) { lost.add(j); fold(g, s, j, -1, rx); }
+    }
   }
 }
 
@@ -448,11 +455,15 @@ function fold(g: Geography, s: State, i: number, j: number, rx: Reactions) {
 /** guess: amounts below this are rounding dust, not something a formation holds. */
 const DUST = 1e-9;
 
-/** After the day's reactions: a formation with no people left and nothing else it holds is gone, and its slot is free. */
+/**
+ * After the day's reactions: a formation with no people left and nothing else it holds is gone, and its
+ * slot is free. A fleet sunk with troops aboard stays until the next day's regrouping loses them with it.
+ */
 export function retire(g: Geography, s: State) {
-  const f = s.forms, a = s.amount;
+  const f = s.forms, a = s.amount, carrying = new Set<number>();
+  for (let i = 0; i < MAX_FORMATIONS; i++) if (f.alive[i] && f.aboard[i] >= 0) carrying.add(f.aboard[i]);
   for (let i = 0; i < MAX_FORMATIONS; i++) {
-    if (!f.alive[i]) continue;
+    if (!f.alive[i] || carrying.has(i)) continue;
     const c = formCell(g, i, 0);
     if (a[c + FORM.people] >= DEAD) continue;
     let empty = true;
