@@ -647,6 +647,9 @@ function aid(rd: Reading): Order[] {
   const { w, o } = rd, g = w.geo, s = w.state, O = g.owners.length, R = g.regions.length;
   const out: Order[] = [];
   const planes = (r: number, x: number) => rd.forces(x, r, TALLY.aircraft);
+  let needed = false;
+  for (let b = 0; b < O && !needed; b++) needed = g.partners[o * O + b] !== 0 && atWarWithAnyone(s, O, b);
+  if (!needed) return out;
   let own = 0;
   for (let r = 0; r < R; r++) own += planes(r, o);
   if (own < AID_KEEP * g.planes0[o]) return out;

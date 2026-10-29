@@ -441,8 +441,8 @@ function arriving(rd: Reading, b: number, place: number): number {
   let x = 0;
   for (let i = 0; i < MAX_FORMATIONS; i++) {
     if (!f.alive[i] || f.owner[i] !== b || f.arm[i] === FORCE.troops || near.includes(f.region[i])) continue;
-    const ships = f.arm[i] === FORCE.ships, key = `${f.region[i]}:${ships}`;
-    let d = g.regions[f.region[i]].kind === 'home' ? days.get(key) : 0;
+    const ships = f.arm[i] === FORCE.ships, home = g.regions[f.region[i]].kind === 'home', key = home ? `${f.region[i]}:${ships}` : '';
+    let d = home ? days.get(key) : 0;
     if (d === undefined) {
       const km = routeKm(g, f.region[i], ships);
       d = Math.min(...near.map((r) => km[r])) / (ships ? P.sailKmPerDay : P.flyKmPerDay);

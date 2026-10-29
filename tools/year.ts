@@ -15,17 +15,24 @@ const jsonOut = process.argv.includes('--json') ? process.argv[process.argv.inde
 // The year runs twice on one seed, for the determinism check, and the faster run's CPU time is the
 // timing: unlike wall time it barely moves when other processes load the machine. A third run on
 // another seed must pass every check too, and end somewhere else.
+// Every world is made before any year runs. Building a second world from the same object literals
+// widens the field types V8 recorded on the first, which throws away the code compiled for every law;
+// the game makes one world, so a year timed after that would count a recompile no player pays.
 const timed = <T>(f: () => T) => {
   const c = process.cpuUsage(), t = performance.now();
   const out = f(), cpu = process.cpuUsage(c);
   return { out, cpu: (cpu.user + cpu.system) / 1000, wall: performance.now() - t };
 };
-const year = (seed: number) => timed((): YearRun => {
-  const sim = createSim(raw, sites, { seed }), reports: YearDay[] = [];
-  for (let d = 0; d < days; d++) reports.push(yearDay(sim.advance(1)[0]));
-  return { sim, days, reports };
-});
-const one = year(1), two = year(1), other = year(2).out;
+const made = [1, 1, 2].map((seed) => timed(() => createSim(raw, sites, { seed })));
+const year = ({ out: sim, cpu, wall }: (typeof made)[number]) => {
+  const run = timed((): YearRun => {
+    const reports: YearDay[] = [];
+    for (let d = 0; d < days; d++) reports.push(yearDay(sim.advance(1)[0]));
+    return { sim, days, reports };
+  });
+  return { out: run.out, cpu: cpu + run.cpu, wall: wall + run.wall };
+};
+const one = year(made[0]), two = year(made[1]), other = year(made[2]).out;
 const run = one.out, sim = run.sim, again = two.out.sim;
 const ms = Math.min(one.wall, two.wall), cpu = Math.min(one.cpu, two.cpu);
 

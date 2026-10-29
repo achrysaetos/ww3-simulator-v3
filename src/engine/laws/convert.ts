@@ -78,6 +78,8 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
       if (power < worst) { worst = power; limit = report.gridWhy[r]; }
     }
     for (let k = 0; k < G; k++) {
+      // A shortage costs at most the good's dependence, so a good that cannot bind is skipped.
+      if (1 - DEPENDENCE[k] >= supply) continue;
       // A good dearer than normal is used as if that much shorter: firms buy normal / price of it.
       const met = prev.met[r * G + k], bought = gd.price0[k] / prev.price[r * G + k];
       const f = 1 - shortageLoss(DEPENDENCE[k], Math.min(met, bought));
@@ -135,7 +137,7 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
       rx.term(cell(r, KIND.food), -1);
       day.need[r * G + GOOD.food] += eat;
     }
-    const newPlant = slotOf(g, r, 'power');
+    const newPlant = slotOf(g, r, 'power'), newPlantGood = newPlant >= 0 && isBuilt(g, s, g.sites[newPlant]) ? g.sites[newPlant].good : -1;
     // The economy's fuel, gas, coal and chips go to the output still sold: makers idled by lost exports draw none.
     const economy = cap * atWork * strikes * occupied * exportFactor;
     for (let k = GOOD.fuel; k < G; k++) {
@@ -145,7 +147,7 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
         rx.term(cell(r, goodKind(k)), -1);
         day.need[r * G + k] += use;
       }
-      const burn = gd.burn[r * G + k] > 0 || (newPlant >= 0 && g.sites[newPlant].good === k && isBuilt(g, s, g.sites[newPlant]))
+      const burn = gd.burn[r * G + k] > 0 || newPlantGood === k
         ? gd.burnPerMW[r * G + k] * plantsStanding(g, s, r, k) * trend * load[net] : 0;
       if (burn > 0) {
         day.burnRx[r * G + k] = rx.begin(LAW.burn, r, burn, packLimit(LIMIT.capacity, r));
