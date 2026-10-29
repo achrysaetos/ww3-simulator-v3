@@ -379,10 +379,9 @@ export function skyShare(g: Geography, s: State, sky: Sky, r: number, o: number)
 
 /**
  * The air fight. Every wing has one place a day: a wing on a mission is over its target, at a weight
- * that falls with the distance flown (less time on station), a covering wing over half of each
- * neighbour's sky as well, and covers nothing else; every other
- * aircraft of a nation at war, carriers' included, covers the sky over where it stands and half of
- * each neighbour's. The sky is reckoned over every mission's target and every sea zone where a nation
+ * that falls with the distance flown (less time on station), and a covering one over half of each
+ * neighbour's sky as well; it covers nothing at home. Every other aircraft of a nation at war,
+ * carriers' included, covers the sky over where it stands and half of each neighbour's. The sky is reckoned over every mission's target and every sea zone where a nation
  * at war has forces, so sea battles and blockades read who holds the air over them. Where a mission
  * flies or warring fleets meet, the warring sides fight: a side of weight A against B loses
  * `airLoss * min(A, B) * 2B / (A + B)` of its weight, so even numbers lose airLoss each and at 3 to 1
