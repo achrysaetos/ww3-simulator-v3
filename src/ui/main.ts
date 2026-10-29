@@ -44,7 +44,7 @@ import { Flows } from './flows';
 import { drawWeather } from './weather';
 import { drawRaidMarks, drawRaids, gatherRaids, markBox, markRaids, type Raid, type RaidMark } from './raids';
 import { downloadSave, pickSave, readAutosave, writeAutosave } from './saves';
-import { Memory, drawUnder, drawVoices, gatherMarks, placeMarks, type Mark, type Placed } from './marks';
+import { Memory, drawUnder, drawVoices, gatherMarks, layoutVoices, placeMarks, type Mark, type Placed } from './marks';
 
 /** Kilometres per world unit: the projection keeps a degree of latitude as one unit. */
 const KM_PER_UNIT = 111;
@@ -1074,6 +1074,7 @@ class Game {
     if (key !== this.dayMarks.key) this.dayMarks = { key, marks: gatherMarks(this.sim, this.seen, this.memory) };
     this.marksDrawn = placeMarks(g, this.dayMarks.marks, this.k, (r) => { const c = cities.get(r); return c ? [c.x, c.y] : null; }, this.shapes.centre);
     const marked = drawUnder(ctx, this.marksDrawn, view, (r) => cities.get(r)?.radius ?? 3, this.t);
+    const voices = layoutVoices(ctx, this.marksDrawn, view, mapRight());
     // A raid's arcs show for its selected target, or for a selected formation it flies from or strikes.
     const sel = this.selected, raids = gatherRaids(this.sim, this.seen, this.shapes.centre);
     const picked = (r: Raid) => r.target === sel || (!!u && (u.regions.includes(r.target) || (u.arm === 'air' && r.byOwner.has(u.owner) && u.regions.some((x) => r.from.has(x)))));
@@ -1082,11 +1083,11 @@ class Game {
     this.raidMarks = markRaids(raids, this.k, picked);
     const hovered = this.pointer && !this.drag ? this.groupAt(...this.pointer) : null;
     const named = namedGroups(this.groups, { player: this.sim.player, k: this.k, aim: this.aimPoint(), selected: selGroup ?? null, hovered, fighting: this.fighting() });
-    this.named = drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, named, hovered, this.shown, [...marked, ...this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty))]);
+    this.named = drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, named, hovered, this.shown, [...marked, ...voices.map((v) => v.box), ...this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty))]);
     drawBadges(ctx, w, this.groups, px, selGroup);
     drawPlaces(ctx, standing.filter((p) => p.kind !== 'city'), px, condition, pl?.kind === 'city' ? null : pl);
     drawRaidMarks(ctx, this.raidMarks);
-    drawVoices(ctx, this.marksDrawn, view);
+    drawVoices(ctx, voices);
     if (this.drag?.from && this.drag.moved) {
       const { x: fx, y: fy } = this.drag.from;
       const [hx, hy] = this.toWorld(this.drag.x, this.drag.y);

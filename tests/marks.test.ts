@@ -35,7 +35,7 @@ describe('marks that stay', () => {
     w.advance(STAMP_FULL_DAYS - (w.s.day - b.ended));
     const full = w.at(w.kinmen).filter((m) => m.kind === 'stamp');
     expect(full, `on day ${w.s.day - b.ended} after the end`).toHaveLength(1);
-    expect(full[0].text).toMatch(/^(Surrendered|Beaten off) \d+ \w+\nChina 20k · Taiwan [\d.,k]+ lost$/);
+    expect(full[0].text).toMatch(/^Surrendered \d+ \w+\nChina 20k · Taiwan [\d.,k]+ lost$/);
 
     w.advance(1);
     const marks = w.at(w.kinmen);

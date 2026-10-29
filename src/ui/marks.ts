@@ -9,7 +9,7 @@ import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';
 import type { Battle } from '../engine/battles';
 import { LAW } from '../engine/reactions';
-import { siteSeen } from '../engine/knowledge';
+import { STRIKE_SEEN_DAYS, lastLook, siteSeen } from '../engine/knowledge';
 import { standing } from '../engine/sites';
 import { friendly, isOccupied, unrestIn } from '../engine/laws/shared';
 import { KIND, shareOf, siteCell, type Geography } from '../engine/world';
@@ -31,7 +31,7 @@ export const VOICE_MOVE = 0.05;
 const VOICE_DAYS = 30;
 export const MAX_VOICES = 2;
 /** Scales of the map (window.game's k) at which marks of each reach show: section 3 of designs/look.md. */
-const THEATRE_K = 45, STRAIT_K = 100;
+const THEATRE_K = 45, STRAIT_K = 100, WORDS_K = 250;
 
 const GRAPHITE = '#59616a';
 const OCHRE = '#b3762c';
@@ -60,7 +60,8 @@ export interface Placed extends Mark {
 
 /** A battle's stamp on `day`: full words for STAMP_FULL_DAYS after it ended, then a scar for good. */
 export function stampOf(g: Geography, b: Battle, day: number): { readonly scar: boolean; readonly words: string } {
-  const what = b.outcome === 'taken' ? 'Taken' : b.beats.some((x) => x.kind === 'surrender') ? 'Surrendered' : 'Beaten off';
+  const gave = b.beats.find((x) => x.kind === 'surrender'), got = gave && b.beats.some((x) => x.kind === 'rout' && x.side === gave.side);
+  const what = b.outcome === 'taken' ? 'Taken' : gave && !got ? 'Surrendered' : 'Beaten off';
   const lost = `${g.owners[b.sides[0]].name} ${fmt(b.lost[0])} · ${g.owners[b.sides[1]].name} ${fmt(b.lost[1])} lost`;
   return { scar: day - b.ended > STAMP_FULL_DAYS, words: `${what} ${shortDate(b.ended)}\n${lost}` };
 }
@@ -110,7 +111,8 @@ export class Memory {
 export function gatherMarks(sim: Sim, seen: Uint8Array, memory: Memory): Mark[] {
   const w = sim.world, g = w.geo, s = w.state, p = sim.player, rep = sim.report(), P = sim.params, O = g.owners.length;
   const day = s.day, out: Mark[] = [];
-  const known = (r: number) => p < 0 || s.holder[r] === p || seen[r] === 1;
+  // A city's lights and queues are known where the nation sees today, or looked in the last few days (a strike's damage assessment among them).
+  const known = (r: number) => seen[r] === 1 || day - lastLook(w, p, r).day <= STRIKE_SEEN_DAYS;
   const isCapital = (r: number) => g.capital.includes(r);
   const mark = (kind: MarkKind, region: number, text = '', site = -1, when = day, wide = false) => out.push({ kind, region, site, text, day: when, wide });
 
@@ -165,7 +167,7 @@ function voices(sim: Sim, memory: Memory): Mark[] {
   for (const v of moved) {
     if (out.length >= MAX_VOICES) break;
     const text = said(sim, v.r, v.b);
-    if (text) out.push({ kind: 'voice', region: v.r, site: -1, text: `${text}\n${speaker(sim, v.r, v.b)}`, day: s.day, wide: false });
+    if (text && !out.some((m) => m.text.startsWith(`${text}\n`))) out.push({ kind: 'voice', region: v.r, site: -1, text: `${text}\n${speaker(sim, v.r, v.b)}`, day: s.day, wide: false });
   }
   return out;
 }
@@ -199,6 +201,10 @@ export function drawUnder(ctx: CanvasRenderingContext2D, marks: readonly Placed[
     const x = m.x * v.k + v.tx, y = m.y * v.k + v.ty, rad = radius(m.region);
     switch (m.kind) {
       case 'blackout':
+        ctx.fillStyle = 'rgba(29,41,51,0.16)';
+        ctx.beginPath();
+        ctx.arc(x, y, rad + 5, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle = '#2f353b';
         ctx.strokeStyle = '#1d2933';
         ctx.lineWidth = 1.3;
@@ -212,9 +218,9 @@ export function drawUnder(ctx: CanvasRenderingContext2D, marks: readonly Placed[
         ctx.lineWidth = 1.4;
         ctx.beginPath();
         for (let i = 0; i < 5; i++) {
-          const qx = x - 6 + i * 3, qy = y + rad + 4;
+          const qx = x - 6 + i * 3, qy = y + rad + 3;
           ctx.moveTo(qx, qy);
-          ctx.lineTo(qx, qy + 4);
+          ctx.lineTo(qx, qy + 5);
         }
         ctx.stroke();
         break;
@@ -222,27 +228,28 @@ export function drawUnder(ctx: CanvasRenderingContext2D, marks: readonly Placed[
         ctx.fillStyle = OCHRE;
         for (const [dx, dy] of CROWD) {
           ctx.beginPath();
-          ctx.arc(x + rad + 4 + dx, y - rad - 2 + dy, 1.5, 0, Math.PI * 2);
+          ctx.arc(x + rad + 4 + dx, y - rad - 2 + dy, 1.8, 0, Math.PI * 2);
           ctx.fill();
         }
         break;
       case 'resisters':
-        boxes.push(note(ctx, m.text, x + rad + 4, y + 3, GRAPHITE));
+        tally(ctx, x - rad - 13, y - 4);
+        if (v.k >= WORDS_K) boxes.push(note(ctx, m.text, x + rad + 4, y + 3, GRAPHITE));
         break;
       case 'scar':
         ctx.strokeStyle = GRAPHITE;
         ctx.globalAlpha = 0.8;
         ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.moveTo(x - 4, y - 18);
-        ctx.lineTo(x + 4, y - 10);
-        ctx.moveTo(x + 4, y - 18);
-        ctx.lineTo(x - 4, y - 10);
+        ctx.moveTo(x - 4.5, y - 31);
+        ctx.lineTo(x + 4.5, y - 22);
+        ctx.moveTo(x + 4.5, y - 31);
+        ctx.lineTo(x - 4.5, y - 22);
         ctx.stroke();
         ctx.globalAlpha = 1;
         break;
       case 'stamp':
-        boxes.push(stamp(ctx, m.text, x, y - 30, m.region));
+        boxes.push(stamp(ctx, m.text, x, y - 38, m.region));
         break;
       case 'plume':
         plume(ctx, x, y, v.k, t, m.site);
@@ -253,39 +260,63 @@ export function drawUnder(ctx: CanvasRenderingContext2D, marks: readonly Placed[
   return boxes;
 }
 
-/** The voices, over everything but the drag: a person's words beside their place. Returns their boxes. */
-export function drawVoices(ctx: CanvasRenderingContext2D, marks: readonly Placed[], v: View): Box[] {
-  const boxes: Box[] = [];
-  ctx.save();
-  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+/** A voice set out on the screen: its words broken into lines and the box they fill. */
+export interface Voice { readonly lines: readonly string[]; readonly who: string; readonly box: Box }
+
+/** Where each voice goes: beside its place, turned to its left when the right would run past `right`. */
+export function layoutVoices(ctx: CanvasRenderingContext2D, marks: readonly Placed[], v: View, right: number): Voice[] {
+  const out: Voice[] = [];
   for (const m of marks) {
     if (m.kind !== 'voice') continue;
     const [quote, who] = m.text.split('\n');
-    const x = m.x * v.k + v.tx + 14, y = m.y * v.k + v.ty - 10;
-    ctx.font = `italic 400 12.5px ${SERIF}`;
-    const lines = wrap(ctx, `“${quote}”`, 210), quoteW = Math.max(...lines.map((l) => ctx.measureText(l).width));
-    ctx.font = `400 10.5px ${SANS}`;
-    const wide = Math.max(quoteW, ctx.measureText(who).width);
-    const h = lines.length * 15 + 16;
-    ctx.fillStyle = 'rgba(245,246,244,0.86)';
-    ctx.fillRect(x, y, wide + 14, h);
-    ctx.fillStyle = '#7d8b96';
-    ctx.fillRect(x, y, 0.75, h);
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'top';
-    ctx.font = `italic 400 12.5px ${SERIF}`;
-    ctx.fillStyle = '#1d2933';
-    lines.forEach((l, i) => ctx.fillText(l, x + 8, y + 4 + i * 15));
-    ctx.font = `400 10.5px ${SANS}`;
-    ctx.fillStyle = '#7d8b96';
-    ctx.fillText(who, x + 8, y + 5 + lines.length * 15);
-    boxes.push({ x0: x, y0: y, x1: x + wide + 14, y1: y + h });
+    ctx.font = QUOTE;
+    const lines = wrap(ctx, `\u201c${quote}\u201d`, 210), quoteW = Math.max(...lines.map((l) => ctx.measureText(l).width));
+    ctx.font = WHO;
+    const w = Math.max(quoteW, ctx.measureText(who).width) + 14, h = lines.length * 15 + 16;
+    const sx = m.x * v.k + v.tx, sy = m.y * v.k + v.ty;
+    const x = sx + 14 + w > right ? sx - 14 - w : sx + 14, y = sy - 10;
+    out.push({ lines, who, box: { x0: x, y0: y, x1: x + w, y1: y + h } });
   }
-  ctx.restore();
-  return boxes;
+  return out;
 }
 
+/** The voices, over everything but the drag: a person's words beside their place. */
+export function drawVoices(ctx: CanvasRenderingContext2D, voices: readonly Voice[]) {
+  ctx.save();
+  ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'top';
+  for (const { lines, who, box } of voices) {
+    ctx.fillStyle = 'rgba(245,246,244,0.88)';
+    ctx.fillRect(box.x0, box.y0, box.x1 - box.x0, box.y1 - box.y0);
+    ctx.fillStyle = '#7d8b96';
+    ctx.fillRect(box.x0, box.y0, 0.75, box.y1 - box.y0);
+    ctx.font = QUOTE;
+    ctx.fillStyle = '#1d2933';
+    lines.forEach((l, i) => ctx.fillText(l, box.x0 + 8, box.y0 + 4 + i * 15));
+    ctx.font = WHO;
+    ctx.fillStyle = '#7d8b96';
+    ctx.fillText(who, box.x0 + 8, box.y0 + 5 + lines.length * 15);
+  }
+  ctx.restore();
+}
+
+const QUOTE = `italic 400 12.5px ${SERIF}`, WHO = `400 10.5px ${SANS}`;
 const CROWD: readonly [number, number][] = [[0, 0], [3.6, -0.8], [7.2, 0.2], [1.8, -3.4], [5.4, -3.8]];
+
+/** Four strokes and a fifth across: the count of those who resist, in graphite. */
+function tally(ctx: CanvasRenderingContext2D, x: number, y: number) {
+  ctx.strokeStyle = GRAPHITE;
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  for (let i = 0; i < 4; i++) {
+    ctx.moveTo(x + i * 2.5, y);
+    ctx.lineTo(x + i * 2.5, y + 8);
+  }
+  ctx.moveTo(x - 1.5, y + 6.5);
+  ctx.lineTo(x + 9, y + 1.5);
+  ctx.stroke();
+}
 
 function note(ctx: CanvasRenderingContext2D, text: string, x: number, y: number, ink: string): Box {
   ctx.font = `500 10.5px ${SANS}`;
