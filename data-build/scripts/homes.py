@@ -6,19 +6,12 @@ run through the same beliefs and politics laws as every mapped nation) and its f
 the great-circle km of each leg summed (measured), so a surge is an ordinary move that arrives at the
 pace sail, flight or march give it.
 
-build.py calls add() last. Run this file alone to rewrite only the homes of out/world.json and
-out/geometry.json, without the rest of the build:
-
-    python3 data-build/scripts/homes.py
+build.py calls add() last, so the homes come out of the same run as every other region.
 """
 
-import json
 import math
-from pathlib import Path
 
 from us_forces import geometry_locator
-
-OUT = Path(__file__).resolve().parent.parent / "out"
 
 # Where ferry flights land on the way: Hawaii and Guam on the southern route, Alaska on the northern.
 HICKAM, ANDERSEN, ELMENDORF = ("Hickam", -157.92, 21.32), ("Andersen", 144.93, 13.58), ("Elmendorf", -149.80, 61.25)
@@ -99,17 +92,3 @@ def add(world: dict, geometry: dict) -> None:
         + ", ".join(f"route {' - '.join(p[0] for p in r['via'])}, {route_km(r['via']):,.0f} km of great circles (measured), {r['why']}" for r in h["routes"])
         for h in HOMES)
 
-
-def main() -> None:
-    world = json.loads((OUT / "world.json").read_text())
-    geometry = json.loads((OUT / "geometry.json").read_text())
-    add(world, geometry)
-    (OUT / "world.json").write_text(json.dumps(world, separators=(",", ":")))
-    (OUT / "geometry.json").write_text(json.dumps(geometry, separators=(",", ":")))
-    for r in world["regions"][-len(HOMES):]:
-        links = [l for l in world["links"] if l["a"] == r["id"]]
-        print(r["id"], r["name"], f"{r['people']:,}", [(world["regions"][l["b"]]["name"], l["km"]) for l in links])
-
-
-if __name__ == "__main__":
-    main()
