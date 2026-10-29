@@ -12,7 +12,7 @@
 import { AIM, LANDING_KM, inClaim } from './aims';
 import { distanceKm } from './laws/shared';
 import { isSlot, progress } from './sites';
-import { FORM, SITE_BUILDS, STANCE, buildCell, siteBase, type Geography, type State, type World } from './world';
+import { FOOTING, FORM, SITE_BUILDS, STANCE, buildCell, siteBase, type Geography, type State, type World } from './world';
 import { TALLY, TALLY_KINDS, forceTotal, forcesAt, heldBy, type Tally, type TallyKind } from './formations';
 import type { Intent } from './orders';
 import { STREAM, noise } from './noise';
@@ -316,11 +316,29 @@ function see(g: Geography, s: State, t: Tally, sc: Scratch, o: number, r: number
   }
 }
 
-/** Keeps the troops and sailors a watcher's first close look at a region counted there. */
-function firstLook(pic: Picture, k: number) {
+/** The foreign troops and sailors a watcher's picture holds in a region (k = watcher x region). */
+function seenThere(pic: Picture, k: number): number {
   let x = 0;
   for (let i = k * SLOTS; i < (k + 1) * SLOTS && pic.who[i] >= 0; i++) x += pic.amount[i * SK + TALLY.troops] + pic.amount[i * SK + TALLY.sailors];
-  pic.base[k] = x;
+  return x;
+}
+
+/** Keeps the troops and sailors a watcher's first close look at a region counted there. */
+function firstLook(pic: Picture, k: number) {
+  pic.base[k] = seenThere(pic, k);
+}
+
+/** guess: days over which what a nation sees on a rival's land becomes the normal it measures a gathering against, while it is calm toward that rival: half a year. */
+const BASE_DAYS = 180;
+
+/** A watcher calm toward a region's holder takes what it sees there, a little each day, as the new normal: a slow change settles in, a sudden gathering stands out. */
+function settle(g: Geography, s: State, o: number) {
+  const pic = s.picture, R = g.regions.length, O = g.owners.length;
+  for (let r = 0; r < R; r++) {
+    const k = o * R + r, h = s.holder[r];
+    if (pic.base[k] < 0 || h < 0 || h === o || s.footing[o * O + h] !== FOOTING.calm) continue;
+    pic.base[k] += (seenThere(pic, k) - pic.base[k]) / BASE_DAYS;
+  }
 }
 
 /** Whether o, an ally or a partner keeps its picture, so that what o sees today is recorded. */
@@ -330,18 +348,21 @@ function anyWatching(s: State, sc: Scratch, o: number, O: number): boolean {
 }
 
 /**
- * Whether a nation keeps its picture day by day: the player's nation, any nation holding an aim or on
- * either side of a claim to land, and any nation at war or whose ally or partner is. The others'
- * pictures decide nothing, so they are left to the peacetime refresh.
+ * Whether a nation keeps its picture day by day: one that matters now (tense) or whose ally or partner
+ * does. The others' pictures decide nothing, so they are left to the peacetime refresh.
  */
 function involved(g: Geography, s: State, o: number, player: number): boolean {
   const O = g.owners.length;
+  if (tense(g, s, o, player)) return true;
+  for (let b = 0; b < O; b++) if (b !== o && (s.stance[o * O + b] === STANCE.ally || g.partners[o * O + b]) && tense(g, s, b, player)) return true;
+  return false;
+}
+
+/** The player's nation, and any nation holding an aim, on either side of a claim to land, at war, or at a footing above calm toward anyone. */
+function tense(g: Geography, s: State, o: number, player: number): boolean {
+  const O = g.owners.length;
   if (o === player || s.aim[o] !== AIM.none || inClaim(g, o)) return true;
-  for (let b = 0; b < O; b++) {
-    if (s.stance[o * O + b] === STANCE.war) return true;
-    if (b === o || (s.stance[o * O + b] !== STANCE.ally && !g.partners[o * O + b])) continue;
-    for (let e = 0; e < O; e++) if (s.stance[b * O + e] === STANCE.war) return true;
-  }
+  for (let b = 0; b < O; b++) if (s.stance[o * O + b] === STANCE.war || s.footing[o * O + b] !== FOOTING.calm) return true;
   return false;
 }
 
@@ -389,6 +410,7 @@ export function look(g: Geography, s: State, t: Tally, intents: readonly Intent[
   for (let o = 0; o < O; o++) {
     if (!pic.watching[o]) continue;
     for (let b = 0; b < O; b++) if (b !== o && g.goods.armed[b] && (day + 7 * o + 3 * b) % SPY_DAYS === 0) estimateStock(g, s, pic, o, b, day);
+    settle(g, s, o);
   }
 }
 
@@ -525,8 +547,9 @@ export type Confidence = 'high' | 'moderate' | 'low';
 export interface RivalSeen {
   /** The rival's region where its troops and sailors gather. */
   readonly from: number;
-  /** The watcher's land nearest it. */
+  /** The nearest land of the nation it threatens, and that nation: the watcher, or an ally or partner of it. */
   readonly at: number;
+  readonly for: number;
   readonly troops: number;
   readonly sailors: number;
   /** The troops and sailors the watcher's first close look there counted. */
@@ -538,21 +561,23 @@ export interface RivalSeen {
 
 /** guess: a count half again what the first close look found, and at least a brigade larger, is a gathering, not a garrison's ebb and flow or a count's error. */
 const GATHER_RISE = 1.5, GATHER_MIN = 5000;
+/** guess: a quarter more, and at least a battalion or two, is enough to watch (design will.md 4.6, the smallest group worth sending). */
+const ALERT_RISE = 1.25, ALERT_MIN = 2000;
 /** guess: looks this fresh, by patrol, radar or better, make a nation sure; up to a month, fairly sure. */
 const SURE_DAYS = 7, FAIR_DAYS = 30;
 
-/** Per watcher, its rivals' land within LANDING_KM of its home land, each with its nearest home region: static, so kept per map. */
+/** Per nation, its rivals' land within LANDING_KM of its home land, each with its nearest home region: static, so kept per map. */
 const across = new WeakMap<Geography, Map<number, readonly (readonly [number, number])[]>>();
 
-function acrossFrom(g: Geography, watcher: number): readonly (readonly [number, number])[] {
-  let byWatcher = across.get(g);
-  if (!byWatcher) across.set(g, (byWatcher = new Map()));
-  let out = byWatcher.get(watcher);
+function acrossFrom(g: Geography, of: number): readonly (readonly [number, number])[] {
+  let byNation = across.get(g);
+  if (!byNation) across.set(g, (byNation = new Map()));
+  let out = byNation.get(of);
   if (out) return out;
-  const home = g.regions.filter((x) => x.kind === 'land' && g.homeOwner[x.id] === watcher).map((x) => x.id);
+  const home = g.regions.filter((x) => x.kind === 'land' && g.homeOwner[x.id] === of).map((x) => x.id);
   const list: (readonly [number, number])[] = [];
   for (const x of g.regions) {
-    if (x.kind !== 'land' || g.homeOwner[x.id] === watcher) continue;
+    if (x.kind !== 'land' || g.homeOwner[x.id] === of) continue;
     let near = -1, km = LANDING_KM;
     for (const h of home) {
       const d = distanceKm(g, x.id, h);
@@ -560,27 +585,42 @@ function acrossFrom(g: Geography, watcher: number): readonly (readonly [number, 
     }
     if (near >= 0) list.push([x.id, near]);
   }
-  byWatcher.set(watcher, (out = list));
+  byNation.set(of, (out = list));
   return out;
 }
 
 /**
- * What `watcher` reads of rival o gathering against it: of o's land within a landing's reach of the
- * watcher's, the region where the troops and sailors it has seen most exceed what its first close look
- * there counted. Null when it has seen no gathering. It reads what it has seen, never o's intent.
+ * What `watcher` reads of rival o gathering against the land of `of` (its own unless it names another):
+ * of o's land within a landing's reach of it, the region where the troops and sailors the watcher has
+ * seen most exceed what its first close look there counted. With `alert`, a smaller rise counts: enough
+ * to watch, not yet a gathering. Null when it has seen none. It reads what it has seen, never o's intent.
  */
-export function rivalSeen(w: World, t: Tally, watcher: number, o: number): RivalSeen | null {
+export function rivalSeen(w: World, t: Tally, watcher: number, o: number, of = watcher, alert = false): RivalSeen | null {
   const s = w.state, R = w.geo.regions.length, pic = s.picture;
+  const times = alert ? ALERT_RISE : GATHER_RISE, least = alert ? ALERT_MIN : GATHER_MIN;
   let best: RivalSeen | null = null, most = 0;
-  for (const [r, at] of acrossFrom(w.geo, watcher)) {
+  for (const [r, at] of acrossFrom(w.geo, of)) {
     const before = pic.base[watcher * R + r];
     if (s.holder[r] !== o || before < 0) continue;
     const troops = believed(w, t, watcher, r, o, TALLY.troops), sailors = believed(w, t, watcher, r, o, TALLY.sailors);
     const rise = troops + sailors - before;
-    if (rise < GATHER_MIN || troops + sailors < GATHER_RISE * before || rise <= most) continue;
+    if (rise < least || troops + sailors < times * before || rise <= most) continue;
     const look = lastLook(w, watcher, r), age = s.day - look.day;
     most = rise;
-    best = { from: r, at, troops, sailors, before, age, confidence: age <= SURE_DAYS && look.how >= LOOK.watched ? 'high' : age <= FAIR_DAYS ? 'moderate' : 'low' };
+    best = { from: r, at, for: of, troops, sailors, before, age, confidence: age <= SURE_DAYS && look.how >= LOOK.watched ? 'high' : age <= FAIR_DAYS ? 'moderate' : 'low' };
+  }
+  return best;
+}
+
+/** The largest gathering of o's that a watcher keeping its picture has seen against its own land, an ally's or a partner's (rivalSeen). */
+export function gathering(w: World, t: Tally, watcher: number, o: number, alert = false): RivalSeen | null {
+  const g = w.geo, s = w.state, O = g.owners.length;
+  if (!s.picture.watching[watcher]) return null;
+  let best: RivalSeen | null = null;
+  for (let v = 0; v < O; v++) {
+    if (v === o || (v !== watcher && s.stance[watcher * O + v] !== STANCE.ally && !g.partners[watcher * O + v])) continue;
+    const x = rivalSeen(w, t, watcher, o, v, alert);
+    if (x && (!best || x.troops + x.sailors - x.before > best.troops + best.sailors - best.before)) best = x;
   }
   return best;
 }

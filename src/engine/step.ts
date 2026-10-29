@@ -31,6 +31,7 @@ import { favourDrift, keepLedger } from './statecraft';
 import { nationalShares } from './beliefs';
 import { createGoodsDay, resetGoodsDay, type GoodsDay } from './laws/shared';
 import { look } from './knowledge';
+import { sayFootings } from './will/will';
 import { createTally, regroupLaws, relocate, retire, tallyOf, type Relocations, type Tally } from './formations';
 import { trackBattles } from './battles';
 import { createArmySupply, planSupply, readSupply, supplyLaws, type ArmySupply } from './laws/supply';
@@ -74,6 +75,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   const report = emptyReport(g);
   sc.report = report;
   const rx = sc.rx, t = sc.tally;
+  sayFootings(w, t, prev, intents, P, report.words);
   rx.reset();
   resetGoodsDay(sc.goods);
   const live = intents.filter(isLive);

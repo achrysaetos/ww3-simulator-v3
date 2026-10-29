@@ -7,13 +7,16 @@
 // press drags on, and then lets a year pass before it presses again. No dice: runs differ by what the
 // world does to polls and forces.
 
-import { TALLY, pickForms } from '../formations';
+import { NAMING, TALLY, peopleOf, pickForms, type FormRef } from '../formations';
 import { AIM, LANDING_KM, claims } from '../aims';
 import { distanceKm, linkBetween } from '../laws/shared';
-import type { Arm, Order } from '../orders';
-import { KIND, STANCE, type State, type World } from '../world';
-import type { Reading } from './read';
-import { CONSENT_WAR, opening, type Opening } from './stakes';
+import type { Params } from '../rules';
+import type { DayReport, Word } from '../report';
+import type { Arm, Intent, Order } from '../orders';
+import { COMMIT, FOOTING, FORCE, KIND, SETTING, SETTINGS, STANCE, commitment, debtYears, type Footing, type State, type World } from '../world';
+import type { Tally } from '../formations';
+import { read, type Reading, type RivalSeen } from './read';
+import { CONSENT_WAR, opening, stake, type Opening } from './stakes';
 
 const pick = (rd: Reading, r: number, arm: Arm, share = 1) => pickForms(rd.w, rd.intents, rd.o, r, arm, share);
 
@@ -79,14 +82,14 @@ function pressing(rd: Reading): Press | null {
   if (e < 0 || e === o) return { why: 'held', against: e, at, opening: { odds: Infinity, backers: [] }, orders: [drop] };
   const op = theOpening(rd, e, BACKDOWN_ODDS);
   const step = (why: PressWhy, orders: readonly Order[]): Press => ({ why, against: e, at, opening: op, orders });
-  const down = (why: PressWhy) => step(why, [drop]);
+  const down = (why: PressWhy) => step(why, [drop, ...homeward(rd)]);
   if (rd.poll(o, KIND.war) < CONSENT_WAR) return down('home');
   if (op.odds < BACKDOWN_ODDS) return down('deterred');
   if (held > PRESS_DAYS) return down('window');
   const from = staging(rd, at);
   if (from < 0) return null;
   if (held <= REVIEW_DAYS) {
-    return step('gather', rd.reserves(from).map((r) => ({ owner: o, origin: 'habit', act: { verb: 'move', forms: pick(rd, r, 'army', BUILDUP_SHARE), to: from } })));
+    return step('gather', rd.reserves(from).map((r) => ({ owner: o, origin: 'habit', act: { verb: 'move', forms: halves(rd, r), to: from } })));
   }
   if (held < PREP_DAYS || op.odds < OPEN_ODDS || odds(rd, at) < ATTACK_ODDS) return null;
   for (const x of rd.obstacles({ verb: 'take', at })) {
@@ -144,7 +147,183 @@ function staging(rd: Reading, at: number): number {
   return from;
 }
 
+/** BUILDUP_SHARE of each of o's army formations at r not already on the way: each part is a detachment that knows the formation it came from. */
+function halves(rd: Reading, r: number): FormRef[] {
+  const { w, o } = rd, f = w.state.forms, busy = new Set(rd.intents.filter((it) => it.status === 'moving').flatMap((it) => it.forms));
+  const out: FormRef[] = [];
+  for (let i = 0; i < f.alive.length; i++) {
+    if (f.alive[i] && f.owner[i] === o && f.region[i] === r && f.arm[i] === FORCE.troops && !busy.has(i)) out.push({ slot: i, gen: f.gen[i], people: BUILDUP_SHARE * peopleOf(w.geo, w.state, i) });
+  }
+  return out;
+}
+
+/**
+ * o's idle detachments sent back to the formations they came from, and garrison troops back to the
+ * place they were raised, where o still holds it: a stood-down gathering goes home, and each part
+ * rejoins its formation there (formations.ts regroupLaws).
+ */
+function homeward(rd: Reading): Order[] {
+  const { w, o } = rd, s = w.state, f = s.forms, busy = new Set(rd.intents.filter((it) => it.status === 'moving').flatMap((it) => it.forms));
+  const parentAt = new Map<number, number>();
+  for (let j = 0; j < f.alive.length; j++) if (f.alive[j] && f.owner[j] === o && f.naming[j] === NAMING.def && f.arm[j] === FORCE.troops) parentAt.set(f.nameOf[j], f.region[j]);
+  const trips = new Map<string, { to: number; forms: FormRef[] }>();
+  for (let i = 0; i < f.alive.length; i++) {
+    if (!f.alive[i] || f.owner[i] !== o || f.arm[i] !== FORCE.troops || f.naming[i] === NAMING.def || busy.has(i)) continue;
+    const to = f.naming[i] === NAMING.garrison ? f.nameOf[i] : parentAt.get(f.nameOf[i]) ?? -1;
+    if (to < 0 || to === f.region[i] || s.holder[to] !== o) continue;
+    const key = `${f.region[i]}:${to}`;
+    const trip = trips.get(key) ?? { to, forms: [] };
+    trip.forms.push({ slot: i, gen: f.gen[i] });
+    trips.set(key, trip);
+  }
+  return [...trips.values()].map((x) => ({ owner: o, origin: 'habit', act: { verb: 'move', forms: x.forms, to: x.to } }));
+}
+
 function atWarWithAnyone(s: State, O: number, o: number): boolean {
   for (let b = 0; b < O; b++) if (s.stance[o * O + b] === STANCE.war) return true;
   return false;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Footing: how a nation at peace stands toward each other nation, from the gatherings it has seen
+// near its land and the land it protects, and what each rung does. Every act is an ordinary order.
+
+/** Why a nation stands where it does toward another (State.why). */
+export const WHY = { none: 0, buildup: 1 } as const;
+
+/** Days a footing holds after it last changed before it may fall: one gathering's ebb does not stand a nation down at once. A guess. */
+export const COOL_DAYS = 30;
+/** Military budget, as a multiple of the peacetime one, of a nation ready toward a rival: enough to call up reservists. A guess. */
+const READY_BUDGET = 1.25;
+/** The same for a nation at war in full. A guess. */
+const WAR_BUDGET = 2;
+/** Share of a garrison or fleet sent to a threat; the rest stays where it is. A guess. */
+const SEND_SHARE = 0.5;
+/** Fewest troops or sailors worth sending. A guess. */
+const MIN_SEND = 2000;
+/** Days of arrivals a nation counts when it weighs what it would have at stake were a gathering to cross. A guess, as stakes.ts HORIZON. */
+const CROSSING_DAYS = 30;
+
+/** Where o stands toward b, in one word: at war (limited or full), pressing a claim on b, or its footing. */
+export type Level = 'calm' | 'watchful' | 'ready' | 'pressing' | 'limited' | 'full';
+
+export function level(s: State, O: number, o: number, b: number): Level {
+  if (s.stance[o * O + b] === STANCE.war) return s.commit[o * O + b] === COMMIT.full ? 'full' : 'limited';
+  if (s.aim[o] === AIM.take && s.aimAt[o] >= 0 && s.holder[s.aimAt[o]] === b) return 'pressing';
+  return (['calm', 'watchful', 'ready'] as const)[s.footing[o * O + b]];
+}
+
+/**
+ * An AI nation's reactions at its review: its footing toward each nation at peace with it, as the
+ * gatherings it has seen set it, the acts of a ready footing (reinforcements toward the gathering, or
+ * for a nation with no home land on the map a surge of its forces toward the land it protects), and
+ * its military budget for its footing or its war.
+ */
+export function react(rd: Reading): Order[] {
+  const { w, o } = rd, s = w.state, O = w.geo.owners.length;
+  const out: Order[] = [];
+  let ready = false;
+  for (let b = 0; b < O; b++) {
+    const i = o * O + b;
+    if (b === o || s.stance[i] !== STANCE.peace || sameCamp(rd, b)) continue;
+    const seen = rd.gathering(b);
+    const want: Footing = seen ? FOOTING.ready : rd.gathering(b, true) ? FOOTING.watchful : FOOTING.calm;
+    let now = s.footing[i] as Footing;
+    if (want > now || (want < now && s.day - s.footingDay[i] >= COOL_DAYS)) {
+      out.push({ owner: o, origin: 'habit', act: { verb: 'footing', toward: b, footing: want, why: want === FOOTING.calm ? WHY.none : WHY.buildup } });
+      now = want;
+    }
+    if (now !== FOOTING.ready) continue;
+    ready = true;
+    if (seen) out.push(...(hasHome(rd) ? reinforce(rd, seen) : surge(rd, b, seen)));
+  }
+  return [...out, ...budget(rd, ready)];
+}
+
+/** Whether b is o's ally or partner, or theirs: a nation does not read its friends' friends' forces as a threat. */
+function sameCamp(rd: Reading, b: number): boolean {
+  const { w, o } = rd, g = w.geo, s = w.state, O = g.owners.length;
+  const friends = (x: number, y: number) => s.stance[x * O + y] === STANCE.ally || g.partners[x * O + y] === 1;
+  if (friends(o, b)) return true;
+  for (let v = 0; v < O; v++) if (v !== o && v !== b && friends(o, v) && friends(v, b)) return true;
+  return false;
+}
+
+const hasHome = (rd: Reading) => rd.w.geo.capital[rd.o] >= 0;
+
+/** Whether o already has a live order of its own sending forces to r. */
+const sending = (rd: Reading, r: number) => rd.intents.some((it) => it.status === 'moving' && it.origin === 'habit' && it.path[it.path.length - 1] === r);
+
+/**
+ * Troops toward a gathering against o's own land: to o's land nearest it that a garrison farther off
+ * can march to, from the nearest such garrison, half of it, one a review, until as many troops stand
+ * there as o has seen gather.
+ */
+function reinforce(rd: Reading, seen: RivalSeen): Order[] {
+  const { w, o } = rd, g = w.geo, s = w.state;
+  if (seen.for !== o) return [];
+  const km = (r: number) => distanceKm(g, r, seen.from);
+  const mine = g.regions.filter((x) => x.kind === 'land' && s.holder[x.id] === o).map((x) => x.id).sort((a, b) => km(a) - km(b));
+  for (const to of mine) {
+    if (sending(rd, to)) return [];
+    if (rd.own(to, TALLY.troops) >= seen.troops) return [];
+    const from = mine.filter((r) => km(r) > km(to) && rd.own(r, TALLY.troops) * SEND_SHARE >= MIN_SEND)
+      .sort((a, b) => distanceKm(g, a, to) - distanceKm(g, b, to)).find((r) => rd.safePath(r, to, 'army'));
+    if (from !== undefined) return [{ owner: o, origin: 'habit', act: { verb: 'move', forms: pick(rd, from, 'army', SEND_SHARE), to } }];
+  }
+  return [];
+}
+
+/**
+ * A nation with no home land on the map, whose stake were the gathering to cross reaches a limited
+ * war, sends half of each of its fleets toward the threatened land, once: to the sea off its coast
+ * farthest from the gathering. Until its forces at home are on the map, it surges what it has here.
+ */
+function surge(rd: Reading, b: number, seen: RivalSeen): Order[] {
+  const { w, o } = rd, g = w.geo;
+  if (stake(rd, o, b, { act: 'take', by: b, on: seen.for, place: seen.at, days: CROSSING_DAYS }).level < COMMIT.limited) return [];
+  let to = -1;
+  for (let r = 0; r < g.regions.length; r++) {
+    if (g.homeOwner[r] !== seen.for || g.regions[r].kind !== 'land') continue;
+    for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
+      const l = g.links[g.adjLink[k]], z = l.a === r ? l.b : l.a;
+      if (l.kind === 'coast' && g.regions[z].kind === 'sea' && (to < 0 || distanceKm(g, z, seen.from) > distanceKm(g, to, seen.from))) to = z;
+    }
+  }
+  if (to < 0 || sending(rd, to) || rd.own(to, TALLY.sailors) > 0) return [];
+  const out: Order[] = [];
+  for (let r = 0; r < g.regions.length; r++) {
+    if (r === to || rd.own(r, TALLY.sailors) * SEND_SHARE < MIN_SEND || !rd.safePath(r, to, 'fleet')) continue;
+    out.push({ owner: o, origin: 'habit', act: { verb: 'move', forms: pick(rd, r, 'fleet', SEND_SHARE), to } });
+  }
+  return out;
+}
+
+/**
+ * The military budget a nation's footing or war calls for: twice peacetime at war in full, a quarter
+ * more when ready toward anyone, peacetime otherwise. Once lenders balk the nation pays only for its
+ * peacetime forces, until its debt is well down.
+ */
+function budget(rd: Reading, ready: boolean): Order[] {
+  const { w, o, P } = rd, g = w.geo, s = w.state;
+  const base = (g.owners[o].facts.militaryUsd?.value ?? 0) / 365, now = s.setting[o * SETTINGS + SETTING.militaryBudget];
+  const debt = debtYears(g, s, o), raised = now > base * 1.01;
+  const times = commitment(s, g.owners.length, o) === COMMIT.full ? WAR_BUDGET : ready ? READY_BUDGET : 1;
+  const want = debt > P.debtTolerance || (!raised && debt > P.debtTolerance / 2) ? base : base * times;
+  return base > 0 && Math.abs(now - want) > 0.01 * want ? [{ owner: o, origin: 'habit', act: { verb: 'change', setting: SETTING.militaryBudget, value: want } }] : [];
+}
+
+/** What each nation whose footing changed today said: its warning, naming the gathering it saw, or its stand-down. */
+export function sayFootings(w: World, t: Tally, yesterday: DayReport, intents: readonly Intent[], P: Params, words: Word[]) {
+  const s = w.state, O = w.geo.owners.length;
+  for (let o = 0; o < O; o++) {
+    let rd: Reading | null = null;
+    for (let b = 0; b < O; b++) {
+      const i = o * O + b;
+      if (s.footingDay[i] !== s.day) continue;
+      const footing = s.footing[i] as Footing;
+      rd ??= read(w, t, o, yesterday, intents, P);
+      words.push({ owner: o, toward: b, footing, why: s.why[i], seen: footing === FOOTING.calm ? null : rd.gathering(b, footing === FOOTING.watchful) });
+    }
+  }
 }
