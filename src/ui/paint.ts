@@ -452,7 +452,7 @@ export function namedGroups(groups: readonly Group[], n: Naming): Group[] {
  * already names the place. A name that would cover a formation or a louder name is skipped. Returns
  * the formations named.
  */
-export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: readonly [number, number][], k: number, badges: readonly Group[], named: readonly Group[], hovered: Group | null, shown: readonly Place[], avoid: readonly Box[]): Group[] {
+export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: readonly [number, number][], k: number, badges: readonly Group[], named: readonly Group[], hovered: Group | null, shown: readonly Place[], avoid: readonly Box[], mission: (b: Group) => string): Group[] {
   // Text is set in screen pixels: fonts a fraction of a world unit tall render with broken metrics.
   const m = ctx.getTransform(), dpr = devicePixelRatio, W = ctx.canvas.width / dpr;
   const toScreen = (x: number, y: number): [number, number] => [(m.a * x + m.e) / dpr, (m.d * y + m.f) / dpr];
@@ -509,7 +509,7 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
     if (b.command >= 0 && b.arm !== 'army' && badges.some((o) => o.command === b.command && o.arm === 'army')) continue;
     const own = b.how === LOOK.own, sub = k >= 140 || b === hovered;
     const name = b.name || `${g.owners[b.owner].name} ${SERVICE_WORD[b.arm]}`;
-    const note = own ? `${fmt(b.total)} ${CREW[b.arm]}` : `about ${fmt(b.total)}${b.age > 1 ? `, seen ${b.age} days ago` : ''}`;
+    const doing = own ? mission(b) : '', note = own ? `${fmt(b.total)} ${CREW[b.arm]}${doing ? ` · ${doing}` : ''}` : `about ${fmt(b.total)}${b.age > 1 ? `, seen ${b.age} days ago` : ''}`;
     ctx.font = `500 12px ${SANS}`;
     const w1 = ctx.measureText(name).width;
     ctx.font = `italic 400 11.5px ${SERIF}`;
