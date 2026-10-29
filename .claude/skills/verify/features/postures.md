@@ -5,6 +5,7 @@ Each formation has a posture, and nothing moves or fires unless an order or a po
 ## Sub-features
 
 - `mark`. Every token whose formations the player counts exactly carries a small disc on its top right corner with its posture's glyph: a held line (hold), a forward chevron (counter), an anchor (port), a loop (patrol), a dome (defend), a strike arrow (support). The defaults are a quiet open ring; the active postures a solid disc in ink. A token of several formations shows the posture most of its people stand on.
+- `foreign-mark`. Another nation's token shows a mark only where the player watches every district it covers today, and only for an active posture (counter, patrol, support): an open disc in that nation's ink with the glyph. Its defaults and forces known only from older looks show nothing. `recipes/footing.cjs` (play=CHN) checks it on Taiwan's tokens across the strait once Taiwan is ready.
 - `one-click`. A click on the mark of one of the player's tokens switches all its formations to their arm's other posture. A toast says what the new posture does. The card of a selected formation lists its posture and says the same.
 - `counter`. Formations on counter attack, together, enemy troops seen on their side's ground or on their nation's own land the enemy holds, over a land border next to them, when they gather twice the enemy's strength as seen.
 - `patrol`. Fleets on patrol sail at the strongest enemy squadron seen in the next sea zone that they match one for one.
