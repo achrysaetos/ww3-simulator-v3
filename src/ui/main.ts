@@ -603,21 +603,12 @@ class Game {
     return best;
   }
 
-  /** A click picks, in order, a token's posture mark, a raid mark or orbit, a mark's words or voice (opening its chronicle line), a formation, a real place, or the district under the pointer. */
+  /** A click picks, in order, a token's posture mark, a raid mark or orbit, a formation, a mark's words or voice (opening its chronicle line), a real place, or the district under the pointer. */
   private pickAt(px: number, py: number) {
     const marked = this.postureAt(px, py);
     if (marked) return this.switchPosture(marked);
     const flown = this.missionAt(px, py);
     if (flown >= 0) return this.select(flown);
-    const told = this.markLineAt(px, py);
-    if (told) {
-      const lines = this.sim.world.state.chronicle.lines;
-      this.openLine = told;
-      this.allLines ||= lines.indexOf(told) < lines.length - CHRONICLE_LINES;
-      this.renderChronicle();
-      document.querySelector('#chronicle .open')?.scrollIntoView({ block: 'nearest' });
-      return;
-    }
     // A port, plant or base's mark is drawn over the tokens and wins; inside a token's frame the token
     // wins over a city beneath it; then whatever is near.
     const works = this.placeAt(px, py, 1);
@@ -627,6 +618,15 @@ class Game {
     if (gr) {
       const command = gr.command < 0 ? undefined : { name: this.commands.name[gr.command], whole: this.k < THEATRE_K };
       return this.selectUnit({ owner: gr.owner, arm: gr.arm, regions: gr.regions, command, forms: gr.forms, name: gr.name, kit: gr.kit, echelon: gr.echelon });
+    }
+    const told = this.markLineAt(px, py);
+    if (told) {
+      const lines = this.sim.world.state.chronicle.lines;
+      this.openLine = told;
+      this.allLines ||= lines.indexOf(told) < lines.length - CHRONICLE_LINES;
+      this.renderChronicle();
+      document.querySelector('#chronicle .open')?.scrollIntoView({ block: 'nearest' });
+      return;
     }
     const place = this.placeAt(px, py);
     if (place) return this.selectPlace(place);
