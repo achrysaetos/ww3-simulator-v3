@@ -4,19 +4,18 @@
 // adds an LNG terminal when its gas runs short, and at full war on a war budget it builds arms works.
 // Every threshold here is a guess.
 
-import { buildRefusal, type Order } from './orders';
-import type { Params } from './rules';
-import type { DayReport } from './report';
-import { condition, restOf, siteSize, slotOf, standing } from './sites';
-import { BUILD, BUILDS, COMMIT, GOOD, GOODS, SETTING, SETTINGS, commitment, debtYears, type BuildKind, type SiteKind, type World } from './world';
+import { buildRefusal, type Order } from '../orders';
+import { condition, restOf, siteSize, slotOf, standing } from '../sites';
+import { BUILD, BUILDS, COMMIT, GOOD, GOODS, SETTING, SETTINGS, commitment, debtYears, type BuildKind, type SiteKind, type World } from '../world';
+import type { Reading } from './read';
 
 /** Share of its power plants or refineries a nation can lose before it builds anew. */
 const LOST_SHARE = 0.1;
 /** Share of its usual gas imports that must land for a nation not to build a terminal. */
 const GAS_LANDED = 0.8;
 
-export function plan(w: World, o: number, report: DayReport, P: Params): Order[] {
-  const g = w.geo, s = w.state;
+export function build(rd: Reading): Order[] {
+  const { w, o, report, P } = rd, g = w.geo, s = w.state;
   if (g.owners[o].depth !== 'deep' || debtYears(g, s, o) > P.debtTolerance / 2) return [];
   const under = new Uint8Array(BUILDS);
   for (let i = 0; i < s.building.length; i++) if (s.building[i] === o) under[i % BUILDS] = 1;

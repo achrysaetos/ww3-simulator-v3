@@ -4,7 +4,7 @@ import { EQUIP, FORCE, FORM, FORM_KINDS, KIND, MAX_FORMATIONS, STANCE, cell, cel
 import { TALLY, TALLY_KINDS, formationName, formationParent, formationsAt, kitOf, kitKind, peopleOf } from '../src/engine/formations';
 import { createScratch, step } from '../src/engine/step';
 import { issue } from '../src/engine/orders';
-import { decide } from '../src/engine/habits';
+import { decide } from '../src/engine/will/will';
 import { LAW, LAW_NAMES } from '../src/engine/reactions';
 import { openSave, writeSave } from '../src/engine/save';
 import { raw, sites } from '../tools/data';

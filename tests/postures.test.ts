@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
 import { declareWar } from '../src/engine/orders';
-import { decide } from '../src/engine/habits';
+import { decide } from '../src/engine/will/will';
 import { distanceKm } from '../src/engine/laws/shared';
 import { FORCE, MAX_FORMATIONS, STANCE } from '../src/engine/world';
 import { TALLY, formationsAt } from '../src/engine/formations';

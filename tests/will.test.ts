@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { createSim, cloneState, type Sim } from '../src/engine/sim';
-import { decide } from '../src/engine/habits';
+import { decide } from '../src/engine/will/will';
 import { standing } from '../src/engine/postures';
 import { read } from '../src/engine/will/read';
 import { stake } from '../src/engine/will/stakes';
@@ -149,7 +149,7 @@ describe('the will', () => {
   });
 
   it('reads foreign state for its decisions only through will/read.ts', () => {
-    const files = ['src/engine/habits.ts', ...readdirSync(new URL('../src/engine/will/', import.meta.url)).filter((f) => f !== 'read.ts').map((f) => `src/engine/will/${f}`)];
+    const files = [...readdirSync(new URL('../src/engine/will/', import.meta.url)).filter((f) => f !== 'read.ts').map((f) => `src/engine/will/${f}`)];
     for (const f of files) {
       const text = readFileSync(new URL(`../${f}`, import.meta.url), 'utf8');
       expect(text, f).not.toMatch(/from '\.\.?\/knowledge'/);

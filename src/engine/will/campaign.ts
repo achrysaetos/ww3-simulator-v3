@@ -18,13 +18,14 @@ import { hopCapacity, type Arm, type Order } from '../orders';
 import { RESERVE } from '../goods';
 import type { Reading } from './read';
 import { invades, siege, stake, theatre, BLOCKADE_SHUT } from './stakes';
-import { ATTACK_ODDS } from './will';
 import { COMMIT, FORCE, FORM, ROUNDS, STANCE, type Geography, type State, type World } from '../world';
 /** What a habit order sends: the formations making up `share` of an arm's forces at a place that are not already on the way. */
 const pick = (rd: Reading, r: number, arm: Arm, share = 1) => pickForms(rd.w, rd.intents, rd.o, r, arm, share);
 /** The fleets that fight for the sea: ferries and other fleets with no warships stay in port as lift. */
 const warships = (rd: Reading, r: number, share: number) => pick(rd, r, 'fleet', share).filter((x) => holds(rd.w.geo, rd.w.state, x.slot, FORM.warships) > 0);
 
+/** Local odds a nation wants before it attacks enemy land: the 3:1 rule of thumb for an attack on a prepared defence (Mearsheimer, 1989). */
+export const ATTACK_ODDS = 3;
 /** Share of a reserve garrison sent to a threat; the rest stays home. */
 const RESERVE_SHARE = 0.5;
 /** Smallest group worth sending, in weighted strength; smaller garrisons stay put. */
