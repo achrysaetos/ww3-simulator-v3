@@ -36,7 +36,7 @@ export const BLOCKADE_SHUT = 0.5;
  * for a treaty sends its forces: its own seas and the approaches to its ally. About the distance from
  * Taiwan to Okinawa, the same reach as THREAT_KM.
  */
-const THEATRE_KM = 500;
+export const THEATRE_KM = 500;
 /**
  * How close the enemy must fight to a nation's land for it to let an ally fight from its bases: about
  * the distance from Taiwan to Okinawa. Japan's 2015 security laws allow it to fight beside the US when

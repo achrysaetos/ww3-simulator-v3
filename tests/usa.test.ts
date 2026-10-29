@@ -6,7 +6,7 @@ import { SCENARIOS } from '../tools/scenario';
 import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
 import { forces } from '../tools/setup';
-import { warPostures } from './war-postures';
+import type { DayReport } from '../src/engine/report';
 
 function game(player = 'CHN') {
   const sim = createSim(raw, sites);
@@ -18,12 +18,15 @@ function game(player = 'CHN') {
   const site = (name: string) => g.sites.find((x) => x.name === name)!;
   const planes = (region: number, iso: string) => forces(sim, region, o(iso), TALLY.airmen);
   const pool = (iso: string) => s.amount[cell(seatHolder(g, o(iso)), KIND.reservists)];
+  let daily: ((sim: Sim, day: number) => void) | undefined;
+  /** Sets up a scenario from tools/scenario, whose daily orders `until` then gives. */
+  const start = (name: string) => { SCENARIOS[name].setup(sim); daily = SCENARIOS[name].daily; };
   /** Days until the test holds, stepping a day at a time, or -1 within the limit. */
   const until = (test: () => boolean, days: number) => {
-    for (let d = 1; d <= days; d++) { sim.advance(1); if (test()) return d; }
+    for (let d = 1; d <= days; d++) { daily?.(sim, d); sim.advance(1); if (test()) return d; }
     return -1;
   };
-  return { sim, g, s, O, o, stance, commit, site, planes, pool, until };
+  return { sim, g, s, O, o, stance, commit, site, planes, pool, start, until };
 }
 
 /** The player's air bases within range of a point, biggest wing first. */
@@ -33,10 +36,10 @@ function basesInRange(sim: Sim, lon: number, lat: number): number[] {
     .sort((a, b) => forces(sim, b.id, me, TALLY.airmen) - forces(sim, a.id, me, TALLY.airmen)).map((r) => r.id);
 }
 
-/** US strike orders flown from Japanese soil so far. */
-const strikesFromJapan = (sim: Sim) => {
+/** US strikes flown from Japanese soil over the days of these reports. */
+const strikesFromJapan = (sim: Sim, days: readonly DayReport[]) => {
   const g = sim.world.geo, usa = g.owners.findIndex((x) => x.iso === 'USA'), jpn = g.owners.findIndex((x) => x.iso === 'JPN');
-  return sim.intents.filter((i) => i.owner === usa && i.verb === 'strike' && g.homeOwner[i.path[0]] === jpn).length;
+  return days.flatMap((r) => r.strikes).filter((x) => x.owner === usa && g.homeOwner[x.from] === jpn).length;
 };
 
 describe('a US base', () => {
@@ -67,9 +70,9 @@ describe('a US base', () => {
 
 describe('the United States decides whether to fight for Taiwan', () => {
   it('stays out of a blockade alone, arming Taiwan and stopping trade with China (Taiwan Relations Act, 1979)', () => {
-    const { sim, stance, o, s, O } = game();
-    SCENARIOS['blockade-taiwan'].setup(sim);
-    sim.advance(90);
+    const { sim, stance, o, s, O, start, until } = game();
+    start('blockade-taiwan');
+    until(() => false, 90);
     expect(stance('USA', 'CHN')).toBe(STANCE.peace);
     expect(stance('JPN', 'CHN')).toBe(STANCE.peace);
     expect(sim.intents.some((i) => i.owner === o('USA') && i.verb === 'give')).toBe(true);
@@ -77,8 +80,8 @@ describe('the United States decides whether to fight for Taiwan', () => {
   }, 60_000);
 
   it('enters a limited war once a blockade has starved Taiwan for months, and not in the first 120 days', () => {
-    const { sim, stance, commit, until } = game();
-    SCENARIOS['blockade-taiwan'].setup(sim);
+    const { stance, commit, start, until } = game();
+    start('blockade-taiwan');
     const entered = until(() => stance('USA', 'CHN') === STANCE.war, 300);
     expect(entered).toBeGreaterThan(120);
     expect(commit('USA', 'CHN')).toBe(COMMIT.limited);
@@ -116,13 +119,11 @@ describe('Japan decides whether US bases on its soil may be used', () => {
   it('lets them be used once the US fights in full near its shores, and is then a belligerent; Korea, out of range, stays out', () => {
     const { sim, stance, commit, until } = game();
     SCENARIOS['invade-taiwan'].setup(sim);
-    warPostures(sim, 'TWN', 'USA');
     expect(until(() => commit('USA', 'CHN') === COMMIT.full, 30)).toBeGreaterThan(0);
     expect(stance('JPN', 'CHN')).toBe(STANCE.peace);
     expect(until(() => stance('JPN', 'CHN') === STANCE.war, 8)).toBeGreaterThan(0);
     expect(commit('JPN', 'CHN')).toBe(COMMIT.limited);
-    sim.advance(30);
-    expect(strikesFromJapan(sim)).toBeGreaterThan(0);
+    expect(strikesFromJapan(sim, sim.advance(30))).toBeGreaterThan(0);
     expect(stance('KOR', 'CHN')).toBe(STANCE.peace);
   }, 60_000);
 
@@ -131,9 +132,9 @@ describe('Japan decides whether US bases on its soil may be used', () => {
     for (const r of g.regions) if (g.homeOwner[r.id] === o('JPN')) s.amount[cell(r.id, KIND.war)] = 0.3 * peopleIn(s, r.id);
     SCENARIOS['invade-taiwan'].setup(sim);
     expect(until(() => commit('USA', 'CHN') === COMMIT.full, 30)).toBeGreaterThan(0);
-    sim.advance(30);
+    const days = sim.advance(30);
     expect(stance('JPN', 'CHN')).toBe(STANCE.peace);
-    expect(strikesFromJapan(sim)).toBe(0);
+    expect(strikesFromJapan(sim, days)).toBe(0);
   }, 60_000);
 });
 

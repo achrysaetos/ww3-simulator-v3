@@ -7,6 +7,7 @@ import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, depthKm, gdp0,
 import { EQUIP_LIST } from '../src/engine/kit';
 import { TALLY, forceTotal, formationsAt } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
+import { airCover } from '../tools/scenario';
 import { clearForces, kit, recount, setForce, setKit, forces as tallied } from '../tools/setup';
 
 /** China's biggest air wing within range of a target: real bases, wherever the data puts them. */
@@ -44,6 +45,7 @@ describe('a blockade', () => {
     const energy = () => g.regions.reduce((a, r) => a + (s.holder[r.id] === twn && r.kind === 'land' ? s.amount[cell(r.id, KIND.gas)] : 0), 0);
     const e0 = energy();
     for (const port of ['Quanzhou', 'Shanghai', 'Zhanjiang']) sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms: sim.pick(chn, id(port), 'fleet'), coast: id('Kaohsiung') } });
+    airCover(sim, chn, id('Kaohsiung'));
     sim.advance(90);
     expect(energy() / e0).toBeLessThan(0.75);
   }, 60_000);
@@ -245,7 +247,7 @@ describe('an occupied city', () => {
     const { sim, chn, twn, id } = china();
     const g = sim.world.geo, s = sim.world.state, r = id('Taichung');
     sim.player = -1;
-    s.stance[chn * g.owners.length + twn] = s.stance[twn * g.owners.length + chn] = STANCE.war;
+    declareWar(s, g.owners.length, chn, twn);
     setForce(sim, r, chn, FORCE.troops, 40_000);
     s.holder[r] = chn;
     return { sim, chn, twn, id, g, s, r };
@@ -258,15 +260,9 @@ describe('an occupied city', () => {
     expect(path).not.toContain(r);
   });
 
-  it('is retaken by the formations around it on counter when they gather the odds', () => {
-    const { sim, g, s, r, chn, twn } = occupy();
+  it('is retaken by the formations around it, which Taiwan puts on counter, when they gather the odds', () => {
+    const { sim, s, r, chn, twn } = occupy();
     setForce(sim, r, chn, FORCE.troops, 8_000);
-    const f = s.forms, around: { slot: number; gen: number }[] = [];
-    for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
-      const l = g.links[g.adjLink[k]], n = l.a === r ? l.b : l.a;
-      if (l.kind === 'land' && s.holder[n] === twn) for (const i of formationsAt(f, n, twn, [FORCE.troops])) around.push({ slot: i, gen: f.gen[i] });
-    }
-    expect(sim.order({ owner: twn, origin: 'will', act: { verb: 'posture', forms: around, posture: 'counter' } }).ok).toBe(true);
     let captured: { order: number } | undefined;
     for (let d = 0; d < 60 && !captured; d++) captured = sim.advance(1)[0].captures.find((c) => c.region === r && c.to === twn);
     expect(s.holder[r]).toBe(twn);
