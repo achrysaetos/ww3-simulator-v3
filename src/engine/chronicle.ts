@@ -7,6 +7,7 @@
 
 import type { DayReport, PressureWord, QuarantineWord, StepWord, Word } from './report';
 import { watersOf } from './laws/shared';
+import { dreadOf } from './laws/change';
 import type { Intent } from './orders';
 import type { Params } from './rules';
 import type { Causes } from './reactions';
@@ -368,10 +369,11 @@ export function sawWords(g: Geography, p: number, speaker: number, seen: RivalSe
  * warheads, and whose people it bites on.
  */
 function threatWords(g: Geography, s: State, w: Extract<Word, { kind: 'footing' }>, p: number): string {
-  const O = g.owners.length, you = w.owner === p, at = w.toward === p;
+  const you = w.owner === p, at = w.toward === p;
   const who = you ? 'You' : g.owners[w.owner].name, them = at ? 'you' : g.owners[w.toward].name;
   if (w.footing !== FOOTING.threat) return `${who} ${you ? 'withdraw your' : 'withdraws its'} nuclear threat against ${them}.`;
-  const side = g.owners.filter((x) => x.id === w.toward || (x.id !== w.owner && (s.stance[w.toward * O + x.id] === STANCE.ally || s.stance[x.id * O + w.owner] === STANCE.war))).map((x) => x.name);
+  const { threatener } = dreadOf(g, s, 1);
+  const side = g.owners.filter((x) => threatener[x.id] === w.owner).map((x) => x.name);
   const list = side.length > 1 ? `${side.slice(0, -1).join(', ')} and ${side[side.length - 1]}` : side[0];
   const demand = you ? ' behind it' : ` behind its demand that ${at ? 'your' : 'the'} troops leave its land`;
   return `${who} ${you ? 'threaten' : 'threatens'} ${them} with nuclear weapons: ${you ? 'your' : 'its'} ${Math.round(g.warheads[w.owner]).toLocaleString('en-US')} warheads stand${demand}. People in ${list} back the war less while it stands.`;

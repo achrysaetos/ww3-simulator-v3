@@ -61,7 +61,7 @@ function gatheringBrackets(sim: Sim): Bracket[] {
 }
 
 /** The levels said under a capital. Calm says nothing; pressure has its bracket and war its fronts. */
-const SAID: ReadonlySet<Level> = new Set(['watchful', 'ready', 'pressing', 'quarantine']);
+const SAID: ReadonlySet<Level> = new Set(['watchful', 'ready', 'pressing', 'quarantine', 'threat']);
 
 export interface FootingWord {
   readonly owner: number;
