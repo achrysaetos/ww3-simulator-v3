@@ -566,11 +566,12 @@ const COVER_SHARE = 0.5;
 
 /**
  * At war, where o sees an enemy gather across the sea from land of its side (its own, an ally's or a
- * partner's: knowledge.ts gathering), its wings in reach that fly no mission send COVER_SHARE of their
- * aircraft to cover the sea the crossing starts on (the zones off the gathering that touch the
- * threatened land; else those off that land), each base onto the zone with the least sent so far
- * where its side would hold at least half the sky with them, as seen; it brings them home from a sky
- * it sees lost. A nation in a limited war covers too: it is air war.
+ * partner's: knowledge.ts gathering), its wings in reach that fly no mission, carriers' included, send
+ * COVER_SHARE of their aircraft to cover the sea the crossing starts on (the zones off the gathering
+ * that touch the threatened land; else those off that land), and the seas off that land where it sees
+ * the enemy's troops at sea, a crossing under way; each base onto the zone with the least sent so far
+ * where its side would hold at least half the sky with them, as seen. Any sea it covers by habit
+ * comes home from a sky it sees lost. A nation in a limited war covers too: it is air war.
  */
 function coverCoast(rd: Reading): Order[] {
   const { w, o, P } = rd, g = w.geo, s = w.state, O = g.owners.length, out: Order[] = [];
