@@ -156,8 +156,9 @@ export function standing(w: World, t: Tally, P: Params, intents: readonly Intent
 /**
  * Evacuation: troops aboard o's fleets at sea that no order is taking anywhere (yesterday's beaten
  * landings, and any left aboard), sail home with the fleet that carries them, to the port its landing
- * sailed from or else the nearest port o holds. So does the lift of a landing that ended at sea with
- * nobody left aboard. Every nation's, at war or not, so nobody stays at sea.
+ * sailed from or else the nearest port o holds. So do the ships of a landing beaten off at sea with
+ * nobody left aboard, and the lift of a landing that has ended anywhere off o's own land, to fetch the
+ * next wave. Every nation's, at war or not, so nobody stays at sea.
  */
 function evacuations(w: World, intents: readonly Intent[], report: DayReport, o: number): Order[] {
   const g = w.geo, f = w.state.forms, carried = new Set<number>();
@@ -173,8 +174,9 @@ function evacuations(w: World, intents: readonly Intent[], report: DayReport, o:
   const last = new Map<number, Intent>();
   for (const it of intents) if (it.owner === o) for (const i of it.forms) last.set(i, it);
   for (const [i, it] of last) {
-    if (it.beach < 0 || it.status !== 'impossible' || !f.alive[i] || f.owner[i] !== o || f.arm[i] !== FORCE.ships || g.regions[f.region[i]].kind !== 'sea') continue;
-    if (!aboard.has(i)) aboard.set(i, []);
+    if (it.beach < 0 || it.status === 'moving' || !f.alive[i] || f.owner[i] !== o || f.arm[i] !== FORCE.ships) continue;
+    const at = f.region[i], sea = g.regions[at].kind === 'sea', lift = w.state.amount[formCell(g, i, FORM.lift)] > 0;
+    if (((sea && it.status === 'impossible') || (lift && (sea || g.homeOwner[at] !== o))) && !aboard.has(i)) aboard.set(i, []);
   }
   const out: Order[] = [];
   for (const [fleet, troops] of aboard) {
@@ -188,8 +190,9 @@ function evacuations(w: World, intents: readonly Intent[], report: DayReport, o:
 
 /** Where o's fleet takes troops it carries home: back to the port its last landing sailed from, or else the nearest port o holds. */
 export function homePort(w: World, intents: readonly Intent[], o: number, fleet: number): number {
-  const it = [...intents].reverse().find((x) => x.owner === o && x.beach >= 0 && x.forms.includes(fleet));
-  return it && w.state.holder[it.path[0]] === o ? it.path[0] : nearestPort(w, o, w.state.forms.region[fleet]);
+  const g = w.geo, it = [...intents].reverse().find((x) => x.owner === o && x.beach >= 0 && x.forms.includes(fleet));
+  const port = it ? it.path[it.path.findIndex((r) => g.regions[r].kind === 'sea') - 1] : undefined;
+  return port !== undefined && w.state.holder[port] === o && g.regions[port].ports > 0 ? port : nearestPort(w, o, w.state.forms.region[fleet]);
 }
 
 const refs = (f: Formations, slots: readonly number[]): FormRef[] => slots.map((i) => ({ slot: i, gen: f.gen[i] }));
@@ -287,14 +290,14 @@ function patrol(rd: Reading, at: readonly number[][], out: Order[]) {
   }
 }
 
-/** The port o holds nearest to r, or -1. */
+/** The port o holds nearest to r, on its own land if it holds one there, or -1. */
 function nearestPort(w: World, o: number, r: number): number {
   const g = w.geo, s = w.state;
-  let best = -1, km = Infinity;
+  let best = -1, km = Infinity, home = false;
   for (const x of g.regions) {
     if (x.kind !== 'land' || x.ports <= 0 || s.holder[x.id] !== o) continue;
-    const d = distanceKm(g, r, x.id);
-    if (d < km) { km = d; best = x.id; }
+    const d = distanceKm(g, r, x.id), own = g.homeOwner[x.id] === o;
+    if ((own && !home) || (own === home && d < km)) { km = d; best = x.id; home = own; }
   }
   return best;
 }
