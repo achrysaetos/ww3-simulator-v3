@@ -31,9 +31,9 @@ import { fillStore } from '../engine/laws/supply';
 import { ARMS, ARM_FORCE, THEATRE_K, TOKEN_H, TOKEN_W, anchorsFor, drawBadges, echelonOf, groupForces, postureMark, postureOfGroup, type Anchors, type BadgeArm, type Group } from './badges';
 import { POSTURES, POSTURE_SAYS, homePort } from '../engine/postures';
 import { buildDots, drawDots, type Dots } from './dots';
-import { drawBrackets, pressureBrackets, type Bracket } from './brackets';
+import { drawBrackets, footingWords, intelBrackets, type Bracket, type FootingWord } from './brackets';
 import { cordons, drawCordons, type Cordon } from './cordon';
-import { COAST, INK, NEUTRAL, OWNER_COLOURS, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, namedGroups, AIM_NAMES_KM, LABEL_BUDGET, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
+import { COAST, INK, NEUTRAL, OWNER_COLOURS, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, namedGroups, type NoteDrawn, AIM_NAMES_KM, LABEL_BUDGET, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
 import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, flagSvg, chip, dateOf, handHtml, handOf, lanesAt, nationHtml, offersHtml, panelHtml, placeHtml, seasonOf, settingLabel, shortDate, unitHtml, whyHtml, type Hand, type UnitPick } from './panel';
 import { BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
 import { GOOD_DEFS } from '../engine/goods';
@@ -134,6 +134,10 @@ class Game {
   /** Lines drawn in the last frame: raid arcs, denied-lane stubs, a selected port's lane routes, order segments. */
   private linesDrawn = { raids: 0, lanes: 0, routes: 0, orders: 0 };
   private bracketsDrawn: Bracket[] = [];
+  /** The day's intel as the player's nation reads it, kept until the day or the player changes. */
+  private intel: { key: string; brackets: Bracket[]; footing: FootingWord[] } = { key: '', brackets: [], footing: [] };
+  /** Footing words drawn under capitals in the last frame. */
+  private footingDrawn: NoteDrawn[] = [];
   private cordonsDrawn: Cordon[] = [];
   private weatherDrawn = 0;
   /** Raid marks as last drawn. */
@@ -1132,8 +1136,10 @@ class Game {
     const selGroup = u ? this.groups.find((gr) => gr.owner === u.owner && gr.arm === u.arm && gr.regions.some((r) => u.regions.includes(r))) : null;
     this.drawReach(ctx, px, selGroup);
     this.drawAim(ctx, px);
-    this.bracketsDrawn = pressureBrackets(this.sim);
-    drawBrackets(ctx, this.bracketsDrawn, this.shapes, g.owners.map((o) => o.iso), px);
+    const key = `${w.state.day}|${this.sim.player}`;
+    if (key !== this.intel.key) this.intel = { key, brackets: intelBrackets(this.sim), footing: footingWords(this.sim) };
+    this.bracketsDrawn = this.intel.brackets;
+    const bracketed = drawBrackets(ctx, this.bracketsDrawn, this.shapes, g.owners.map((o) => o.iso), px);
     this.cordonsDrawn = cordons(this.sim, this.shapes);
     drawCordons(ctx, this.cordonsDrawn, g.owners.map((o) => o.iso), px);
     this.frontsDrawn = this.fronts.draw(ctx, this.k, this.t);
@@ -1150,7 +1156,6 @@ class Game {
     drawPlaces(ctx, standing.filter((p) => p.kind === 'city'), px, condition, pl?.kind === 'city' ? pl : null);
     this.drawWorks(ctx, this.shown.filter(building), px);
     const view = { k: this.k, tx: this.tx, ty: this.ty }, cities = this.citiesShown();
-    const key = `${w.state.day}|${this.sim.player}`;
     if (key !== this.dayMarks.key) this.dayMarks = { key, marks: gatherMarks(this.sim, this.seen, this.memory) };
     this.marksDrawn = placeMarks(g, this.dayMarks.marks, this.k, (r) => { const c = cities.get(r); return c ? [c.x, c.y] : null; }, this.shapes.centre);
     const marked = drawUnder(ctx, this.marksDrawn, view, (r) => cities.get(r)?.radius ?? 3, this.t);
@@ -1171,7 +1176,8 @@ class Game {
     this.raidMarks = markRaids(raids, this.k, picked);
     const hovered = this.pointer && !this.drag ? this.groupAt(...this.pointer) : null;
     const named = namedGroups(this.groups, { player: this.sim.player, k: this.k, aim: this.aimPoint(), selected: selGroup ?? null, hovered, fighting: this.fighting() });
-    this.named = drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, named, hovered, this.shown, [...marked, ...this.wordsDrawn.map((w) => w.box), ...voices.map((v) => v.box), ...this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty))], (b) => this.mission(b));
+    const notes = new Map(this.intel.footing.map((f) => [g.capital[f.owner], { text: f.word, colour: OWNER_INK[g.owners[f.owner].iso] ?? INK.ink2 }]));
+    ({ named: this.named, noted: this.footingDrawn } = drawLabels(ctx, g, this.shapes.centre, this.k, this.groups, named, hovered, this.shown, [...marked, ...bracketed, ...this.wordsDrawn.map((w) => w.box), ...voices.map((v) => v.box), ...this.raidMarks.map((m) => markBox(m.x * this.k + this.tx, m.y * this.k + this.ty))], (b) => this.mission(b), notes));
     drawBadges(ctx, w, this.groups, px, selGroup);
     drawPlaces(ctx, standing.filter((p) => p.kind !== 'city'), px, condition, pl?.kind === 'city' ? null : pl);
     drawRaidMarks(ctx, this.raidMarks);
@@ -1638,8 +1644,10 @@ class Game {
         contested: this.frontsDrawn.contested.map((r) => g.regions[r].name),
         pushes: this.frontsDrawn.pushes.map((x) => ({ region: g.regions[x.region].name, by: g.owners[x.owner].iso, share: x.share, km: this.sim.world.state.push[x.region * g.owners.length + x.owner] })),
       }),
-      /** Intel brackets drawn in the last frame: whose, round which sea zones, and their words. */
-      brackets: () => this.bracketsDrawn.map((b) => ({ owner: g.owners[b.owner].iso, zones: b.zones.map((z) => g.regions[z].name), lines: [...b.lines] })),
+      /** Intel brackets drawn in the last frame: whose, round which regions (a gathering's place or sea zones), and their words. */
+      brackets: () => this.bracketsDrawn.map((b) => ({ owner: g.owners[b.owner].iso, regions: b.regions.map((z) => g.regions[z].name), lines: [...b.lines] })),
+      /** Footing words drawn under capitals in the last frame: whose, the word, and its screen point. */
+      footings: () => this.footingDrawn.map((f) => ({ owner: g.owners[g.capital.indexOf(f.region)].iso, capital: g.regions[f.region].name, word: f.text, x: f.x, y: f.y })),
       /** Quarantine cordons drawn in the last frame: whose, on whom, through which sea zones, and their words. */
       cordons: () => this.cordonsDrawn.map((c) => ({ owner: g.owners[c.owner].iso, toward: g.owners[c.toward].iso, zones: c.zones.map((z) => g.regions[z].name), closed: c.closed, words: c.words })),
       /** Strike flashes drawn in the last frame. */

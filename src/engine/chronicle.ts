@@ -121,8 +121,10 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
   for (const word of rep.words) {
     const text = sayWord(w, t, word, p);
     if (!text) continue;
-    const toYou = word.kind !== 'pressure' && word.kind !== 'quarantine' && (word.toward === p || (word.kind === 'enter' && word.beside === p));
-    write(s, text, toYou, word.kind === 'footing' && word.seen ? word.seen.from : word.kind === 'standdown' ? word.from : word.kind === 'requisition' ? word.at : word.kind === 'pressure' ? pressedZone(g, s, word.owner, word.toward)
+    // Momentous for the player: what is said to it, an entry beside it, and a warning given over a gathering against its land.
+    const onYou = word.kind === 'enter' ? word.beside === p : word.kind === 'footing' && word.footing !== FOOTING.calm && word.seen?.for === p;
+    const big = word.kind !== 'pressure' && word.kind !== 'quarantine' && (word.toward === p || onYou);
+    write(s, text, big, word.kind === 'footing' && word.seen ? word.seen.from : word.kind === 'standdown' ? word.from : word.kind === 'requisition' ? word.at : word.kind === 'pressure' ? pressedZone(g, s, word.owner, word.toward)
       : word.kind === 'quarantine' || (word.kind === 'footing' && word.footing === FOOTING.quarantine) ? g.capital[word.toward] : g.capital[word.owner]);
   }
   if (p >= 0) {

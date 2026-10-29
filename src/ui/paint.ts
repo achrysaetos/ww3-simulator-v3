@@ -363,6 +363,12 @@ export function pillBox(text: string, width: (s: string) => number, x: number, y
 const CREW: Record<Group['arm'], string> = { army: 'troops', fleet: 'sailors', air: 'aircraft' };
 const SERVICE_WORD: Record<Group['arm'], string> = { army: 'ground forces', fleet: 'warships', air: 'air wing' };
 
+/** A word set under a city's name, in its own ink. */
+export interface Note { readonly text: string; readonly colour: string }
+/** A note as drawn: the region whose city carries it, its words and screen point. */
+export interface NoteDrawn { readonly region: number; readonly text: string; readonly x: number; readonly y: number }
+const NOTE_FONT = `italic 500 12.5px ${SERIF}`;
+
 /** Formation names drawn per view at most, kept in `namedGroups`' order when more would show. A guess, checked by calm.cjs. */
 export const LABEL_BUDGET = 20;
 /** The player's own formations this close to the aim are named. A guess. */
@@ -406,10 +412,11 @@ export function namedGroups(groups: readonly Group[], n: Naming): Group[] {
 /**
  * Names, quiet to loud: seas and nations underneath, then formations by `named` up to the budget,
  * then cities by size, then infrastructure when zoomed in, then district names wherever no city
- * already names the place. A name that would cover a formation or a louder name is skipped. Returns
- * the formations named.
+ * already names the place. A name that would cover a formation or a louder name is skipped. A city
+ * with a note (a capital's footing word) carries it in italics under its name, and is never skipped.
+ * Returns the formations named and the notes drawn.
  */
-export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: readonly [number, number][], k: number, badges: readonly Group[], named: readonly Group[], hovered: Group | null, shown: readonly Place[], avoid: readonly Box[], mission: (b: Group) => string): Group[] {
+export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: readonly [number, number][], k: number, badges: readonly Group[], named: readonly Group[], hovered: Group | null, shown: readonly Place[], avoid: readonly Box[], mission: (b: Group) => string, notes: ReadonlyMap<number, Note> = new Map()): { named: Group[]; noted: NoteDrawn[] } {
   // Text is set in screen pixels: fonts a fraction of a world unit tall render with broken metrics.
   const m = ctx.getTransform(), dpr = devicePixelRatio, W = ctx.canvas.width / dpr;
   const toScreen = (x: number, y: number): [number, number] => [(m.a * x + m.e) / dpr, (m.d * y + m.f) / dpr];
@@ -494,26 +501,40 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
     }
   }
   ctx.textAlign = 'center';
-  // A name tries above its mark, then below, right, left and the four corners, and is dropped if all are taken.
-  const label = (text: string, x: number, y: number, dy: number, font: string, colour: string, overIcons = false) => {
+  // A name tries above its mark, then below, right, left and the four corners, and is dropped if all are
+  // taken; a noted name takes the first spot then, as its note says something nothing else on the map does.
+  const noted: NoteDrawn[] = [];
+  const label = (text: string, x: number, y: number, dy: number, font: string, colour: string, overIcons = false, note?: Note, region = -1) => {
+    ctx.font = NOTE_FONT;
+    const nw = note ? ctx.measureText(note.text).width : 0;
     ctx.font = font;
-    const w = ctx.measureText(text).width, gap = Math.abs(dy), side = gap + w / 2 + 2;
-    const spots: [number, number][] = [[x, y + dy], [x, y + gap + 9], [x + side, y + 4], [x - side, y + 4],
-      [x + side, y + dy], [x - side, y + dy], [x + side, y + gap + 9], [x - side, y + gap + 9]];
-    for (const [cx, base] of spots) {
-      const box = { x0: cx - w / 2, y0: base - 10, x1: cx + w / 2, y1: base + 3 };
-      if (overlaps(box, taken) || (!overIcons && overlaps(box, icons))) continue;
-      taken.push(box);
-      ctx.fillStyle = colour;
-      halo(ctx, text, cx, base, 1);
-      return;
-    }
+    const w = Math.max(ctx.measureText(text).width, nw), gap = Math.abs(dy), side = gap + w / 2 + 2, below = note ? 14 : 0;
+    // A note under a name above the mark lifts the name by the note's line, clear of the mark.
+    const up = y + dy - (dy < 0 ? below : 0);
+    const spots: [number, number][] = [[x, up], [x, y + gap + 9], [x + side, y + 4], [x - side, y + 4],
+      [x + side, up], [x - side, up], [x + side, y + gap + 9], [x - side, y + gap + 9]];
+    const free = spots.find(([cx, base]) => {
+      const box = { x0: cx - w / 2, y0: base - 10, x1: cx + w / 2, y1: base + 3 + below };
+      return !overlaps(box, taken) && (overIcons || !overlaps(box, icons));
+    }) ?? (note ? spots[0] : undefined);
+    if (!free) return;
+    const [cx, base] = free;
+    taken.push({ x0: cx - w / 2, y0: base - 10, x1: cx + w / 2, y1: base + 3 + below });
+    ctx.fillStyle = colour;
+    halo(ctx, text, cx, base, 1);
+    if (!note) return;
+    ctx.font = NOTE_FONT;
+    ctx.fillStyle = note.colour;
+    halo(ctx, note.text, cx, base + below, 1);
+    noted.push({ region, text: note.text, x: cx, y: base + below });
   };
   const cities = shown.flatMap((p) => (p.site.kind === 'city' ? [{ p, pop: p.site.population }] : [])).sort((a, b) => b.pop - a.pop);
+  const placed = new Set<number>();
   for (const { p, pop } of cities) {
     const [x, y] = toScreen(p.x, p.y);
-    const big = pop >= 3e6;
-    label(p.site.name, x, y, -(p.radius + 4), `${big ? 500 : 400} ${big ? 13 : 11.5}px ${SERIF}`, big ? INK.ink : INK.ink2, pop >= 1e6);
+    const big = pop >= 3e6, r = p.site.region, note = placed.has(r) ? undefined : notes.get(r);
+    placed.add(r);
+    label(p.site.name, x, y, -(p.radius + 4), `${big ? 500 : 400} ${big ? 13 : 11.5}px ${SERIF}`, big ? INK.ink : INK.ink2, pop >= 1e6, note, r);
   }
   if (k >= 220) {
     for (const p of shown) {
@@ -522,7 +543,7 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
       label(p.site.name, x, y, INFRA_R + 12, `500 10px ${SANS}`, PLACE_STYLE[p.kind].colour);
     }
   }
-  if (k < 40) { ctx.restore(); return drawn; }
+  if (k < 40) { ctx.restore(); return { named: drawn, noted }; }
   const minPeople = k > 200 ? 0 : k > 120 ? 2e6 : 6e6;
   const cityNames = new Set(cities.map(({ p }) => p.site.name));
   const cityXY = cities.map(({ p }) => toScreen(p.x, p.y));
@@ -533,5 +554,5 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
     label(r.name.toUpperCase(), x, y, 4, `500 9.5px ${SANS}`, INK.ink3);
   }
   ctx.restore();
-  return drawn;
+  return { named: drawn, noted };
 }

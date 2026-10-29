@@ -1,6 +1,8 @@
 // play=TWN&seed=10. A seeded crisis, untouched: China presses its claim, gathers at Quanzhou, the United
 // States warns China and surges from its home off the map, China stands down and says why, and the US
-// stands down after it. Taiwan reads it all from China's panel (footing and intelligence) and what is told.
+// stands down after it. Taiwan reads it all from China's panel (footing and intelligence) and what is told,
+// and sees it on the map: a bracket in China's ink rings Quanzhou with the intelligence line's count and
+// age, the US warning inks in as the headline, and Beijing carries China's footing word.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   const openFuzhou = async () => {
@@ -12,6 +14,12 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     return game(() => window.game.panelText());
   };
   const flat = (x) => x.replace(/\n+/g, ' | ');
+  const gatherings = async () => (await game(() => window.game.brackets())).filter((b) => b.regions.includes('Quanzhou'));
+  const capitals = async () => {
+    await game(() => window.game.zoomToPoint(116.4, 34, 26));
+    await page.waitForTimeout(250);
+    return game(() => window.game.footings());
+  };
   const until = async (day, seen) => {
     while (await game(() => window.game.day()) < day) {
       await game(() => window.game.advance(1));
@@ -23,6 +31,8 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('day 0:', flat(panel));
   assert(/No gathering seen across from your land\./.test(panel), 'no gathering at the start');
   assert(/FOOTING\s+China presses you: none of its forces in your waters last week\.\s+INTELLIGENCE/i.test(panel), 'at the start China stands only at its floor, pressure on Taiwan');
+  assert.deepStrictEqual(await gatherings(), [], 'no gathering bracket at the start');
+  assert.deepStrictEqual(await capitals(), [], 'no footing word under any capital at the start: China\'s pressure has its own bracket');
 
   const told = [];
   await until(118, told);
@@ -31,6 +41,21 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(/[\d.,]+[kM]? troops.* gathered at Quanzhou, across from your \S+, up from the [\d.,]+[kM]? you usually see there/.test(panel), 'the intelligence line names the gathering at Quanzhou');
   assert(/China presses its claim on you: its constitution claims your land\./.test(panel), 'the footing line says China presses its claim, and why');
   await shot('intel-gathering');
+  const intel = panel.match(/INTELLIGENCE\s*(.+?) gathered at Quanzhou, across from your \S+, up from the ([\d.,]+[kM]?) you usually see there; (seen today|last seen \d+ days ago)\. Confidence (\w+)\./i);
+  assert(intel, 'the intelligence line reads as count, place, normal, age and confidence');
+  await page.click('#panel button.close');
+  await game(() => window.game.zoomTo('Quanzhou', 136));
+  await page.waitForTimeout(250);
+  const [ring] = await gatherings();
+  log('gathering bracket:', JSON.stringify(ring));
+  assert(ring && ring.owner === 'CHN' && ring.regions.length === 1, 'one bracket in China\'s ink rings Quanzhou');
+  assert.strictEqual(ring.lines[0], `China · ${intel[1]}, up from ${intel[2]}`, 'the bracket counts what the intelligence line counts');
+  assert.strictEqual(ring.lines[1], `${intel[3]} · confidence ${intel[4]}`, 'the bracket gives the line\'s age and confidence');
+  await shot('gathering-bracket');
+  const words = await capitals();
+  log('footing words:', JSON.stringify(words));
+  assert.deepStrictEqual(words.map((f) => [f.owner, f.word]), [['CHN', 'pressing']], 'Beijing carries China\'s footing word toward you');
+  await shot('beijing-pressing');
 
   let warned = '';
   while (!warned && await game(() => window.game.day()) < 135) {
@@ -41,9 +66,14 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   }
   log('warning:', warned, 'on day', await game(() => window.game.day()));
   assert(/across from your \S+, up from the [\d.,]+[kM]? it usually sees there\.$/.test(warned), 'the US warning names the gathering across from Taiwan and the count it rose from');
+  assert((await game(() => window.game.chronicle())).find((l) => l.text === warned).big, 'the warning over Taiwan\'s land is momentous');
+  await game(() => window.game.zoomTo('Quanzhou', 136));
+  await page.waitForTimeout(400);
+  const head = await page.$eval('#chronicle .headline', (e) => e.textContent).catch(() => '');
+  log('headline:', head);
+  assert(head.includes(warned), 'the US warning inks in as the headline');
   await shot('us-warns');
 
-  await page.click('#panel button.close');
   await game(() => window.game.zoomToPoint(138, 30, 40));
   await page.click('#bar button[data-speed="1"]');
   await page.waitForTimeout(1500);
@@ -78,6 +108,9 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   panel = await openFuzhou();
   log('after the US stands down:', flat(panel));
   assert(/No gathering seen across from your land\./.test(panel) && /FOOTING\s+China presses you: [^.]+\.\s+INTELLIGENCE/i.test(panel), 'back to its floor');
+  await page.click('#panel button.close');
+  assert.deepStrictEqual(await gatherings(), [], 'the gathering bracket is gone');
+  assert.deepStrictEqual(await capitals(), [], 'Beijing\'s word is gone with the claim');
   assert(!news.concat(panel).some((x) => /\b(should|consider|recommend|must)\b/i.test(x)), 'nothing suggests what to do');
   await shot('calm-again');
 };
