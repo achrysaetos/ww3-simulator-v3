@@ -48,23 +48,16 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   // The full blockade of tools/scenario.ts 'blockade-taiwan': war, then every fleet of China's eastern
   // and southern ports sails to the seas around Taiwan. Three fleets alone are driven off by Taiwan and its friends.
   const sailed = await game(() => {
-    const sim = window.game.sim, g = sim.world.geo, s = sim.world.state, O = g.owners.length, R = g.regions.length, chn = sim.player;
+    const sim = window.game.sim, g = sim.world.geo, s = sim.world.state, chn = sim.player;
     const twn = g.owners.findIndex((o) => o.iso === 'TWN');
     sim.params.blameAttacked = 1;
     const id = (n) => g.regions.find((r) => r.name === n).id;
     sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms: sim.pick(chn, id('Quanzhou'), 'fleet'), coast: id('Kaohsiung') } });
-    // Force cells sit after the holders and before equipment, sites and build cells (7 a region; engine world.ts).
-    const forceBase = s.amount.length - R * 7 - g.sites.length - 2 * R * O * 3;
-    const ships = (r) => s.amount[forceBase + (r * O + chn) * 3 + 1];
     const zones = [...new Set(g.links.filter((l) => l.kind === 'coast').map((l) => (g.regions[l.a].kind === 'sea' ? [l.b, l.a] : [l.a, l.b]))
       .filter(([land]) => s.holder[land] === twn).map(([, sea]) => sea))];
-    const ports = g.regions.filter((r) => ships(r.id) > 0 && r.lon > 115 && r.lat < 32).map((r) => r.id).sort((a, b) => g.regions[a].lat - g.regions[b].lat);
-    const served = new Map();
-    zones.forEach((_, i) => served.set(ports[i % ports.length], (served.get(ports[i % ports.length]) ?? 0) + 1));
-    return zones.map((to, i) => {
-      const from = ports[i % ports.length];
-      return sim.order({ owner: chn, origin: 'will', act: { verb: 'move', forms: sim.pick(chn, from, 'all', 1 / served.get(from)), to } }).ok;
-    }).filter(Boolean).length;
+    const ports = g.regions.filter((r) => r.lon > 115 && r.lat < 32 && window.game.truth(r.name, 'CHN', 1) > 0).map((r) => r.id);
+    return ports.flatMap((from) => zones.map((to) => sim.order({ owner: chn, origin: 'will', act: { verb: 'move', forms: sim.pick(chn, from, 'fleet', 1 / zones.length), to } }).ok))
+      .filter(Boolean).length;
   });
   log('fleets sent to the seas around Taiwan:', sailed);
   assert(sailed > 3, 'China\'s fleets sail for the seas around Taiwan');

@@ -8,7 +8,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const own = await game(() => window.game.panelText());
   log('panel:', own.replace(/\n/g, ' | '));
   assert(/Shanghai/.test(own) && /back the government/.test(own) && /(^|\n)Food\n?\s*\d+ days/.test(own), 'own region panel shows backing for the government and food in days');
-  assert(/Equipment\s+\d[\d.k]* armour/.test(own), 'own forces list their equipment');
+  assert(/Equipment\s+\d[\d.,k]* armour/.test(own), 'own forces list their equipment');
   await page.locator('#panel .row', { hasText: /^Food/ }).click();
   const whyText = await page.locator('#panel .why').innerText();
   log('why:', whyText);
@@ -28,8 +28,8 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(/You are at peace with Taiwan\./.test(foreign), 'the diplomacy line follows');
   assert(!/Equipment\s*\|?\s*\d/.test(foreign), 'foreign equipment shows only as a rough count');
   await shot('foreign');
-  const rough = foreign.match(/Taiwan forces\s+about ([\d.]+)(k|m) troops/);
-  assert(rough && /^[1-9]0*$/.test(rough[1]), 'China knows Taiwan\'s troops from open sources, to one significant figure');
+  const rough = foreign.match(/Taiwan forces\s+about ([\d.,]+)(k|m)? troops/);
+  assert(rough && /^[1-9]0*$/.test(rough[1].replace(/,/g, '')), 'China knows Taiwan\'s troops from open sources, to one significant figure');
   await page.selectOption('#who', { label: 'Play Taiwan' });
   await game(() => window.game.select('Chengdu'));
   const shared = await game(() => window.game.panelText());

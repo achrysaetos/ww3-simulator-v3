@@ -14,7 +14,7 @@ import { BUILD_STYLE, drawGlyph, PLACE_STYLE, type Glyph } from './icons';
 import { ARM_FORCE, type BadgeArm } from './badges';
 import { POSTURES, POSTURE_SAYS } from '../engine/postures';
 import { kitSvg, type Kit } from './kit';
-import { OWNER_INK } from './paint';
+import { OWNER_INK, fmt } from './paint';
 import { typesOf } from '../engine/arsenal';
 import { battlesOf, liveBattles, reservesFor, sideOf, strengths, type Battle, type Beat } from '../engine/battles';
 import { fallBack } from '../engine/laws/contest';
@@ -388,7 +388,6 @@ export function settingLabel(setting: number, value: number): string {
 }
 
 const pct = (x: number) => `${Math.round(x * 100)}%`;
-export const fmt = (x: number) => x >= 1e9 ? `${(x / 1e9).toFixed(1)}bn` : x >= 1e6 ? `${(x / 1e6).toFixed(1)}m` : x >= 1e3 ? `${Math.round(x / 1e3)}k` : `${Math.round(x)}`;
 
 const chipCache = new Map<string, string>();
 /** A glyph on a coloured disc as an image, the same mark the map draws. */

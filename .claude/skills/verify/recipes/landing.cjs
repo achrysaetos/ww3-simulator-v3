@@ -28,7 +28,7 @@ module.exports = async ({ page, game, shot, log }) => {
   assert(quanzhou, 'the Quanzhou army badge is in view');
   const DATE = '\\d{1,2} [A-Z][a-z]{2}';
   const waveTag = await dragTo(quanzhou, 'Jinhu', 'waves-tag');
-  const waves = waveTag.match(new RegExp(`^Take Jinhu · all [\\d.]+k troops · ashore first (${DATE}), last (${DATE})(, the \\w+ sets? the pace)? · [\\d.]+k berths land [\\d.]+k a day( · \\d+ of \\d+ places cannot go)? · means war$`));
+  const waves = waveTag.match(new RegExp(`^Take Jinhu · all [\\d.,]+k? troops · ashore first (${DATE}), last (${DATE})(, the \\w+ sets? the pace)? · [\\d.,]+k? berths land [\\d.,]+k? a day( · \\d+ of \\d+ places cannot go)? · means war$`));
   assert(waves && waves[1] !== waves[2], 'the tag gives a first and a later last wave, and what the ships land a day');
   await page.locator('#ring button.danger').click();
   const taking = (await toasts()).pop();
@@ -42,7 +42,7 @@ module.exports = async ({ page, game, shot, log }) => {
   await page.waitForTimeout(100);
   const card = await game(() => window.game.panelText());
   log('waiting card:', card.replace(/\n/g, ' | '));
-  assert(/Waiting on lift at Quanzhou: [\d.]+k berths for [\d.]+k troops\./.test(card), 'the card says the troops wait on lift, with berths and troops counted');
+  assert(/Waiting on lift at Quanzhou: [\d.,]+k? berths for [\d.,]+k? troops\./.test(card), 'the card says the troops wait on lift, with berths and troops counted');
   await shot('waiting-on-lift');
   const ashore = [];
   for (let d = 0; d < 6; d++) {

@@ -26,7 +26,7 @@ module.exports = async ({ page, game, shot, log }) => {
   await page.reload();
   await page.waitForFunction(() => window.game && window.game.sim);
   await page.locator('#help-go').click();
-  await game(() => { window.game.order('take', 'Quanzhou', 'Taipei'); window.game.order('take', 'Xiamen', 'Kaohsiung'); window.game.advance(10); });
+  await game(() => { window.game.order('take', 'Quanzhou', 'Taipei'); window.game.order('take', 'Zhangzhou', 'Kaohsiung'); window.game.advance(10); });
   await game(() => window.game.zoomToPoint(120.5, 24.2, 136));
   await page.locator('#bar button[data-speed="7"]').click();
   await page.waitForTimeout(1500);

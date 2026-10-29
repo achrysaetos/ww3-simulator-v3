@@ -18,7 +18,17 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     return seen;
   };
 
-  await game(() => { window.game.order('take', 'Quanzhou', 'Taipei'); window.game.order('take', 'Xiamen', 'Kaohsiung'); window.game.advance(40); });
+  await game(() => { window.game.order('take', 'Quanzhou', 'Taipei'); window.game.order('take', 'Zhangzhou', 'Kaohsiung'); window.game.advance(40); });
+  // A war to take Taiwan raids nothing by habit, so China's wings in reach strike Taiwan's biggest air base by order.
+  await game(() => {
+    const sim = window.game.sim, g = sim.world.geo, s = sim.world.state, chn = sim.player, twn = g.owners.findIndex((o) => o.iso === 'TWN');
+    const base = g.sites.filter((x) => x.kind === 'airbase' && s.holder[x.region] === twn).sort((a, b) => b.size - a.size)[0];
+    for (const r of g.regions) {
+      if (r.kind !== 'land' || s.holder[r.id] !== chn || r.lon < 115 || r.lat < 21 || r.lat > 30 || window.game.truth(r.name, 'CHN', 2) <= 0) continue;
+      sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, r.id, 'air'), to: base.region, site: base.id } });
+    }
+    window.game.advance(2);
+  });
   await game(() => window.game.zoomToPoint(120.5, 24.2, 136));
   await settle();
   const strait = await look('war-strait');
@@ -49,12 +59,11 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await page.reload();
   await page.waitForFunction(() => window.game && window.game.sim);
   await page.locator('#help-go').click();
-  await game(() => window.game.zoomToPoint(119.5, 25.1, 136));
+  await game(() => window.game.zoomTo('Quanzhou', 28));
   await page.waitForTimeout(150);
-  for (const port of ['Quanzhou', 'Shanghai', 'Guangzhou']) {
-    const p = await game((n) => window.game.screenPoint(n), port);
-    const b = (await game(() => window.game.badges())).filter((x) => x.owner === 'CHN' && x.arm === 'fleet')
-      .sort((a, c) => Math.hypot(a.x - p[0], a.y - p[1]) - Math.hypot(c.x - p[0], c.y - p[1]))[0];
+  for (const port of ['Eastern Theatre', 'Southern Theatre']) {
+    const b = (await game(() => window.game.badges())).find((x) => x.owner === 'CHN' && x.arm === 'fleet' && x.command === port && x.moving < 0);
+    assert(b, `${port} has a fleet to drag`);
     await mouse.drag([b.x, b.y], await game(() => window.game.screenPoint('Kaohsiung')));
     if (await page.locator('#ring').isVisible()) await page.locator('#ring button.danger').click();
   }

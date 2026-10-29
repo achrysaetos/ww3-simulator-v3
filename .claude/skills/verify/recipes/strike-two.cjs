@@ -40,7 +40,7 @@ module.exports = async ({ page, game, shot, log }) => {
   const strikes = () => game(() => window.game.sim.intents.filter((i) => i.verb === 'strike' && i.origin === 'will' && i.status === 'striking').map((i) => ({ site: i.site, planes: Math.round(i.carry[2]) })));
 
   const lng = await strikeOn('Yong-An LNG terminal');
-  assert(/^Strike Yong-An LNG terminal · all [\d.]+k air crews$/.test(lng.tag), 'the tag names the terminal');
+  assert(/^Strike Yong-An LNG terminal · all [\d.,]+k? air crews$/.test(lng.tag), 'the tag names the terminal');
   assert.strictEqual(lng.toast, 'Air wings striking Yong-An LNG terminal every day.', 'the strike on the terminal is toasted');
   assert(lng.later.includes(lng.toast), 'the order toast is still showing 3 s later');
   log('strikes', JSON.stringify(await strikes()));
@@ -56,7 +56,7 @@ module.exports = async ({ page, game, shot, log }) => {
   // Paused, so the wing's losses in the war do not shrink it out of view.
   await page.locator('button[data-speed="0"]').click();
   const half = await strikeOn('Yong-An LNG terminal', '5', 0);
-  assert(/^Strike Yong-An LNG terminal · 50%, [\d.]+k? air crews$/.test(half.tag), 'key 5 sends half the wing');
+  assert(/^Strike Yong-An LNG terminal · 50%, [\d.,]+k? air crews$/.test(half.tag), 'key 5 sends half the wing');
   assert.strictEqual(half.toast, 'Air wings striking Yong-An LNG terminal every day.', 'a half wing redirects nothing');
   const both = await strikes();
   log('strikes', JSON.stringify(both));

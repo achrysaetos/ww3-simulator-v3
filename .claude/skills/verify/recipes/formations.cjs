@@ -26,7 +26,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   await page.waitForTimeout(200);
   const rounds = await game(() => window.game.panelText());
   log('missile brigade card:', rounds.replace(/\n+/g, ' | '));
-  assert(/\d[\d.]*k? missiles/.test(rounds), 'a missile brigade\'s card counts the missiles in its magazine');
+  assert(/\d[\d.,]*k? missiles/.test(rounds), 'a missile brigade\'s card counts the missiles in its magazine');
   await shot('rounds');
   const from = pick.regions[0];
   const to = await game((r) => {
