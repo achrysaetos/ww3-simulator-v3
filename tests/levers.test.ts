@@ -8,8 +8,8 @@ import { LOOK, believed, lastLook, rivalSeen } from '../src/engine/knowledge';
 import { declareWar, REST_BACK, restingOf } from '../src/engine/orders';
 import { forces, setForce, setKit } from '../tools/setup';
 
-function world(seed = 1) {
-  const sim = createSim(raw, sites, { habits: false, seed });
+function world(seed = 1, habits = false) {
+  const sim = createSim(raw, sites, { habits, seed });
   const g = sim.world.geo, s = sim.world.state, O = g.owners.length;
   const o = (iso: string) => g.owners.findIndex((x) => x.iso === iso);
   const r = (name: string) => g.regions.find((x) => x.name === name)!.id;
@@ -186,5 +186,30 @@ describe('attack ships at sea while at peace', () => {
     expect(s.stance[chn * O + twn]).toBe(STANCE.war);
     sim.advance(1);
     expect(sim.report().strikes.some((x) => x.to === zone && x.owner === chn && x.hit), 'the wings strike the ships').toBe(true);
+  }, 30_000);
+});
+
+describe('the AI pulls the same levers at war', () => {
+  // Catches a will that leaves its people where invaders stand, or leaves a worn army idle on quiet ground.
+  it('Taiwan evacuates a district Chinese troops outnumber it in, and rests a worn army far from them', () => {
+    const { sim, g, s, O, o, r } = world(1, true);
+    const chn = o('CHN'), twn = o('TWN'), taichung = r('Taichung'), f = s.forms;
+    sim.player = o('JPN');
+    declareWar(s, O, chn, twn);
+    setForce(sim, taichung, chn, FORCE.troops, 60_000);
+    let slot = -1;
+    for (let i = 0; i < MAX_FORMATIONS && slot < 0; i++) {
+      if (f.alive[i] && f.owner[i] === twn && f.arm[i] === FORCE.troops && s.holder[f.region[i]] === twn && distanceKm(g, f.region[i], taichung) > 150) slot = i;
+    }
+    expect(slot, 'a Taiwanese army stands far from Taichung').toBeGreaterThanOrEqual(0);
+    f.readiness[slot] = 0.3;
+    let rested = false, evacuated = false;
+    for (let d = 0; d < 8; d++) {
+      sim.advance(1);
+      rested ||= sim.intents.some((it) => it.rest && it.origin === 'habit' && it.forms.includes(slot));
+      evacuated ||= s.evacuating[taichung] === twn;
+    }
+    expect(evacuated, 'Taiwan ordered Taichung\'s people out').toBe(true);
+    expect(rested, 'Taiwan rested its worn army').toBe(true);
   }, 30_000);
 });

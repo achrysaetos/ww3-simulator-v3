@@ -851,7 +851,8 @@ function enemyTroops(rd: Reading, r: number): number {
 /**
  * At war, a nation evacuates each district of its own home land about to be fought over: where the
  * enemy troops it sees in it or on the land next to it outnumber its own troops there, while its
- * people have a road out (orders.ts refuges). Once ordered it stands.
+ * people have a road out (orders.ts refuges). Once ordered it stands. Judged daily at war, as postures
+ * are: a landing takes a district in days, inside one review.
  */
 function evacuate(rd: Reading): Order[] {
   const { w, o } = rd, g = w.geo, s = w.state, out: Order[] = [];
@@ -897,8 +898,8 @@ const REST_LOW = 0.5;
 /**
  * Every nation's orders for the day. A nation that has just lost its government offers every enemy
  * peace, the player's included: the will outlives its governments, not their first acts. Each AI
- * nation runs its agenda at its review, and while at war sets its postures daily, so a war begun
- * yesterday is fought today. The player's nation gets nothing else: its formations act only on the
+ * nation runs its agenda at its review, and while at war sets its postures and evacuations daily, so
+ * a war begun yesterday is fought today. The player's nation gets nothing else: its formations act only on the
  * player's orders and their postures (postures.ts).
  */
 export function decide(w: World, t: Tally, intents: readonly Intent[], report: DayReport, P: Params, player: number): Order[] {
@@ -911,7 +912,7 @@ export function decide(w: World, t: Tally, intents: readonly Intent[], report: D
     if ((s.day + o) % REVIEW_DAYS !== 0) {
       if (!war) continue;
       const rd = read(w, t, o, report, intents, P);
-      orders.push(...stand(rd));
+      orders.push(...stand(rd), ...evacuate(rd).slice(0, MAX_ORDERS));
       // A war begun yesterday opens with the nation's salvo today, not at its next review.
       if (s.day === s.warStart[o] + 1 && s.fellDay[o] < 0) orders.push(...salvos(rd));
       continue;
