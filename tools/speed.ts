@@ -2,7 +2,7 @@
 // CPU, the min and median, the load average, and the two fingerprints a speed change must not move
 // (the untouched year on seed 1 and the invade-taiwan scenario).
 //
-//   npx tsx tools/speed.ts [runs=3] [taiwan days=120]
+//   npx tsx tools/speed.ts [runs=3] [taiwan days=120]      (runs 0: the fingerprints only)
 
 import { spawnSync } from 'node:child_process';
 import { loadavg } from 'node:os';
@@ -23,9 +23,14 @@ for (let i = 0; i < runs; i++) {
   prints.add(m[3]);
   console.log(`run ${i + 1}: ${m[2]} ms CPU, ${m[1]} ms wall, load before ${before}`);
 }
-const sorted = [...cpus].sort((a, b) => a - b);
-console.log(`CPU min ${sorted[0]} ms, median ${sorted[Math.floor(sorted.length / 2)]} ms, ${cpus.filter((c) => c < 4500).length}/${runs} under 4500, load now ${load()}`);
-console.log(`year fingerprint (seed 1): ${[...prints].join(' / ')}`);
+if (runs) {
+  const sorted = [...cpus].sort((a, b) => a - b);
+  console.log(`CPU min ${sorted[0]} ms, median ${sorted[Math.floor(sorted.length / 2)]} ms, ${cpus.filter((c) => c < 4500).length}/${runs} under 4500, load now ${load()}`);
+}
+const year = createSim(raw, sites, { seed: 1 });
+year.advance(365);
+prints.add(year.fingerprint());
+console.log(`year fingerprint (seed 1): ${[...prints].join(' / ')}${prints.size > 1 ? ' DIFFER' : ''}`);
 
 const sc = SCENARIOS['invade-taiwan'], sim = createSim(raw, sites);
 sim.player = sim.world.geo.owners.findIndex((o) => o.iso === sc.player);

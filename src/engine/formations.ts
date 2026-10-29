@@ -37,22 +37,30 @@ export interface Tally {
   /** Per (region, owner): the first formation standing there, -1 for none; `next` chains the rest in slot order. */
   readonly head: Int32Array;
   readonly next: Int32Array;
+  /** The (region, owner) pairs the last count wrote, the first `places` of them: the next count clears only these. */
+  readonly placed: Int32Array;
+  places: number;
 }
 
 export function createTally(g: Geography): Tally {
   const n = g.regions.length * g.owners.length;
-  return { amount: new Float64Array(n * TALLY_KINDS), readiness: new Float64Array(n), head: new Int32Array(n), next: new Int32Array(MAX_FORMATIONS) };
+  return { amount: new Float64Array(n * TALLY_KINDS), readiness: new Float64Array(n), head: new Int32Array(n).fill(-1), next: new Int32Array(MAX_FORMATIONS), placed: new Int32Array(MAX_FORMATIONS), places: 0 };
 }
 
 /** Count the live formations into the tally. */
 export function tallyOf(g: Geography, s: State, out: Tally) {
   const a = s.amount, f = s.forms, t = out.amount, ready = out.readiness, O = g.owners.length, base = formCell(g, 0, 0);
-  t.fill(0);
-  ready.fill(0);
-  out.head.fill(-1);
+  for (let j = 0; j < out.places; j++) {
+    const ro = out.placed[j];
+    t.fill(0, ro * TALLY_KINDS, (ro + 1) * TALLY_KINDS);
+    ready[ro] = 0;
+    out.head[ro] = -1;
+  }
+  out.places = 0;
   for (let i = MAX_FORMATIONS - 1; i >= 0; i--) {
     if (!f.alive[i]) continue;
     const ro = f.region[i] * O + f.owner[i], c = base + i * FORM_KINDS, at = ro * TALLY_KINDS, p = a[c + FORM.people];
+    if (out.head[ro] < 0) out.placed[out.places++] = ro;
     out.next[i] = out.head[ro];
     out.head[ro] = i;
     t[at + f.arm[i]] += p;
@@ -61,8 +69,8 @@ export function tallyOf(g: Geography, s: State, out: Tally) {
     t[at + TALLY.airDefence] += a[c + FORM.airDefence];
     ready[ro] += p * f.readiness[i];
   }
-  for (let ro = 0; ro < ready.length; ro++) {
-    const at = ro * TALLY_KINDS, p = t[at] + t[at + 1] + t[at + 2];
+  for (let j = 0; j < out.places; j++) {
+    const ro = out.placed[j], at = ro * TALLY_KINDS, p = t[at] + t[at + 1] + t[at + 2];
     if (p > 0) ready[ro] /= p;
   }
 }
