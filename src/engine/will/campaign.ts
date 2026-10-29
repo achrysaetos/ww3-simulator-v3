@@ -169,7 +169,8 @@ export function campaign(rd: Reading): Order[] {
 /**
  * Land e holds that o fights to win back: its own home land, and the home land of each nation it
  * fights for because e invaded it (stakes.ts invaded). Protected land is attacked from every friendly
- * neighbour at once where o's troops there gather RETAKE_ODDS; o's own is left to the counter
+ * neighbour at once where o's and its allies' troops there gather RETAKE_ODDS, the allies' attacking
+ * beside o's as one side (laws/contest); o's own is left to the counter
  * formations next to it. Short of the odds, o gathers its reserves beside the land, from the nearest
  * ground facing no enemy, unless that would take more of its army than GATHER_SHARE.
  */
@@ -188,12 +189,11 @@ function winBack(v: View, e: number, out: Order[]) {
     v.eachNeighbour(t, (n) => {
       if (!v.friendlyGround(n) || linkBetween(g, n, t) < 0 || g.links[linkBetween(g, n, t)].kind !== 'land') return;
       if (staging < 0 || v.own(n, TALLY.troops) > v.own(staging, TALLY.troops)) staging = n;
-      if (v.busy.has(n) || v.committed.has(n) || v.own(n, TALLY.troops) <= 0) return;
-      from.push(n);
-      str += v.own(n, TALLY.troops);
+      str += v.friendTroops[n];
+      if (!v.busy.has(n) && !v.committed.has(n) && v.own(n, TALLY.troops) > 0) from.push(n);
     });
     if (staging < 0) continue;
-    if (home !== o && str >= need) {
+    if (home !== o && from.length && str >= need) {
       for (const n of from) {
         out.push({ owner: o, origin: 'habit', act: { verb: 'take', forms: pick(v.rd, n, 'army', ATTACK_SHARE), to: t } });
         v.committed.add(n);
@@ -206,7 +206,8 @@ function winBack(v: View, e: number, out: Order[]) {
       v.threat(q.id) === 0 && v.own(q.id, TALLY.troops) * RESERVE_SHARE >= MIN_SEND).map((q) => q.id).sort((a, b) => distanceKm(g, a, staging) - distanceKm(g, b, staging));
     for (const q of spare) {
       if (left <= 0) break;
-      if (!v.rd.safePath(q, staging, 'army')) continue;
+      // Not safePath: a route into an ally's land counts the ally's other land as the enemy's (orders.ts route).
+      if (!v.rd.path(q, staging, 'army')) continue;
       out.push({ owner: o, origin: 'habit', act: { verb: 'move', forms: pick(v.rd, q, 'army', RESERVE_SHARE), to: staging } });
       v.committed.add(q);
       left -= v.own(q, TALLY.troops) * RESERVE_SHARE;
@@ -434,4 +435,5 @@ export function offCoast(g: Geography, s: State, sea: number, onSide: (x: number
   }
   return false;
 }
+
 

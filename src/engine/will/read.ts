@@ -13,7 +13,7 @@ import { believed, gathering, raidsSeen, siteSeen, strikeUnseen, workSeen, type 
 export type { Raid, Rise, RivalSeen };
 import { TALLY, berthsAt, forcesAt, type TallyKind, type Tally } from '../formations';
 import { obstacles, type Aim, type Obstacle } from '../aims';
-import { findSafePath, liftPerDay, type Arm, type Intent } from '../orders';
+import { findPath, findSafePath, liftPerDay, type Arm, type Intent } from '../orders';
 import { distanceKm } from '../laws/shared';
 import { nationalShares } from '../beliefs';
 import type { Params } from '../rules';
@@ -55,6 +55,8 @@ export interface Reading {
   strikeUnseen(r: number): string | null;
   /** The route o's forces would take that keeps off enemy ground, or null. */
   safePath(from: number, to: number, arm: Arm): number[] | null;
+  /** The route o's forces would take, round enemy ground where the way round is not much longer, or null. */
+  path(from: number, to: number, arm: Arm): number[] | null;
   /** o's land next to r whose troops face no other front: the reserves it can gather at r. */
   reserves(r: number): number[];
   /** What stands in the way of an aim, as o has seen it. */
@@ -95,6 +97,7 @@ export function read(w: World, t: Tally, o: number, report: DayReport, intents: 
     workSeen: (site) => workSeen(w, o, site),
     strikeUnseen: (r) => strikeUnseen(w, o, r),
     safePath: (from, to, arm) => findSafePath(g, s, t, o, from, to, arm),
+    path: (from, to, arm) => findPath(g, s, t, o, from, to, arm),
     reserves: (r) => neighbours(r).filter((v) => g.regions[v].kind === 'land' && s.holder[v] === o && forcesAt(t, O, v, o, TALLY.troops) >= 1 &&
       !enemyThere(v) && !neighbours(v).some((u) => u !== r && hostile(u))),
     obstacles: (aim) => obstacles(w, t, P, o, aim),
