@@ -226,8 +226,10 @@ export function react(rd: Reading): Order[] {
   for (let b = 0; b < O; b++) {
     const i = o * O + b;
     if (b === o || s.stance[i] !== STANCE.peace || sameCamp(rd, b)) continue;
-    const seen = rd.gathering(b);
-    const want: Footing = seen ? FOOTING.ready : rd.gathering(b, true) ? FOOTING.watchful : FOOTING.calm;
+    // A rival standing ready toward o is answering what it saw o gather: its forces are its answer, not a threat.
+    const answering = s.footing[b * O + o] !== FOOTING.calm;
+    const seen = answering ? null : rd.gathering(b);
+    const want: Footing = seen ? FOOTING.ready : !answering && rd.gathering(b, true) ? FOOTING.watchful : FOOTING.calm;
     let now = s.footing[i] as Footing;
     if (want > now || (want < now && s.day - s.footingDay[i] >= COOL_DAYS)) {
       out.push({ owner: o, origin: 'habit', act: { verb: 'footing', toward: b, footing: want, why: want === FOOTING.calm ? WHY.none : WHY.buildup } });

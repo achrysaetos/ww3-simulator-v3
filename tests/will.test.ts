@@ -4,11 +4,11 @@ import { createSim, cloneState, type Sim } from '../src/engine/sim';
 import { decide } from '../src/engine/habits';
 import { read } from '../src/engine/will/read';
 import { sayReasons, stake } from '../src/engine/will/stakes';
-import { REVIEW_DAYS, press, type Press } from '../src/engine/will/will';
+import { COOL_DAYS, REVIEW_DAYS, WHY, level, press, type Press } from '../src/engine/will/will';
 import { aimOf } from '../src/engine/aims';
 import { rivalSeen } from '../src/engine/knowledge';
 import { TALLY, TALLY_KINDS, createTally, forcesAt, type Tally } from '../src/engine/formations';
-import { COMMIT, STANCE, type World } from '../src/engine/world';
+import { COMMIT, FOOTING, SETTING, SETTINGS, STANCE, type World } from '../src/engine/world';
 import { distanceKm } from '../src/engine/laws/shared';
 import { SCENARIOS } from '../tools/scenario';
 import type { Intent, Order } from '../src/engine/orders';
@@ -263,4 +263,71 @@ describe('wars of choice', () => {
     const twice = crisis(first.seed, first.presses[0].day + 30);
     expect(again.sim.fingerprint()).toBe(twice.sim.fingerprint());
   }, 900_000);
+});
+
+/**
+ * The player is China and gathers 280k troops at Fuzhou and Quanzhou, the nearest garrisons first, and
+ * sails its three fleets to Quanzhou (the v3-china playtest's moves).
+ */
+function buildup() {
+  const { sim, o, r } = game();
+  const g = sim.world.geo, s = sim.world.state, O = g.owners.length, chn = o('CHN');
+  sim.player = chn;
+  sim.advance(1);
+  const to = [r('Fuzhou'), r('Quanzhou')];
+  const from = g.regions.filter((x) => s.holder[x.id] === chn && x.kind === 'land' && !to.includes(x.id) && forcesAt(sim.tally, O, x.id, chn, TALLY.troops) > 5000)
+    .sort((a, b) => distanceKm(g, a.id, to[0]) - distanceKm(g, b.id, to[0]));
+  let sent = 0;
+  for (const x of from) {
+    if (sent >= 280_000) break;
+    const troops = forcesAt(sim.tally, O, x.id, chn, TALLY.troops);
+    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'move', forms: sim.pick(chn, x.id, 'army'), to: to[sent < 140_000 ? 0 : 1] } }).ok).toBe(true);
+    sent += troops;
+  }
+  for (const port of ['Qingdao', 'Ningbo', 'Zhanjiang']) expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'move', forms: sim.pick(chn, r(port), 'fleet'), to: r('Quanzhou') } }).ok).toBe(true);
+  return { sim, o, r, to };
+}
+
+describe('a visible buildup', () => {
+  it('brings Taiwan to the ready with a warning, a budget and troops toward it, the US to sea, and both back to calm once it goes', () => {
+    const { sim, o, r, to } = buildup();
+    const g = sim.world.geo, s = sim.world.state, O = g.owners.length, chn = o('CHN'), twn = o('TWN'), usa = o('USA');
+    const start = s.day, budget = (x: number) => s.setting[x * SETTINGS + SETTING.militaryBudget];
+    const peacetime = budget(twn);
+    const words = [];
+    let ready = -1;
+    for (let d = 0; d < 30; d++) {
+      words.push(...sim.advance(1)[0].words);
+      if (ready < 0 && level(s, O, twn, chn) === 'ready') ready = s.day;
+    }
+    expect(ready - start, 'days until Taiwan is ready').toBeLessThanOrEqual(21);
+    expect(s.why[twn * O + chn]).toBe(WHY.buildup);
+    const warning = words.find((x) => x.owner === twn && x.toward === chn && x.footing === FOOTING.ready);
+    expect(warning?.seen, 'Taiwan names what it saw').toMatchObject({ for: twn });
+    expect(to).toContain(warning!.seen!.from);
+    expect(budget(twn)).toBeGreaterThan(peacetime * 1.1);
+    const gatheredAt = warning!.seen!.from;
+    const toward = sim.intents.filter((it) => it.owner === twn && it.origin === 'habit' && it.verb === 'move' &&
+      distanceKm(g, it.path[it.path.length - 1], gatheredAt) < distanceKm(g, it.path[0], gatheredAt));
+    expect(toward.length, 'Taiwanese troops sent toward the gathering').toBeGreaterThan(0);
+    const us = read(sim.world, sim.tally, usa, sim.report(), sim.intents, sim.params);
+    expect(stake(us, usa, chn, { act: 'take', by: chn, on: twn, place: warning!.seen!.at, days: 30 }).level).toBeGreaterThanOrEqual(COMMIT.limited);
+    expect(level(s, O, usa, chn)).toBe('ready');
+    expect(sim.intents.some((it) => it.owner === usa && it.origin === 'habit' && it.verb === 'move' && it.carry[1] > 0), 'the US sends its fleets').toBe(true);
+
+    while (sim.intents.some((it) => it.owner === chn && it.status === 'moving') && s.day < start + 90) sim.advance(1);
+    for (const x of to) expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'move', forms: sim.pick(chn, x, 'army'), to: r('Nanping') } }).ok).toBe(true);
+    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'move', forms: sim.pick(chn, r('Quanzhou'), 'fleet'), to: r('Ningbo') } }).ok).toBe(true);
+    sim.advance(COOL_DAYS + REVIEW_DAYS);
+    expect(level(s, O, twn, chn)).toBe('calm');
+    expect(level(s, O, usa, chn)).toBe('calm');
+    expect(budget(twn)).toBeCloseTo(peacetime);
+  }, 240_000);
+
+  it('plays out the same way twice', () => {
+    const one = buildup(), two = buildup();
+    one.sim.advance(30);
+    two.sim.advance(30);
+    expect(one.sim.fingerprint()).toBe(two.sim.fingerprint());
+  }, 240_000);
 });
