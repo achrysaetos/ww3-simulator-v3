@@ -24,7 +24,7 @@ it('a gathering the player has seen is bracketed at its place with the intellige
   const seen = rivalSeen(sim.world, sim.tally, twn, chn)!;
   expect(seen?.from, 'Taiwan sees the gathering at Quanzhou').toBe(q);
   const ring = intelBrackets(sim).filter((b) => b.owner === chn && b.regions.includes(q));
-  expect(ring.map((b) => [b.regions, b.lines])).toEqual([[[q], [`China · ${forcesWords(seen)}, up from ${fmt(seen.before)}`, `seen today · confidence ${seen.confidence}`]]]);
+  expect(ring.map((b) => [b.regions, b.lines])).toEqual([[[q], [`China · ${forcesWords(seen)}, up from ${fmt(seen.before)}`, `seen today · within 10% · confidence ${seen.confidence}`]]]);
   setForce(sim, q, chn, FORCE.troops, usual);
   sim.advance(3);
   expect(intelBrackets(sim).filter((b) => b.regions.includes(q))).toEqual([]);

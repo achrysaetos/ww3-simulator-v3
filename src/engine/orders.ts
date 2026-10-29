@@ -690,7 +690,7 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       if ('refusal' in p) return { ok: false, reason: p.refusal };
       const sent = [...forms, ...p.lift].filter((r) => s.forms.alive[r.slot] && s.forms.gen[r.slot] === r.gen && s.forms.owner[r.slot] === order.owner);
       const redirected = leave(intents, p.lift.length ? takenOver(g, s, intents, order, sent) : over, sent);
-      let note = rest ? `to rest at ${g.regions[act.to].name}, then back to ${g.regions[p.from].name}` : act.verb === 'give' ? `${g.owners[recipient].name} takes them on arrival`
+      let note = rest ? `back to ${g.regions[p.from].name} once ready` : act.verb === 'give' ? `${g.owners[recipient].name} takes them on arrival`
         : redirected ? redirected.verb === act.verb ? `redirected from ${g.regions[redirected.to].name}` : `took the forces on their way to ${g.regions[redirected.to].name}` : '';
       if (act.verb === 'move' && act.attack !== undefined && s.stance[order.owner * O + act.attack] === STANCE.peace) {
         declareWar(s, O, order.owner, act.attack);

@@ -20,7 +20,7 @@ import { turnedBack } from '../laws/sea';
 import { ENERGY } from '../goods';
 import type { Params } from '../rules';
 import type { DayReport, Step, Word } from '../report';
-import type { Arm, Intent, Order } from '../orders';
+import { refuges, restingOf, type Arm, type Intent, type Order } from '../orders';
 import { COMMIT, FOOTING, FOOTING_NAMES, FORCE, FORM, GOODS, KIND, MAX_FORMATIONS, SETTING, SETTINGS, STANCE, commitment, debtYears, peopleIn, type Commit, type Footing, type State, type World } from '../world';
 import { POSTURES, canFlyFrom, postureOf, type PostureName } from '../postures';
 import { RAID_DAYS, read, type Reading, type RivalSeen } from './read';
@@ -809,9 +809,65 @@ const AGENDA: Readonly<Record<string, AgendaRow>> = {
   build: { at: 'any', suing: true, act: (rd) => build(rd) },
   aid: { at: 'peace', suing: true, act: (rd) => aid(rd).slice(0, MAX_ORDERS) },
   peace: { at: 'war', suing: true, act: (rd, suing) => peace(rd, suing) },
+  evacuate: { at: 'war', suing: true, act: (rd) => evacuate(rd).slice(0, MAX_ORDERS) },
+  rest: { at: 'war', suing: true, act: (rd) => rest(rd).slice(0, MAX_ORDERS) },
   salvos: { at: 'war', suing: false, act: (rd) => salvos(rd) },
   campaign: { at: 'war', suing: false, act: (rd) => campaign(rd).slice(0, MAX_ORDERS) },
 };
+
+/** The enemy troops o sees at r, of every nation it is at war with. */
+function enemyTroops(rd: Reading, r: number): number {
+  const s = rd.w.state, O = rd.w.geo.owners.length;
+  let x = 0;
+  for (let b = 0; b < O; b++) if (s.stance[rd.o * O + b] === STANCE.war) x += rd.forces(b, r, TALLY.troops);
+  return x;
+}
+
+/**
+ * At war, a nation evacuates each district of its own home land about to be fought over: where the
+ * enemy troops it sees in it or on the land next to it outnumber its own troops there, while its
+ * people have a road out (orders.ts refuges). Once ordered it stands.
+ */
+function evacuate(rd: Reading): Order[] {
+  const { w, o } = rd, g = w.geo, s = w.state, out: Order[] = [];
+  for (const x of g.regions) {
+    const r = x.id;
+    if (x.kind !== 'land' || s.holder[r] !== o || g.homeOwner[r] !== o || s.evacuating[r] === o || !refuges(g, s, r).length) continue;
+    let enemy = enemyTroops(rd, r);
+    for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
+      const l = g.links[g.adjLink[k]], v = l.a === r ? l.b : l.a;
+      if (g.regions[v].kind === 'land') enemy += enemyTroops(rd, v);
+    }
+    if (enemy >= INVADERS && enemy > rd.own(r, TALLY.troops)) out.push({ owner: o, origin: 'habit', act: { verb: 'evacuate', at: r, on: true } });
+  }
+  return out;
+}
+
+/**
+ * At war, a nation rests its worn army formations where they stand, those under REST_LOW readiness
+ * on its side's ground with no enemy seen there or on the land next to it: behind the line, so the
+ * line keeps its troops.
+ */
+function rest(rd: Reading): Order[] {
+  const { w, o } = rd, g = w.geo, s = w.state, f = s.forms, out: Order[] = [];
+  const resting = restingOf(s, rd.intents), busy = new Set<number>();
+  for (const it of rd.intents) if (it.status === 'moving') for (const i of it.forms) busy.add(i);
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    if (!f.alive[i] || f.owner[i] !== o || f.arm[i] !== FORCE.troops || f.readiness[i] >= REST_LOW || busy.has(i) || resting.has(i) || f.aboard[i] >= 0) continue;
+    const r = f.region[i], h = s.holder[r];
+    if (g.regions[r].kind !== 'land' || h < 0 || (h !== o && s.stance[o * g.owners.length + h] !== STANCE.ally)) continue;
+    let near = enemyTroops(rd, r);
+    for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
+      const l = g.links[g.adjLink[k]], v = l.a === r ? l.b : l.a;
+      near += enemyTroops(rd, v);
+    }
+    if (near <= 0) out.push({ owner: o, origin: 'habit', act: { verb: 'move', forms: [{ slot: i, gen: f.gen[i] }], to: r, rest: true } });
+  }
+  return out;
+}
+
+/** guess: the readiness under which a nation at war rests a formation behind the line: a force that has lost about a fifth of its strength in a day sits near it (rules.ts shock). */
+const REST_LOW = 0.5;
 
 /**
  * Every nation's orders for the day. A nation that has just lost its government offers every enemy
