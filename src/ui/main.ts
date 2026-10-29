@@ -193,7 +193,7 @@ class Game {
     const g = sim.world.geo;
     this.relief.onload = () => { this.dirty = true; };
     this.relief.src = reliefUrl;
-    this.shapes = buildShapes(g, geometry);
+    this.shapes = buildShapes(g, geometry, [...project(...RELIEF_NW), ...project(...RELIEF_SE)]);
     this.places = this.basePlaces = buildPlaces(sites.sites, g);
     const bases = (kinds: Place['kind'][]) => this.places.filter((p) => kinds.includes(p.kind)).map((p) => ({ region: p.site.region, x: p.x, y: p.y }));
     this.commands = commandsFor(g);
@@ -373,7 +373,7 @@ class Game {
     const who = document.getElementById('who') as HTMLSelectElement;
     const g = this.sim.world.geo;
     who.innerHTML = `<option value="-1">Watch the world</option>` +
-      g.owners.filter((o) => o.depth === 'deep').map((o) => `<option value="${o.id}">Play ${o.name}</option>`).join('');
+      g.owners.filter((o) => g.books[o.id]).map((o) => `<option value="${o.id}">Play ${o.name}</option>`).join('');
     who.value = String(this.sim.player);
     who.addEventListener('change', () => {
       this.sim.player = Number(who.value);

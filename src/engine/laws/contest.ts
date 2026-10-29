@@ -387,8 +387,8 @@ export function strikeLaws(g: Geography, s: State, t: Tally, P: Params, intents:
     };
     defendFrom(target, 1);
     for (let k = g.adjStart[target]; k < g.adjStart[target + 1]; k++) {
-      const l = g.links[g.adjLink[k]];
-      defendFrom(l.a === target ? l.b : l.a, 0.5);
+      const l = g.links[g.adjLink[k]], v = l.a === target ? l.b : l.a;
+      if (g.regions[v].kind !== 'home') defendFrom(v, 0.5);
     }
     for (let b = 0; b < O; b++) { fighters += air[b]; kitOnly += kitDefence[b]; }
     const why = packLimit(LIMIT.order, it.id), engaged = fighters + kitOnly;
@@ -503,6 +503,7 @@ export function wayOut(g: Geography, s: State, t: Tally, P: Params, r: number, o
     const l = g.links[g.adjLink[k]];
     const v = l.a === r ? l.b : l.a;
     const h = s.holder[v];
+    if (g.regions[v].kind === 'home') continue;
     const safe = g.regions[v].kind === 'sea'
       ? atSea && forcesAt(t, O, v, o, TALLY.sailors) > 0 && enemyHeld(g, s, t, v, o) === 0
       : h >= 0 && friendly(s, O, o, h) && enemyHeld(g, s, t, v, o) === 0;

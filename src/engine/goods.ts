@@ -167,6 +167,8 @@ export interface GoodsInput {
   readonly sites: readonly Site[];
   readonly lanes: readonly Lane[];
   readonly homeOwner: Int32Array;
+  /** Per owner: 1 where the nation keeps books on the map (Geography.books). */
+  readonly books: Uint8Array;
   /** Per owner: share of its calories it grows at home (world.json foodSelfSufficiency). */
   readonly foodHome: Float64Array;
 }
@@ -179,7 +181,7 @@ export interface GoodsBuilt {
 const UNKNOWN_RUNS = 0.8;
 
 export function buildGoods(input: GoodsInput): GoodsBuilt {
-  const { goods: raw, owners, regions, sites, lanes, homeOwner } = input;
+  const { goods: raw, owners, regions, sites, lanes, homeOwner, books } = input;
   const O = owners.length, R = regions.length, L = lanes.length, G = GOODS;
   const num = (f: RawFact | undefined) => (f && Number.isFinite(f.value) ? f.value : 0);
   const perOwnerGood = () => new Float64Array(O * G);
@@ -193,7 +195,7 @@ export function buildGoods(input: GoodsInput): GoodsBuilt {
   let grain = 0, pop = 0;
   for (const o of owners) {
     const n = raw.nations[o.iso];
-    if (o.depth !== 'deep' || !n?.grain) continue;
+    if (!books[o.id] || !n?.grain) continue;
     grain += num(n.grain.consumption);
     pop += o.facts.population?.value ?? 0;
   }
@@ -202,7 +204,7 @@ export function buildGoods(input: GoodsInput): GoodsBuilt {
   const land = (o: number) => regions.filter((r) => r.kind === 'land' && homeOwner[r.id] === o);
   for (const o of owners) {
     const n = raw.nations[o.iso];
-    if (o.depth !== 'deep' || !n) continue;
+    if (!books[o.id] || !n) continue;
     const i = o.id, mine = land(i);
     const people = o.facts.population?.value ?? mine.reduce((a, r) => a + r.people, 0);
     const output = mine.reduce((a, r) => a + r.gdpUsd / 365, 0);
@@ -279,7 +281,7 @@ export function buildGoods(input: GoodsInput): GoodsBuilt {
   // refineries, in their shares; what does not come by sea comes by pipeline over the overland lane.
   // Everything else spreads evenly over the nation's import lanes.
   for (const o of owners) {
-    if (o.depth !== 'deep') continue;
+    if (!books[o.id]) continue;
     const mine = lanes.filter((l) => l.purpose === 'import' && homeOwner[l.to] === o.id);
     if (!mine.length) continue;
     const sea = raw.seaEnergy[o.iso];
@@ -307,14 +309,14 @@ export function buildGoods(input: GoodsInput): GoodsBuilt {
   const world = owners.findIndex((o) => o.iso === 'WLD');
   const worldStock = new Float64Array(G);
   for (const o of owners) {
-    if (o.depth !== 'deep') continue;
+    if (!books[o.id]) continue;
     for (let g = 0; g < G; g++) worldStock[g] += WORLD_DAYS * lane0[o.id * G + g];
   }
   // What the rest of the world can add to what it sells the box is a share of what it makes, which
   // is the box's own making scaled by the box's share of world output: it does not grow with the
   // box's trade, so a blockaded maker's sales are not made good from it.
   const worldSpare = Float64Array.from(GOOD_DEFS, (d, g) => {
-    const share = d.boxShare.value, made = owners.reduce((a, o) => a + (o.depth === 'deep' ? use0[o.id * G + g] - net0[o.id * G + g] : 0), 0);
+    const share = d.boxShare.value, made = owners.reduce((a, o) => a + (books[o.id] ? use0[o.id * G + g] - net0[o.id * G + g] : 0), 0);
     return share > 0 ? d.spare.value * made * (1 - share) / share : 0;
   });
 

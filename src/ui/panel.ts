@@ -165,7 +165,7 @@ function buildRow(sim: Sim, r: number, kind: BuildKind, label: string): Row {
  */
 function buildLine(sim: Sim, r: number): string {
   const g = sim.world.geo, s = sim.world.state, p = sim.player;
-  if (g.regions[r].kind !== 'land' || g.owners[p].depth !== 'deep') return '';
+  if (g.regions[r].kind !== 'land' || !g.books[p]) return '';
   const chips = BUILD_KINDS.filter((k) => !buildRefusal(g, s, p, r, k)).map((k) => {
     const { cost, time } = buildTerms(k), st = BUILD_STYLE[k];
     return `<button class="buildchip" data-build="${k}" data-glyph="${st.glyph}" data-colour="${st.colour}" title="${BUILD_DEFS[k].label} · ${cost}, ${time}" aria-label="Build ${aBuild(k)}"></button>`;
@@ -378,7 +378,7 @@ export function deliveredText(iso: string, made: ArrayLike<number>, warMoney: bo
  */
 function craftLine(sim: Sim): string {
   const g = sim.world.geo, p = sim.player, O = g.owners.length;
-  if (g.owners[p].depth !== 'deep') return '';
+  if (!g.books[p]) return '';
   const gift = STATECRAFT.giftShare.value * gdp0(g, p);
   const chips = [`<button class="craftchip" data-craft="aid" title="Drag onto another nation to give it $${fmt(gift)} from your treasury">$${fmt(gift)}</button>`];
   for (let k = 0; k < GOODS; k++) {

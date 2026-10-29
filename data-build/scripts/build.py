@@ -21,6 +21,7 @@ from shapely.ops import unary_union
 from shapely.strtree import STRtree
 
 import formations
+import homes
 import seas
 import sites
 import us_forces
@@ -313,8 +314,7 @@ def owners() -> list[dict]:
                     facts[key] = {"value": value / 100, "unit": unit, "label": "sourced", "source": f"World Bank {ind} {year}, percent divided by 100"}
                 else:
                     facts[key] = {"value": value, "unit": unit, "label": "sourced", "source": f"World Bank {ind} {year}"}
-        depth = "deep" if iso in DEEP else "thin"
-        out.append({"id": iso, "name": name, "depth": depth, "facts": facts})
+        out.append({"id": iso, "name": name, "facts": facts})
     # The World Bank publishes no series for Taiwan; these figures are quoted from Taiwan's own statistics.
     twn = next(o for o in out if o["id"] == "TWN")
     twn["facts"].update({
@@ -358,6 +358,7 @@ RESERVISTS = {"CHN": 510_000, "TWN": 1_657_000, "JPN": 55_900, "KOR": 3_100_000,
 ELECTIONS = {
     "JPN": ("2025-07-20", 3, "House of Councillors election, half the chamber every three years (Ministry of Internal Affairs); the lower house names the prime minister, but a ruling party routed in the upper house replaces its leader, so it stands in for the vote that decides who governs"),
     "KOR": ("2027-03-03", 5, "presidential election, single five-year term (Public Official Election Act); President Yoon had been impeached on 14 December 2024 and his removal was pending"),
+    "USA": ("2028-11-07", 4, "presidential election, every four years on the Tuesday after the first Monday in November (US Constitution Art. II and 3 U.S.C. 1); the midterms of November 2026 are not modelled"),
     "TWN": ("2028-01-15", 4, "presidential and legislative elections, four-year terms; the Central Election Commission had not yet fixed the January 2028 day (guess for the day)"),
 }
 
@@ -732,7 +733,6 @@ def main() -> None:
     for iso, city in CAPITALS.items():
         i = next(i for i in range(len(regions)) if regions.iloc[i]["name"] == city and regions.iloc[i]["owner"] == iso)
         by_owner[iso]["facts"]["capitalRegion"] = fact(i, "region id", "sourced", f"{city}, seat of government")
-    by_owner["USA"]["facts"].update(us_forces.facts(locator(regions, wgs)))
     forces, units = force_rows(regions, wgs, owner_rows, site_rows)
     arms = arms_per_day(regions, gdp)
     on_land = [i for i in range(len(regions)) if regions.iloc[i]["kind"] != "sea"]
@@ -761,12 +761,12 @@ def main() -> None:
         "rugged": "measured: ETOPO1 elevation at 2 arc-minutes (NOAA, via ERDDAP), standard deviation in an 18 km window, averaged per region, 400 m of relief = 1 (guess)",
     }
     world = {"date": "2025-01-01", "labels": labels, "owners": owner_rows, "regions": region_rows, "links": link_rows, "forces": forces, "formations": units, "ties": TIES, "trade": trade_rows()}
-    (OUT / "world.json").write_text(json.dumps(world, separators=(",", ":")))
-
     simple = wgs.copy()
     simple["geometry"] = simple.geometry.simplify(0.02, preserve_topology=True)
     features = [{"type": "Feature", "id": i, "geometry": mapping(g)} for i, g in enumerate(simple.geometry)]
     geo = {"type": "FeatureCollection", "features": features, "borders": border_lines(regions, link_rows)}
+    homes.add(world, geo)
+    (OUT / "world.json").write_text(json.dumps(world, separators=(",", ":")))
     text = json.dumps(geo, separators=(",", ":"))
     text = re.sub(r"(\d+\.\d{3})\d+", r"\1", text)
     (OUT / "geometry.json").write_text(text)

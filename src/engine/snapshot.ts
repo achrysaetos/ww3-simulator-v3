@@ -31,7 +31,9 @@ import {
   type Lane,
   type Link,
   type Owner,
+  type LinkKind,
   type Region,
+  type RegionKind,
   type Site,
   type SiteBuildKind,
   type State,
@@ -46,13 +48,14 @@ import { GOOD_DEFS, buildGoods, type RawGoods } from './goods';
 import { START_READINESS, createFormations, peopleOf, seedFormations, type OrbatRow, type RawOrbat } from './formations';
 
 interface RawRegion {
-  id: number; name: string; province: string; owner: string; kind: 'land' | 'sea' | 'outside';
+  id: number; name: string; province: string; owner: string; kind: RegionKind;
   areaKm2: number; lon: number; lat: number; people: number; gdpUsd: number; ports: number;
   /** US$ per day of military equipment the region can make, and terrain from 0 (plain) to 1 (mountains). */
   arms?: number; rugged?: number;
 }
-interface RawLink { a: number; b: number; kind: 'land' | 'sea' | 'coast'; borderKm: number; roads: number; rails: number }
-interface RawOwner { id: string; name: string; depth: 'deep' | 'thin'; facts: Record<string, Fact> }
+/** A link; a route from an off-map home gives its km along the way, the rest run centre to centre. */
+interface RawLink { a: number; b: number; kind: LinkKind; borderKm: number; roads: number; rails: number; km?: number }
+interface RawOwner { id: string; name: string; facts: Record<string, Fact> }
 interface RawForce { owner: string; region: number; troops: number; ships: number; planes: number; armour?: number; artillery?: number; airDefence?: number }
 export interface RawWorld {
   date: string;
@@ -193,7 +196,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
   });
   if (problems.length) throw new Error(`world.json: ${problems.join('; ')}`);
 
-  const owners: Owner[] = raw.owners.map((o, i) => ({ id: i, iso: o.id, name: o.name, depth: o.depth, facts: o.facts }));
+  const owners: Owner[] = raw.owners.map((o, i) => ({ id: i, iso: o.id, name: o.name, facts: o.facts }));
   const ownerIndex = new Map(owners.map((o) => [o.iso, o.id]));
   const O = owners.length;
   const R = raw.regions.length;
@@ -216,7 +219,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
     people0: cohorts0[r.id][0] + cohorts0[r.id][1] + cohorts0[r.id][2], working0: cohorts0[r.id][1],
     output0: r.gdpUsd / 365, rugged: r.rugged ?? 0,
   }));
-  const links: Link[] = raw.links.map((l) => ({ ...l, km: distanceKm(regions[l.a], regions[l.b]) }));
+  const links: Link[] = raw.links.map((l) => ({ ...l, km: l.km ?? distanceKm(regions[l.a], regions[l.b]) }));
 
   const fact = (o: number, key: string, fallback: number) => owners[o].facts[key]?.value ?? fallback;
   const perOwner = () => new Float64Array(O);
@@ -248,13 +251,16 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
     foodHome[i] = fact(i, 'foodSelfSufficiency', 1);
   }
 
+  const homeOwner = new Int32Array(R).fill(-1);
+  for (const r of raw.regions) if (r.kind !== 'sea') homeOwner[r.id] = ownerIndex.get(r.owner) ?? -1;
+  const books = new Uint8Array(O);
+  for (const r of raw.regions) if (r.kind === 'land' && homeOwner[r.id] >= 0) books[homeOwner[r.id]] = 1;
+
   const adjacency = buildAdjacency(R, links);
   // Gas lands at LNG terminals and crude at refineries, so their regions get import lanes too.
   const entries = raw.goods.places.filter((p) => p.role === 'lngTerminal' || p.role === 'refinery');
-  const lanes = buildLanes(raw, regions, links, ownerIndex, entries);
+  const lanes = buildLanes(raw, regions, links, ownerIndex, books, entries);
 
-  const homeOwner = new Int32Array(R).fill(-1);
-  for (const r of raw.regions) if (r.kind !== 'sea') homeOwner[r.id] = ownerIndex.get(r.owner) ?? -1;
 
   const ties = raw.ties.flatMap((t) => {
     const i = ownerIndex.get(t.a), j = ownerIndex.get(t.b);
@@ -270,13 +276,13 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
   }
 
   const { sites, siteStart, slots, rest, real } = buildSites(allSites(rawSites, raw.goods), regions, ownerIndex, links, lanes, homeOwner);
-  const goods = buildGoods({ goods: raw.goods, owners, regions: raw.regions, sites: real, lanes, homeOwner, foodHome });
+  const goods = buildGoods({ goods: raw.goods, owners, regions: raw.regions, sites: real, lanes, homeOwner, books, foodHome });
   const beliefs = beliefTables(owners.map((o) => o.iso));
 
   const allied = new Int8Array(O * O);
   for (const t of ties) if (t.kind === 'ally') allied[t.i * O + t.j] = allied[t.j * O + t.i] = STANCE.ally;
   const geo: Geography = {
-    date: raw.date, regions, links, lanes, sites, siteStart, rest, slots, owners, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
+    date: raw.date, regions, links, lanes, sites, siteStart, rest, slots, owners, books, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link,
     goods: goods.geo, revenueShare, spend0, outputTrend, savings, birthRate, deathRate, exportShare, quality, electionTerm, capital,
     beliefSeed: beliefs.seed, pressFreedom: beliefs.press, favourSeed: favourSeed(owners.map((o) => o.iso), allied),
     formations: [],
@@ -307,7 +313,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
     warStart: new Int32Array(O).fill(-1),
     casualties: new Float64Array(O),
     protesting: new Uint8Array(O),
-    worldTrade: Float64Array.from({ length: GOODS }, (_, k) => owners.reduce((a, o) => a + (o.depth === 'deep' ? goods.geo.net0[o.id * GOODS + k] : 0), 0)),
+    worldTrade: Float64Array.from({ length: GOODS }, (_, k) => owners.reduce((a, o) => a + (books[o.id] ? goods.geo.net0[o.id * GOODS + k] : 0), 0)),
     picture: createPicture(geo),
     building: new Int32Array(R * BUILDS).fill(-1),
     sown: new Float64Array(R),
@@ -323,9 +329,10 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
   for (const r of raw.regions) {
     state.holder[r.id] = homeOwner[r.id];
     const o = state.holder[r.id];
-    if (r.kind !== 'land' || o < 0) continue;
+    if (o < 0 || r.people <= 0) continue;
     COHORTS.forEach((k, c) => { a[cell(r.id, k)] = cohorts0[r.id][c]; });
     for (const b of BELIEFS) a[cell(r.id, b)] = regions[r.id].people0 * seedOf(geo, state, o, b);
+    if (r.kind !== 'land') continue;
     a[cell(r.id, KIND.arms)] = r.arms ?? 0;
     a[cell(r.id, KIND.capacity)] = r.gdpUsd / 365;
     // Each region starts with its nation's days of stock for what it uses.
@@ -338,8 +345,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
   if (goods.geo.world >= 0) for (let k = 0; k < GOODS; k++) a[cell(seatHolder(geo, goods.geo.world), goodKind(k))] = goods.geo.worldStock[k];
   for (const o of owners) {
     a[cell(seatHolder(geo, o.id), KIND.money)] = spend0[o.id] * START_TREASURY_DAYS;
-    // An overseas power's seat also holds the forces it can send from outside the map (see laws/convert lift).
-    a[cell(seatHolder(geo, o.id), KIND.reservists)] = fact(o.id, 'reservists', 0) + fact(o.id, 'reinforcements', 0);
+    a[cell(seatHolder(geo, o.id), KIND.reservists)] = fact(o.id, 'reservists', 0);
     state.setting[o.id * SETTINGS + SETTING.taxRate] = revenueShare[o.id];
     state.setting[o.id * SETTINGS + SETTING.militaryBudget] = fact(o.id, 'militaryUsd', 0) / 365;
   }
@@ -533,7 +539,7 @@ function seaRouter(regions: readonly Region[], links: readonly Link[]) {
   };
 }
 
-function buildLanes(raw: RawWorld, regions: readonly Region[], links: readonly Link[], ownerIndex: Map<string, number>, entries: readonly { owner: string; region: number }[]): Lane[] {
+function buildLanes(raw: RawWorld, regions: readonly Region[], links: readonly Link[], ownerIndex: Map<string, number>, books: Uint8Array, entries: readonly { owner: string; region: number }[]): Lane[] {
   const R = regions.length;
   const seaOf = (r: number) => regions[r].kind === 'sea';
   const coastZones: number[][] = Array.from({ length: R }, () => []);
@@ -573,7 +579,7 @@ function buildLanes(raw: RawWorld, regions: readonly Region[], links: readonly L
   const fromGateway = seaPaths(gateway);
   const world = ownerIndex.get('WLD');
   for (const o of raw.owners) {
-    if (o.depth !== 'deep') continue;
+    if (!books[ownerIndex.get(o.id)!]) continue;
     const own = ports(o.id);
     if (world !== undefined) {
       for (const port of own) {

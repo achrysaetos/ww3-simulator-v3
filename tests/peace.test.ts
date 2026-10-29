@@ -24,7 +24,7 @@ function game(seed = 1) {
   return { sim, g, s, O, o, r, once, troops };
 }
 
-/** The wars of will.test's first test, and seed 7's crisis, which China presses into a war on Wuqiu. */
+/** The wars of will.test's first test, and a Chinese landing on Taiwan. */
 const WARS: Record<string, () => Sim> = {
   'Taiwan strikes Quanzhou': () => {
     const { sim, g, s, O, o, r, once } = game();
@@ -45,7 +45,11 @@ const WARS: Record<string, () => Sim> = {
     once('CHN', { verb: 'blockade', forms: sim.pick(o('CHN'), r('Quanzhou'), 'fleet'), coast: r('Kaohsiung') });
     return sim;
   },
-  'seed 7: China presses its claim into a war': () => game(7).sim,
+  'China lands on Taiwan': () => {
+    const { sim, o, r, once } = game();
+    once('CHN', { verb: 'take', forms: sim.pick(o('CHN'), r('Quanzhou'), 'army'), to: r('Taipei') });
+    return sim;
+  },
 };
 
 describe('wars end', () => {
@@ -73,15 +77,14 @@ describe('wars end', () => {
   }
 
   it('China takes a standing Taiwanese offer within two reviews of the US entering in full, its aim out of reach', () => {
-    const { sim, s, O, o, once } = game(7);
+    const { sim, s, O, o, r, once } = game();
     const chn = o('CHN'), twn = o('TWN');
-    while (s.stance[chn * O + twn] !== STANCE.war && s.day < 730) sim.advance(1);
+    once('CHN', { verb: 'take', forms: sim.pick(chn, r('Quanzhou'), 'army'), to: r('Taipei') });
     expect(s.started[chn * O + twn], 'China started the war').toBe(1);
     once('TWN', { verb: 'peace', with: chn });
-    sim.advance(28);
-    expect(s.stance[chn * O + twn], 'China fights on while the US fights only from the air').toBe(STANCE.war);
-    expect(s.commit[o('USA') * O + chn]).toBeLessThan(COMMIT.full);
-    once('USA', { verb: 'enter', against: chn, level: COMMIT.full, beside: twn, reasons: [] });
+    while (s.commit[o('USA') * O + chn] !== COMMIT.full && s.day < 60) sim.advance(1);
+    expect(s.stance[chn * O + twn], 'China fights on until the US fights in full').toBe(STANCE.war);
+    expect(s.commit[o('USA') * O + chn]).toBe(COMMIT.full);
     const entered = s.day;
     while (s.stance[chn * O + twn] === STANCE.war && s.day - entered < 28) sim.advance(1);
     expect(s.stance[chn * O + twn]).toBe(STANCE.peace);

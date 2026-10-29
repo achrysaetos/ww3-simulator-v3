@@ -85,7 +85,7 @@ const untouched = once(() => {
 
 function quietYear(): Check[] {
   const { game, output, worstMet, warDays } = untouched();
-  const growth = game.g.owners.filter((o) => o.depth === 'deep').map((o) => ({ iso: o.iso, x: output[365][o.id] / output[1][o.id] - 1 }));
+  const growth = game.g.owners.filter((o) => game.g.books[o.id]).map((o) => ({ iso: o.iso, x: output[365][o.id] / output[1][o.id] - 1 }));
   const worst = growth.reduce((a, b) => (Math.abs(b.x - 0.03) > Math.abs(a.x - 0.03) ? b : a));
   return [check('An untouched world stays calm for a year: no war, food and energy need met at least 95% everywhere every day, each deep nation\'s output grows -3% to +12%',
     warDays === 0 && worstMet >= 0.95 && growth.every((x) => x.x > -0.03 && x.x < 0.12), `${warDays} war days, worst need met ${pct(worstMet)}, outlier ${worst.iso} ${pct(worst.x)}`)];

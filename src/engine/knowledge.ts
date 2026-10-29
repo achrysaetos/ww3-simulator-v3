@@ -138,6 +138,8 @@ interface Scratch {
   /** Per land region, as a list (CSR): the land across the sea zones on its coast within SHORE_KM. Fixed by the map. */
   readonly shoreStart: Int32Array;
   readonly shores: Int32Array;
+  /** The homes off the map, which every nation watches. */
+  readonly homes: Int32Array;
 }
 const scratches = new WeakMap<Geography, Scratch>();
 let stampNext = 1;
@@ -150,6 +152,7 @@ function scratchOf(g: Geography): Scratch {
       present: new Uint32Array(R), friends: new Uint32Array(O), sharers: new Uint32Array(O), stamp: new Int32Array(R), reach: new Int8Array(R),
       eyeStart: new Int32Array(O + 1), eyes: new Int32Array(R * (O + 1)), fill: new Int32Array(O), marked: new Int32Array(R),
       totals: new Float64Array(SLOTS), sb: siteBase(g), fresh: new Uint8Array(O), ...shoresOf(g),
+      homes: Int32Array.from(g.regions.filter((r) => r.kind === 'home').map((r) => r.id)),
     };
     scratches.set(g, sc);
   }
@@ -213,8 +216,8 @@ function survey(g: Geography, s: State, t: Tally, sc: Scratch) {
 
 /**
  * Marks what one nation sees today under a fresh stamp, listing the regions in sc.marked: each eye
- * and every region within REACH links of it, the farthest reach of what stands there. Returns how
- * many regions it marked.
+ * and every region within REACH links of it, the farthest reach of what stands there, and every home
+ * off the map, whose ports and airfields satellites and the press watch. Returns how many regions it marked.
  */
 function markLive(g: Geography, s: State, t: Tally, sc: Scratch, o: number): number {
   const stamp = stampNext++, O = g.owners.length, a = t.amount;
@@ -225,6 +228,7 @@ function markLive(g: Geography, s: State, t: Tally, sc: Scratch, o: number): num
     n = spread(g, sc, stamp, r, reach, n);
     if (s.holder[r] === o) for (let i = sc.shoreStart[r]; i < sc.shoreStart[r + 1]; i++) n = spread(g, sc, stamp, sc.shores[i], 0, n);
   }
+  for (const h of sc.homes) n = spread(g, sc, stamp, h, 0, n);
   return n;
 }
 
@@ -234,8 +238,8 @@ function spread(g: Geography, sc: Scratch, stamp: number, r: number, reach: numb
   sc.reach[r] = reach;
   if (reach <= 0) return n;
   for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
-    const l = g.links[g.adjLink[k]];
-    n = spread(g, sc, stamp, l.a === r ? l.b : l.a, reach - 1, n);
+    const l = g.links[g.adjLink[k]], v = l.a === r ? l.b : l.a;
+    if (g.regions[v].kind !== 'home') n = spread(g, sc, stamp, v, reach - 1, n);
   }
   return n;
 }
@@ -383,7 +387,7 @@ function refresh(g: Geography, s: State, t: Tally, sc: Scratch, o: number) {
 
 /**
  * Today's looks, taken at the end of the day so tomorrow's decisions read them: what each nation
- * sees, the strikes it flew, and every SPY_DAYS an estimate of each armed nation's missiles. Only
+ * sees, the strikes it flew, where forces sent from a home off the map now stand, and every SPY_DAYS an estimate of each armed nation's missiles. Only
  * nations that keep their picture record looks, their own and their allies' and partners'.
  */
 export function look(g: Geography, s: State, t: Tally, intents: readonly Intent[], player: number) {
@@ -411,6 +415,14 @@ export function look(g: Geography, s: State, t: Tally, intents: readonly Intent[
     if (it.verb !== 'strike' || it.status !== 'striking') continue;
     see(g, s, t, sc, it.owner, it.path[1], LOOK.strike, day);
     raided(g, s, sc, it, day);
+  }
+  // Forces that set out from a home are followed by the same satellites and press to where they go.
+  for (const it of intents) {
+    if (it.verb !== 'move' || (it.status !== 'moving' && it.status !== 'arrived') || g.regions[it.path[0]].kind !== 'home') continue;
+    for (const i of it.forms) {
+      if (!s.forms.alive[i] || g.regions[s.forms.region[i]].kind === 'home') continue;
+      for (let o = 0; o < O; o++) if (pic.watching[o]) see(g, s, t, sc, o, s.forms.region[i], LOOK.open, day);
+    }
   }
   for (let o = 0; o < O; o++) {
     if (!pic.watching[o]) continue;

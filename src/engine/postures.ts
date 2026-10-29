@@ -199,8 +199,8 @@ function enemyAt(rd: Reading, enemies: readonly number[], r: number): { weight: 
 
 function neighbours(g: Geography, r: number, fn: (n: number, link: number) => void) {
   for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
-    const l = g.links[g.adjLink[k]];
-    fn(l.a === r ? l.b : l.a, g.adjLink[k]);
+    const l = g.links[g.adjLink[k]], v = l.a === r ? l.b : l.a;
+    if (g.regions[v].kind !== 'home') fn(v, g.adjLink[k]);
   }
 }
 

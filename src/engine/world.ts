@@ -37,9 +37,7 @@ export const KIND_NAMES = ['children', 'working-age people', 'elderly', 'people 
 /**
  * Units of each kind. A belief (backing, war, loyalty) is stored as the number of people who hold it, so
  * moving people moves their beliefs with them; its share is that number over the region's civilians.
- * Goods (food to chips) are held in every region and in the world market's seat. Reservists sit at a nation's seat; an overseas power's
- * seat also holds the forces it can send from outside the map (its 'reinforcements' fact), which arrive
- * by lift (laws/convert). Wrecked capacity is output capacity strikes destroyed that the region has not yet
+ * Goods (food to chips) are held in every region and in the world market's seat. Reservists sit at a nation's seat. Wrecked capacity is output capacity strikes destroyed that the region has not yet
  * rebuilt (laws/build).
  */
 export const KIND_UNITS = ['persons aged 0-14', 'persons aged 15-64', 'persons aged 65+', 'persons', 'person-days of food',
@@ -111,7 +109,12 @@ export interface Fact {
   readonly source: string;
 }
 
-export type RegionKind = 'land' | 'sea' | 'outside';
+/**
+ * Land is the map's districts; sea its zones; outside a neighbour's land in the box, one region a nation;
+ * a home is a nation's land off the map, with no outline, holding its people and its forces at home and
+ * joined to the map by the routes they take (data-build/scripts/homes.py).
+ */
+export type RegionKind = 'land' | 'sea' | 'outside' | 'home';
 
 export interface Region {
   readonly id: number;
@@ -218,7 +221,8 @@ export interface GoodsGeo {
   readonly armsAt: Int32Array;
 }
 
-export type LinkKind = 'land' | 'sea' | 'coast';
+/** Over a land border, between sea zones or a sea zone and a coast, or a route only aircraft fly (from an off-map home). */
+export type LinkKind = 'land' | 'sea' | 'coast' | 'air';
 
 export interface Link {
   readonly a: number;
@@ -227,7 +231,7 @@ export interface Link {
   readonly borderKm: number;
   readonly roads: number;
   readonly rails: number;
-  /** Distance between the two region centres. */
+  /** Distance between the two region centres, or for a route from an off-map home the km along it. */
   readonly km: number;
 }
 
@@ -248,7 +252,6 @@ export interface Owner {
   readonly id: number;
   readonly iso: string;
   readonly name: string;
-  readonly depth: 'deep' | 'thin';
   readonly facts: Readonly<Record<string, Fact>>;
 }
 
@@ -296,6 +299,12 @@ export interface Geography {
   /** Per region x site build kind (BUILD below SITE_BUILDS): the site that can be built there, or -1. */
   readonly slots: Int32Array;
   readonly owners: readonly Owner[];
+  /**
+   * Per owner: 1 where the nation keeps books on the map: its land districts hold its people and its
+   * output, so its economy, trade, treasury and building run in the engine. The rest are a single
+   * outside region or an off-map home, whose economy the engine does not model.
+   */
+  readonly books: Uint8Array;
   /** Per region: the nation whose people live there, by the snapshot; -1 for sea. */
   readonly homeOwner: Int32Array;
   /** Owner pairs (O x O, both ways) that arm each other without an alliance to fight for each other. */
@@ -331,7 +340,7 @@ export interface Geography {
   readonly capital: Int32Array;
   /** Per owner: days between the elections that decide who governs; 0 where none are held. */
   readonly electionTerm: Float64Array;
-  /** Per owner x BELIEFS: the share of its people holding each belief at the snapshot, from polls where there are any (beliefs.ts). */
+  /** Per owner x BELIEFS: the share of its people holding each belief at the snapshot, from its polls (beliefs.ts); -1 for a nation nobody polls. */
   readonly beliefSeed: Float64Array;
   /** Per owner: how freely news reaches its people, 0 to 1 (RSF index score / 100); beliefs shift more slowly where it is low. */
   readonly pressFreedom: Float64Array;
@@ -426,11 +435,11 @@ export const gdp0 = (g: Geography, o: number) => (g.revenueShare[o] > 0 ? (g.spe
 
 /**
  * What a nation owes, in years of its snapshot output; 0 while its treasury is in credit. Only
- * nations modelled whole keep books that balance, so a thin one never owes.
+ * nations that keep books on the map have a treasury that balances, so the others never owe.
  */
 export function debtYears(g: Geography, s: State, o: number): number {
   const y = gdp0(g, o), money = s.amount[cell(seatHolder(g, o), KIND.money)];
-  return g.owners[o].depth === 'deep' && y > 0 && money < 0 ? -money / y : 0;
+  return g.books[o] && y > 0 && money < 0 ? -money / y : 0;
 }
 export const siteBase = (g: Geography) => holderCount(g) * KINDS;
 export const siteCell = (g: Geography, site: number) => siteBase(g) + site;

@@ -24,7 +24,8 @@ describe('orbat.json', () => {
     let checked = 0;
     for (const o of world.owners) {
       const forces = world.forces.filter((f) => f.owner === o.id);
-      const mine = standing.filter((r) => r.owner === o.id);
+      // Forces at a home off the map are beyond the box world.json counts.
+      const mine = standing.filter((r) => r.owner === o.id && world.regions[r.region].kind !== 'home');
       if (forces.length) {
         for (const [arm, key] of Object.entries(SERVICE)) {
           const want = forces.reduce((a, f) => a + f[key], 0);
@@ -47,11 +48,11 @@ describe('orbat.json', () => {
     expect(owners.has('USA')).toBe(true);
   });
 
-  it('stands armies and air forces on land and fleets in a port or at sea', () => {
+  it('stands armies and air forces on land and fleets in a port or at sea, or at a home off the map', () => {
     for (const r of rows) {
       const g = world.regions[r.region];
       expect(g, `${r.owner} ${r.name}`).toBeDefined();
-      const ok = r.arm === 'fleet' ? g.kind === 'sea' || (g.kind === 'land' && g.ports > 0) : g.kind === 'land' || g.kind === 'outside';
+      const ok = g.kind === 'home' || (r.arm === 'fleet' ? g.kind === 'sea' || (g.kind === 'land' && g.ports > 0) : g.kind === 'land' || g.kind === 'outside');
       expect(ok, `${r.owner} ${r.name} (${r.arm}) in a ${g.kind} region with ${g.ports} ports`).toBe(true);
     }
   });

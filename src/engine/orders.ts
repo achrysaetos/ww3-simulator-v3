@@ -193,6 +193,7 @@ function route(g: Geography, s: State, owner: number, from: number, to: number, 
       const l = g.links[g.adjLink[k]];
       const v = l.a === u ? l.b : l.a;
       // Ships cross no land, so troops sailing with them embark where they start: once ashore they stay ashore.
+      if (l.kind === 'air' && !flying) continue;
       if (done[v] || !canEnter(v) || (hasShips && u !== from && g.regions[u].kind === 'land' && g.regions[v].kind === 'sea')) continue;
       if (beach >= 0 && v !== beach && g.regions[u].kind === 'sea' && g.regions[v].kind === 'land') continue;
       const d = dist[u] + l.km;
@@ -783,7 +784,7 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
     case 'aid': {
       const a = order.owner, b = act.to;
       if (a === b || b < 0) return { ok: false, reason: 'nobody there to give to' };
-      if (g.owners[a].depth !== 'deep') return { ok: false, reason: 'this nation keeps no books to pay for it' };
+      if (!g.books[a]) return { ok: false, reason: 'this nation keeps no books to pay for it' };
       if (s.stance[a * O + b] === STANCE.war) return { ok: false, reason: `at war with ${g.owners[b].name}` };
       if (!(act.usd > 0)) return { ok: false, reason: 'nothing to give' };
       const warmer = giveMoney(g, s, a, b, act.usd);
@@ -908,7 +909,7 @@ function wouldStartWar(g: Geography, s: State, order: Order): boolean {
 /** Why an owner cannot build this here, or null when it can. */
 export function buildRefusal(g: Geography, s: State, owner: number, at: number, what: BuildKind): string | null {
   if (g.regions[at].kind !== 'land' || s.holder[at] !== owner) return 'you can only build on ground you hold';
-  if (g.owners[owner].depth !== 'deep') return 'this nation keeps no books to pay for it';
+  if (!g.books[owner]) return 'this nation keeps no books to pay for it';
   if (s.building[at * BUILDS + BUILD[what]] >= 0) return 'one is already being built here';
   if (BUILD[what] >= SITE_BUILDS) return null;
   const slot = slotOf(g, at, what as SiteBuildKind);

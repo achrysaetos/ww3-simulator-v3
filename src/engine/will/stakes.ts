@@ -8,12 +8,11 @@
 // its treaty, and a nation that fights only for a treaty fights only in its theatre (theatre()).
 
 import { claims } from '../aims';
-import { POLL_MOE, drift } from '../beliefs';
-import { STREAM, noise } from '../noise';
-import { TALLY } from '../formations';
+import { POLL_MOE } from '../beliefs';
+import { TALLY, peopleOf } from '../formations';
 import { distanceKm } from '../laws/shared';
 import { restOf } from '../sites';
-import { COMMIT, KIND, STANCE, beliefIndex, cell, peopleIn, seatHolder, type Commit, type Fact, type Geography, type State } from '../world';
+import { COMMIT, FORCE, KIND, MAX_FORMATIONS, STANCE, peopleIn, type Commit, type Geography, type State } from '../world';
 import type { Reading } from './read';
 
 // Every constant below is a guess unless its note says otherwise.
@@ -24,9 +23,8 @@ const FULL_STAKE = 2;
 /** Share of its people backing a war at or above which a nation's reasons for a war count in full, and it lets an ally fight from its bases. */
 export const CONSENT_WAR = 0.45;
 /**
- * Share of the forces it has in the region that a nation fighting far from home (one with no people
- * on the map, whose public the engine does not model) can lose before it makes peace or refuses to
- * enter another war. Support for distant wars falls as casualties mount (Mueller, 1973); the level is a guess.
+ * Share of the forces it has that a nation whose people nobody polls (none on the map) can lose before
+ * it makes peace or refuses to enter another war. Support for distant wars falls as casualties mount (Mueller, 1973); the level is a guess.
  */
 export const SUE_FORCES = 0.4;
 /** Share of a nation's sea lanes an enemy fleet must close for its blockade to count. */
@@ -98,8 +96,10 @@ const STAKES: Readonly<Record<StakeRow, { readonly find: (q: Ask) => Reason[]; r
   own: { find: ownRow, say: (g, x, a) => `${a} attacked its land or forces at ${g.regions[x.place].name}` },
   treaty: {
     // Sourced obligations: US-Japan 1960 Art. 5, US-ROK 1953 Art. III, Sino-DPRK 1961 Art. II, Russia-DPRK 2024
-    // Art. 4 each bind a party to an armed attack on the other's territory. The US has no home land on
-    // the map, so no treaty on the map calls an ally to it.
+    // Art. 4 each bind a party to an armed attack on the other's territory. The US's home is off the map,
+    // out of every enemy's reach, and its seat of government is not on it, so no treaty calls an ally to
+    // it; an attack on US forces in Japan is an attack on Japan's territory, Japan's own row (Art. 5
+    // covers only the territories under Japan's administration).
     find: (q) => forOthers(q, true, (v, weight) => {
       const at = attackOn(q, v);
       return at >= 0 ? [{ row: 'treaty', value: FULL_STAKE * weight, for: v, place: at }] : [];
@@ -150,38 +150,15 @@ const ROWS = Object.keys(STAKES) as StakeRow[];
 export function stake(eyes: Reading, judge: number, a: number, suppose?: Supposition): Stake {
   const war = eyes.poll(judge, KIND.war);
   const s = eyes.w.state, O = eyes.w.geo.owners.length;
-  // A distant power at peace has lost nothing in battle: what it no longer has, it gave away as arms.
-  // Another nation's losses far from home are not seen, so a prediction takes it as whole.
+  // A nation nobody polls weighs its losses instead. At peace it has lost nothing in battle: what it no
+  // longer has, it gave away as arms. Another nation's losses are not seen, so a prediction takes it as whole.
   const fighting = s.stance.subarray(judge * O, judge * O + O).includes(STANCE.war);
-  const away = published(eyes, judge);
   const lost = judge === eyes.o && fighting ? Math.max(0, 1 - forcesLost(eyes) / SUE_FORCES) : 1;
-  const will = war >= 0 ? Math.min(1, war / CONSENT_WAR) : (away >= 0 ? Math.min(1, away / CONSENT_WAR) : 1) * lost;
+  const will = war >= 0 ? Math.min(1, war / CONSENT_WAR) : lost;
   const q: Ask = { rd: eyes, j: judge, a, suppose, war, will };
   const reasons = ROWS.flatMap((row) => STAKES[row].find(q));
   const total = reasons.reduce((t, x) => t + x.value, 0);
   return { total, will, reasons, level: total >= FULL_STAKE ? COMMIT.full : total >= LIMITED_STAKE ? COMMIT.limited : COMMIT.none };
-}
-
-/**
- * Published polls on backing a war for the nations whose people the map does not hold: how far each
- * public would back fighting in the region. The latest before the start.
- */
-const ABROAD: Readonly<Record<string, Fact>> = {
-  USA: {
-    value: 0.48, unit: 'share', label: 'sourced',
-    source: 'Ronald Reagan Institute, Reagan National Defense Survey, November 2024 (2,510 adults): 48% support committing US forces to defend Taiwan if China invaded. The Chicago Council Survey of July 2024 found 36% for sending US troops',
-  },
-};
-
-/**
- * The share of b's public backing a war, for a nation whose people the map does not hold, or -1 where
- * no poll is published: its poll within the margin, drifting as the moods of the mapped nations do.
- */
-function published(rd: Reading, b: number): number {
-  const poll = ABROAD[rd.w.geo.owners[b].iso];
-  if (!poll) return -1;
-  const s = rd.w.state, i = beliefIndex(KIND.war);
-  return Math.max(0, Math.min(1, poll.value + POLL_MOE.value * (2 * noise(s.seed, b, i, STREAM.poll, 0) - 1) + drift(s, rd.P, b, KIND.war)));
 }
 
 /** The reasons in words, most weighty first, for an order's note. */
@@ -221,16 +198,12 @@ export const hasAirBase = (g: Geography, r: number) => {
   return false;
 };
 
-/**
- * Share of the forces a nation has had in the region that it has lost: its forces on the map against
- * those at the snapshot plus the reinforcements that have arrived since.
- */
+/** Share of the forces a nation had at the snapshot that it has lost. */
 export function forcesLost(rd: Reading): number {
-  const { w, o } = rd, g = w.geo, s = w.state;
+  const { w, o } = rd, g = w.geo;
   let now = 0;
   for (let r = 0; r < g.regions.length; r++) now += rd.own(r, TALLY.troops) + rd.own(r, TALLY.sailors) + rd.own(r, TALLY.airmen);
-  const sent = Math.max(0, (g.owners[o].facts.reinforcements?.value ?? 0) - s.amount[cell(seatHolder(g, o), KIND.reservists)]);
-  const had = g.personnel0[o] + sent;
+  const had = g.personnel0[o];
   return had > 0 ? Math.max(0, 1 - now / had) : 0;
 }
 
@@ -391,7 +364,7 @@ function hostRow(q: Ask): Reason[] {
   return [];
 }
 
-/** Days of arrivals from off the map a prediction counts for a backer fighting in full: about one crossing window's approach. A guess. */
+/** Days of arrivals from an off-map home a prediction counts for a backer fighting in full: about one crossing window's approach. A guess. */
 const HORIZON = 30;
 
 export interface Backer { readonly b: number; readonly stake: Stake }
@@ -401,9 +374,9 @@ export interface Opening { readonly odds: number; readonly backers: readonly Bac
  * The reader's odds in the theatre of `place` against e, were it to do `act` to e there: its sea and air
  * weight within air range of the place over e's and that of each nation it predicts would fight for e,
  * at the level stake() predicts through the reader's eyes, or that it already fights the reader at
- * if higher (stances and commitments are public). A nation fighting in full counts what is
- * there and what its lift brings from off the map within HORIZON; a limited one only what is there; one
- * that stays out, nothing. Backers are the nations it predicts would fight, with their reasons. Once the
+ * if higher (stances and commitments are public). What is there counts as far as it is likely to fight
+ * at all, and what it has at home off the map that would come within air range inside HORIZON as far as
+ * it is likely to fight in full (likely); one that stays out counts nothing. Backers are the nations it predicts would fight, with their reasons. Once the
  * odds fall under `floor` it stops counting: they are then at most what it returns.
  */
 export function opening(rd: Reading, e: number, place: number, act: Supposition['act'], floor = 0): Opening {
@@ -421,13 +394,27 @@ export function opening(rd: Reading, e: number, place: number, act: Supposition[
   for (let b = 0; b < O && ours >= floor * theirs; b++) {
     const fighting = s.stance[o * O + b] === STANCE.war ? s.commit[b * O + o] : COMMIT.none;
     if (b === o || b === e || s.stance[o * O + b] === STANCE.ally || !(fighting || s.stance[e * O + b] === STANCE.ally || g.partners[b * O + e])) continue;
-    const st = stake(rd, b, o, suppose), level = Math.max(st.level, fighting);
-    if (level === COMMIT.none) continue;
+    const st = stake(rd, b, o, suppose);
+    if (Math.max(st.level, fighting) === COMMIT.none) continue;
     backers.push({ b, stake: st });
-    theirs += weight(b) + (level === COMMIT.full ? lifted(rd, b) : 0);
+    const total = fighting === COMMIT.full ? FULL_STAKE : Math.max(st.total, fighting === COMMIT.limited ? LIMITED_STAKE : 0);
+    theirs += weight(b) * likely(total, LIMITED_STAKE) + arriving(rd, b, place) * likely(total, FULL_STAKE);
   }
   return { odds: theirs > 0 ? ours / theirs : Infinity, backers };
 }
+
+/**
+ * The stake a backer's reasons lose when its public's war support falls by a poll's margin under consent:
+ * how far under a threshold a stake read through someone else's eyes may still be over it.
+ */
+const DOUBT = (FULL_STAKE * POLL_MOE.value) / CONSENT_WAR;
+
+/**
+ * How likely a backer whose stake reads `total` is to fight at the level whose threshold is `at`, as a
+ * rival reckons it: certain at or over it, nil a poll's margin (DOUBT) under it, and in between in
+ * proportion. A public a point under consent then moves the odds a little, not from full to limited.
+ */
+const likely = (total: number, at: number) => Math.max(0, Math.min(1, 1 + (total - at) / DOUBT));
 
 const ranges = new WeakMap<Geography, Map<string, readonly number[]>>();
 
@@ -444,10 +431,52 @@ function inRange(g: Geography, place: number, km: number): readonly number[] {
   return out;
 }
 
-/** The sea and air weight b's lift would bring from off the map within HORIZON, by its published facts. */
-function lifted(rd: Reading, b: number): number {
-  const { P } = rd, f = rd.w.geo.owners[b].facts;
-  const crews = Math.min(f.reinforcements?.value ?? 0, (f.liftPerDay?.value ?? 0) * HORIZON);
-  const ships = f.liftShips?.value ?? 0, troops = f.liftTroops?.value ?? 0;
-  return crews * (P.shipWeight * ships + P.planeWeight * Math.max(0, 1 - troops - ships)) * rd.w.geo.quality[b];
+/**
+ * The sea and air weight b has at its homes off the map that would come within air range of `place`
+ * inside HORIZON days, sailing or flying its routes: the open order of battle, which every government
+ * reads.
+ */
+function arriving(rd: Reading, b: number, place: number): number {
+  const { w, P } = rd, g = w.geo, f = w.state.forms, near = inRange(g, place, P.airRangeKm);
+  const days = new Map<string, number>();
+  let x = 0;
+  for (let i = 0; i < MAX_FORMATIONS; i++) {
+    if (!f.alive[i] || f.owner[i] !== b || g.regions[f.region[i]].kind !== 'home' || f.arm[i] === FORCE.troops) continue;
+    const ships = f.arm[i] === FORCE.ships, key = `${f.region[i]}:${ships}`;
+    let d = days.get(key);
+    if (d === undefined) {
+      const km = routeKm(g, f.region[i], ships);
+      d = Math.min(...near.map((r) => km[r])) / (ships ? P.sailKmPerDay : P.flyKmPerDay);
+      days.set(key, d);
+    }
+    if (d <= HORIZON) x += (ships ? P.shipWeight : P.planeWeight) * peopleOf(g, w.state, i);
+  }
+  return x * g.quality[b];
+}
+
+const routes = new WeakMap<Geography, Map<string, Float64Array>>();
+
+/** Per region, the km from `from` along the links, by sea alone for ships or any way for planes, kept per map. */
+function routeKm(g: Geography, from: number, ships: boolean): Float64Array {
+  let byFrom = routes.get(g);
+  if (!byFrom) routes.set(g, (byFrom = new Map()));
+  const key = `${from}:${ships}`;
+  let dist = byFrom.get(key);
+  if (dist) return dist;
+  const R = g.regions.length, done = new Uint8Array(R);
+  dist = new Float64Array(R).fill(Infinity);
+  dist[from] = 0;
+  for (;;) {
+    let u = -1;
+    for (let r = 0; r < R; r++) if (!done[r] && dist[r] < Infinity && (u < 0 || dist[r] < dist[u])) u = r;
+    if (u < 0) break;
+    done[u] = 1;
+    for (let k = g.adjStart[u]; k < g.adjStart[u + 1]; k++) {
+      const l = g.links[g.adjLink[k]], v = l.a === u ? l.b : l.a;
+      if (ships && g.regions[v].kind !== 'sea') continue;
+      if (dist[u] + l.km < dist[v]) dist[v] = dist[u] + l.km;
+    }
+  }
+  byFrom.set(key, dist);
+  return dist;
 }

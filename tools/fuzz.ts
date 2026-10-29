@@ -94,7 +94,7 @@ function peopleOf(sim: Sim): Float64Array {
   for (const r of g.regions) {
     if (r.kind === 'land' && g.homeOwner[r.id] >= 0) p[g.homeOwner[r.id]] += peopleIn(s, r.id);
     // A whole nation's forces are its people too: a call-up moves them out of the civilians, not out of the nation.
-    for (let o = 0; o < g.owners.length; o++) if (g.owners[o].depth === 'deep') for (const k of [TALLY.troops, TALLY.sailors, TALLY.airmen]) p[o] += forces(sim, r.id, o, k);
+    for (let o = 0; o < g.owners.length; o++) if (g.books[o]) for (const k of [TALLY.troops, TALLY.sailors, TALLY.airmen]) p[o] += forces(sim, r.id, o, k);
   }
   return p;
 }

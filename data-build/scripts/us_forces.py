@@ -1,7 +1,7 @@
-"""United States forces in the box, and the reinforcements that can reach them.
+"""United States forces in the box. Its forces at home stand off the map (homes.py, orbat.ts).
 
 build.py stations these with its own geometry. Run this file alone to rewrite only the USA force rows
-and USA facts of out/world.json from out/geometry.json, without the rest of the build (which needs the
+of out/world.json from out/geometry.json, without the rest of the build (which needs the
 GIS stack and the full cache):
 
     python3 data-build/scripts/us_forces.py
@@ -54,28 +54,6 @@ BASES = [
 # Kadena; Korea one rotational armoured brigade, its Paladins and rocket launchers, and Patriot and THAAD.
 KIT = ("armour", "artillery", "airDefence")
 
-ARRIVAL = next(b for b in BASES if b["name"].startswith("Guam"))
-
-
-def fact(value, unit, label, source):
-    return {"value": value, "unit": unit, "label": label, "source": source}
-
-
-def facts(locate) -> dict:
-    """The far reinforcement pool: forces the United States can send from Hawaii, Alaska and its west coast,
-    arriving at Guam at the pace sea and air lift allow."""
-    return {
-        "reinforcements": fact(80_000, "people", "guess",
-                               "the naval and air forces the Indo-Pacific Command could add within months: two or three more carrier groups, "
-                               "submarines, and fighter and bomber wings from Hawaii, Alaska and the west coast"),
-        "liftPerDay": fact(2_000, "people a day", "guess",
-                           "near the pace of Operation Desert Shield, which moved about 240,000 to the Gulf in its first three months (1990), over a longer ocean"),
-        "liftTroops": fact(0, "share of arrivals", "guess", "no ground forces: nations' habits send no troops overseas, so troops landed at Guam would only wait there"),
-        "liftShips": fact(0.5, "share of arrivals", "guess", "the carrier groups' and submarines' crews; the rest air wings"),
-        "arrivalRegion": fact(locate(ARRIVAL["lon"], ARRIVAL["lat"], True), "region id", "sourced", "Guam, the US forward hub in the western Pacific"),
-    }
-
-
 def rows(locate) -> list[dict]:
     return [{"owner": "USA", "region": locate(b["lon"], b["lat"], b.get("sea", False)),
              "troops": b["troops"], "ships": b["ships"], "planes": b["planes"],
@@ -125,8 +103,6 @@ def main() -> None:
     for lon, lat, region in ((127.7, 26.3, 975), (139.6, 35.4, 932), (127.0, 37.0, 992)):
         assert locate(lon, lat, False) == region, (lon, lat, locate(lon, lat, False), region)
     world["forces"] = [f for f in world["forces"] if f["owner"] != "USA"] + rows(locate)
-    usa = next(o for o in world["owners"] if o["id"] == "USA")
-    usa["facts"].update(facts(locate))
     world["labels"]["forces"] = world["labels"]["forces"].replace(
         "US bases sourced from DoD reports", "US bases, Guam and a deployed carrier group as data-build/scripts/us_forces.py lists them")
     (OUT / "world.json").write_text(json.dumps(world, separators=(",", ":")))

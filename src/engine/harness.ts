@@ -45,7 +45,7 @@ export function checkYear(run: YearRun): { checks: Check[] } {
   const checks: Check[] = [];
   const years = days / 365;
   for (const o of g.owners) {
-    if (o.depth !== 'deep') continue;
+    if (!g.books[o.id]) continue;
     const regions = g.regions.filter((r) => r.kind === 'land' && r.people0 > 0 && w.state.holder[r.id] === o.id);
     const fact = (k: string) => o.facts[k]?.value ?? 0;
     const out0 = regions.reduce((s, r) => s + r.output0, 0);

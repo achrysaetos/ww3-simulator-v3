@@ -65,7 +65,7 @@ export function repairLaws(g: Geography, s: State, P: Params, prev: DayReport, r
   const struck = new Set(prev.strikes.map((x) => x.site));
   for (const id of standing(g, s, 'all')) {
     const site = g.sites[id], o = s.holder[site.region], gap = 1 - condition(g, s, id);
-    if (gap <= 0 || o < 0 || o !== g.homeOwner[site.region] || g.owners[o].depth !== 'deep' || struck.has(site.id)) continue;
+    if (gap <= 0 || o < 0 || o !== g.homeOwner[site.region] || !g.books[o] || struck.has(site.id)) continue;
     rx.begin(LAW.repair, site.region, Math.min(gap, P.repairPerDay), packLimit(LIMIT.crews, o));
     rx.term(siteCell(g, site.id), 1);
     rx.term(cell(seatHolder(g, o), KIND.money), -SITE_KINDS[site.kind].repairUsd.value * siteSize(g, s, site));

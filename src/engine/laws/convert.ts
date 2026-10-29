@@ -1,9 +1,9 @@
 import { type Params } from '../rules';
 import {
-  COMMIT, EQUIP_KINDS, FORCE, FORCE_KINDS, FORM, FORM_KINDS, GOOD, GOODS, KIND, MAX_FORMATIONS, ROUNDS, SETTING, cell, commitment, debtYears, formCell, gdp0, goodKind, kitForm, seatHolder,
+  EQUIP_KINDS, FORCE, FORCE_KINDS, FORM, FORM_KINDS, GOOD, GOODS, KIND, MAX_FORMATIONS, ROUNDS, SETTING, cell, debtYears, formCell, gdp0, goodKind, kitForm, seatHolder,
   type EquipKind, type FormKind, type Geography, type State,
 } from '../world';
-import { garrisonOf, kitOf, mixIn, peopleOf } from '../formations';
+import { kitOf, mixIn, peopleOf } from '../formations';
 import { KIT } from '../kit';
 import { DEPENDENCE, MUNITION_CHIPS, shortageLoss } from '../goods';
 import { LAW, LIMIT, packLimit, type Law, type Reactions } from '../reactions';
@@ -52,14 +52,14 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
   for (let r = 0; r < R; r++) {
     const reg = g.regions[r];
     const o = s.holder[r];
-    if (reg.kind !== 'land' || o < 0 || g.owners[o].depth !== 'deep' && reg.people0 === 0) continue;
+    if (reg.kind !== 'land' || o < 0 || (!g.books[o] && reg.people0 === 0)) continue;
     const pp = people(s, r);
     const labour = reg.working0 > 0 ? Math.min(1.2, s.amount[cell(r, KIND.working)] / reg.working0) : 0;
     // Workers on building sites are not at their usual jobs.
     const atWork = reg.working0 > 0 ? Math.min(1.2, Math.max(0, s.amount[cell(r, KIND.working)] - prev.builders[r]) / reg.working0) : 0;
     const strikes = workFactor(g, s, P, r);
     const exportFactor = 1 - g.exportShare[o] * (1 - report.exportAccess[o]); // the value added in exports lost
-    const occupied = reg.people0 > 0 && g.owners[o].depth === 'deep' ? 1 : 0.5; // a foreign holder runs it at half
+    const occupied = reg.people0 > 0 && g.books[o] ? 1 : 0.5; // a foreign holder runs it at half
     const cap = s.amount[cell(r, KIND.capacity)];
     const net = prev.network[r] >= 0 ? prev.network[r] : r;
     const power = 1 - powerLoss(P, grid[net]);
@@ -176,38 +176,11 @@ export function convertLaws(g: Geography, s: State, P: Params, prev: DayReport, 
     const works = gd.arms0[o] > 0 ? armsLive[o] / gd.arms0[o] : 1;
     if (gd.armed[o]) makeMunitions(g, s, o, gd.munitionsMade[o] * works, 0, works < 0.999 ? packLimit(LIMIT.arms, o) : packLimit(LIMIT.trend, o), rx);
     if (extra > 0) raiseForces(g, s, P, o, extra, willingToServe(P, war[o * 3 + 1]), works, armsLive[o], rx, report);
-    lift(g, s, o, rx);
     const debt = debtYears(g, s, o);
     if (debt > 0) {
       rx.begin(LAW.interest, seatHolder(g, o), (debt * gdp0(g, o) * (P.interestRate + P.riskPremium * debt)) / 365, packLimit(LIMIT.debt, o));
       rx.term(cell(seatHolder(g, o), KIND.money), -1);
     }
-  }
-}
-
-/** guess: readiness of forces arriving from outside the map, trained units that have just crossed an ocean. */
-const LIFT_READINESS = 0.8;
-
-/**
- * An overseas power fighting a war in full sends the forces it holds outside the map to its arrival
- * region, as fast as sea and air lift carry them, split between the services as its facts say. Each
- * service lands in the nation's garrison of its arm there.
- */
-function lift(g: Geography, s: State, o: number, rx: Reactions) {
-  const f = g.owners[o].facts;
-  if (!f.reinforcements || !f.arrivalRegion || commitment(s, g.owners.length, o) !== COMMIT.full) return;
-  const pool = cell(seatHolder(g, o), KIND.reservists);
-  const rate = Math.min(f.liftPerDay?.value ?? 0, s.amount[pool]);
-  if (rate <= 0) return;
-  const at = f.arrivalRegion.value, troops = f.liftTroops?.value ?? 0, ships = f.liftShips?.value ?? 0;
-  const share = [troops, ships, Math.max(0, 1 - troops - ships)];
-  const into = share.map((x, k) => (x > 0 ? garrisonOf(g, s, o, at, k, LIFT_READINESS) : -1));
-  rx.begin(LAW.lift, at, rate, packLimit(LIMIT.war, o));
-  rx.term(pool, -1);
-  for (let k = 0; k < FORCE_KINDS; k++) {
-    if (into[k] < 0) continue;
-    rx.term(formCell(g, into[k], FORM.people), share[k]);
-    mixIn(g, s, into[k], rate * share[k], LIFT_READINESS);
   }
 }
 

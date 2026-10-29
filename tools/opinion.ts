@@ -18,7 +18,7 @@ const sim = createSim(raw, sites);
 const g = sim.world.geo, s = sim.world.state;
 sim.player = g.owners.findIndex((o) => o.iso === sc.player);
 sc.setup(sim);
-const deep = g.owners.filter((o) => o.depth === 'deep');
+const deep = g.owners.filter((o) => g.beliefSeed[o.id * 3] >= 0);
 const home = deep.map((o) => g.regions.reduce((a, r) => a + (g.homeOwner[r.id] === o.id ? peopleIn(s, r.id) : 0), 0));
 console.log(`${name}, the player is ${sc.player}. Per nation: % backing the government / % backing the war / casualties per million`);
 console.log(['day', ...deep.map((o) => o.iso.padStart(16))].join(' '));

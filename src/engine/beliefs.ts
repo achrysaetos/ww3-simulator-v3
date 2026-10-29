@@ -20,11 +20,12 @@ interface Seeds {
 }
 
 const f = (value: number, label: Fact['label'], source: string): Fact => ({ value, unit: 'share of people', label, source });
-const rsf = (score: number, rank: number): Fact => ({ value: score, unit: 'RSF score, 0 to 100', label: 'sourced', source: `RSF World Press Freedom Index 2024: ${rank}th of 180` });
+const ordinal = (n: number) => `${n}${n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] ?? 'th'}`;
+const rsf = (score: number, rank: number): Fact => ({ value: score, unit: 'RSF score, 0 to 100', label: 'sourced', source: `RSF World Press Freedom Index 2024: ${ordinal(rank)} of 180` });
 
 /**
- * Starting shares per nation. China's and North Korea's publics cannot be polled freely, so theirs
- * are guesses. Polls answer slightly different questions; each source says which.
+ * Starting shares per nation; a nation not listed has no people on the map. China's and North Korea's
+ * publics cannot be polled freely, so theirs are guesses. Polls answer slightly different questions; each source says which.
  */
 export const POLLS: Readonly<Record<string, Seeds>> = {
   TWN: {
@@ -55,6 +56,20 @@ export const POLLS: Readonly<Record<string, Seeds>> = {
     press: rsf(23.36, 172),
     people: 'Chinese',
   },
+  USA: {
+    backing: f(0.39, 'sourced', 'Gallup, 2-18 December 2024: 39% approve of how President Biden handles his job'),
+    war: f(0.48, 'sourced', 'Ronald Reagan Institute, Reagan National Defense Survey, November 2024 (2,510 adults): 48% support committing US forces to defend Taiwan if China invaded; the Chicago Council Survey of July 2024 found 36% for sending US troops'),
+    loyalty: f(0.95, 'guess', 'a nation with no rival identity at home'),
+    press: rsf(66.59, 55),
+    people: 'American',
+  },
+  RUS: {
+    backing: f(0.87, 'sourced', 'Levada Center, December 2024: 87% approve of Putin\'s activities as president; polls under censorship overstate it'),
+    war: f(0.77, 'sourced', 'Levada Center, 21-27 November 2024 (1,602 adults): 77% definitely or rather support the actions of the Russian armed forces in Ukraine'),
+    loyalty: f(0.95, 'guess', 'the minorities of the North Caucasus and the republics are not modelled apart'),
+    press: rsf(29.86, 162),
+    people: 'Russian',
+  },
   PRK: {
     backing: f(0.8, 'guess', 'no polling at all; a closed state whose people hear nothing else'),
     war: f(0.8, 'guess', 'no polling at all'),
@@ -63,9 +78,6 @@ export const POLLS: Readonly<Record<string, Seeds>> = {
     people: 'North Korean',
   },
 };
-
-/** guess: what a nation the engine does not poll starts with. */
-const DEFAULT_SEEDS = { backing: 0.5, war: 0.5, loyalty: 0.9, press: 70 };
 
 /**
  * How far a run's true starting opinion may sit from the poll's figure. A poll measures it with an
@@ -82,21 +94,22 @@ export function seedOf(g: Geography, s: State, o: number, b: Belief): number {
 /** How far a nation's mood has drifted today from where its life puts it, for reasons the engine does not model; the same in all its regions. */
 export const drift = (s: State, P: Params, o: number, b: Belief) => P.wander * wander(s.seed, o, b, STREAM.belief, s.day, P.wanderDays);
 
-/** Per owner x BELIEFS seed shares, and per owner press freedom 0 to 1. */
+/** Per owner x BELIEFS seed shares, -1 for a nation with no polls, and per owner press freedom 0 to 1. */
 export function beliefTables(isos: readonly string[]): { seed: Float64Array; press: Float64Array } {
-  const seed = new Float64Array(isos.length * BELIEFS.length), press = new Float64Array(isos.length);
+  const seed = new Float64Array(isos.length * BELIEFS.length).fill(-1), press = new Float64Array(isos.length);
   isos.forEach((iso, o) => {
     const p = POLLS[iso];
-    seed[o * 3] = p?.backing.value ?? DEFAULT_SEEDS.backing;
-    seed[o * 3 + 1] = p?.war.value ?? DEFAULT_SEEDS.war;
-    seed[o * 3 + 2] = p?.loyalty.value ?? DEFAULT_SEEDS.loyalty;
-    press[o] = (p?.press.value ?? DEFAULT_SEEDS.press) / 100;
+    if (!p) return;
+    seed[o * 3] = p.backing.value;
+    seed[o * 3 + 1] = p.war.value;
+    seed[o * 3 + 2] = p.loyalty.value;
+    press[o] = p.press.value / 100;
   });
   return { seed, press };
 }
 
 /**
- * A nation's shares over the home land it still holds: out[o * 3 + column] for each belief, and -1
+ * A nation's shares over the home land it still holds, its home off the map among it: out[o * 3 + column] for each belief, and -1
  * in every column where it holds no people. Columns follow BELIEFS.
  */
 export function nationalShares(g: Geography, s: State, out: Float64Array = new Float64Array(g.owners.length * 3)): Float64Array {
@@ -104,7 +117,7 @@ export function nationalShares(g: Geography, s: State, out: Float64Array = new F
   out.fill(0);
   for (let r = 0; r < g.regions.length; r++) {
     const o = g.homeOwner[r];
-    if (o < 0 || s.holder[r] !== o || g.regions[r].kind !== 'land') continue;
+    if (o < 0 || s.holder[r] !== o) continue;
     people[o] += peopleIn(s, r);
     for (let b = 0; b < 3; b++) out[o * 3 + b] += s.amount[cell(r, BELIEFS[b])];
   }
