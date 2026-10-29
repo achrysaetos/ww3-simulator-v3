@@ -48,7 +48,7 @@ for (const c of result.checks) {
   console.log(`${pad(c.owner, 6)} ${pad(c.name, 44)} ${pad(got, 16)} ${pad(c.want, 22)} ${c.pass ? 'yes' : 'NO'}`);
 }
 const failed = result.checks.filter((c) => !c.pass).length;
-console.log(`\n${result.checks.length - failed}/${result.checks.length} checks pass, ${days} days in ${ms.toFixed(0)} ms wall, ${cpu.toFixed(0)} ms CPU (faster of 2 runs on seed 1)`);
+console.log(`\n${result.checks.length - failed}/${result.checks.length} checks pass, ${days} days in ${ms.toFixed(0)} ms wall, ${cpu.toFixed(0)} ms CPU (faster of 2 runs on seed 1), fingerprint ${sim.fingerprint()}`);
 if (jsonOut) {
   const sample = w.geo.regions.filter((r) => r.kind === 'land').slice(0, 5).map((r) => ({
     name: r.name, people: peopleIn(w.state, r.id), mood: shareOf(w.state, r.id, KIND.backing),
