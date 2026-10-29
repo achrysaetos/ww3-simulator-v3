@@ -103,13 +103,16 @@ function blockade(sim: Sim, usePort: (r: number) => boolean) {
 }
 
 /**
- * China keeps its blockade on station, as a player would: a sea zone off Taiwan whose squadron is gone,
- * with none on its way, gets a quarter of the fleet in China's port with the most ships.
+ * China keeps its blockade on station, as a player would: a sea zone off Taiwan whose squadron is gone
+ * or broken (under a quarter of the median squadron on station), with none on its way, gets a quarter
+ * of the fleet in China's port with the most ships.
  */
 export function keepStation(sim: Sim) {
   const g = sim.world.geo, chn = owner(sim, 'CHN');
   const bound = new Set(sim.intents.filter((it) => it.owner === chn && it.status === 'moving').map((it) => it.path[it.path.length - 1]));
-  const gone = zonesAround(sim, 'TWN').find((z) => !bound.has(z) && forces(sim, z, chn, TALLY.sailors) < 1);
+  const zones = zonesAround(sim, 'TWN'), held = zones.map((z) => forces(sim, z, chn, TALLY.sailors)).sort((a, b) => a - b);
+  const broken = Math.max(1, held[held.length >> 1] / 4);
+  const gone = zones.find((z) => !bound.has(z) && forces(sim, z, chn, TALLY.sailors) < broken);
   if (gone === undefined) return;
   const ports = portsWithShips(sim, 'CHN').filter((r) => g.regions[r].kind === 'land');
   if (!ports.length) return;

@@ -193,7 +193,7 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
 }
 
 /** Share of the aircraft a raid flew in a day whose loss is told. A guess. */
-const RAID_LOSS_TOLD = 0.1;
+const RAID_LOSS_TOLD = 0.03;
 
 /**
  * The day's raids the player flew or suffered, by target: a heavy day's losses, split between fighters

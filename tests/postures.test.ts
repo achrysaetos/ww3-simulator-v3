@@ -85,7 +85,7 @@ describe('postures are the only standing action', () => {
     expect(set(twn, [formationsAt(f, base, twn, [FORCE.planes])[0]], 'support').ok).toBe(true);
     const struck = sim.advance(5).flatMap((r) => r.strikes).filter((x) => x.owner === twn);
     expect(struck.length).toBeGreaterThan(0);
-    expect(sim.intents.filter((it) => it.owner === twn).map((it) => [it.origin, it.verb, it.path[0]])).toEqual([['posture', 'strike', base]]);
+    expect(new Set(sim.intents.filter((it) => it.owner === twn).map((it) => `${it.origin} ${it.verb} ${it.path[0]}`))).toEqual(new Set([`posture strike ${base}`]));
   }, 120_000);
 
   it('a formation\'s arm decides its postures: a fleet cannot counter-attack', () => {

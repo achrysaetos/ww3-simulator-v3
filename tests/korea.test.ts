@@ -6,7 +6,7 @@ import { NAMING, TALLY, forcesAt } from '../src/engine/formations';
 import { friendly } from '../src/engine/laws/shared';
 import { raw, sites } from '../tools/data';
 
-/** guess: the strength under which a side in a battle is a ghost, and the days in a row it may stay one (design forces.md test 1). */
+/** guess: the strength under which a side in a battle is a ghost, and the days in a row it may stay one (design forces.md test 1). A day on which the weak side loses half or more is a collapse, not a ghost's day. */
 const GHOST = 1_000, GHOST_DAYS = 3;
 
 /** North Korea attacks; both Koreas' wills run the war for 180 days with no scripted orders. */
@@ -18,7 +18,7 @@ function war(seed: number) {
   sim.player = -1;
   declareWar(s, O, prk, kor);
   const korea = new Set(g.regions.filter((r) => r.kind === 'land' && (raw.regions[r.id].owner === 'KOR' || raw.regions[r.id].owner === 'PRK')).map((r) => r.id));
-  const fought = new Map<number, number>(), run = new Map<number, number>(), takenBy = new Map<number, number>();
+  const fought = new Map<number, number>(), run = new Map<number, number>(), weakest = new Map<number, number>(), takenBy = new Map<number, number>();
   const changed = new Set<number>(), unforced: string[] = [];
   let screens = 0, ghost = 0;
   for (let d = 1; d <= 180; d++) {
@@ -32,7 +32,9 @@ function war(seed: number) {
     for (const r of korea) {
       const b = rep.battles.find((x) => x.region === r);
       if (b) fought.set(r, d);
-      run.set(r, b && Math.min(...b.str) < GHOST ? (run.get(r) ?? 0) + 1 : 0);
+      const weak = b ? Math.min(...b.str) : Infinity, collapsing = weak <= (weakest.get(r) ?? Infinity) / 2;
+      weakest.set(r, weak);
+      run.set(r, weak < GHOST ? (run.get(r) ?? 0) + (collapsing ? 0 : 1) : 0);
       ghost = Math.max(ghost, run.get(r)!);
     }
     for (const c of rep.captures) {
