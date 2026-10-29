@@ -83,7 +83,11 @@ export function decide(w: World, t: Tally, intents: readonly Intent[], report: D
   const orders: Order[] = [];
   for (const ev of report.politics) if (ev.kind === 'lost' || ev.kind === 'toppled' || ev.kind === 'coup') newGovernment(w, ev.owner, player, orders);
   for (let o = 0; o < O; o++) {
-    if ((s.day + o) % REVIEW_DAYS !== 0) continue;
+    if ((s.day + o) % REVIEW_DAYS !== 0) {
+      // At war a nation sets its formations' postures daily: a war begun yesterday is fought today.
+      if (o !== player && atWarWithAnyone(s, O, o)) orders.push(...stand(read(w, t, o, report, intents, P)));
+      continue;
+    }
     // A government brought down by the crisis it is still in seeks peace: it enters no war, raises no
     // war budget, attacks and strikes nothing, and only holds its ground while it sues. For the
     // player's nation this stops only the habits; every order the player gives still goes out.

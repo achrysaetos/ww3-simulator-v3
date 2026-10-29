@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
 import { declareWar } from '../src/engine/orders';
+import { decide } from '../src/engine/habits';
 import { distanceKm } from '../src/engine/laws/shared';
 import { FORCE, MAX_FORMATIONS, STANCE } from '../src/engine/world';
 import { TALLY, formationsAt } from '../src/engine/formations';
@@ -61,12 +62,29 @@ describe('postures are the only standing action', () => {
     expect(sim.world.state.stance[chn * O + twn]).toBe(STANCE.war);
   }, 60_000);
 
-  it('the player\'s nation at war gives its formations no orders of its own, though the enemy\'s will acts', () => {
-    const { sim, twn } = war(true);
+  it('the player\'s nation at war gets no orders from the will for 60 days, though the enemy\'s will acts; one wing on support is all that strikes', () => {
+    const { sim, f, twn, set } = war(true);
     sim.player = twn;
-    sim.advance(30);
+    const kinmen = raw.orbat.rows.find((x) => x.name === 'Kinmen Defense Command')!.region;
+    setForce(sim, kinmen, sim.world.geo.owners.findIndex((o) => o.iso === 'CHN'), FORCE.troops, 3 * forces(sim, kinmen, twn, TALLY.troops));
+    for (let d = 0; d < 60; d++) {
+      const told = decide(sim.world, sim.tally, sim.intents, sim.report(), sim.params, sim.player);
+      expect(told.filter((x) => x.owner === twn), `day ${sim.world.state.day}`).toEqual([]);
+      sim.advance(1);
+    }
     expect(sim.intents.filter((it) => it.owner === twn)).toHaveLength(0);
-  }, 60_000);
+    expect(sim.intents.some((it) => it.owner !== twn)).toBe(true);
+    for (let i = 0; i < MAX_FORMATIONS; i++) if (f.alive[i] && f.owner[i] === twn) expect(['hold', 'port', 'defend']).toContain(postureOf(f, i));
+
+    const g = sim.world.geo;
+    setForce(sim, kinmen, sim.world.geo.owners.findIndex((o) => o.iso === 'CHN'), FORCE.troops, 3 * forces(sim, kinmen, twn, TALLY.troops) + 20_000);
+    const base = g.regions.filter((r) => sim.world.state.holder[r.id] === twn && forces(sim, r.id, twn, TALLY.airmen) > 0 && distanceKm(g, r.id, kinmen) <= sim.params.airRangeKm)
+      .sort((a, b) => distanceKm(g, a.id, kinmen) - distanceKm(g, b.id, kinmen))[0].id;
+    expect(set(twn, [formationsAt(f, base, twn, [FORCE.planes])[0]], 'support').ok).toBe(true);
+    const struck = sim.advance(5).flatMap((r) => r.strikes).filter((x) => x.owner === twn);
+    expect(struck.length).toBeGreaterThan(0);
+    expect(sim.intents.filter((it) => it.owner === twn).map((it) => [it.origin, it.verb, it.path[0]])).toEqual([['posture', 'strike', base]]);
+  }, 120_000);
 
   it('a formation\'s arm decides its postures: a fleet cannot counter-attack', () => {
     const { sim, f, twn, set } = war(false);
