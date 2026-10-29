@@ -1,8 +1,8 @@
 import { type Params } from '../rules';
 import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, FORM, KIND, MAX_FORMATIONS, buildCell, cell, depthKm, formCell, peopleIn, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
 import { KIT } from '../kit';
-import { legCapacity, loadOf, moveDay, seaLegOf, stallText, stopOf, type Intent, type Walker } from '../orders';
-import { NAMING, TALLY, TALLY_KINDS, detach, forceTotal, forcesAt, formsAt, holds, kitAt, kitOf, lossTerms, peopleOf, splitOff, type Formations, type Relocations, type Tally } from '../formations';
+import { hopCapacity, legCapacity, loadOf, moveDay, seaLegOf, stallText, stopOf, type Intent, type Walker } from '../orders';
+import { NAMING, TALLY, TALLY_KINDS, detach, forceTotal, forcesAt, formationName, formsAt, holds, kitAt, kitOf, lossTerms, peopleOf, splitOff, type Formations, type Relocations, type Tally } from '../formations';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { condition, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
@@ -63,8 +63,9 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
   for (const it of intents) {
     if (it.status !== 'moving' || forming.has(it)) continue;
     const path = it.path, to = path[path.length - 1];
-    // A formation beaten off its route (or given away) has left the order.
-    const at = (i: number) => (f.aboard[i] >= 0 ? f.region[f.aboard[i]] : path[Math.min(f.hop[i], path.length - 1)]);
+    // A formation beaten off its route (or given away), or back aboard from the far shore, has left the order.
+    const leg = it.beach >= 0 ? seaLegOf(g, P, path) : null;
+    const at = (i: number) => (f.aboard[i] >= 0 ? (leg && f.hop[i] >= leg.land ? -1 : f.region[f.aboard[i]]) : path[Math.min(f.hop[i], path.length - 1)]);
     it.forms = it.forms.filter((i) => f.alive[i] && f.owner[i] === it.owner && f.region[i] === at(i)).sort((a, b) => a - b);
     const load = loadOf(g, s, it.forms.map((i) => (part.has(i) ? { slot: i, gen: f.gen[i], people: part.get(i)! * peopleOf(g, s, i) } : i)));
     for (let k = 0; k < FORCE_KINDS; k++) it.carry[k] = load.carry[k];
@@ -79,7 +80,6 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
       it.reason = 'the place changed hands before the gift arrived';
       continue;
     }
-    const leg = it.beach >= 0 ? seaLegOf(g, P, path) : null;
     if (leg && it.carry[FORCE.troops] <= 0) {
       it.status = 'impossible';
       it.reason = lostReason(g, it, supplied[path[0] * O + it.owner]);
@@ -96,7 +96,12 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
       continue;
     }
     const barred = (r: number) => enemyStrength(g, s, t, P, r, it.owner) > 0 || (s.holder[r] >= 0 && atWar(s, O, it.owner, s.holder[r]));
+    // Forces fight where they stand, but can always leave the field the way a beaten side would: onto
+    // friendly ground free of enemies, or out to sea where their own fleet stands unopposed.
+    const next = path[1], out = s.holder[next] >= 0 ? friendly(s, O, it.owner, s.holder[next]) : g.regions[next].kind === 'sea' && forcesAt(t, O, next, it.owner, TALLY.sailors) > 0;
+    const leaving = out && enemyHeld(g, s, t, next, it.owner) === 0;
     const pinned = (r: number) => {
+      if (leaving && r === path[0]) return false;
       const enemy = enemyStrength(g, s, t, P, r, it.owner);
       if (enemy <= 0) return false;
       const c = (r * O + it.owner) * TALLY_KINDS;
@@ -221,24 +226,43 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, report: 
       // Fleets fire missiles from their own magazines every day they fight, as far as those hold.
       if (g.regions[r].kind === 'sea') fire(g, s, o, fleetsAt(s, t, O, r, o), FORM.missiles, P.missilesPerSailor * forcesAt(t, O, r, o, TALLY.sailors), packLimit(LIMIT.enemy, worstEnemy), rx);
       const total = forceTotal(t, O, r, o);
-      // A side worn down by its losses and still outmatched does not fight to the last man: it
-      // falls back, losing some of its forces on the way, and with nowhere to go it surrenders.
+      // A side worn down by its losses and still outmatched does not fight to the last man: it falls
+      // back onto friendly ground, or goes aboard its fleet off the district as far as the berths and
+      // the beach allow, losing some of its forces on the way; whoever cannot get away surrenders.
       // Fresh enemy reserves behind the enemy's front counter-attack and pursue, so a beaten side
       // loses more falling back from a deep enemy than from one with nothing left to send.
       const forms = formsAt(t, O, r, o);
       if (t.readiness[r * O + o] < P.breakReadiness && str[o] < hostile) {
-        const to = fallBack(g, s, t, r, o);
+        const out = wayOut(g, s, t, P, r, o, moves);
         let fresh = 0;
         for (let b = 0; b < O; b++) if (b !== o && str[b] > 0 && atWar(s, O, o, b)) fresh += depthOf(g, t, P, r, b);
         const beaten = fightingWeight(g, P, r, forcesAt(t, O, r, o, TALLY.troops), forcesAt(t, O, r, o, TALLY.sailors), forcesAt(t, O, r, o, TALLY.airmen));
         const retreatLoss = P.retreatLoss * Math.min(P.pursuitMax, 1 + fresh / Math.max(beaten, 1));
         fell.push(o);
-        // The formations fall back whole, under their own names, abandoning kit at the rate they lose
-        // people; a surrender gives everything up.
-        rx.begin(LAW.battle, r, 1, packLimit(LIMIT.enemy, worstEnemy));
-        lossTerms(g, s, forms, to >= 0 ? retreatLoss : 1, true, rx);
-        if (to >= 0) for (const i of forms) moves.push(i, to, o);
-        losses += to < 0 ? total : retreatLoss * total;
+        const away: number[] = [], given: number[] = [];
+        let room = out ? out.room : 0, gone = 0, prisoners = 0;
+        for (const i of forms) {
+          const p = peopleOf(g, s, i), aboard = s.forms.arm[i] === FORCE.ships ? 0 : p * (1 - retreatLoss);
+          if (out && aboard <= room) { room -= aboard; away.push(i); gone += p; } else { given.push(i); prisoners += p; }
+        }
+        // The formations go whole, under their own names, abandoning kit at the rate they lose people;
+        // a surrender gives everything up.
+        const limit = packLimit(LIMIT.enemy, worstEnemy);
+        if (away.length) {
+          rx.begin(LAW.battle, r, 1, limit);
+          lossTerms(g, s, away, retreatLoss, true, rx);
+          for (const i of away) {
+            moves.push(i, out!.to, o);
+            if (out!.fleet >= 0 && s.forms.arm[i] !== FORCE.ships) s.forms.aboard[i] = out!.fleet;
+          }
+          if (out!.fleet >= 0) report.evacuations.push({ region: r, zone: out!.to, owner: o, fleet: out!.fleet, forms: away.filter((i) => s.forms.arm[i] !== FORCE.ships), people: gone * (1 - retreatLoss) });
+        }
+        if (given.length) {
+          rx.begin(LAW.battle, r, 1, limit);
+          lossTerms(g, s, given, 1, true, rx);
+          report.surrenders.push({ region: r, owner: o, by: worstEnemy, prisoners, names: given.map((i) => formationName(g, s.forms, i)) });
+        }
+        losses += retreatLoss * gone + prisoners;
         continue;
       }
       const loss = Math.min(total, P.attrition * hostile);
@@ -408,22 +432,42 @@ function seasonedAt(g: Geography, s: State): Float64Array {
   return out;
 }
 
-/** Where a beaten side retreats: the neighbouring region held by it or an ally with most of its own forces, free of enemies; -1 if none. */
-export function fallBack(g: Geography, s: State, t: Tally, r: number, o: number): number {
-  const O = g.owners.length;
+/**
+ * Where a beaten side can go: `to` with `fleet` -1, the neighbouring region held by it or an ally with
+ * most of its own forces, free of enemies (at sea, also a sea zone where its own fleets stand); or,
+ * from land with no such ground, `to` the sea zone off it, free of enemies, where its own fleet with
+ * the most free berths stands, and `room`, the people that fleet and today's beach there can take.
+ * Fleets sailing elsewhere today (`moves`) take no one. Null when there is no way out: it surrenders.
+ */
+export function wayOut(g: Geography, s: State, t: Tally, P: Params, r: number, o: number, moves: Relocations = []): { readonly to: number; readonly fleet: number; readonly room: number } | null {
+  const O = g.owners.length, f = s.forms, atSea = g.regions[r].kind === 'sea';
   let best = -1, bestForces = -1;
   for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
     const l = g.links[g.adjLink[k]];
     const v = l.a === r ? l.b : l.a;
     const h = s.holder[v];
     const safe = g.regions[v].kind === 'sea'
-      ? forcesAt(t, O, v, o, TALLY.sailors) > 0 && enemyHeld(g, s, t, v, o) === 0
+      ? atSea && forcesAt(t, O, v, o, TALLY.sailors) > 0 && enemyHeld(g, s, t, v, o) === 0
       : h >= 0 && friendly(s, O, o, h) && enemyHeld(g, s, t, v, o) === 0;
     if (!safe) continue;
     const mine = forceTotal(t, O, v, o);
     if (mine > bestForces) { bestForces = mine; best = v; }
   }
-  return best;
+  if (best >= 0 || atSea) return best >= 0 ? { to: best, fleet: -1, room: Infinity } : null;
+  const sailing = new Set<number>();
+  for (let k = 0; k < moves.length; k += 3) if (f.arm[moves[k]] === FORCE.ships) sailing.add(moves[k]);
+  let out: { to: number; fleet: number; room: number } | null = null, most = 0;
+  for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
+    const l = g.adjLink[k], z = g.links[l].a === r ? g.links[l].b : g.links[l].a;
+    if (g.regions[z].kind !== 'sea' || enemyHeld(g, s, t, z, o) > 0) continue;
+    for (let i = t.head[z * O + o]; i >= 0; i = t.next[i]) {
+      if (f.arm[i] !== FORCE.ships || sailing.has(i)) continue;
+      let free = holds(g, s, i, FORM.lift);
+      for (let j = 0; j < MAX_FORMATIONS; j++) if (f.alive[j] && f.aboard[j] === i) free -= peopleOf(g, s, j);
+      if (free > most) { most = free; out = { to: z, fleet: i, room: Math.min(free, hopCapacity(g, s, P, l)) }; }
+    }
+  }
+  return out;
 }
 
 /** Raw enemy forces standing in a region, without weights: any at all makes it unsafe to retreat into. */
