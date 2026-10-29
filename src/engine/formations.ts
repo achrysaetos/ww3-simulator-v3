@@ -117,14 +117,11 @@ export function strikeMissiles(g: Geography, s: State, o: number): { readonly he
   return { held, full };
 }
 
-/** What an order's formations hold of one kind, in the share of their people it was given. */
-export function carried(g: Geography, s: State, it: Intent, k: FormKind): number {
-  const people = it.forms.reduce((a, i) => a + peopleOf(g, s, i), 0);
-  return people > 0 ? Math.min(1, it.carry[FORCE.planes] / people) * it.forms.reduce((a, i) => a + holds(g, s, i, k), 0) : 0;
-}
-
 /** The aircraft an order's wings carry: their aircraft, in the share of their people it was given. */
-export const aircraftCarried = (g: Geography, s: State, it: Intent) => carried(g, s, it, FORM.aircraft);
+export function aircraftCarried(g: Geography, s: State, it: Intent): number {
+  const crews = it.forms.reduce((a, i) => a + peopleOf(g, s, i), 0);
+  return crews > 0 ? Math.min(1, it.carry[FORCE.planes] / crews) * it.forms.reduce((a, i) => a + holds(g, s, i, FORM.aircraft), 0) : 0;
+}
 
 /** Whether a mission is a rocket force's salvo: its formations are no air wings. */
 export const isSalvo = (s: State, it: Intent) => it.forms.length > 0 && s.forms.arm[it.forms[0]] !== FORCE.planes;

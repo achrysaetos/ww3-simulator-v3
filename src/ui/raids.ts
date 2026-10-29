@@ -4,6 +4,7 @@
 // only for what the player has selected. A day a raid the player flies or suffers loses aircraft,
 // ink bursts sit on the last third of its arc and its mark carries the loss. A wing covering a sky
 // draws a small racetrack orbit over it in its nation's ink, with one jet circling it, instead of a mark.
+// A rocket force's salvo flies the same arc with missiles that do not come back.
 
 import type { Sim } from '../engine/sim';
 import { LOOK, strikesAt } from '../engine/knowledge';
@@ -279,7 +280,7 @@ const SORTIE_S = 2.4;
 
 /**
  * Jets flying a raid's arc out to the target and back, one to three by the raid's size, spaced along
- * it; a salvo's missiles fly it out only, as ink dots. They fly on the motion clock, so they hang in the air while the game is paused.
+ * it; a salvo's missiles fly it out only, as short ink strokes. They fly on the motion clock, so they hang in the air while the game is paused.
  */
 function drawSorties(ctx: CanvasRenderingContext2D, a: Pt, m: Pt, b: Pt, planes: number, ink: string, offset: number, t: number, px: number, close: number, salvo: boolean) {
   const jets = salvo ? 3 : Math.min(3, 1 + Math.floor(Math.log10(Math.max(1, planes))));

@@ -20,6 +20,7 @@ Dragging an air wing onto an enemy site's icon strikes that site every day, inst
 - `site-panel` adds to the place panel a `Condition` row (exact for your own sites; for a foreign site `about N%, seen 3 days ago by patrols and radar` as last seen, else `unseen`), a line on what it supplies (and, for your own, how that whole stands now), and for your own damaged sites how long repair takes and what it will cost. Clicking `Condition` opens its why-chain, which names the strike order or the repairs; on a foreign site only on a day your nation looked at it, as its strikes do.
 - `site-output-why` makes the region panel's `Output` row explain today's output: the limit that bound it, then, whenever the grid is short, a line naming the most damaged power plant or the fuel its plants ran short of, and why that fuel is short.
 - `site-damaged` draws the damage on the map.
+- `site-craters` puts one to three crater stamps in a row under a struck air base, by the share wrecked as your nation sees it, for as long as it reads under 98% (`window.game.marks()` kind `crater`). Air bases get no smoke.
 
 ## How to get to it (user POV)
 
@@ -34,7 +35,8 @@ Preconditions:
 
 - **Strike a plant.** Run `node .claude/skills/verify/scripts/drive.cjs .claude/skills/verify/recipes/strike-site.cjs`. It zooms to the strait at scale 200, drags the Chinese air wing nearest Taizhong Taichung onto the plant's icon with the real mouse, screenshots the drag tag `Strike Taizhong Taichung · means war`, confirms the ring and reads the tag `Air wings striking Taizhong Taichung every day: war with Taiwan.`. It checks a live intent aims at the plant's site id.
 - **Damage and panel.** It then fast-forwards 20 days with `advance` (the user path is already proven), zooms to the plant, checks its condition fell below 90% (one wing from Quanzhou does about 1% a day), presses the icon and reads `Condition about 80%` and the grid line, and clicks `Condition` to read `China ordered an air strike on Taizhong Taichung on day 0.`.
-- **Proof.** Screenshots `drag-tag`, `plant-damaged` and `plant-panel`; `log.txt` has the condition and the panel text.
+- **Craters.** It then drags the biggest idle Chinese wing onto Ching Chuang Kang Air Base, runs 3 days, and checks one crater mark stands on the base; it stands the strikes down by `hold`, runs 10 more days, and checks the craters stay while the base reads under 98%.
+- **Proof.** Screenshots `drag-tag`, `plant-damaged`, `plant-panel` and `base-craters`; `log.txt` has the condition and the panel text.
 
 Engine proofs, outside the browser: `npx vitest run tests/sites.test.ts` covers each kind's effect, refusals and repair cost; `python3 tools/mutate-sites.py` removes each effect and checks its test fails.
 
