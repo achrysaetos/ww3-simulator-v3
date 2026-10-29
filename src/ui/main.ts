@@ -1804,7 +1804,7 @@ class Game {
         tallyOf(g, this.sim.world.state, this.sim.tally);
         this.dirty = true;
       },
-      /** The player's nation's latest look at a region: days ago, and how (LOOK: 1 open sources, 2 strike, 3 patrols and radar, 4 own ground). */
+      /** The player's nation's latest look at a region: days ago, and how (LOOK: 1 open sources, 2 strike, 3 patrols and radar, 4 a reconnaissance flight, 5 own ground). */
       look: (name: string) => { const l = lastLook(this.sim.world, this.sim.player, byName(name)); return { age: this.sim.world.state.day - l.day, how: l.how }; },
       /** Supply particles drawn in the last frame on the roads to the fronts, and where a hostile fleet stops a lane's traffic. */
       flows: () => {

@@ -1,6 +1,6 @@
 // Drag your flag onto another nation's district to aim to take it: the aim block at the top of the
 // margin names the aim and what stands in the way, as your nation has seen it, and keeps counting as
-// days pass. Onto your own district it is an aim to protect it. The block's close button drops the aim.
+// days pass. Onto your own district the ring offers an aim to protect it (or an evacuation, levers.cjs). The block's close button drops the aim.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   await game(() => window.game.zoomToPoint(120.6, 24.6, 150));
@@ -30,6 +30,11 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert.strictEqual((await page.locator('#aim-body').innerText()).trim(), 'No aim', 'the close button drops the aim');
   const fuzhou = await game(() => window.game.groundPoint('Fuzhou'));
   await mouse.drag([flag.x + flag.width / 2, flag.y + flag.height / 2], fuzhou);
+  await page.waitForTimeout(200);
+  const choices = (await page.locator('#ring').innerText()).split('\n').filter(Boolean);
+  log('ring:', choices.join(' | '));
+  assert.deepStrictEqual(choices.slice(0, 1), ['Aim to protect Fuzhou'], 'onto your own district the ring leads with the aim to protect it');
+  await page.locator('#ring button', { hasText: 'Aim to protect' }).click();
   await page.waitForTimeout(200);
   const own = await page.locator('#aim').innerText();
   log('strip:', own.replace(/\n+/g, ' | '));
