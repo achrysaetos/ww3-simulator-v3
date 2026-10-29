@@ -41,38 +41,37 @@ export function buildUrban(pop: PopGrid): Urban {
   return { pop, rows, density, tiles: new Map() };
 }
 
+/** Built-up level from a cell's log density: 0 open land, 1 built up, 2 dense core. */
+const LOG_BUILT = Math.log1p(BUILT_KM2), LOG_DENSE = Math.log1p(DENSE_KM2);
+
 /**
- * Built-up level at a point given in cells from the grid's south-west corner: 0 open land, 1 built
- * up, 2 dense core. Density is interpolated between cell centres in log space, so a city's edge
+ * One tile's image in a tone, north up, or null where nothing in it is built up. Made once, the first
+ * time it is in view. Density is interpolated between cell centres in log space, so a city's edge
  * runs where its density crosses the floor rather than along cell borders.
  */
-export function builtLevel(u: Urban, cx: number, cy: number): number {
-  const cols = u.pop.columns, x = cx - 0.5, y = cy - 0.5, i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j;
-  const at = (c: number, r: number) => (c < 0 || r < 0 || c >= cols || r >= u.rows ? 0 : u.density[r * cols + c]);
-  const v = (at(i, j) * (1 - fx) + at(i + 1, j) * fx) * (1 - fy) + (at(i, j + 1) * (1 - fx) + at(i + 1, j + 1) * fx) * fy;
-  return v >= Math.log1p(DENSE_KM2) ? 2 : v >= Math.log1p(BUILT_KM2) ? 1 : 0;
-}
-
-/** One tile's image in a tone, north up, or null where nothing in it is built up. Made once, the first time it is in view. */
 function tile(u: Urban, tone: Tone, tc: number, tr: number): HTMLCanvasElement | null {
   const key = `${tone} ${tc} ${tr}`;
   if (u.tiles.has(key)) return u.tiles.get(key)!;
-  const n = TILE * SUB, levels = new Uint8Array(n * n);
-  let any = false;
-  for (let py = 0; py < n; py++) for (let px = 0; px < n; px++) {
-    const level = builtLevel(u, tc * TILE + (px + 0.5) / SUB, tr * TILE + TILE - (py + 0.5) / SUB);
-    levels[py * n + px] = level;
-    any ||= level > 0;
+  const cols = u.pop.columns, m = TILE + 2, near = new Float32Array(m * m);
+  // The tile's cells and a ring around them, so the edge pixels interpolate toward their neighbours.
+  for (let j = 0; j < m; j++) for (let i = 0; i < m; i++) {
+    const c = tc * TILE + i - 1, r = tr * TILE + j - 1;
+    near[j * m + i] = c < 0 || r < 0 || c >= cols || r >= u.rows ? 0 : u.density[r * cols + c];
   }
   let out: HTMLCanvasElement | null = null;
-  if (any) {
+  if (near.some((v) => v >= LOG_BUILT)) {
+    const n = TILE * SUB;
     out = document.createElement('canvas');
     out.width = out.height = n;
-    const ctx = out.getContext('2d')!, img = ctx.createImageData(n, n);
-    for (let i = 0; i < levels.length; i++) {
-      if (!levels[i]) continue;
-      const [r, g, b, a] = TONES[tone][levels[i] - 1];
-      img.data.set([r, g, b, Math.round(a * 255)], i * 4);
+    const ctx = out.getContext('2d')!, img = ctx.createImageData(n, n), data = new Uint32Array(img.data.buffer);
+    const rgba = TONES[tone].map(([r, g, b, a]) => (Math.round(a * 255) << 24) | (b << 16) | (g << 8) | r);
+    for (let py = 0; py < n; py++) {
+      const y = TILE - (py + 0.5) / SUB + 0.5, j = Math.floor(y), fy = y - j;
+      for (let px = 0; px < n; px++) {
+        const x = (px + 0.5) / SUB + 0.5, i = Math.floor(x), fx = x - i, at = j * m + i;
+        const v = (near[at] * (1 - fx) + near[at + 1] * fx) * (1 - fy) + (near[at + m] * (1 - fx) + near[at + m + 1] * fx) * fy;
+        if (v >= LOG_BUILT) data[py * n + px] = rgba[v >= LOG_DENSE ? 1 : 0];
+      }
     }
     ctx.putImageData(img, 0, 0);
   }

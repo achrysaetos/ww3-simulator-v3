@@ -90,6 +90,7 @@ export const PLACE_STYLE: Record<Exclude<PlaceKind, 'city'>, { glyph: Glyph; col
   airbase: { glyph: 'plane', colour: '#59616a', label: 'Air base' },
   airport: { glyph: 'plane', colour: '#8a949c', label: 'Airport' },
   navalbase: { glyph: 'star', colour: '#3c5878', label: 'Naval base' },
+  fab: { glyph: 'factory', colour: '#5b6478', label: 'Chip fabs' },
 };
 
 /** The chip for each kind of building: a site's is its place's, and the works that are not sites get their own. */

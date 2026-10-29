@@ -32,7 +32,7 @@ import { fillStore } from '../engine/laws/supply';
 import { ARMS, ARM_FORCE, THEATRE_K, TOKEN_H, TOKEN_W, anchorsFor, drawBadges, echelonOf, groupForces, postureMark, postureOfGroup, type Anchors, type BadgeArm, type Group } from './badges';
 import { POSTURES, POSTURE_SAYS, homePort } from '../engine/postures';
 import { buildDots, drawDots, type Dots } from './dots';
-import { buildUrban, drawUrban, type Urban } from './city';
+import { buildUrban, cityShare, drawUrban, type Urban } from './city';
 import { drawBrackets, footingWords, intelBrackets, type Bracket, type FootingWord } from './brackets';
 import { cordons, drawCordons, type Cordon } from './cordon';
 import { COAST, INK, NEUTRAL, OWNER_COLOURS, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, namedGroups, type NoteDrawn, AIM_NAMES_KM, LABEL_BUDGET, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
@@ -41,7 +41,7 @@ import { BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
 import { GOOD_DEFS } from '../engine/goods';
 import { INFRA_R, SITE_WHOLE, buildPlaces, builtPlace, byShowing, placesShown, type Place } from './places';
 import { BUILD_STYLE, PLACE_STYLE, drawGlyph } from './icons';
-import { loadPopGrid, loadSites, type PopGrid, type RawSites } from './sites';
+import { fabSites, loadPopGrid, loadSites, type PopGrid, type RawSites } from './sites';
 import { Flashes, Trips, motionRate, type Convoy } from './motion';
 import { Fronts } from './fronts';
 import { Flows } from './flows';
@@ -190,8 +190,6 @@ class Game {
   private readonly shapes: Shapes;
   private readonly dots: Dots;
   private readonly urban: Urban;
-  /** Every land outline as one path, the built-up land's clip. */
-  private readonly land = new Path2D();
   /** Per district: its largest city, which its refugee streams are named for. */
   private readonly towns = new Map<number, string>();
   private readonly rail: Rail;
@@ -218,6 +216,8 @@ class Game {
   private tagDrawn: ReturnType<typeof pillBox> | null = null;
   /** The hover line of the place under the pointer as last drawn, or ''. */
   private hoverLine = '';
+  /** The built-up layer as last drawn: how much of it shows, the districts drawn dark, and the milliseconds it took. */
+  private cityDrawn: { share: number; dark: number[]; ms: number } = { share: 0, dark: [], ms: 0 };
   /** Where the pointer last let go: what an act did is said there. */
   private point = { x: 0, y: 0 };
   /** What the player's last act did, held on the drag tag where it was let go. */
@@ -249,7 +249,7 @@ class Game {
     this.relief.onload = () => { this.dirty = true; };
     this.relief.src = reliefUrl;
     this.shapes = buildShapes(g, geometry, [...project(...RELIEF_NW), ...project(...RELIEF_SE)]);
-    this.places = this.basePlaces = buildPlaces(sites.sites, g);
+    this.places = this.basePlaces = buildPlaces([...sites.sites, ...fabSites(raw.goods.places)], g);
     const biggest = new Map<number, number>();
     for (const s of sites.sites) if (s.kind === 'city' && s.population > (biggest.get(s.region) ?? 0)) { biggest.set(s.region, s.population); this.towns.set(s.region, s.name); }
     const bases = (kinds: Place['kind'][]) => this.places.filter((p) => kinds.includes(p.kind)).map((p) => ({ region: p.site.region, x: p.x, y: p.y }));
@@ -274,7 +274,6 @@ class Game {
     this.month = monthOf(sim.world.state.day);
     this.dots = buildDots(sim.world, this.shapes, geometry, pop);
     this.urban = buildUrban(pop);
-    for (const r of g.regions) if (r.kind !== 'sea') this.land.addPath(this.shapes.paths[r.id]);
     this.seen = sight(sim.world, sim.tally, sim.player);
     this.fit();
     this.wire();
@@ -1037,8 +1036,17 @@ class Game {
         ctx.fill(this.shapes.paths[r.id]);
       }
     }
-    const dark = this.marksToday().filter((m) => m.kind === 'blackout').map((m) => this.shapes.paths[m.region]);
-    drawUrban(ctx, this.urban, this.k, this.viewBox(), this.land, dark);
+    const t0 = performance.now();
+    const dark = cityShare(this.k) > 0 ? this.marksToday().filter((m) => m.kind === 'blackout').map((m) => m.region) : [];
+    if (cityShare(this.k) > 0) {
+      const [bx0, by0, bx1, by1] = this.viewBox(), land = new Path2D();
+      for (const r of g.regions) {
+        const [x0, y0, x1, y1] = this.shapes.bounds[r.id];
+        if (r.kind !== 'sea' && x1 >= bx0 && x0 <= bx1 && y1 >= by0 && y0 <= by1) land.addPath(this.shapes.paths[r.id]);
+      }
+      drawUrban(ctx, this.urban, this.k, this.viewBox(), land, dark.map((r) => this.shapes.paths[r]));
+    }
+    this.cityDrawn = { share: cityShare(this.k), dark, ms: performance.now() - t0 };
     // Districts in a fine dotted rule, firmer as the map zooms in; nations in a dash and dot.
     ctx.lineWidth = 0.5 * px;
     ctx.strokeStyle = `rgba(72,88,102,${Math.min(0.42, Math.max(0.14, 0.14 + (this.k - 100) / 1500)).toFixed(2)})`;
@@ -1729,6 +1737,8 @@ class Game {
       })),
       /** The hover line of the place under the pointer as last drawn, or ''. */
       card: () => this.hoverLine,
+      /** The built-up layer as last drawn: `share` 0 at the strait view to 1 close in, the districts whose built-up land is dark, and the milliseconds the layer took. */
+      city: () => ({ share: this.cityDrawn.share, dark: this.cityDrawn.dark.map((r) => g.regions[r].name), ms: this.cityDrawn.ms }),
       /** Merchant ships sailing on screen in the last frame, all and by the nation holding each lane's end, and how many wait at blockades. */
       ships: () => {
         const byNation: Record<string, number> = {};
@@ -1856,6 +1866,11 @@ class Game {
         id: c.id, owner: g.owners[c.owner].iso, arm: c.arm, afloat: c.afloat, here: g.regions[c.here].name, next: g.regions[c.next].name,
         pos: c.pos, x: c.x * this.k + this.tx, y: c.y * this.k + this.ty,
       })),
+      /** A longitude and latitude's point on screen. */
+      screenPointAt: (lon: number, lat: number) => {
+        const [x, y] = project(lon, lat);
+        return [x * this.k + this.tx, y * this.k + this.ty];
+      },
       screenPoint: (name: string) => {
         const [x, y] = this.shapes.centre[byName(name)];
         return [x * this.k + this.tx, y * this.k + this.ty];

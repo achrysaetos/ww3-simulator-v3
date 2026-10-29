@@ -4,9 +4,22 @@
 // map draws them all.
 
 import type { Label } from '../engine/world';
-import type { RawSites } from '../engine/snapshot';
+import type { RawSite, RawSites } from '../engine/snapshot';
+import type { RawPlace } from '../engine/goods';
 
-export type { RailLine, RawSites, RawSite as Site, RawSiteKind as SiteKind, SiteSource } from '../engine/snapshot';
+export type { RailLine, RawSites, RawSiteKind as SiteKind, SiteSource } from '../engine/snapshot';
+
+/**
+ * A chip fab from goods.json: not a site the engine can strike, but a real place the map names, whose
+ * work stops when its grid fails. `share` is its guessed share of its nation's chips.
+ */
+export interface FabSite { readonly kind: 'fab'; readonly name: string; readonly lon: number; readonly lat: number; readonly owner: string; readonly region: number; readonly src: string; readonly share: number }
+
+export type Site = RawSite | FabSite;
+
+/** goods.json's fabs as places on the map. */
+export const fabSites = (places: readonly RawPlace[]): FabSite[] =>
+  places.filter((p) => p.role === 'fab').map((p) => ({ kind: 'fab', name: p.name, lon: p.lon, lat: p.lat, owner: p.owner, region: p.region, src: 'fabs', share: p.share.value }));
 
 export interface PopGrid {
   readonly source: string;

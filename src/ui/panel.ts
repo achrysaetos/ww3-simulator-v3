@@ -610,6 +610,7 @@ function describe(site: Site): string {
       site.operator === 'USA' ? ', run by the United States' : '', '.',
     ].join('');
     case 'naval_base': return site.weight === 3 ? 'A fleet headquarters.' : site.weight === 2 ? 'A main naval base.' : 'A naval base.';
+    case 'fab': return `Chip fabs making about ${Math.round(site.share * 100)}% of the nation's chips (guess).`;
   }
 }
 
@@ -624,6 +625,12 @@ export function placeLine(sim: Sim, place: Place, struck: number | undefined, ne
   const w = sim.world, g = w.geo, s = w.state, p = sim.player, site = place.site, r = site.region, holder = s.holder[r];
   const what = describe(site).replace(/\.$/, '');
   const parts = [site.name, what.charAt(0).toLowerCase() + what.slice(1)];
+  if (place.kind === 'fab') {
+    const met = sim.report().energyMet[r];
+    if (p < 0 || holder === p) parts.push(met < WRECKED ? `idle, its district's energy ${Math.round(met * 100)}% met` : met < 0.95 ? `short of power, its district's energy ${Math.round(met * 100)}% met` : 'working');
+    else if (news.dark) parts.push('idle: lights out around it');
+    return parts.join(' · ');
+  }
   if (place.siteId < 0) {
     if (news.dark) parts.push('lights out');
     if (news.leaving) parts.push(news.leaving);
