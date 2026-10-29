@@ -326,16 +326,15 @@ export function lossTerms(g: Geography, s: State, forms: readonly number[], perU
 }
 
 /**
- * Aircraft lost: terms taking `perAircraft` of each formation's aircraft, and `crew` people with each
- * one lost. A plane shot down takes its aircrew; one caught on the ground takes none.
+ * Aircraft lost: terms taking `lost[n]` of forms[n]'s aircraft for each unit of the reaction's rate,
+ * and `crew` people with each one. A plane shot down takes its aircrew; one caught on the ground takes none.
  */
-export function aircraftLossTerms(g: Geography, s: State, forms: readonly number[], perAircraft: number, crew: number, rx: Reactions) {
-  for (const i of forms) {
-    const lost = s.amount[formCell(g, i, FORM.aircraft)] * perAircraft;
-    if (!(lost > 0)) continue;
-    rx.term(formCell(g, i, FORM.aircraft), -lost);
-    if (crew > 0) rx.term(formCell(g, i, FORM.people), -crew * lost);
-  }
+export function aircraftLossTerms(g: Geography, forms: readonly number[], lost: readonly number[], crew: number, rx: Reactions) {
+  forms.forEach((i, n) => {
+    if (!(lost[n] > 0)) return;
+    rx.term(formCell(g, i, FORM.aircraft), -lost[n]);
+    if (crew > 0) rx.term(formCell(g, i, FORM.people), -crew * lost[n]);
+  });
 }
 
 /**

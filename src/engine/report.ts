@@ -40,8 +40,15 @@ export interface DayReport {
   readonly evacuations: { region: number; zone: number; owner: number; fleet: number; forms: number[]; people: number }[];
   /** A beaten side with no way off the field: its people taken prisoner by `by`, its kit abandoned, its formations ended. */
   readonly surrenders: { region: number; owner: number; by: number; prisoners: number; names: string[] }[];
-  /** Each strike today; `site` is the site aimed at or -1, and `hit` is false when nothing it could damage was left. */
-  readonly strikes: { from: number; to: number; site: number; owner: number; damage: number; hit: boolean }[];
+  /**
+   * Each strike today, by its order: `site` is the site aimed at or -1, `hit` is false when nothing it
+   * could damage was left, `planes` the aircraft it flew and what it lost to fighters and to launchers,
+   * and `dry` whether launchers over the target had no interceptors left to fire.
+   */
+  readonly strikes: { from: number; to: number; site: number; owner: number; order: number; damage: number; hit: boolean; planes: number; byFighters: number; byLaunchers: number; dry: boolean }[];
+  /** Per region raided today, the owner holding its sky after the air fight (-1 where no side holds 2 to 1), and that side's share of it. */
+  readonly skyHolder: Float32Array;
+  readonly skyShare: Float32Array;
   /** Intents that stopped being live today: arrived, or ended with a reason. */
   readonly ended: EndedOrder[];
   readonly politics: PoliticalEvent[];
@@ -122,7 +129,7 @@ export function snapshotReport(g: Geography): DayReport {
 /** A fresh report. Its arrays share one buffer: a report is made every day, and one allocation costs far less than twenty. */
 export function emptyReport(g: Geography): DayReport {
   const R = g.regions.length, O = g.owners.length, L = g.lanes.length;
-  const f64 = R * 9 + GOODS + L + R * O + O * (6 + EQUIP_KINDS) + O * GOODS * 2, f32 = R * GOODS * 4;
+  const f64 = R * 9 + GOODS + L + R * O + O * (6 + EQUIP_KINDS) + O * GOODS * 2, f32 = R * GOODS * 4 + R * 2;
   const buf = new ArrayBuffer(f64 * 8 + f32 * 4 + R * 4);
   let at = 0;
   const d = (n: number, fill = 0) => { const a = new Float64Array(buf, at, n); at += n * 8; if (fill) a.fill(fill); return a; };
@@ -149,6 +156,8 @@ export function emptyReport(g: Geography): DayReport {
     burnMet: f(R * GOODS, 1),
     need: f(R * GOODS),
     price: f(R * GOODS),
+    skyHolder: f(R, -1),
+    skyShare: f(R),
     network: new Int32Array(buf, at, R).fill(-1),
     captures: [],
     battles: [],

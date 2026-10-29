@@ -152,7 +152,10 @@ export const PARAM_DEFS = {
   strikeOnForces: p(0.5, 'guess', 'share of a strike on enemy land that falls on the forces there rather than on the place itself'),
   strikeKill: p(0.01, 'guess', 'share of a place\'s people killed for each whole of its normal capacity strikes wreck; below the firebombing of Tokyo in March 1945 (about 1.4% killed for 40% burnt), since modern strikes are aimed and cities warned'),
   strikeFloor: p(0.3, 'guess', 'share of a region\'s normal output capacity too dispersed for air strikes to reach'),
-  airDefence: p(0.03, 'guess', 'share of the smaller air force lost per day where one strikes and the other defends'),
+  airLoss: p(0.03, 'guess', 'share of its aircraft over a region each side loses a day in an even air fight; the smaller side of two loses more, as Lanchester\'s square law has it'),
+  samLoss: p(0.04, 'guess', 'share of the enemy aircraft over a region that launchers as heavy as they are shoot down a day; launchers far heavier take up to this share'),
+  stationFalloff: p(0.5, 'guess', 'share of its time over the target a raid loses flying from the far edge of air range: forward bases matter'),
+  skyHold: p(2 / 3, 'guess', 'share of a sky\'s aircraft and launchers at which a side holds it: 2 to 1, the odds the will reads for a counter-attack'),
 
   // Infrastructure (sites.ts)
   powerDependence: p(0.9, 'guess', 'share of output a grid with none of its capacity costs (less for a partial shortfall, goods.ts shortageLoss), what standby generators do not make up; fabs and hospitals carry generators for safe shutdown and essentials, not for production'),

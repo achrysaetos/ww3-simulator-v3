@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { createSim, type Sim } from '../src/engine/sim';
 import { kmToPoint } from '../src/engine/sites';
-import { COMMIT, KIND, STANCE, cell, peopleIn } from '../src/engine/world';
+import { COMMIT, FORCE, FORM, KIND, STANCE, cell, formCell, peopleIn } from '../src/engine/world';
+import { LAW_NAMES } from '../src/engine/reactions';
 import { SCENARIOS } from '../tools/scenario';
-import { TALLY, aircraftCarried } from '../src/engine/formations';
+import { TALLY, aircraftCarried, formationsAt } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
 import { forces } from '../tools/setup';
 import type { DayReport } from '../src/engine/report';
@@ -50,7 +51,7 @@ describe('a US base', () => {
     const { sim, stance, commit, site, planes, o } = game();
     const kadena = site('Kadena Air Base');
     expect(kadena.operator).toBe(o('USA'));
-    const us0 = planes(kadena.region, 'USA'), jp0 = planes(kadena.region, 'JPN');
+    const us0 = planes(kadena.region, 'USA');
     const from = basesInRange(sim, kadena.lon, kadena.lat);
     expect(from.length).toBeGreaterThan(0);
     for (const b of from) expect(sim.order({ owner: sim.player, origin: 'will', act: { verb: 'strike', forms: sim.pick(sim.player, b, 'air'), to: kadena.region, site: kadena.id } }).ok).toBe(true);
@@ -59,7 +60,10 @@ describe('a US base', () => {
     expect(stance('JPN', 'CHN')).toBe(STANCE.war);
     sim.advance(1);
     expect(planes(kadena.region, 'USA')).toBeLessThan(us0);
-    expect(planes(kadena.region, 'JPN')).toBe(jp0);
+    // Japan's wings there fight in the air over the base; none of theirs is caught on the ground.
+    const g = sim.world.geo, s = sim.world.state, japanese = formationsAt(s.forms, kadena.region, o('JPN'), [FORCE.planes]);
+    expect(japanese.length).toBeGreaterThan(0);
+    for (const i of japanese) expect(LAW_NAMES[sim.causes.law[formCell(g, i, FORM.aircraft)]]).not.toBe('air strikes');
   }, 30_000);
 
   it('cannot be struck by a nation allied to the one that runs it', () => {

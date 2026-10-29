@@ -25,7 +25,7 @@ import { changeLaws } from './laws/change';
 import { desertionLaws, peopleLaws, repairLaws } from './laws/people';
 import { constructionLaws, finishBuilds, investLaws } from './laws/build';
 import { flowLaws } from './laws/flow';
-import { battleLaws, controlLaws, moveLaws, readinessDrift, strikeLaws } from './laws/contest';
+import { airLaws, battleLaws, controlLaws, moveLaws, readinessDrift, strikeLaws } from './laws/contest';
 import { politics } from './laws/politics';
 import { favourDrift, keepLedger } from './statecraft';
 import { nationalShares } from './beliefs';
@@ -96,7 +96,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   supplyLaws(g, s, sc.supply, rx);
   moveLaws(g, s, t, P, intents, rx, prev.supplied, sc.moves);
   battleLaws(g, s, t, P, intents, report, rx, sc.moves);
-  strikeLaws(g, s, t, P, intents, report, rx);
+  strikeLaws(g, s, t, P, airLaws(g, s, t, P, intents, report, rx), report, rx);
 
   ration(g, s, sc);
   readSupply(g, s, P, sc.supply, report.supplied);
@@ -148,7 +148,7 @@ function readCompletion(g: Geography, s: State, sc: StepScratch, report: DayRepo
   const met = (i: number) => (i < 0 || rx.want[i] <= 0 ? 1 : rx.rate[i] / rx.want[i]);
   for (let i = 0; i < rx.n; i++) {
     const law = rx.law[i], r = rx.site[i];
-    if (law === LAW.battle || law === LAW.strike) {
+    if (law === LAW.battle || law === LAW.strike || law === LAW.air) {
       for (let t = rx.termStart[i]; t < rx.termStart[i + 1]; t++) {
         const c = rx.termCell[t], d = rx.rate[i] * rx.termCoef[t];
         if (d >= 0) continue;
