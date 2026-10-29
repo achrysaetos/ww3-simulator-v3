@@ -13,12 +13,12 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert.strictEqual(before.flows.stops.length, 0, 'nothing stops traffic in peace');
   await shot('cargo-in-peace');
 
-  await game(() => window.game.zoomToPoint(119.5, 25.1, 136));
+  // China's fleets lie at Shanghai, Ningbo, Zhanjiang and Sanya, so drag them from the whole East Asia view.
+  await game(() => window.game.zoomTo('Quanzhou', 28));
   await page.waitForTimeout(150);
-  for (const port of ['Quanzhou', 'Shanghai', 'Guangzhou']) {
-    const p = await game((n) => window.game.screenPoint(n), port);
-    const b = (await game(() => window.game.badges())).filter((x) => x.owner === 'CHN' && x.arm === 'fleet')
-      .sort((a, c) => Math.hypot(a.x - p[0], a.y - p[1]) - Math.hypot(c.x - p[0], c.y - p[1]))[0];
+  for (const port of ['Eastern Theatre', 'Southern Theatre']) {
+    const b = (await game(() => window.game.badges())).find((x) => x.owner === 'CHN' && x.arm === 'fleet' && x.command === port && x.moving < 0);
+    assert(b, `${port} has a fleet to drag`);
     await mouse.drag([b.x, b.y], await game(() => window.game.screenPoint('Kaohsiung')));
     if (await page.locator('#ring').isVisible()) await page.locator('#ring button.danger').click();
     log(port, 'toast:', (await page.locator('#toasts').innerText()).split('\n').pop());

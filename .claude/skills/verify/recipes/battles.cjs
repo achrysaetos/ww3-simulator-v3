@@ -20,7 +20,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(/Suwon/.test(card) && /Battle · day/i.test(card), 'it names the place and the day');
   assert(/Odds (even|\d+ to \d+ (in your favour|against you)|more than 5 to 1)/.test(card), 'the odds are said in words');
   assert(await page.locator('#battles .kitrow span[title="tanks"] svg.kit').count() >= 1, 'the card shows the tanks in the fight as silhouettes with counts');
-  assert(/South Korea [\d.]+k/.test(card) && /[\d.]+k North Korea/.test(card), 'each side\'s troops are counted');
+  assert(/South Korea [\d.,]+k?/.test(card) && /[\d.,]+k? North Korea/.test(card), 'each side\'s troops are counted');
   const speed = await page.locator('#bar button.on[data-speed]').getAttribute('data-speed');
   log('speed after the battle began:', speed);
   assert.equal(speed, '1', 'the clock slows to a day a second');
@@ -33,11 +33,17 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
 
   const commit = page.locator('#battles button[data-commit]').first();
   assert(!(await commit.isDisabled()), 'reserves are at hand');
+  await page.click('#bar button[data-speed="0"]');
+  const [, n, per] = /Commit reserve · ([\d.,]+)(k|m)?/.exec(await commit.innerText());
+  const promised = Number(n.replace(/,/g, '')) * (per === 'k' ? 1e3 : per === 'm' ? 1e6 : 1);
   await commit.click();
   await page.waitForTimeout(150);
-  const orders = await game(() => window.game.sim.intents.filter((i) => i.origin === 'will' && i.status === 'moving').map((i) => window.game.sim.world.geo.regions[i.path[0]].name));
-  log('reserves sent from:', orders.join(', '));
-  assert(orders.length >= 2, 'commit reserve sends troops from the quiet districts next to it');
+  const orders = await game(() => window.game.sim.intents.filter((i) => i.origin === 'will' && i.status === 'moving').map((i) => ({ from: window.game.sim.world.geo.regions[i.path[0]].name, troops: i.carry[0], to: window.game.sim.world.geo.regions[i.path[i.path.length - 1]].name })));
+  const sent = orders.reduce((a, o) => a + o.troops, 0);
+  log('reserves sent:', JSON.stringify(orders), 'total', Math.round(sent), 'promised', promised);
+  assert(orders.length >= 1 && orders.every((o) => o.to === 'Suwon' && o.from !== 'Suwon'), 'commit reserve sends troops from the districts next to it');
+  assert(Math.abs(sent - promised) <= 0.05 * promised + 500, 'it sends the reserve the button counts');
+  await page.click('#bar button[data-speed="1"]');
   const troops = () => game(() => window.game.truth('Suwon', 'KOR'));
   const before = await troops();
   await game(() => window.game.advance(3));

@@ -29,8 +29,8 @@ import { fillStore } from '../engine/laws/supply';
 import { ARMS, ARM_FORCE, THEATRE_K, TOKEN_H, TOKEN_W, anchorsFor, drawBadges, echelonOf, groupForces, postureMark, postureOfGroup, type Anchors, type BadgeArm, type Group } from './badges';
 import { POSTURES, POSTURE_SAYS } from '../engine/postures';
 import { buildDots, drawDots, type Dots } from './dots';
-import { COAST, INK, OWNER_INK, SEA, pointAt, buildRail, buildShipping, drawLabels, drawOrders, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
-import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, beatText, deliveredText, flagSvg, chip, dateOf, fmt, lanesAt, panelHtml, placeHtml, seasonOf, settingLabel, unitHtml, worksAdd, type UnitPick } from './panel';
+import { COAST, INK, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, drawOrders, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
+import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, beatText, deliveredText, flagSvg, chip, dateOf, lanesAt, panelHtml, placeHtml, seasonOf, settingLabel, unitHtml, worksAdd, type UnitPick } from './panel';
 import { BANS, BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
 import { GOOD_DEFS } from '../engine/goods';
 import { INFRA_R, buildPlaces, builtPlace, byShowing, placesShown, type Place } from './places';
@@ -47,6 +47,8 @@ import { downloadSave, pickSave, readAutosave, writeAutosave } from './saves';
 const KM_PER_UNIT = 111;
 /** Milliseconds of each frame the clock may spend running days; at least one day runs when one is due. */
 const SIM_BUDGET_MS = 8;
+/** The right edge of the map: the margin column covers the rest on a wide screen. */
+const mapRight = () => (innerWidth > 640 ? innerWidth - 360 : innerWidth);
 
 /** A choice in the verb ring. */
 interface RingItem { readonly label: string; readonly danger?: boolean; readonly run: () => void }
@@ -83,6 +85,11 @@ function monthOf(day: number): number {
 /** A group with no formations named: orders made of it send a share of each place's forces. */
 /** The relief image's corners, longitude and latitude: the ETOPO1 grid's edges over the snapshot's box. */
 const RELIEF_NW: [number, number] = [71.9833, 55.0167], RELIEF_SE: [number, number] = [150.0167, 3.9833];
+/** The farthest out the map zooms: the mapped world, the relief's extent, still fills the screen. */
+const minZoom = () => {
+  const [x0, y0] = project(...RELIEF_NW), [x1, y1] = project(...RELIEF_SE);
+  return Math.max(innerWidth / (x1 - x0), innerHeight / (y1 - y0));
+};
 const NO_GROUP: Group = { owner: -1, arm: 'army', regions: [], total: 0, how: LOOK.own, age: 0, x: 0, y: 0, sx: 0, sy: 0, radius: 0, command: -1, forms: [], name: '', kit: 'tank', echelon: '' };
 
 class Game {
@@ -156,6 +163,8 @@ class Game {
   private drag: { from: Group | null; x: number; y: number; moved: boolean; pan: boolean; sx: number; sy: number; share: number } | null = null;
   /** The drag tag drawn last frame, and what it was drawn for. */
   private tag: { key: string; drop: Drop | null } = { key: '', drop: null };
+  /** Where the drag tag was last drawn, in screen pixels. */
+  private tagDrawn: ReturnType<typeof pillBox> | null = null;
   /** The orders of one drag share a key, so their ends are told once: intent id to the drag's first intent id. */
   private dragOf = new Map<number, number>();
   /** Which ends of each drag have been told, so four arrivals of one gift make one toast. */
@@ -278,13 +287,17 @@ class Game {
 
   private wire() {
     addEventListener('resize', () => this.fit());
+    // The bar wraps to more lines on some fonts and widths; the panel starts below it.
+    const bar = document.getElementById('bar')!;
+    new ResizeObserver(() => document.documentElement.style.setProperty('--bar-h', `${bar.offsetHeight}px`)).observe(bar);
     const c = this.canvas;
     c.addEventListener('wheel', (e) => {
       e.preventDefault();
-      const f = Math.exp(-e.deltaY * 0.0015);
+      const f = Math.max(Math.exp(-e.deltaY * 0.0015), minZoom() / this.k);
       this.tx = e.clientX - (e.clientX - this.tx) * f;
       this.ty = e.clientY - (e.clientY - this.ty) * f;
       this.k *= f;
+      this.bound();
       this.dirty = true;
     }, { passive: false });
     c.addEventListener('pointerdown', (e) => {
@@ -301,6 +314,7 @@ class Game {
       if (d.pan) {
         this.tx += e.clientX - d.x;
         this.ty += e.clientY - d.y;
+        this.bound();
         this.dirty = true;
       } else {
         this.hover = this.regionAt(e.clientX, e.clientY);
@@ -1157,15 +1171,16 @@ class Game {
     const ctx = this.ctx;
     ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
     ctx.font = '600 12px "Inter", system-ui, sans-serif';
-    const tw = ctx.measureText(text).width, bx = x + 16, by = y + 14;
+    const box = pillBox(text, (s) => ctx.measureText(s).width, x, y, mapRight(), innerHeight);
+    this.tagDrawn = box;
     ctx.fillStyle = ink;
     ctx.beginPath();
-    ctx.roundRect(bx, by, tw + 20, 24, 12);
+    ctx.roundRect(box.x, box.y, box.w, box.h, 12);
     ctx.fill();
     ctx.fillStyle = '#fff';
     ctx.textAlign = 'left';
     ctx.textBaseline = 'middle';
-    ctx.fillText(text, bx + 10, by + 12.5);
+    box.lines.forEach((l, i) => ctx.fillText(l, box.x + 10, box.y + 3 + box.line * (i + 0.5) + 0.5));
   }
 
   /** A building chip on its way to the map: the district it would go to, the chip, and what letting go does. */
@@ -1298,9 +1313,17 @@ class Game {
   private centreOn(r: number) {
     const [x, y] = this.shapes.centre[r];
     this.k = Math.max(this.k, 60);
-    this.tx = (innerWidth > 640 ? innerWidth - 360 : innerWidth) / 2 - x * this.k;
+    this.tx = mapRight() / 2 - x * this.k;
     this.ty = innerHeight / 2 - y * this.k;
+    this.bound();
     this.dirty = true;
+  }
+
+  /** Keeps the mapped world, the relief's extent, covering the screen, so no edge of it shows. */
+  private bound() {
+    const [x0, y0] = project(...RELIEF_NW), [x1, y1] = project(...RELIEF_SE);
+    this.tx = Math.min(-x0 * this.k, Math.max(innerWidth - x1 * this.k, this.tx));
+    this.ty = Math.min(-y0 * this.k, Math.max(innerHeight - y1 * this.k, this.ty));
   }
 
   private renderAim() {
@@ -1428,9 +1451,11 @@ class Game {
       formationName: (i: number) => formationName(g, this.sim.world.state.forms, i),
       zoomToPoint: (lon: number, lat: number, k: number) => {
         const [x, y] = project(lon, lat);
+        k = Math.max(k, minZoom());
         this.k = k;
         this.tx = innerWidth / 2 - x * k;
         this.ty = innerHeight / 2 - y * k;
+        this.bound();
         this.dirty = true;
       },
       panelText: () => document.getElementById('panel')!.innerText,
@@ -1440,6 +1465,8 @@ class Game {
         if (d?.moved && isCraft(d.what)) return this.buildHover >= 0 ? this.craftDrop(this.buildHover, d.what).tag : '';
         return this.drag?.from && this.drag.moved ? this.tag.drop?.tag ?? '' : '';
       },
+      /** The drag tag's box as last drawn, `{ x, y, w, h, lines }` in screen pixels, and the map's right edge, or null when no tag shows. */
+      tagBox: () => (this.tagDrawn && ((this.drag?.from && this.drag.moved) || this.buildDrag?.moved) ? { ...this.tagDrawn, right: mapRight() } : null),
       setSpeed: (d: number) => this.setSpeed(d),
       advance: (days: number) => { for (const rep of this.sim.advance(days)) this.notice(rep); this.advanced(); this.seen = sight(this.sim.world, this.sim.tally, this.sim.player); this.dirty = true; this.renderPanel(); },
       order: (verb: 'move' | 'take' | 'give', from: string, to: string, arm: Arm = 'all') => {
@@ -1510,8 +1537,7 @@ class Game {
         this.renderOverlay();
         const r = byName(name), [cx, cy] = this.shapes.centre[r];
         const px = cx * this.k + this.tx, py = cy * this.k + this.ty;
-        // The margin column covers the right of the map on a wide screen.
-        const right = innerWidth > 640 ? innerWidth - 360 : innerWidth;
+        const right = mapRight();
         for (let ring = 0; ring <= 120; ring += 3) {
           for (let a = 0; a < 16; a++) {
             const x = px + ring * Math.cos((a * Math.PI) / 8), y = py + ring * Math.sin((a * Math.PI) / 8);
@@ -1523,9 +1549,11 @@ class Game {
       },
       zoomTo: (name: string, k: number) => {
         const [x, y] = this.shapes.centre[byName(name)];
+        k = Math.max(k, minZoom());
         this.k = k;
         this.tx = innerWidth / 2 - x * k;
         this.ty = innerHeight / 2 - y * k;
+        this.bound();
         this.dirty = true;
       },
       world: (): World => this.sim.world,
