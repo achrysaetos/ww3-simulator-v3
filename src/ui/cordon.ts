@@ -1,8 +1,8 @@
 // The cordon: a quarantine's one mark (designs/look.md section 3, designs/ladder.md section 4). A
-// dashed line in the quarantining nation's ink through the zones of the target's waters its ships
-// stand in, and one line of words beside it with the share of the tankers they turned back. Drawn
-// for a quarantine the player's nation runs or suffers, or every one when watching. Inspections are
-// announced, so the line is public; it stands where the ships stand.
+// dashed pencil curve in the quarantining nation's ink round the target's land, past the zones of its
+// waters the quarantiner's ships stand in, and one line of words beside it with the share of the
+// tankers they turned back. Drawn for a quarantine the player's nation runs or suffers, or every one
+// when watching. Inspections are announced, so the line is public; it stands where the ships stand.
 
 import type { Sim } from '../engine/sim';
 import { FOOTING } from '../engine/world';

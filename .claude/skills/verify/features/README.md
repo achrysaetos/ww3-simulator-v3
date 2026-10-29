@@ -34,6 +34,7 @@ This directory is the maintained source for verifying what a player can do on th
 - [The margin](./margin.md) covers the column at the right: the clock strip with the next calm window, the aim block, the hand with daily changes, peace offers, one battle card and lines, and the nation card with the national levers; nothing in the DOM over the map.
 - [The chronicle](./chronicle.md) covers the margin's headline and lines: every moment the player's nation knows, momentous ones inked in while the clock slows, each line's why-chain, and what an act did held on the drag tag.
 - [Presence](./presence.md) covers foreign forces in a nation's waters at peace: the cost and wear of meeting them, the weekly chronicle line, the bracket, the wing card and China's pressure in its Footing line.
+- [Quarantine](./quarantine.md) covers a nation's ships inspecting a rival's energy shipping short of war: the ring's two items, the headline, the weekly line with LNG days, the cordon, the Footing line, the lift button and the why-chain.
 - [Intelligence](./intel.md) covers the intelligence and footing lines in a foreign nation's panel, the warning, stand-down and entry chronicle lines, AI aims at peace, their buildup and the rare war of choice.
 - [Weather at sea](./weather.md) covers the wind streaks, typhoon curls and fog drawn on the water from the season table, and the strait clearing in its crossing windows.
 - [Formations](./formations.md) covers named formations drawn as framed kit tokens with their names, the formation card, and dragging one formation.

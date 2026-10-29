@@ -387,7 +387,7 @@ function pressureWords(g: Geography, w: PressureWord, p: number): string | null 
 function quarantineWords(g: Geography, w: QuarantineWord, p: number): string | null {
   if (p >= 0 && p !== w.owner && p !== w.toward) return null;
   const they = g.owners[w.owner].name, there = g.owners[w.toward].name, turned = `${Math.round(w.inspected * 100)}%`;
-  const days = (n: number) => (!Number.isFinite(n) ? 'as long as it is needed' : n < 1 ? 'under a day' : `${Math.round(n)} days`);
+  const days = (n: number) => (!Number.isFinite(n) ? 'indefinitely' : n < 1 ? 'under a day' : `${Math.round(n)} days`);
   const grid = Math.round(w.power * 100);
   if (p === w.toward) return `Quarantine, week ${w.week}: ${they} turned back ${turned} of the tankers bound for you. Your LNG lasts ${days(w.gasDays)} and your oil ${days(w.oilDays)}; your grid meets ${grid}% of need.`;
   const whose = p === w.owner ? 'you' : they;
