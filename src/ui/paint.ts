@@ -505,8 +505,8 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
   // taken; a noted name takes the first spot then, as its note says something nothing else on the map does.
   const noted: NoteDrawn[] = [];
   const label = (text: string, x: number, y: number, dy: number, font: string, colour: string, overIcons = false, note?: Note, region = -1) => {
-    ctx.font = NOTE_FONT;
-    const nw = note ? ctx.measureText(note.text).width : 0;
+    let nw = 0;
+    if (note) { ctx.font = NOTE_FONT; nw = ctx.measureText(note.text).width; }
     ctx.font = font;
     const w = Math.max(ctx.measureText(text).width, nw), gap = Math.abs(dy), side = gap + w / 2 + 2, below = note ? 14 : 0;
     // A note under a name above the mark lifts the name by the note's line, clear of the mark.
