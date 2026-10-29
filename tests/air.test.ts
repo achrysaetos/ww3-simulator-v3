@@ -158,7 +158,8 @@ describe('the air war', () => {
   // Catches a wrecked runway that still launches every sortie, or one that grounds the wing outright.
   it('lets a wing at a base wrecked to 40% put 40% of its aircraft over its target', () => {
     const over = (share: number) => {
-      const { sim, g, s, O, chn, id } = game();
+      const { sim, g, s, O, chn, twn, id } = game();
+      s.stance[chn * O + twn] = s.stance[twn * O + chn] = STANCE.war;
       const zone = id('Taiwan Strait off Magong');
       const base = g.regions.filter((r) => s.holder[r.id] === chn && forces(sim, r.id, chn, TALLY.aircraft) > 0 && distanceKm(g, r.id, zone) <= 400 && restOf(g, r.id, 'airbase') === 0 && g.sites.some((x) => x.region === r.id && x.kind === 'airbase'))
         .sort((a, b) => forces(sim, b.id, chn, TALLY.aircraft) - forces(sim, a.id, chn, TALLY.aircraft))[0].id;
