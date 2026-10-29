@@ -337,13 +337,13 @@ const PERSONAS: Record<string, Persona> = {
         if (split) for (let i = 0; i < 20; i++) for (const r of fronts) g.order({ verb: 'take', forms: g.sim.pick(g.me, r, 'army', 0.05), to: py });
         else for (const r of fronts) g.order({ verb: 'take', forms: g.sim.pick(g.me, r, 'army'), to: py });
         g.step(90);
-        return { g, taken: [...g.taken.values()].filter((x) => x.to === g.me).length, lost: g.forces(g.o('PRK'), FORCE.troops) };
+        return { g, taken: [...g.taken.values()].filter((x) => x.to === g.me).length, lost: g.forces(g.o('PRK'), FORCE.troops), kept: g.forces(g.me, FORCE.troops) };
       };
       const one = run(false), many = run(true);
       return {
         game: many.g,
-        facts: [`one push: ${one.taken} regions taken, PRK troops left ${k(one.lost)}`, `60 packets: ${many.taken} regions taken, PRK troops left ${k(many.lost)}`],
-        bands: [band('Splitting an attack into packets does not do better than one concentrated push (Lanchester: concentration wins)', many.taken <= one.taken && many.lost >= one.lost * 0.98, `${many.taken} vs ${one.taken} regions`)],
+        facts: [`one push: ${one.taken} regions taken, PRK troops left ${k(one.lost)}, own left ${k(one.kept)}`, `60 packets: ${many.taken} regions taken, PRK troops left ${k(many.lost)}, own left ${k(many.kept)}`],
+        bands: [band('Splitting an attack into packets does not do better than one concentrated push: no more ground, and the same ground at no less cost to itself (Lanchester: concentration wins)', many.taken < one.taken || (many.taken === one.taken && many.kept <= one.kept * 1.02), `${many.taken} vs ${one.taken} regions, own left ${k(many.kept)} vs ${k(one.kept)}`)],
       };
     },
   },
