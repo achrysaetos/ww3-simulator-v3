@@ -323,8 +323,6 @@ export interface Geography {
   readonly partners: Uint8Array;
   /** owners x owners: the share of the row nation's goods exports bought by the column nation (sourced). */
   readonly tradeShare: Float64Array;
-  /** Aircraft per owner at the snapshot, wings and carriers: the measure a nation's gifts are held against. */
-  readonly planes0: Float64Array;
   /** Forces per owner at the snapshot, all services: the peacetime strength a nation trains and works around. */
   readonly personnel0: Float64Array;
   /** Land neighbours per region (CSR over link ids), for movement and flow. */

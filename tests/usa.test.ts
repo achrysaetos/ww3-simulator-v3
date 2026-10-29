@@ -76,13 +76,16 @@ describe('a US base', () => {
 });
 
 describe('the United States decides whether to fight for Taiwan', () => {
-  it('stays out of a blockade alone, arming Taiwan and stopping trade with China (Taiwan Relations Act, 1979)', () => {
-    const { sim, stance, o, s, O, start, until } = game();
+  it('stays out of a blockade alone, arming Taiwan at the pace planes are delivered and stopping trade with China (Taiwan Relations Act, 1979)', () => {
+    const { sim, g, stance, o, s, O, start, until } = game();
+    const usPlanes = () => s.forms.alive.reduce((a, alive, i) => a + (alive && s.forms.owner[i] === o('USA') ? s.amount[formCell(g, i, FORM.aircraft)] : 0), 0);
+    const before = usPlanes();
     start('blockade-taiwan');
     until(() => false, 90);
     expect(stance('USA', 'CHN')).toBe(STANCE.peace);
     expect(stance('JPN', 'CHN')).toBe(STANCE.peace);
     expect(sim.intents.some((i) => i.owner === o('USA') && i.verb === 'give')).toBe(true);
+    expect(before - usPlanes(), 'a quarter year of a line\'s deliveries, about 12, not wings stripped from the US forces').toBeLessThan(15);
     expect(s.embargo[o('USA') * O + o('CHN')]).toBe(1);
   }, 60_000);
 

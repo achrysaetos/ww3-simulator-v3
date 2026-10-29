@@ -982,17 +982,19 @@ function enterWars(rd: Reading): Order[] {
   return out;
 }
 
-/** Share of a base's planes given to a partner at war at each review. A guess. */
-const AID_SHARE = 0.1;
-/** Fewest planes at a base worth sending as a gift. A guess. */
+/**
+ * Combat aircraft a year a partner at war receives: what the maker's line delivers, not wings stripped
+ * from the giver's own forces. A guess after the F-16 Block 70 line at Greenville, about 4 a month
+ * (recalled), against Taiwan's 66 on order (DSCA notice of August 2019, sourced).
+ */
+const AID_PLANES_YEAR = 48;
+/** Fewest planes at a base worth sending a delivery from. A guess. */
 const MIN_GIFT = 20;
-/** Share of its snapshot air force a nation keeps whatever its partners need. A guess. */
-const AID_KEEP = 0.7;
 
 /**
- * A partner at war gets a share of the planes at the giver's nearest base, flown to the partner's
- * home airfield with the most planes, as the giver has seen them, and no enemy on it: one gift in the
- * air at a time, and never below the share of its own air force the giver keeps.
+ * A partner at war gets a review's deliveries of planes, from the giver's base nearest the partner's
+ * home airfield with the most planes, as the giver has seen them, and no enemy on it, flown there: one
+ * gift in the air at a time.
  */
 function aid(rd: Reading): Order[] {
   const { w, o } = rd, g = w.geo, s = w.state, O = g.owners.length, R = g.regions.length;
@@ -1001,9 +1003,6 @@ function aid(rd: Reading): Order[] {
   let needed = false;
   for (let b = 0; b < O && !needed; b++) needed = g.partners[o * O + b] !== 0 && atWarWithAnyone(s, O, b);
   if (!needed) return out;
-  let own = 0;
-  for (let r = 0; r < R; r++) own += planes(r, o);
-  if (own < AID_KEEP * g.planes0[o]) return out;
   for (let b = 0; b < O; b++) {
     if (!g.partners[o * O + b] || !atWarWithAnyone(s, O, b)) continue;
     if (rd.intents.some((it) => it.verb === 'give' && it.recipient === b && it.status === 'moving')) continue;
@@ -1021,7 +1020,7 @@ function aid(rd: Reading): Order[] {
       if (g.regions[r].kind !== 'land' || planes(r, o) < MIN_GIFT) continue;
       if (base < 0 || distanceKm(g, r, field) < distanceKm(g, base, field)) base = r;
     }
-    if (base >= 0) out.push({ owner: o, origin: 'habit', act: { verb: 'give', forms: pick(rd, base, 'air', AID_SHARE), to: field } });
+    if (base >= 0) out.push({ owner: o, origin: 'habit', act: { verb: 'give', forms: pick(rd, base, 'air', (AID_PLANES_YEAR * REVIEW_DAYS) / 365 / planes(base, o)), to: field } });
   }
   return out;
 }

@@ -10,7 +10,6 @@ import {
   COHORTS,
   COHORT_YEARS,
   EQUIP,
-  FORM,
   type Label,
   GOOD,
   GOODS,
@@ -47,7 +46,7 @@ import { createPicture } from './knowledge';
 import { beliefTables, seedOf } from './beliefs';
 import { BANS, LEDGER, favourSeed } from './statecraft';
 import { GOOD_DEFS, buildGoods, type RawGoods } from './goods';
-import { START_READINESS, createFormations, holds, peopleOf, seedFormations, type OrbatRow, type RawOrbat } from './formations';
+import { START_READINESS, createFormations, peopleOf, seedFormations, type OrbatRow, type RawOrbat } from './formations';
 import { createChronicle } from './chronicle';
 
 interface RawRegion {
@@ -272,7 +271,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
   });
   const partners = new Uint8Array(O * O);
   for (const t of ties) if (t.kind === 'partner') partners[t.i * O + t.j] = partners[t.j * O + t.i] = 1;
-  const planes0 = new Float64Array(O), personnel0 = new Float64Array(O);
+  const personnel0 = new Float64Array(O);
   const tradeShare = new Float64Array(O * O);
   for (const t of raw.trade) {
     const i = ownerIndex.get(t.a), j = ownerIndex.get(t.b);
@@ -286,7 +285,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
   const allied = new Int8Array(O * O);
   for (const t of ties) if (t.kind === 'ally') allied[t.i * O + t.j] = allied[t.j * O + t.i] = STANCE.ally;
   const geo: Geography = {
-    date: raw.date, regions, links, lanes, sites, siteStart, rest, slots, owners, books, homeOwner, partners, tradeShare, planes0, personnel0, adjStart: adjacency.start, adjLink: adjacency.link, skyStart: sky.start, skyNear: sky.near,
+    date: raw.date, regions, links, lanes, sites, siteStart, rest, slots, owners, books, homeOwner, partners, tradeShare, personnel0, adjStart: adjacency.start, adjLink: adjacency.link, skyStart: sky.start, skyNear: sky.near,
     goods: goods.geo, revenueShare, spend0, outputTrend, savings, birthRate, deathRate, exportShare, quality, electionTerm, capital,
     beliefSeed: beliefs.seed, pressFreedom: beliefs.press, favourSeed: favourSeed(owners.map((o) => o.iso), allied),
     formations: [],
@@ -375,9 +374,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
   seedFormations(geo, state, { rows: raw.orbat.rows.map((row) => ({ ...row, region: berth(geo, ownerIndex.get(row.owner), row) })) }, ownerIndex, kitTotal, START_READINESS);
   for (let i = 0; i < MAX_FORMATIONS; i++) {
     if (!state.forms.alive[i]) continue;
-    const o = state.forms.owner[i], p = peopleOf(geo, state, i);
-    personnel0[o] += p;
-    planes0[o] += holds(geo, state, i, FORM.aircraft);
+    personnel0[state.forms.owner[i]] += peopleOf(geo, state, i);
   }
   for (const t of ties) if (t.kind === 'ally') state.stance[t.i * O + t.j] = state.stance[t.j * O + t.i] = STANCE.ally;
   for (const site of sites) a[siteCell(geo, site.id)] = 1;
