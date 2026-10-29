@@ -9,6 +9,7 @@ describe('the drag tag', () => {
     const box = pillBox(TAKE, width, 900, 400, 1040, 900);
     expect(box.x + box.w).toBeLessThanOrEqual(1040);
     expect(box.x).toBeGreaterThanOrEqual(0);
+    expect(box.w).toBeLessThanOrEqual(440);
     expect(box.lines.join(' · ')).toBe(TAKE);
   });
 

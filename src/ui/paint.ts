@@ -416,12 +416,15 @@ function halo(ctx: CanvasRenderingContext2D, text: string, x: number, y: number,
 export const fmt = (x: number) =>
   x >= 1e9 ? `${(x / 1e9).toFixed(1)}bn` : x >= 1e6 ? `${(x / 1e6).toFixed(1)}m` : x >= 1e4 ? `${Math.round(x / 1e3)}k` : Math.round(x).toLocaleString('en-US');
 
+/** The widest a drag tag runs before it breaks onto another line, so a long plan stays near the pointer. A guess. */
+const MAX_TAG_PX = 440;
+
 /**
  * Where the drag tag goes: beside the pointer, broken at its ` · ` stops into lines that fit the map,
  * and pushed back inside the map (left of `right`, above `bottom`) when it would run off.
  */
 export function pillBox(text: string, width: (s: string) => number, x: number, y: number, right: number, bottom: number) {
-  const PAD = 10, LINE = 18, GAP = 8, fit = Math.max(120, right - 2 * GAP) - 2 * PAD;
+  const PAD = 10, LINE = 18, GAP = 8, fit = Math.min(MAX_TAG_PX, Math.max(120, right - 2 * GAP)) - 2 * PAD;
   const lines: string[] = [];
   for (const part of text.split(' · ')) {
     const last = lines.length - 1, joined = last >= 0 ? `${lines[last]} · ${part}` : part;

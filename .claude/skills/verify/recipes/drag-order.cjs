@@ -13,7 +13,9 @@ module.exports = async ({ page, game, shot, log }) => {
     await page.mouse.move(x, y, { steps: 6 });
     await page.waitForTimeout(60);
     const tag = await game(() => window.game.tag());
-    log(`${label} tag:`, tag);
+    const box = await game(() => window.game.tagBox());
+    log(`${label} tag:`, tag, 'box', JSON.stringify(box));
+    assert(box && box.x >= 0 && box.x + box.w <= box.right && box.y >= 0 && box.y + box.h <= 900, 'the tag sits inside the map, clear of the margin panel');
     await shot(label);
     await page.mouse.up();
     return tag;
