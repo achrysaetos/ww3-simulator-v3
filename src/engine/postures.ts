@@ -87,6 +87,13 @@ export class Force {
     return n;
   }
 
+  /** Their readiness, weighed by troops. */
+  get readiness(): number {
+    let n = 0, r = 0;
+    for (const x of this.by.values()) { n += x.a[TALLY.troops]; r += x.ready; }
+    return n > 0 ? r / n : 0;
+  }
+
   /**
    * What they would fight with in region r, by the battle's own weighing (laws/shared strengthOf):
    * attacking, or holding it; with `troops`, as if the force were scaled to that many, kit and all.
@@ -207,8 +214,8 @@ function neighbours(g: Geography, r: number, fn: (n: number, link: number) => vo
 /**
  * Counter: where enemy troops, as seen, stand on its side's ground, or hold land of its own nation,
  * the counter formations on its side's ground next to it, over land, attack together when the
- * strength they would fight with there reaches COUNTER_ODDS against them. Those already facing an
- * enemy where they stand fight there instead.
+ * strength they would fight with there reaches COUNTER_ODDS against them: as many of them, the biggest
+ * first, as reach those odds. Those already facing an enemy where they stand fight there instead.
  */
 function counter(rd: Reading, at: readonly number[][], out: Order[]) {
   const { w, o } = rd, g = w.geo, s = w.state, O = g.owners.length, enemies = enemiesOf(s, O, o);
@@ -226,10 +233,20 @@ function counter(rd: Reading, at: readonly number[][], out: Order[]) {
       from.push(m);
       force.forms(here);
     });
-    if (!from.length || force.strength(n) < inStrength(rd.P, COUNTER_ODDS) * Math.max(seenAt(rd, enemies, n).strength(n, undefined, !ours), 1)) continue;
+    const want = inStrength(rd.P, COUNTER_ODDS) * Math.max(seenAt(rd, enemies, n).strength(n, undefined, !ours), 1);
+    if (!from.length || force.strength(n) < want) continue;
+    // As many formations go as reach the odds, the biggest first; the rest stay where they stand.
+    const sent = new Force(rd), go = new Map<number, number[]>();
+    const each = from.flatMap((m) => at[m].map((i) => ({ m, i }))).sort((a, b) => peopleOf(g, s, b.i) - peopleOf(g, s, a.i) || a.i - b.i);
+    for (const { m, i } of each) {
+      if (sent.troops > 0 && sent.strength(n) >= want) break;
+      sent.forms([i]);
+      go.set(m, [...(go.get(m) ?? []), i]);
+    }
     for (const m of from) {
-      out.push({ owner: o, origin: 'posture', act: { verb: ours ? 'move' : 'take', forms: refs(s.forms, at[m]), to: n } });
       used.add(m);
+      const forms = go.get(m);
+      if (forms) out.push({ owner: o, origin: 'posture', act: { verb: ours ? 'move' : 'take', forms: refs(s.forms, forms), to: n } });
     }
   }
 }

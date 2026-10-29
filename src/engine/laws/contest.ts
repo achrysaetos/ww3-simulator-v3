@@ -586,11 +586,7 @@ export function controlLaws(g: Geography, s: State, t: Tally, P: Params, intents
     else {
       let def = 0;
       for (let o = 0; o < O; o++) if (friendly(s, O, o, h)) def += strengthOf(g, s, t, P, r, o, true);
-      const empty = def < P.captureRatio * att || def < P.holdFloor;
-      const odds = Math.min(1, Math.max(0, (att / def - 1) / (P.assaultRatio - 1)));
-      rate = empty ? P.marchKmPerDay / P.hostileGround
-        : att > def ? P.coveredKmPerDay + (P.breakthroughKmPerDay - P.coveredKmPerDay) * odds
-        : -P.coveredKmPerDay * Math.min(1, def / att - 1);
+      rate = pushRate(P, att, def);
     }
     const depth = depthKm(g, r);
     push[row + by] = Math.min(depth, Math.max(0, held + rate));
@@ -600,6 +596,18 @@ export function controlLaws(g: Geography, s: State, t: Tally, P: Params, intents
     changeHands(s, O, r, h, by);
     report.captures.push({ region: r, from: h, to: by, order });
   }
+}
+
+/**
+ * Km a day an attacking side pushes across a held district, at its strength against the defenders':
+ * at a march across ground nobody holds (under holdFloor, or captureRatio of the attackers), from
+ * coveredKmPerDay at even odds up to breakthroughKmPerDay at assaultRatio, and backwards where the
+ * defender is the stronger. The will reckons attacks by it too (will/campaign).
+ */
+export function pushRate(P: Params, att: number, def: number): number {
+  if (def < P.captureRatio * att || def < P.holdFloor) return P.marchKmPerDay / P.hostileGround;
+  const odds = Math.min(1, Math.max(0, (att / def - 1) / (P.assaultRatio - 1)));
+  return att > def ? P.coveredKmPerDay + (P.breakthroughKmPerDay - P.coveredKmPerDay) * odds : -P.coveredKmPerDay * Math.min(1, def / att - 1);
 }
 
 /** A region passes to a new holder, and the front between the two has moved today. */
