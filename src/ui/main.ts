@@ -20,7 +20,7 @@ import { DONE, progress } from '../engine/sites';
 import { aBuild, buildTerms } from '../engine/build';
 import type { DayReport } from '../engine/report';
 import { buildRefusal, plan, type Act, type Arm, type Bound, type FormRef, type Issued } from '../engine/orders';
-import { buildShapes, project, type Geometry, type Shapes } from './shapes';
+import { buildShapes, project, unproject, type Geometry, type Shapes } from './shapes';
 import { commandsFor, type Commands } from './commands';
 import { ARM_KINDS, TALLY, START_READINESS, armSends, berthsAt, firesSalvos, forcesAt, fullMissiles, isSalvo, formationName, formationsAt, garrisonOf, peopleOf, pickForms, tallyOf, type TallyKind } from '../engine/formations';
 import { watersOf } from '../engine/laws/shared';
@@ -35,7 +35,7 @@ import { buildDots, drawDots, type Dots } from './dots';
 import { drawBrackets, footingWords, intelBrackets, type Bracket, type FootingWord } from './brackets';
 import { cordons, drawCordons, type Cordon } from './cordon';
 import { COAST, INK, NEUTRAL, OWNER_COLOURS, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, namedGroups, type NoteDrawn, AIM_NAMES_KM, LABEL_BUDGET, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
-import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, flagSvg, chip, dateOf, handHtml, handOf, lanesAt, nationHtml, offersHtml, panelHtml, placeHtml, seasonOf, settingLabel, shortDate, unitHtml, whyHtml, type Hand, type UnitPick } from './panel';
+import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, cardBattle, flagSvg, chip, dateOf, handHtml, handOf, lanesAt, nationHtml, offersHtml, panelHtml, placeHtml, seasonOf, settingLabel, shortDate, unitHtml, whyHtml, type Hand, type UnitPick } from './panel';
 import { BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
 import { GOOD_DEFS } from '../engine/goods';
 import { INFRA_R, SITE_WHOLE, buildPlaces, builtPlace, byShowing, placesShown, type Place } from './places';
@@ -50,6 +50,7 @@ import { downloadSave, pickSave, readAutosave, writeAutosave } from './saves';
 import { drawSky, skyHeld, type SkyHeld } from './sky';
 import { Memory, drawUnder, drawVoices, drawWords, gatherMarks, layoutVoices, layoutWords, markWords, placeMarks, tokenBox, type Laid, type Mark, type Placed } from './marks';
 import { PENCIL_WORDS_K, drawRoutes, pencilOf, pencilStroke, type Pencil } from './pencil';
+import { drawLens, inLens, lensFor, lensTarget, type Lens } from './lens';
 
 /** Kilometres per world unit: the projection keeps a degree of latitude as one unit. */
 const KM_PER_UNIT = 111;
@@ -62,6 +63,10 @@ const CHRONICLE_LINES = 3;
 /** guess: game days the newest momentous line stays the headline, about three seconds once the clock slows to a day a second. */
 const HEADLINE_DAYS = 3;
 /** The right edge of the map: the margin column covers the rest on a wide screen. */
+/** guess: tokens in the lens are drawn at this share of their size on the map, so a small district is not buried under them. */
+const LENS_TOKEN = 0.8;
+/** Seconds the view takes to fly to the lens's battle. */
+const FLY_S = 0.9;
 const mapRight = () => (innerWidth > 640 ? innerWidth - 360 : innerWidth);
 
 /** A choice in the verb ring. */
@@ -169,6 +174,11 @@ class Game {
   private handBefore: Hand | null = null;
   /** The battle the player last picked for the margin's one battle card, or -1 for the largest. */
   private battlePick = -1;
+  /** The lens as last drawn, and the pushes drawn in it into its battle's district. */
+  private lens: Lens | null = null;
+  private lensPushes: ReturnType<Fronts['draw']>['pushes'] = [];
+  /** The view easing from where it was to where the lens was clicked: log scale and the world point at the open map's centre. */
+  private flight: { from: [number, number, number]; to: [number, number, number]; t: number } | null = null;
   /** Hill shading and sea depth from ETOPO1, multiplied over the map (data-build/scripts/relief.py). */
   private readonly relief = new Image();
   private readonly anchors: Anchors;
@@ -329,6 +339,7 @@ class Game {
     const c = this.canvas;
     c.addEventListener('wheel', (e) => {
       e.preventDefault();
+      this.flight = null;
       const f = Math.max(Math.exp(-e.deltaY * 0.0015), minZoom() / this.k);
       this.tx = e.clientX - (e.clientX - this.tx) * f;
       this.ty = e.clientY - (e.clientY - this.ty) * f;
@@ -337,8 +348,10 @@ class Game {
       this.dirty = true;
     }, { passive: false });
     c.addEventListener('pointerdown', (e) => {
-      const from = this.ownGroupAt(e.clientX, e.clientY);
-      this.drag = { from, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false, pan: !from, share: 1 };
+      this.flight = null;
+      const onLens = inLens(this.lens, e.clientX, e.clientY);
+      const from = onLens ? null : this.ownGroupAt(e.clientX, e.clientY);
+      this.drag = { from, x: e.clientX, y: e.clientY, sx: e.clientX, sy: e.clientY, moved: false, pan: !from && !onLens, share: 1 };
       const mine = !!from;
       c.setPointerCapture(e.pointerId);
       c.classList.add(mine ? 'ordering' : 'dragging');
@@ -366,7 +379,9 @@ class Game {
       this.drag = null;
       c.classList.remove('ordering', 'dragging');
       if (!d) return;
-      if (!d.moved) {
+      if (!d.moved && inLens(this.lens, e.clientX, e.clientY)) {
+        this.flyTo(lensTarget(this.lens!, mapRight(), innerHeight));
+      } else if (!d.moved) {
         this.pickAt(e.clientX, e.clientY);
       } else if (d.from) {
         const site = this.flies(d.from) ? this.airSiteAt(e.clientX, e.clientY) : null;
@@ -909,6 +924,7 @@ class Game {
         this.renderPanel();
       }
     }
+    this.flying(dt);
     if (this.dirty) this.renderBase();
     this.fronts.update(this.sim, this.sim.report(), this.seen, dt);
     this.flows.update(this.sim, this.sim.report(), this.seen, this.shapes.centre);
@@ -1206,6 +1222,7 @@ class Game {
     drawRaidMarks(ctx, this.raidMarks);
     drawWords(ctx, this.wordsDrawn);
     drawVoices(ctx, voices);
+    this.renderLens();
     if (this.drag?.from && this.drag.moved) {
       const { x: fx, y: fy } = this.drag.from;
       const [hx, hy] = this.toWorld(this.drag.x, this.drag.y);
@@ -1231,6 +1248,71 @@ class Game {
     }
     if (this.buildDrag?.moved) this.drawBuildDrag(ctx, px, this.buildDrag);
     else if (this.said && !this.drag?.moved && performance.now() < this.said.until) this.pill(this.said.text, this.said.x, this.said.y, '#1d2933');
+  }
+
+  /** The battle the margin's card shows, drawn close in at the map's bottom-left: land, coast, people, the front, pencil, places and tokens at the lens's scale. */
+  private renderLens() {
+    const w = this.sim.world, g = w.geo, p = this.sim.player;
+    const lens = this.lens = lensFor(p >= 0 ? cardBattle(this.sim, this.battlePick) : null, this.shapes, { k: this.k, tx: this.tx, ty: this.ty }, mapRight(), innerHeight);
+    this.lensPushes = [];
+    if (!lens) return;
+    const px = 1 / lens.k, view = { k: lens.k, tx: lens.tx, ty: lens.ty };
+    const box: [number, number, number, number] = [(lens.cx - lens.r - lens.tx) * px, (lens.cy - lens.r - lens.ty) * px, (lens.cx + lens.r - lens.tx) * px, (lens.cy + lens.r - lens.ty) * px];
+    const land = g.regions.filter((r) => {
+      const [x0, y0, x1, y1] = this.shapes.bounds[r.id];
+      return r.kind !== 'sea' && x1 >= box[0] && x0 <= box[2] && y1 >= box[1] && y0 <= box[3];
+    });
+    drawLens(this.ctx, lens, g.regions[lens.battle.region].name, (ctx) => {
+      ctx.lineJoin = 'round';
+      ctx.lineWidth = 5 * px;
+      ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+      for (const r of land) ctx.stroke(this.shapes.paths[r.id]);
+      for (const r of land) {
+        ctx.fillStyle = regionFill(w, r.id);
+        ctx.fill(this.shapes.paths[r.id]);
+      }
+      if (this.relief.naturalWidth) {
+        const [x0, y0] = project(...RELIEF_NW), [x1, y1] = project(...RELIEF_SE);
+        ctx.globalCompositeOperation = 'multiply';
+        ctx.drawImage(this.relief, x0, y0, x1 - x0, y1 - y0);
+        ctx.globalCompositeOperation = 'source-over';
+      }
+      ctx.lineWidth = 1.5 * px;
+      ctx.strokeStyle = COAST;
+      for (const r of land) ctx.stroke(this.shapes.paths[r.id]);
+      ctx.lineWidth = 0.6 * px;
+      ctx.strokeStyle = 'rgba(72,88,102,0.42)';
+      ctx.setLineDash([2 * px, 1.6 * px]);
+      for (const r of land) if (r.kind === 'land') ctx.stroke(this.shapes.paths[r.id]);
+      ctx.setLineDash([]);
+      drawDots(ctx, w, this.dots, 1.6 * px, 0, box);
+      this.lensPushes = this.fronts.draw(ctx, lens.k, this.t).pushes.filter((x) => x.region === lens.battle.region);
+      drawRoutes(ctx, this.pencilDrawn, px);
+      const shown = placesShown(this.places, { ...view, w: innerWidth, h: innerHeight }).filter((pl) => Math.hypot(pl.x * lens.k + lens.tx - lens.cx, pl.y * lens.k + lens.ty - lens.cy) < lens.r);
+      drawPlaces(ctx, shown, px, (id) => siteSeen(w, p, id));
+      const tokens = groupForces(w, this.sim.tally, p, this.seen, this.shapes.centre, view, this.commands, this.anchors, this.convoys).filter((gr) => Math.hypot(gr.sx - lens.cx, gr.sy - lens.cy) < lens.r - gr.radius / 2);
+      for (const gr of tokens) gr.radius *= LENS_TOKEN;
+      drawBadges(ctx, w, tokens, px);
+    });
+  }
+
+  /** Eases the view toward `to` over FLY_S: the map flies there rather than jumping. */
+  private flyTo(to: { k: number; tx: number; ty: number }) {
+    const at = (v: { k: number; tx: number; ty: number }): [number, number, number] => [Math.log(v.k), (mapRight() / 2 - v.tx) / v.k, (innerHeight / 2 - v.ty) / v.k];
+    this.flight = { from: at({ k: this.k, tx: this.tx, ty: this.ty }), to: at(to), t: 0 };
+  }
+
+  private flying(dt: number) {
+    const f = this.flight;
+    if (!f) return;
+    f.t = Math.min(1, f.t + dt / FLY_S);
+    const e = f.t * f.t * (3 - 2 * f.t), [lk, x, y] = f.from.map((v, i) => v + (f.to[i] - v) * e);
+    this.k = Math.exp(lk);
+    this.tx = mapRight() / 2 - x * this.k;
+    this.ty = innerHeight / 2 - y * this.k;
+    this.bound();
+    this.dirty = true;
+    if (f.t >= 1) this.flight = null;
   }
 
   /** The words for what letting go will do, in a dark pill beside the pointer. */
@@ -1330,6 +1412,8 @@ class Game {
 
   private select(r: number) {
     this.selected = r;
+    const fought = r >= 0 && this.sim.player >= 0 ? liveBattles(this.sim.world.state, this.sim.world.geo.owners.length, this.sim.player).find((b) => b.region === r) : undefined;
+    if (fought) this.battlePick = fought.id;
     this.pickPlace = null;
     this.pickUnit = null;
     this.pickNation = false;
@@ -1664,6 +1748,13 @@ class Game {
         return { supply: this.flows.drawnSupply, stops };
       },
       /** Front segments drawn in the last frame, and the names of the regions drawn contested. */
+      /** The lens as last drawn: its battle's district, the pushes drawn into it, where it stands on screen and its scale; null when closed. */
+      lens: () => {
+        const l = this.lens;
+        return l && { region: g.regions[l.battle.region].name, battle: l.battle.id, x: l.cx, y: l.cy, r: l.r, k: l.k, pushes: this.lensPushes.map((x) => ({ region: g.regions[x.region].name, by: g.owners[x.owner].iso, share: x.share })) };
+      },
+      /** The view's scale and the world point at the open map's centre, as longitude and latitude. */
+      view: () => ({ k: this.k, at: unproject((mapRight() / 2 - this.tx) / this.k, (innerHeight / 2 - this.ty) / this.k) }),
       fronts: () => ({
         fronts: this.frontsDrawn.fronts,
         contested: this.frontsDrawn.contested.map((r) => g.regions[r].name),

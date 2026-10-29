@@ -536,6 +536,18 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
     placed.add(r);
     label(p.site.name, x, y, -(p.radius + 4), `${big ? 500 : 400} ${big ? 13 : 11.5}px ${SERIF}`, big ? INK.ink : INK.ink2, pop >= 1e6, note, r);
   }
+  // A nation whose capital is not in view carries its word under its name instead.
+  if (k >= 60) {
+    ctx.font = NOTE_FONT;
+    for (const [, iso, lon, lat] of NATIONS) {
+      const o = g.owners.findIndex((x) => x.iso === iso), cap = o >= 0 ? g.capital[o] : -1, note = notes.get(cap);
+      if (!note || noted.some((n) => n.region === cap)) continue;
+      const [x, y] = toScreen(...project(lon, lat));
+      ctx.fillStyle = note.colour;
+      halo(ctx, note.text, x, y + 15, 1);
+      noted.push({ region: cap, text: note.text, x, y: y + 15 });
+    }
+  }
   if (k >= 220) {
     for (const p of shown) {
       if (p.kind === 'city') continue;

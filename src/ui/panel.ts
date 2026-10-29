@@ -899,6 +899,17 @@ export function oddsText(mine: number, theirs: number): string {
 }
 const ODDS: readonly [number, number][] = [[5, 4], [4, 3], [3, 2], [5, 3]];
 
+/** The player's live battles, largest first, with each side's strength on its last day. */
+function battlesBySize(sim: Sim): { b: Battle; st: [number, number] }[] {
+  return liveBattles(sim.world.state, sim.world.geo.owners.length, sim.player).map((b) => ({ b, st: strengths(b) })).sort((x, y) => y.st[0] + y.st[1] - (x.st[0] + x.st[1]));
+}
+
+/** The battle the margin's card shows: the one last picked while it goes on, else the largest. */
+export function cardBattle(sim: Sim, picked: number): Battle | null {
+  const live = battlesBySize(sim);
+  return live.find((x) => x.b.id === picked)?.b ?? live[0]?.b ?? null;
+}
+
 /**
  * The player's battles: one card, for the battle last picked or else the largest, with where, how
  * long, each side's troops and strength, the odds, the last moment and the two calls; every other
@@ -906,7 +917,7 @@ const ODDS: readonly [number, number][] = [[5, 4], [4, 3], [3, 2], [5, 3]];
  */
 export function battlesHtml(sim: Sim, picked: number): string {
   const g = sim.world.geo, s = sim.world.state, p = sim.player, O = g.owners.length;
-  const live = liveBattles(s, O, p).map((b) => ({ b, st: strengths(b) })).sort((x, y) => y.st[0] + y.st[1] - (x.st[0] + x.st[1]));
+  const live = battlesBySize(sim);
   if (!live.length) return '';
   const first = Math.max(0, live.findIndex((x) => x.b.id === picked));
   // Troops on land, sailors at sea.

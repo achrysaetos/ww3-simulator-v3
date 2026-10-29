@@ -41,6 +41,7 @@ This directory is the maintained source for verifying what a player can do on th
 - [Commands and zoom](./commands.md) covers forces drawn one mark per real command zoomed out, garrisons behind the lines in between, and every formation at the strait view.
 - [Motion](./motion.md) covers formations moving along their paths, landings as boats, sorties, strike flashes, fronts and captures, and what pausing stops.
 - [Postures](./postures.md) covers each token's posture mark, switching it with one click, and the counter-attacks, patrols and support strikes postures give at war.
+- [The lens](./lens.md) covers the round inset at the bottom-left that draws the battle the margin's card shows close in, clicking it to fly there, and the footing word under a nation's name.
 - [Fronts](./fronts.md) covers ground held by degrees: a front drawn inside a district as far as a side has pushed across it, the ground behind it hatched, and the line moving day by day.
 - [Screens and unrest](./occupation.md) covers the screen a move leaves on held ground next to the enemy, and resistance under an occupier: the unrest line, the garrison it bleeds and the ground that goes back when nobody holds it.
 - [Flows](./flows.md) covers supply particles to the fronts and a blockade stopping the merchant ships on the lanes.
