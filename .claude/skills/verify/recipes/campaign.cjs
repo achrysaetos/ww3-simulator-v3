@@ -70,7 +70,7 @@ module.exports = async ({ page, game, shot, log }) => {
   log('after the first wave:', JSON.stringify({ first: landed.most, most, day: later.day }));
   assert(most > landed.most + 10000, 'later waves cross: more than 10k more Chinese troops on Taiwan within 45 days of the first wave');
   const heard = await game(() => window.game.heard());
-  log('told:', heard.join(' | '));
+  log('told (last 12):', heard.slice(-12).join(' | '));
   assert(heard.some((x) => /China requisitions its civilian ferries at Fuzhou for the war: 30k troop berths join its lift/.test(x)), 'the chronicle tells Taiwan China requisitioned its ferries');
   await game(() => window.game.zoomToPoint(120.3, 24.0, 140));
   await page.waitForTimeout(200);
