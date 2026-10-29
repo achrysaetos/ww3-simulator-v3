@@ -4,7 +4,7 @@
 // lifts the quarantine and says why, and the US stands down after it. Taiwan reads it all from China's
 // panel (footing and intelligence) and what is told, and sees it on the map: a bracket in China's ink
 // rings Quanzhou with the intelligence line's count and age, the US warning and the quarantine ink in as
-// headlines, the cordon rings Taiwan's waters, and Beijing carries China's rung word.
+// headlines, the cordon rings Taiwan's waters, and Beijing carries China's rung word (under CHINA at the strait view).
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
   const openFuzhou = async () => {
@@ -53,6 +53,9 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(ring && ring.owner === 'CHN' && ring.regions.length === 1, 'one bracket in China\'s ink rings Quanzhou');
   assert.strictEqual(ring.lines[0], `China · ${intel[1]}, up from ${intel[2]}`, 'the bracket counts what the intelligence line counts');
   assert.strictEqual(ring.lines[1], `${intel[3]} · confidence ${intel[4]}`, 'the bracket gives the line\'s age and confidence');
+  const strait = await game(() => window.game.footings());
+  log('footing words at the strait:', JSON.stringify(strait));
+  assert.deepStrictEqual(strait.map((f) => [f.owner, f.word]), [['CHN', 'pressing']], 'at the strait view, Beijing out of sight, China\'s word stands under its name');
   await shot('gathering-bracket');
   const words = await capitals();
   log('footing words:', JSON.stringify(words));
