@@ -14,7 +14,7 @@ function world() {
   return { sim, g, s, twn, wreck, started };
 }
 
-describe('nations building on their habits', () => {
+describe('nations building by their will (will/build.ts)', () => {
   it('start nothing in an untouched world', () => {
     const w = world();
     w.sim.advance(28);

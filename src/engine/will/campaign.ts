@@ -2,8 +2,8 @@
 // 4.8). Land its constitution claims it fights to take: strikes on the enemy's air bases, a blockade
 // where its fleet outweighs the enemy's, attacks where its troops gather the odds, and a landing in
 // strength in the crossing window on the land the enemy's capital stands on, with troops and lift
-// gathered at the staging port before the window opens. A war it started without such a claim it fights to make
-// the enemy pay, by paced strikes on bases. Whatever its aim, it wins back land the enemy holds of its
+// gathered at the staging port before the window opens. A war it started without such a claim it
+// fights to make the enemy pay, by paced strikes on bases. Whatever its aim, it wins back land the enemy holds of its
 // own and of every nation it fights for because that nation was invaded: its counter formations
 // attack such land next to them (postures.ts), and the campaign gathers troops beside it and attacks
 // from there. Everything is read from the nation's picture (read.ts) and given as ordinary orders.
@@ -390,8 +390,8 @@ function gather(v: View, at: number, need: number, out: Order[]) {
 
 /**
  * Fleets that are only lift (troop berths and no warships), idle in its ports beyond a landing's reach
- * or at sea with no enemy near, sail to the port where its troops gather, so the next crossing window
- * finds the berths there.
+ * with no enemy near, or in seas with no enemy in them, sail to the port where its troops gather, so
+ * the next crossing window finds the berths there.
  */
 function gatherLift(v: View, port: number, out: Order[]) {
   const { g, s, rd } = v;

@@ -663,10 +663,15 @@ function quiet(rd: Reading, b: number, lost: number): boolean {
   return true;
 }
 
-/** Whether x is in its war with b in its own right: it started it, b attacked it, or b entered the war to fight beside a nation that attacked it. */
+/**
+ * Whether x is in its war with b in its own right: one of them started it, or b entered it beside an
+ * ally that x fights in its own right (China beside North Korea against the South that attacked it).
+ */
 function principal(s: State, O: number, x: number, b: number): boolean {
   if (s.started[x * O + b] === 1 || s.started[b * O + x] === 1) return true;
-  for (let v = 0; v < O; v++) if (v !== b && v !== x && s.stance[b * O + v] === STANCE.ally && s.stance[v * O + x] === STANCE.war && s.started[v * O + x] === 1) return true;
+  for (let v = 0; v < O; v++) {
+    if (v !== b && v !== x && s.stance[b * O + v] === STANCE.ally && s.stance[v * O + x] === STANCE.war && (s.started[v * O + x] === 1 || s.started[x * O + v] === 1)) return true;
+  }
   return false;
 }
 
