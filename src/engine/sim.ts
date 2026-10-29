@@ -80,21 +80,21 @@ export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {})
     advance(days) {
       const out: DayReport[] = [];
       for (let d = 0; d < days; d++) {
-        const entered: Word[] = [];
+        const said: Word[] = [];
         if (habits) {
           for (const order of decide(world, scratch.tally, intents, scratch.report, params, sim.player)) {
             const act = order.act, O = world.geo.owners.length;
             const joined = act.verb === 'enter' && world.state.stance[order.owner * O + act.against] !== STANCE.war;
-            if (issue(world, scratch.tally, params, intents, order, nextId).ok && act.verb === 'enter') {
-              entered.push({ kind: 'enter', owner: order.owner, toward: act.against, level: act.level, beside: act.beside ?? -1, joined, reasons: act.reasons });
-            }
+            if (!issue(world, scratch.tally, params, intents, order, nextId).ok) continue;
+            if (act.verb === 'enter') said.push({ kind: 'enter', owner: order.owner, toward: act.against, level: act.level, beside: act.beside ?? -1, joined, reasons: act.reasons });
+            if (act.verb === 'aim' && act.down) said.push({ kind: 'standdown', owner: order.owner, ...act.down });
           }
         }
         for (let o = 0; o < world.geo.owners.length; o++) {
           for (const order of standing(world, scratch.tally, params, intents, scratch.report, o)) issue(world, scratch.tally, params, intents, order, nextId);
         }
         const report = step(world, intents, params, causes, scratch, sim.player);
-        report.words.push(...entered);
+        report.words.push(...said);
         out.push(report);
         // Keep the intent list short: finished intents older than a month are dropped.
         for (let i = intents.length - 1; i >= 0; i--) {

@@ -1,12 +1,13 @@
-// What nations say in public, in the player's words: their warnings, stand-downs and entries into
-// wars (report.words) as toasts, and the gathering behind a footing as the nation's panel quotes it.
-// They say what is true and never what to do.
+// What nations say in public, in the player's words: their warnings, stand-downs, claims stood down
+// from and entries into wars (report.words) as toasts, and the gathering behind a footing as the
+// nation's panel quotes it. They say what is true and never what to do.
 
-import type { Word } from '../engine/report';
-import type { RivalSeen } from '../engine/knowledge';
+import type { StandDownWord, Word } from '../engine/report';
+import { gathering, type RivalSeen } from '../engine/knowledge';
 import { claims } from '../engine/aims';
 import { sayReasons } from '../engine/will/stakes';
-import { COMMIT, FOOTING, STANCE, type Geography, type State } from '../engine/world';
+import type { Tally } from '../engine/formations';
+import { COMMIT, FOOTING, STANCE, type Geography, type State, type World } from '../engine/world';
 import { fmt } from './paint';
 
 /** Troops and sailors as the intelligence line counts them. */
@@ -27,10 +28,16 @@ export function sawWords(g: Geography, p: number, speaker: number, seen: RivalSe
   return `it has seen ${forcesWords(seen)} gather at ${g.regions[seen.from].name}, across from ${whose}, up from the ${fmt(seen.before)} it usually sees there`;
 }
 
-/** A word's toast, or null when it is not the player's to hear. */
-export function sayWord(g: Geography, s: State, w: Word, p: number): string | null {
+/** A word's toast, or null when it is not the player's to hear. A claim stood down from is heard only by a player who could see the claimant's forces gather, as the panel's press line. */
+export function sayWord(world: World, t: Tally, w: Word, p: number): string | null {
+  const g = world.geo, s = world.state;
   const name = (x: number) => (x === p ? 'you' : g.owners[x].name);
   const who = g.owners[w.owner].name;
+  if (w.kind === 'standdown') {
+    if (!concerns(g, s, p, w.owner) && !concerns(g, s, p, w.toward)) return null;
+    if (p >= 0 && !gathering(world, t, p, w.owner, 'watch')) return null;
+    return standDownWords(g, w, p);
+  }
   if (w.kind === 'footing') {
     if (!concerns(g, s, p, w.owner) && !concerns(g, s, p, w.toward)) return null;
     if (!w.seen) return `${who} stands down toward ${name(w.toward)}.`;
@@ -48,3 +55,18 @@ export function sayWord(g: Geography, s: State, w: Word, p: number): string | nu
 export function atWarWords(g: Geography, b: number, p: number): string {
   return `${g.owners[b].name} is at war with you${claims(g, b, p) ? `: its constitution claims your land` : ''}.`;
 }
+
+/** A claimant's stand-down: where it had gathered, and the reason as it read it. */
+function standDownWords(g: Geography, w: StandDownWord, p: number): string {
+  const who = g.owners[w.owner].name, rival = w.toward === p ? 'you' : g.owners[w.toward].name;
+  const where = w.from >= 0 ? `stands down its forces at ${g.regions[w.from].name}` : `stands down from its claim on ${rival}`;
+  const months = Math.round(w.days / 30);
+  const near = w.toward === p ? 'your land' : g.owners[w.toward].name;
+  const fight = w.backers.map((x) => `${g.owners[x.b].name} would fight ${x.level === COMMIT.full ? 'in full' : 'with air strikes from its bases'}`);
+  const why = w.why === 'home' ? 'too few of its people back a war'
+    : w.why === 'window' ? `it pressed for ${months} months without seeing its moment to strike`
+    : fight.length ? `${list(fight)}, so the sea and air near ${near} would not be its own` : `the sea and air near ${near} are no longer its own`;
+  return `${who} ${where}: ${why}.`;
+}
+
+const list = (xs: readonly string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);

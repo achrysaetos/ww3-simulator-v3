@@ -53,7 +53,7 @@ Shipped recipes, one per feature in `features/`:
 - `recipes/peace.cjs`
 - `recipes/trade.cjs`
 - `recipes/entry.cjs` lands on Taiwan by drag and asserts the United States' entry toast names its reason (`United States enters the war against you: China's troops are ashore at ...`), every entry toast names one, and a Japanese toast shows exactly when Japan has entered.
-- `recipes/intel.cjs` (run with `play=TWN&seed=10`) runs a seeded crisis untouched: China's panel gives its footing and the intelligence line names the gathering at Quanzhou, the United States warns China in a toast and surges from its home at the east edge, then stands down.
+- `recipes/intel.cjs` (run with `play=TWN&seed=10`) runs a seeded crisis untouched: China's panel gives its footing and the intelligence line names the gathering at Quanzhou, the United States warns China in a toast and surges from its home at the east edge, China stands down at Quanzhou in a toast that says why, then the United States stands down.
 - `recipes/footing.cjs` drags the Eastern Theatre's army onto Quanzhou, asserts Taiwan's warning toast and its panel's Footing line, and that Taiwan's watched tokens show their active posture while its unwatched ones show none.
 - `recipes/blockade.cjs`
 - `recipes/goods.cjs` (run with `play=TWN`)
