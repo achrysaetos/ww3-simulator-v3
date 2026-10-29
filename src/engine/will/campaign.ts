@@ -608,12 +608,11 @@ function firing(v: View, it: Intent): number {
  */
 export function salvos(rd: Reading): Order[] {
   const v = new View(rd), { g, s, P } = v, o = v.owner, O = g.owners.length, f = s.forms, out: Order[] = [];
-  const kinds = new Set<SiteKind>();
+  const kinds = new Map<number, readonly SiteKind[]>();
   for (let e = 0; e < O; e++) {
     if (s.stance[o * O + e] !== STANCE.war || s.commit[o * O + e] !== COMMIT.full) continue;
     const aim = aimAgainst(v.w, o, e);
-    if (aim !== 'defend') kinds.add('airbase');
-    if (aim === 'punish') kinds.add('navalbase');
+    if (aim !== 'defend') kinds.set(e, aim === 'punish' ? ['airbase', 'navalbase'] : ['airbase']);
   }
   if (!kinds.size) return out;
   const up = (site: number) => v.rd.siteSeen(site) > WRECKED && v.rd.workSeen(site) > 0;
@@ -625,7 +624,7 @@ export function salvos(rd: Reading): Order[] {
       for (const i of it.forms) firingAt.add(i);
     }
   }
-  const targets = g.sites.filter((x) => kinds.has(x.kind) && x.size > 0 && s.holder[x.region] >= 0 && s.stance[o * O + s.holder[x.region]] === STANCE.war && up(x.id))
+  const targets = g.sites.filter((x) => x.size > 0 && kinds.get(s.holder[x.region])?.includes(x.kind) && up(x.id))
     .sort((a, b) => b.size * v.rd.siteSeen(b.id) - a.size * v.rd.siteSeen(a.id) || a.id - b.id);
   const opening = s.warStart[o] >= 0 && s.day - s.warStart[o] <= OPENING_DAYS;
   const missiles = strikeMissiles(g, s, o);
