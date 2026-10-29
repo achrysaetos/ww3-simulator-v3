@@ -216,7 +216,7 @@ const PATROLS = { standing: 1, pressing: 2 } as const;
  * detachment of PATROL_HULLS hulls (one already out sails on to a new zone, else the nearest coast
  * guard command sends one); otherwise none, and those out go home to the command they came from.
  */
-export function patrol(rd: Reading): Order[] {
+function patrol(rd: Reading): Order[] {
   const { w, o } = rd, g = w.geo, s = w.state, f = s.forms, O = g.owners.length;
   if (!g.formations.some((d) => d.owner === o && d.perHull > 0)) return [];
   const commands: number[] = [], out: number[] = [];
