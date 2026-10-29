@@ -2,7 +2,7 @@ import { type Params } from '../rules';
 import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, FORM, KIND, MAX_FORMATIONS, buildCell, cell, depthKm, formCell, peopleIn, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
 import { KIT } from '../kit';
 import { hopCapacity, legCapacity, loadOf, moveDay, screenFor, seaLegOf, stallText, stopOf, type Intent, type Walker } from '../orders';
-import { DEAD, NAMING, TALLY, TALLY_KINDS, detach, forceTotal, forcesAt, formationName, formsAt, holds, kitAt, kitOf, lossTerms, peopleOf, splitOff, type Formations, type Relocations, type Tally } from '../formations';
+import { DEAD, NAMING, TALLY, TALLY_KINDS, aircraftLossTerms, detach, aircraftCarried, forceTotal, forcesAt, formationName, formsAt, holds, kitAt, kitOf, lossTerms, peopleOf, splitOff, type Formations, type Relocations, type Tally } from '../formations';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport } from '../report';
 import { condition, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
@@ -113,7 +113,7 @@ export function moveLaws(g: Geography, s: State, t: Tally, P: Params, intents: I
       const enemy = enemyStrength(g, s, t, P, r, it.owner);
       if (enemy <= 0) return false;
       const c = (r * O + it.owner) * TALLY_KINDS;
-      const own = fightingWeight(g, P, r, t.amount[c], t.amount[c + TALLY.sailors], t.amount[c + TALLY.airmen]) * g.quality[it.owner] * t.readiness[r * O + it.owner];
+      const own = fightingWeight(g, P, r, t.amount[c], t.amount[c + TALLY.sailors], t.amount[c + TALLY.aircraft]) * g.quality[it.owner] * t.readiness[r * O + it.owner];
       return enemy >= P.pinShare * own;
     };
     // A wave the season's seas cut short names the weather as its cause.
@@ -236,7 +236,7 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
     standing.length = 0;
     for (const o of warring) {
       const c = (r * O + o) * TALLY_KINDS;
-      if (fightingWeight(g, P, r, t.amount[c], t.amount[c + TALLY.sailors], t.amount[c + TALLY.airmen]) >= DEAD) standing.push(o);
+      if (fightingWeight(g, P, r, t.amount[c], t.amount[c + TALLY.sailors], t.amount[c + TALLY.aircraft]) >= DEAD) standing.push(o);
     }
     let pair = false;
     for (let i = 0; i < standing.length && !pair; i++) for (let j = i + 1; j < standing.length; j++) if (atWar(s, O, standing[i], standing[j])) { pair = true; break; }
@@ -245,7 +245,7 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
     let present = 0;
     for (let o = 0; o < O; o++) {
       const c = (r * O + o) * TALLY_KINDS;
-      str[o] = fightingWeight(g, P, r, t.amount[c], t.amount[c + TALLY.sailors], t.amount[c + TALLY.airmen]) >= DEAD ? strengthOf(g, s, t, P, r, o) : 0;
+      str[o] = fightingWeight(g, P, r, t.amount[c], t.amount[c + TALLY.sailors], t.amount[c + TALLY.aircraft]) >= DEAD ? strengthOf(g, s, t, P, r, o) : 0;
       if (str[o] > 0) present++;
     }
     if (present < 2) continue;
@@ -283,7 +283,7 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
         const out = wayOut(g, s, t, P, r, o, moves);
         let fresh = 0;
         for (let b = 0; b < O; b++) if (b !== o && str[b] > 0 && atWar(s, O, o, b)) fresh += depthOf(g, t, P, r, b);
-        const beaten = fightingWeight(g, P, r, forcesAt(t, O, r, o, TALLY.troops), forcesAt(t, O, r, o, TALLY.sailors), forcesAt(t, O, r, o, TALLY.airmen));
+        const beaten = fightingWeight(g, P, r, forcesAt(t, O, r, o, TALLY.troops), forcesAt(t, O, r, o, TALLY.sailors), forcesAt(t, O, r, o, TALLY.aircraft));
         const retreatLoss = P.retreatLoss * Math.min(P.pursuitMax, 1 + fresh / Math.max(beaten, 1));
         const away: number[] = [], given: number[] = [];
         let room = out ? out.room : 0, gone = 0, lifted = 0, prisoners = 0;
@@ -354,7 +354,7 @@ export function strikeLaws(g: Geography, s: State, t: Tally, P: Params, intents:
     const base = it.path[0], target = it.path[1], o = it.owner, aim = it.site;
     // The wings it names fly it, as many of their planes as it was given; a wing gone from the base has left it.
     it.forms = it.forms.filter((i) => s.forms.alive[i] && s.forms.owner[i] === o && s.forms.region[i] === base);
-    const planes = Math.min(it.carry[FORCE.planes], it.forms.reduce((a, i) => a + peopleOf(g, s, i), 0));
+    const planes = aircraftCarried(g, s, it);
     if (planes <= 0) { it.status = 'impossible'; it.reason = 'no planes left at the base'; continue; }
     const kmFrom = (r: number) => (aim >= 0 ? kmToPoint(g, r, g.sites[aim].lon, g.sites[aim].lat) : distanceKm(g, r, target));
     const km = kmFrom(base);
@@ -379,7 +379,7 @@ export function strikeLaws(g: Geography, s: State, t: Tally, P: Params, intents:
       for (let b = 0; b < O; b++) {
         if (!atWar(s, O, o, b)) continue;
         const kit = w * kitAt(t, O, r, b, EQUIP.airDefence) * KIT[EQUIP.airDefence].airCover.value * g.quality[b];
-        air[b] += w * forcesAt(t, O, r, b, TALLY.airmen) * g.quality[b];
+        air[b] += w * forcesAt(t, O, r, b, TALLY.aircraft) * g.quality[b];
         kitDefence[b] += kit;
         if (kit > 0) for (const i of formsAt(t, O, r, b)) if (kitOf(g, s, i, EQUIP.airDefence) > 0) batteries[b].push(i);
       }
@@ -443,12 +443,12 @@ export function strikeLaws(g: Geography, s: State, t: Tally, P: Params, intents:
   }
 }
 
-/** Where the target is defended, the wings that flew lose a share of the smaller air force: air people, and their aircraft with them. */
+/** Where the target is defended, the wings that flew lose a share of the smaller air force: aircraft, and their aircrew with them. */
 function lossesToDefence(g: Geography, s: State, P: Params, wings: readonly number[], base: number, sortie: number, defence: number, defender: number, rx: Reactions) {
-  const airmen = wings.reduce((a, i) => a + peopleOf(g, s, i), 0);
-  if (defence <= 0 || airmen <= 0) return;
+  const aircraft = wings.reduce((a, i) => a + holds(g, s, i, FORM.aircraft), 0);
+  if (defence <= 0 || aircraft <= 0) return;
   rx.begin(LAW.strike, base, P.airDefence * Math.min(sortie, defence), packLimit(LIMIT.enemy, defender));
-  lossTerms(g, s, wings, 1 / airmen, true, rx);
+  aircraftLossTerms(g, s, wings, 1 / aircraft, P.crewPerAircraft, rx);
 }
 
 /** An owner's air formations standing in a region. */
@@ -471,7 +471,7 @@ function siteStrike(g: Geography, s: State, t: Tally, P: Params, aim: number, da
   rx.term(building ? buildCell(g, site.region, BUILD[site.kind as SiteBuildKind]) : siteCell(g, aim), -1);
   if (building) return true;
   const owner = site.operator >= 0 ? site.operator : s.holder[site.region];
-  if (site.kind === 'airbase' && owner >= 0) lossTerms(g, s, airUnits(s, t, g.owners.length, site.region, owner), P.planesOnGround * (siteSize(g, s, site) / sizeIn(g, s, site.region, 'airbase')), true, rx);
+  if (site.kind === 'airbase' && owner >= 0) aircraftLossTerms(g, s, airUnits(s, t, g.owners.length, site.region, owner), P.planesOnGround * (siteSize(g, s, site) / sizeIn(g, s, site.region, 'airbase')), 0, rx);
   return true;
 }
 

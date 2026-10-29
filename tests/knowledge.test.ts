@@ -21,7 +21,7 @@ function game(opts: { player?: string } = {}) {
 /** A sea zone the watcher does not patrol, within strike range of one of its air bases, and that base. */
 function farSea(sim: Sim, watcher: number) {
   const g = sim.world.geo, s = sim.world.state, live = sight(sim.world, sim.tally, watcher);
-  const bases = g.regions.filter((r) => s.holder[r.id] === watcher && forces(sim, r.id, watcher, TALLY.airmen) > 50).map((r) => r.id);
+  const bases = g.regions.filter((r) => s.holder[r.id] === watcher && forces(sim, r.id, watcher, TALLY.aircraft) > 50).map((r) => r.id);
   for (const z of g.regions) {
     if (z.kind !== 'sea' || live[z.id]) continue;
     const base = bases.find((b) => distanceKm(g, b, z.id) < 0.8 * sim.params.airRangeKm);

@@ -3,7 +3,7 @@ import { createSim, type Sim } from '../src/engine/sim';
 import { kmToPoint } from '../src/engine/sites';
 import { COMMIT, KIND, STANCE, cell, peopleIn } from '../src/engine/world';
 import { SCENARIOS } from '../tools/scenario';
-import { TALLY } from '../src/engine/formations';
+import { TALLY, aircraftCarried } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
 import { forces } from '../tools/setup';
 import type { DayReport } from '../src/engine/report';
@@ -17,7 +17,7 @@ function game(player = 'CHN') {
   const stance = (a: string, b: string) => s.stance[o(a) * O + o(b)];
   const commit = (a: string, b: string) => s.commit[o(a) * O + o(b)];
   const site = (name: string) => g.sites.find((x) => x.name === name)!;
-  const planes = (region: number, iso: string) => forces(sim, region, o(iso), TALLY.airmen);
+  const planes = (region: number, iso: string) => forces(sim, region, o(iso), TALLY.aircraft);
   const home = (iso: string) => g.regions.find((r) => r.kind === 'home' && g.homeOwner[r.id] === o(iso))!.id;
   /** The formations of a nation standing at its home off the map. */
   const atHome = (iso: string) => s.forms.alive.reduce((n, alive, i) => n + (alive && s.forms.owner[i] === o(iso) && s.forms.region[i] === home(iso) ? 1 : 0), 0);
@@ -35,8 +35,8 @@ function game(player = 'CHN') {
 /** The player's air bases within range of a point, biggest wing first. */
 function basesInRange(sim: Sim, lon: number, lat: number): number[] {
   const g = sim.world.geo, s = sim.world.state, me = sim.player;
-  return g.regions.filter((r) => s.holder[r.id] === me && forces(sim, r.id, me, TALLY.airmen) > 0 && kmToPoint(g, r.id, lon, lat) <= sim.params.airRangeKm)
-    .sort((a, b) => forces(sim, b.id, me, TALLY.airmen) - forces(sim, a.id, me, TALLY.airmen)).map((r) => r.id);
+  return g.regions.filter((r) => s.holder[r.id] === me && forces(sim, r.id, me, TALLY.aircraft) > 0 && kmToPoint(g, r.id, lon, lat) <= sim.params.airRangeKm)
+    .sort((a, b) => forces(sim, b.id, me, TALLY.aircraft) - forces(sim, a.id, me, TALLY.aircraft)).map((r) => r.id);
 }
 
 /** US strikes flown from Japanese soil over the days of these reports. */
@@ -115,7 +115,7 @@ describe('the United States decides whether to fight for Taiwan', () => {
     expect(wings.eta.last - day).toBeLessThanOrEqual(12);
     expect(fleets.eta.last - day).toBeGreaterThanOrEqual(25);
     expect(fleets.eta.last - day).toBeLessThanOrEqual(40);
-    const flown = wings.carry[2], before = planes(kadena, 'USA');
+    const flown = aircraftCarried(g, s, wings), before = planes(kadena, 'USA');
     sim.advance(wings.eta.last - day);
     expect(wings.status).toBe('arrived');
     expect(planes(kadena, 'USA') - before, 'the wings from home stand at Kadena').toBeGreaterThan(0.5 * flown);

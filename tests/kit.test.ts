@@ -27,7 +27,7 @@ function world() {
 function airBase(sim: Sim, target: number): number {
   const g = sim.world.geo, s = sim.world.state, chn = g.owners.findIndex((o) => o.iso === 'CHN');
   return g.regions.filter((r) => s.holder[r.id] === chn && distanceKm(g, r.id, target) <= sim.params.airRangeKm)
-    .sort((a, b) => forces(sim, b.id, chn, TALLY.airmen) - forces(sim, a.id, chn, TALLY.airmen))[0].id;
+    .sort((a, b) => forces(sim, b.id, chn, TALLY.aircraft) - forces(sim, a.id, chn, TALLY.aircraft))[0].id;
 }
 
 const war = (sim: Sim, a: number, b: number) => {
@@ -118,20 +118,20 @@ describe('an air strike', () => {
     setForce(sim, target, twn, FORCE.troops, 1_000);
     setKit(target, twn, EQUIP.airDefence, airDefence);
     s.amount[cell(target, KIND.arms)] = 1e6;
-    const cap0 = s.amount[cell(target, KIND.capacity)], planes0 = forces(sim, base, chn, TALLY.airmen);
+    const cap0 = s.amount[cell(target, KIND.capacity)], planes0 = forces(sim, base, chn, TALLY.aircraft);
     expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, base, 'air'), to: target } }).ok).toBe(true);
     sim.advance(days);
     return {
       capacityLost: 1 - s.amount[cell(target, KIND.capacity)] / cap0,
       armsLost: 1 - s.amount[cell(target, KIND.arms)] / 1e6,
-      planesLost: planes0 - forces(sim, base, chn, TALLY.airmen),
+      planesLost: planes0 - forces(sim, base, chn, TALLY.aircraft),
     };
   }
 
   it('does less damage and loses more planes against air defence', () => {
     const open = strike(0, 5), defended = strike(100, 5);
     expect(defended.capacityLost).toBeLessThan(0.8 * open.capacityLost);
-    expect(defended.planesLost).toBeGreaterThan(open.planesLost + 100);
+    expect(defended.planesLost).toBeGreaterThan(1.5 * open.planesLost);
   }, 30_000);
 
   it('wrecks arms works in the same proportion as the rest of the place', () => {

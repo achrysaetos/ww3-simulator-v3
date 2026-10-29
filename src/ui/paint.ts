@@ -403,7 +403,7 @@ export function pillBox(text: string, width: (s: string) => number, x: number, y
   const by = y + 14 + h <= bottom - GAP ? y + 14 : Math.max(GAP, y - 14 - h);
   return { lines, x: bx, y: by, w, h, line: LINE };
 }
-const CREW: Record<Group['arm'], string> = { army: 'troops', fleet: 'sailors', air: 'airmen' };
+const CREW: Record<Group['arm'], string> = { army: 'troops', fleet: 'sailors', air: 'aircraft' };
 const SERVICE_WORD: Record<Group['arm'], string> = { army: 'ground forces', fleet: 'warships', air: 'air wing' };
 
 /** Formation names drawn per view at most, kept in `namedGroups`' order when more would show. A guess, checked by calm.cjs. */

@@ -27,7 +27,7 @@ type World = ReturnType<typeof world>;
 function strikeFromEverywhere(w: World, target: number) {
   const { sim, g, s, chn } = w, t = g.regions[target];
   for (const r of g.regions) {
-    if (s.holder[r.id] !== chn || forces(sim, r.id, chn, TALLY.airmen) <= 0) continue;
+    if (s.holder[r.id] !== chn || forces(sim, r.id, chn, TALLY.aircraft) <= 0) continue;
     if (kmToPoint(g, r.id, t.lon, t.lat) > sim.params.airRangeKm) continue;
     sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, r.id, 'air'), to: target } });
   }

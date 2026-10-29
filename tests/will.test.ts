@@ -20,7 +20,7 @@ const DAYS = 40;
 
 const forceAt = (sim: Sim, r: number, o: number) => {
   const O = sim.world.geo.owners.length;
-  return forcesAt(sim.tally, O, r, o, TALLY.troops) + forcesAt(sim.tally, O, r, o, TALLY.sailors) + forcesAt(sim.tally, O, r, o, TALLY.airmen);
+  return forcesAt(sim.tally, O, r, o, TALLY.troops) + forcesAt(sim.tally, O, r, o, TALLY.sailors) + forcesAt(sim.tally, O, r, o, TALLY.aircraft);
 };
 
 function game() {
@@ -52,7 +52,7 @@ const WARS: Record<string, () => Sim> = {
   'Taiwan strikes Quanzhou': () => {
     const { sim, r, once, o } = game();
     const s = sim.world.state, O = sim.world.geo.owners.length;
-    const from = sim.world.geo.regions.find((x) => s.holder[x.id] === o('TWN') && forcesAt(sim.tally, O, x.id, o('TWN'), TALLY.airmen) > 0)!.id;
+    const from = sim.world.geo.regions.find((x) => s.holder[x.id] === o('TWN') && forcesAt(sim.tally, O, x.id, o('TWN'), TALLY.aircraft) > 0)!.id;
     once('TWN', { verb: 'strike', forms: sim.pick(o('TWN'), from, 'air'), to: r('Quanzhou') });
     return sim;
   },
@@ -94,12 +94,12 @@ function unseenTwin(sim: Sim, o: number): { w: World; t: Tally; intents: Intent[
       for (let k = 0; k < TALLY_KINDS; k++) t.amount[c + k] *= 3;
       t.amount[c + TALLY.troops] += 30_000;
       t.amount[c + TALLY.sailors] += 3_000;
-      t.amount[c + TALLY.airmen] += 1_000;
+      t.amount[c + TALLY.aircraft] += 1_000;
       t.readiness[r * O + b] *= 0.5;
     }
   }
   t.places = 0;
-  for (let ro = 0; ro < R * O; ro++) if (t.amount[ro * TALLY_KINDS + TALLY.troops] + t.amount[ro * TALLY_KINDS + TALLY.sailors] + t.amount[ro * TALLY_KINDS + TALLY.airmen] > 0) t.placed[t.places++] = ro;
+  for (let ro = 0; ro < R * O; ro++) if (t.amount[ro * TALLY_KINDS + TALLY.troops] + t.amount[ro * TALLY_KINDS + TALLY.sailors] + t.amount[ro * TALLY_KINDS + TALLY.aircraft] > 0) t.placed[t.places++] = ro;
   // Half go for what o holds dear: its forces, and its own, its allies' and its partners' land. Half go nowhere that matters.
   const friend = (h: number) => h === o || (h >= 0 && (s.stance[o * O + h] === STANCE.ally || g.partners[o * O + h] === 1));
   const dear = g.regions.filter((x) => forceAt(sim, x.id, o) > 0 || (x.kind === 'land' && friend(s.holder[x.id]))).map((x) => x.id);

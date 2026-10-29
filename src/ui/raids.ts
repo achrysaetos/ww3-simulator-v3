@@ -4,6 +4,7 @@
 
 import type { Sim } from '../engine/sim';
 import { LOOK } from '../engine/knowledge';
+import { aircraftCarried } from '../engine/formations';
 import { project } from './shapes';
 import { drawGlyph } from './icons';
 import { OWNER_INK } from './paint';
@@ -47,7 +48,7 @@ export function gatherRaids(sim: Sim, seen: Uint8Array, centre: readonly Pt[]): 
       raid = { target: it.path[1], at: site ? project(site.lon, site.lat) : centre[it.path[1]], planes: 0, wings: 0, byOwner: new Map(), from: new Map() };
       raids.set(key, raid);
     }
-    const w = Math.max(1, it.carry[2]);
+    const w = Math.max(1, aircraftCarried(g, sim.world.state, it));
     raid.planes += w;
     raid.wings++;
     raid.byOwner.set(it.owner, (raid.byOwner.get(it.owner) ?? 0) + w);

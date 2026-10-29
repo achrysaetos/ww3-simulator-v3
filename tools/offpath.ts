@@ -55,7 +55,7 @@ const probes: Probe[] = [
   ['A Japan strikes Shanghai (does USA join? does China hit back?)', () => {
     const sim = createSim(raw, sites); const jpn = O(sim, 'JPN'); sim.player = jpn;
     const g = sim.world.geo, s = sim.world.state;
-    const bases = g.regions.filter((r) => s.holder[r.id] === jpn && forces(sim, r.id, jpn, TALLY.airmen) > 0);
+    const bases = g.regions.filter((r) => s.holder[r.id] === jpn && forces(sim, r.id, jpn, TALLY.aircraft) > 0);
     for (const b of bases) say(sim, 'strike from ' + b.name, sim.order({ owner: jpn, origin: 'will', act: { verb: 'strike', forms: sim.pick(jpn, b.id, 'air'), to: R(sim, 'Shanghai') } }));
     console.log('   wars now', wars(sim)); run(sim, 120);
     console.log('   habit orders:', habitOrders(sim, 0)); console.log('   JPN', people(sim, jpn), 'forces', totals(sim, jpn), '| CHN forces', totals(sim, O(sim, 'CHN')));
@@ -106,7 +106,7 @@ const probes: Probe[] = [
   }],
   ['H Peace spam: war and an offer every day for 60 days', () => {
     const sim = createSim(raw, sites); const chn = O(sim, 'CHN'), twn = O(sim, 'TWN'); sim.player = chn;
-    const g = sim.world.geo, s = sim.world.state; const from = g.regions.find((r) => s.holder[r.id] === chn && r.lon > 119 && r.lat > 24 && r.lat < 26.5 && forces(sim, r.id, chn, TALLY.airmen) > 0);
+    const g = sim.world.geo, s = sim.world.state; const from = g.regions.find((r) => s.holder[r.id] === chn && r.lon > 119 && r.lat > 24 && r.lat < 26.5 && forces(sim, r.id, chn, TALLY.aircraft) > 0);
     let peaces = 0;
     for (let d = 0; d < 60; d++) {
       if (from) sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, from.id, 'air'), to: R(sim, 'Taipei') } });
@@ -146,7 +146,7 @@ const probes: Probe[] = [
   }],
   ['K Strike a target with a wing, then give the planes away', () => {
     const sim = createSim(raw, sites); const usa = O(sim, 'USA'), jpn = O(sim, 'JPN'); sim.player = jpn; const g = sim.world.geo, s = sim.world.state;
-    const base = g.regions.filter((r) => s.holder[r.id] === jpn && forces(sim, r.id, jpn, TALLY.airmen) > 0)[0];
+    const base = g.regions.filter((r) => s.holder[r.id] === jpn && forces(sim, r.id, jpn, TALLY.aircraft) > 0)[0];
     say(sim, 'strike Shanghai from ' + base.name, sim.order({ owner: jpn, origin: 'will', act: { verb: 'strike', forms: sim.pick(jpn, base.id, 'air'), to: R(sim, 'Shanghai') } }));
     say(sim, 'give everything to Taiwan', sim.order({ owner: jpn, origin: 'will', act: { verb: 'give', forms: sim.pick(jpn, base.id), to: R(sim, 'Taipei') } }));
     run(sim, 20); const st = sim.intents.filter((i) => i.owner === jpn && i.verb === 'strike'); console.log('   strike intents', st.map((i) => i.status + ' carry ' + i.carry.map(Math.round)).join('; '));

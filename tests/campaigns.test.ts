@@ -13,7 +13,7 @@ function game() {
   const r = (name: string) => g.regions.find((x) => x.name === name)!.id;
   const atWar = (a: string, b: string) => s.stance[o(a) * O + o(b)] === STANCE.war;
   const anyWar = () => s.stance.some((x) => x === STANCE.war);
-  const planes = (region: number, iso: string) => forces(sim, region, o(iso), TALLY.airmen);
+  const planes = (region: number, iso: string) => forces(sim, region, o(iso), TALLY.aircraft);
   /** One strike by the given nation, then every nation is left to its habits. */
   const strikeThenWatch = (iso: string, target: string) => {
     sim.player = o(iso);

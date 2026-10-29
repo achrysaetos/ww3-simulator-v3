@@ -44,7 +44,7 @@ export function inNationAtWar(s: State, O: number, o: number): boolean {
 export function strengthOf(g: Geography, s: State, t: Tally, P: Params, r: number, o: number, defending = false): number {
   const a = t.amount, c = (r * g.owners.length + o) * TALLY_KINDS, morale = g.quality[o] * t.readiness[r * g.owners.length + o];
   if (g.regions[r].kind !== 'sea') return landStrength(g, P, r, a.subarray(c, c + TALLY_KINDS), morale, defending);
-  const front = Math.min(fightingWeight(g, P, r, a[c], a[c + TALLY.sailors], a[c + TALLY.airmen]), P.frontDensity * depthKm(g, r));
+  const front = Math.min(fightingWeight(g, P, r, a[c], a[c + TALLY.sailors], a[c + TALLY.aircraft]), P.frontDensity * depthKm(g, r));
   return front * morale * (1 - P.seaMissileShare * (1 - seaFire(g, s, t, P, r, o)));
 }
 
@@ -91,7 +91,7 @@ export function fightingWeight(g: Geography, P: Params, r: number, troops: numbe
 /** Fighting weight an owner holds in a region beyond what its front can use, weighed by quality and readiness: its fresh reserves. */
 export function depthOf(g: Geography, t: Tally, P: Params, r: number, o: number): number {
   const a = t.amount, c = (r * g.owners.length + o) * TALLY_KINDS;
-  const raw = fightingWeight(g, P, r, a[c], a[c + TALLY.sailors], a[c + TALLY.airmen]);
+  const raw = fightingWeight(g, P, r, a[c], a[c + TALLY.sailors], a[c + TALLY.aircraft]);
   return Math.max(0, raw - P.frontDensity * depthKm(g, r)) * g.quality[o] * t.readiness[r * g.owners.length + o];
 }
 

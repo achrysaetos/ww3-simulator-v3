@@ -21,17 +21,20 @@ function world(habits = false) {
     throw new Error(`no formation ${name}`);
   };
   const people = (i: number) => peopleOf(g, s, i);
-  /** Largest gap between the tally and a fresh sum of the formations, people and kit. */
+  /** Largest gap between the tally and a fresh sum of the formations: troops, sailors, aircraft, kit and people. */
   const gap = () => {
-    const O = g.owners.length, t = sim.tally.amount, sum = new Float64Array(t.length);
+    const O = g.owners.length, t = sim.tally.amount, sum = new Float64Array(t.length), all = new Float64Array(sim.tally.people.length);
     for (let i = 0; i < MAX_FORMATIONS; i++) {
       if (!f.alive[i]) continue;
       const at = (f.region[i] * O + f.owner[i]) * TALLY_KINDS;
-      sum[at + f.arm[i]] += people(i);
+      if (f.arm[i] !== FORCE.planes) sum[at + f.arm[i]] += people(i);
+      sum[at + TALLY.aircraft] += s.amount[formCell(g, i, FORM.aircraft)];
+      all[f.region[i] * O + f.owner[i]] += people(i);
       for (const e of [EQUIP.armour, EQUIP.artillery, EQUIP.airDefence]) sum[at + kitKind(e)] += kitOf(g, s, i, e);
     }
     let worst = 0;
     for (let k = 0; k < t.length; k++) worst = Math.max(worst, Math.abs(sum[k] - t[k]));
+    for (let k = 0; k < all.length; k++) worst = Math.max(worst, Math.abs(all[k] - sim.tally.people[k]));
     return worst;
   };
   return { sim, g, s, f, iso, id, named, people, gap };

@@ -20,7 +20,8 @@ export function navalDenial(g: Geography, s: State, t: Tally, P: Params): Float6
     let n = 0, any = false;
     for (let o = 0; o < O; o++) {
       const c = (z * O + o) * TALLY_KINDS;
-      const ships = amount[c + TALLY.sailors] + 0.5 * amount[c + TALLY.airmen];
+      // A plane over the lane counts like half an air force member did: a quarter of its fighting weight in sailors.
+      const ships = amount[c + TALLY.sailors] + (0.25 * P.planeWeight * amount[c + TALLY.aircraft]) / P.shipWeight;
       strength[o] = ships * quality[o] * readiness[z * O + o];
       if (strength[o] !== 0) there[n++] = o;
       if (strength[o] > 0) any = true;

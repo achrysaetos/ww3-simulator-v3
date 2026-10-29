@@ -9,10 +9,10 @@
 
 import { claims } from '../aims';
 import { POLL_MOE } from '../beliefs';
-import { TALLY, peopleOf } from '../formations';
+import { TALLY, heldBy, holds, peopleOf } from '../formations';
 import { distanceKm } from '../laws/shared';
 import { restOf } from '../sites';
-import { COMMIT, FORCE, KIND, MAX_FORMATIONS, STANCE, peopleIn, type Commit, type Geography, type State } from '../world';
+import { COMMIT, FORCE, FORM, KIND, MAX_FORMATIONS, STANCE, peopleIn, type Commit, type Geography, type State } from '../world';
 import type { Reading } from './read';
 
 // Every constant below is a guess unless its note says otherwise.
@@ -190,7 +190,7 @@ export function theatre(rd: Reading, e: number): Uint8Array | null {
 }
 
 /** What the reader believes b has in region r, troops, ships and planes together. */
-export const seen = (rd: Reading, b: number, r: number) => rd.forces(b, r, TALLY.troops) + rd.forces(b, r, TALLY.sailors) + rd.forces(b, r, TALLY.airmen);
+export const seen = (rd: Reading, b: number, r: number) => rd.forces(b, r, TALLY.troops) + rd.forces(b, r, TALLY.sailors) + rd.forces(b, r, TALLY.aircraft);
 
 export const hasAirBase = (g: Geography, r: number) => {
   if (restOf(g, r, 'airbase') > 0) return true;
@@ -201,9 +201,7 @@ export const hasAirBase = (g: Geography, r: number) => {
 /** Share of the forces a nation had at the snapshot that it has lost. */
 export function forcesLost(rd: Reading): number {
   const { w, o } = rd, g = w.geo;
-  let now = 0;
-  for (let r = 0; r < g.regions.length; r++) now += rd.own(r, TALLY.troops) + rd.own(r, TALLY.sailors) + rd.own(r, TALLY.airmen);
-  const had = g.personnel0[o];
+  const now = heldBy(g, w.state, o, FORM.people), had = g.personnel0[o];
   return had > 0 ? Math.max(0, 1 - now / had) : 0;
 }
 
@@ -297,7 +295,7 @@ function attackOn(q: Ask, v: number): number {
 function bombing(q: Ask, v: number): number[] {
   const { rd, a } = q, g = rd.w.geo, s = rd.w.state;
   return rd.raids.filter((x) => x.by === a && (s.holder[x.onto] === v || (x.site >= 0 && g.sites[x.site].operator === v)) &&
-    !hasAirBase(g, x.onto) && rd.forces(v, x.onto, TALLY.airmen) <= 0).map((x) => x.onto);
+    !hasAirBase(g, x.onto) && rd.forces(v, x.onto, TALLY.aircraft) <= 0).map((x) => x.onto);
 }
 
 /** Months a's fleets have shut most of v's sea lanes, as the reader sees it or supposes; 0 if they have not. */
@@ -311,7 +309,7 @@ function blockadeMonths(q: Ask, v: number): number {
 function canReach(q: Ask, place: number): boolean {
   const g = q.rd.w.geo;
   for (let r = 0; r < g.regions.length; r++) {
-    if (q.rd.forces(q.j, r, TALLY.sailors) + q.rd.forces(q.j, r, TALLY.airmen) > 0 && distanceKm(g, r, place) <= q.rd.P.airRangeKm) return true;
+    if (q.rd.forces(q.j, r, TALLY.sailors) + q.rd.forces(q.j, r, TALLY.aircraft) > 0 && distanceKm(g, r, place) <= q.rd.P.airRangeKm) return true;
   }
   return false;
 }
@@ -375,8 +373,8 @@ export interface Opening { readonly odds: number; readonly backers: readonly Bac
  * weight within air range of the place over e's and that of each nation it predicts would fight for e,
  * at the level stake() predicts through the reader's eyes, or that it already fights the reader at
  * if higher (stances and commitments are public). What is there counts as far as it is likely to fight
- * at all, and what it has at home off the map that would come within air range inside HORIZON as far as
- * it is likely to fight in full (likely); one that stays out counts nothing. Backers are the nations it predicts would fight, with their reasons. Once the
+ * at all, and what it has elsewhere that would come within air range inside HORIZON (`arriving`) as far as
+ * it is likely to fight in full (likely); one that stays out counts nothing. The reader and e count both. Backers are the nations it predicts would fight, with their reasons. Once the
  * odds fall under `floor` it stops counting: they are then at most what it returns.
  */
 export function opening(rd: Reading, e: number, place: number, act: Supposition['act'], floor = 0): Opening {
@@ -384,13 +382,13 @@ export function opening(rd: Reading, e: number, place: number, act: Supposition[
   const near = inRange(g, place, P.airRangeKm);
   const weight = (b: number) => {
     let x = 0;
-    for (const r of near) x += P.shipWeight * rd.forces(b, r, TALLY.sailors) + P.planeWeight * rd.forces(b, r, TALLY.airmen);
+    for (const r of near) x += P.shipWeight * rd.forces(b, r, TALLY.sailors) + P.planeWeight * rd.forces(b, r, TALLY.aircraft);
     return x * g.quality[b];
   };
   const suppose: Supposition = { act, by: o, on: e, place, days: HORIZON };
   const backers: Backer[] = [];
-  const ours = weight(o);
-  let theirs = weight(e);
+  const ours = weight(o) + arriving(rd, o, place);
+  let theirs = weight(e) + arriving(rd, e, place);
   for (let b = 0; b < O && ours >= floor * theirs; b++) {
     const fighting = s.stance[o * O + b] === STANCE.war ? s.commit[b * O + o] : COMMIT.none;
     if (b === o || b === e || s.stance[o * O + b] === STANCE.ally || !(fighting || s.stance[e * O + b] === STANCE.ally || g.partners[b * O + e])) continue;
@@ -432,24 +430,25 @@ function inRange(g: Geography, place: number, km: number): readonly number[] {
 }
 
 /**
- * The sea and air weight b has at its homes off the map that would come within air range of `place`
- * inside HORIZON days, sailing or flying its routes: the open order of battle, which every government
- * reads.
+ * The sea and air weight b has beyond air range of `place` that would come within it inside HORIZON
+ * days: what it has elsewhere on the map, which flies or sails anywhere on it in that time, and what
+ * it has at its homes off the map that its routes bring in time. The open order of battle, which every
+ * government reads.
  */
 function arriving(rd: Reading, b: number, place: number): number {
   const { w, P } = rd, g = w.geo, f = w.state.forms, near = inRange(g, place, P.airRangeKm);
   const days = new Map<string, number>();
   let x = 0;
   for (let i = 0; i < MAX_FORMATIONS; i++) {
-    if (!f.alive[i] || f.owner[i] !== b || g.regions[f.region[i]].kind !== 'home' || f.arm[i] === FORCE.troops) continue;
+    if (!f.alive[i] || f.owner[i] !== b || f.arm[i] === FORCE.troops || near.includes(f.region[i])) continue;
     const ships = f.arm[i] === FORCE.ships, key = `${f.region[i]}:${ships}`;
-    let d = days.get(key);
+    let d = g.regions[f.region[i]].kind === 'home' ? days.get(key) : 0;
     if (d === undefined) {
       const km = routeKm(g, f.region[i], ships);
       d = Math.min(...near.map((r) => km[r])) / (ships ? P.sailKmPerDay : P.flyKmPerDay);
       days.set(key, d);
     }
-    if (d <= HORIZON) x += (ships ? P.shipWeight : P.planeWeight) * peopleOf(g, w.state, i);
+    if (d <= HORIZON) x += (ships ? P.shipWeight * peopleOf(g, w.state, i) : 0) + P.planeWeight * holds(g, w.state, i, FORM.aircraft);
   }
   return x * g.quality[b];
 }

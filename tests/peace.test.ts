@@ -28,7 +28,7 @@ function game(seed = 1) {
 const WARS: Record<string, () => Sim> = {
   'Taiwan strikes Quanzhou': () => {
     const { sim, g, s, O, o, r, once } = game();
-    const from = g.regions.find((x) => s.holder[x.id] === o('TWN') && forcesAt(sim.tally, O, x.id, o('TWN'), TALLY.airmen) > 0)!.id;
+    const from = g.regions.find((x) => s.holder[x.id] === o('TWN') && forcesAt(sim.tally, O, x.id, o('TWN'), TALLY.aircraft) > 0)!.id;
     once('TWN', { verb: 'strike', forms: sim.pick(o('TWN'), from, 'air'), to: r('Quanzhou') });
     return sim;
   },

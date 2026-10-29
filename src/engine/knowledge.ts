@@ -504,7 +504,7 @@ export function believed(w: World, t: Tally, o: number, r: number, b: number, ki
 
 /** What o believes owner b has in region r, troops, ships and planes together. */
 export const believedForces = (w: World, t: Tally, o: number, r: number, b: number) =>
-  believed(w, t, o, r, b, TALLY.troops) + believed(w, t, o, r, b, TALLY.sailors) + believed(w, t, o, r, b, TALLY.airmen);
+  believed(w, t, o, r, b, TALLY.troops) + believed(w, t, o, r, b, TALLY.sailors) + believed(w, t, o, r, b, TALLY.aircraft);
 
 /** What o believes stands in region r of the nations it is at war with, troops, ships and planes together. */
 export function believedEnemies(w: World, t: Tally, o: number, r: number): number {

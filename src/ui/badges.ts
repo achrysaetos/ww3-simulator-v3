@@ -3,7 +3,7 @@
 
 import { FADE_DAYS, LOOK, believed, lastLook, type Look } from '../engine/knowledge';
 import { EQUIP, FORCE, STANCE, type Geography, type World } from '../engine/world';
-import { MAX_FORMATIONS, formationName, formationParent, kitOf as kitHeld, peopleOf, type Tally } from '../engine/formations';
+import { MAX_FORMATIONS, formationName, formationParent, kitOf as kitHeld, peopleOf, unitCount, type Tally } from '../engine/formations';
 import { POSTURES, type PostureName } from '../engine/postures';
 import { INK, OWNER_INK, SANS } from './paint';
 import { kitPath, type Kit } from './kit';
@@ -62,6 +62,8 @@ const PARENT_PX = 170;
 export const CLOSE_K = 240;
 /** Personnel below which a formation is not drawn at the strait zoom; zoomed out the bar rises. */
 const MIN_SHOWN: Record<BadgeArm, number> = { army: 6000, fleet: 3000, air: 2500 };
+/** People one of a token's counted units weighs like on the map: an aircraft like a Chinese wing's 196 members per plane (measured, orbat.json). */
+const AS_PEOPLE: Record<BadgeArm, number> = { army: 1, fleet: 1, air: 196 };
 const LABEL_PX = 10;
 const SPREAD_ROUNDS = 8;
 /** Below this scale a nation's forces at home are drawn one mark per command and arm, at its headquarters. */
@@ -149,7 +151,7 @@ export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array
           const arm = ARMS[f.arm[i]], c = command();
           if (offscreen && c < 0) continue;
           const [ax, ay] = anchors[arm]?.[r.id] ?? [x, y];
-          parts.push({ r: r.id, o, arm, total: peopleOf(g, s, i), sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, how: LOOK.own, age: 0, command: c, form: i, parent: formationParent(g, f, i), active: 0 });
+          parts.push({ r: r.id, o, arm, total: unitCount(g, s, i), sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, how: LOOK.own, age: 0, command: c, form: i, parent: formationParent(g, f, i), active: 0 });
         }
         continue;
       }
@@ -167,7 +169,7 @@ export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array
         const [ax, ay] = anchors[arm]?.[r.id] ?? [x, y];
         // What a watched district shows of how its forces stand: the people of its formations on an active posture. Unwatched, none.
         let active = 0;
-        if (live) for (const i of formsAt.get(r.id * O + o) ?? []) if (f.arm[i] === ARM_FORCE[arm] && f.posture[i] === 1) active += peopleOf(g, s, i);
+        if (live) for (const i of formsAt.get(r.id * O + o) ?? []) if (f.arm[i] === ARM_FORCE[arm] && f.posture[i] === 1) active += unitCount(g, s, i);
         parts.push({ r: r.id, o, arm, total, sx: ax * v.k + v.tx, sy: ay * v.k + v.ty, how: look.how, age: s.day - look.day, command: c, form: -1, parent: '', active: live ? active : -Infinity });
       }
     }
@@ -231,14 +233,14 @@ export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array
   // Only formations that matter at this zoom are drawn; small garrisons stay in their district's panel.
   // A column the player ordered always shows while it travels.
   const zoomFactor = v.k < 60 ? 3 : close ? 0.1 : 1;
-  const formations = groups.filter((gr) => gr.total >= MIN_SHOWN[gr.arm] * zoomFactor * (gr.moving ? 0.25 : 1) || (gr.moving?.will && gr.owner === player));
+  const formations = groups.filter((gr) => gr.total * AS_PEOPLE[gr.arm] >= MIN_SHOWN[gr.arm] * zoomFactor * (gr.moving ? 0.25 : 1) || (gr.moving?.will && gr.owner === player));
   for (const gr of formations) {
     gr.name = groupName(w, gr, cmds);
     gr.kit = kitOf(w, gr);
     gr.echelon = echelonOf(gr.arm, gr.name, gr.total);
     gr.sx /= gr.total;
     gr.sy /= gr.total;
-    gr.radius = tokenScale(gr.total) * (gr.moving ? 0.85 : 1) * TOKEN_W / 2;
+    gr.radius = tokenScale(gr.total * AS_PEOPLE[gr.arm]) * (gr.moving ? 0.85 : 1) * TOKEN_W / 2;
   }
   // A command's army sits on its headquarters, sized by its strength, with its fleet and air wing tucked beside it.
   const armyOf = new Map(formations.filter((gr) => gr.command >= 0 && gr.arm === 'army').map((gr) => [gr.command, gr]));

@@ -47,7 +47,7 @@ describe('postures are the only standing action', () => {
     setForce(sim, kinmen, twn, FORCE.troops, held);
     setForce(sim, kinmen, chn, FORCE.troops, 3 * held + 20_000);
     const g = sim.world.geo;
-    const base = g.regions.filter((r) => sim.world.state.holder[r.id] === twn && forces(sim, r.id, twn, TALLY.airmen) > 0 && distanceKm(g, r.id, kinmen) <= sim.params.airRangeKm)
+    const base = g.regions.filter((r) => sim.world.state.holder[r.id] === twn && forces(sim, r.id, twn, TALLY.aircraft) > 0 && distanceKm(g, r.id, kinmen) <= sim.params.airRangeKm)
       .sort((a, b) => distanceKm(g, a.id, kinmen) - distanceKm(g, b.id, kinmen))[0].id;
     const wing = formationsAt(f, base, twn, [FORCE.planes])[0];
     expect(set(twn, [wing], 'support').ok).toBe(true);
@@ -80,7 +80,7 @@ describe('postures are the only standing action', () => {
     const g = sim.world.geo;
     setForce(sim, kinmen, twn, FORCE.troops, held);
     setForce(sim, kinmen, sim.world.geo.owners.findIndex((o) => o.iso === 'CHN'), FORCE.troops, 3 * held + 20_000);
-    const base = g.regions.filter((r) => sim.world.state.holder[r.id] === twn && forces(sim, r.id, twn, TALLY.airmen) > 0 && distanceKm(g, r.id, kinmen) <= sim.params.airRangeKm)
+    const base = g.regions.filter((r) => sim.world.state.holder[r.id] === twn && forces(sim, r.id, twn, TALLY.aircraft) > 0 && distanceKm(g, r.id, kinmen) <= sim.params.airRangeKm)
       .sort((a, b) => distanceKm(g, a.id, kinmen) - distanceKm(g, b.id, kinmen))[0].id;
     expect(set(twn, [formationsAt(f, base, twn, [FORCE.planes])[0]], 'support').ok).toBe(true);
     const struck = sim.advance(5).flatMap((r) => r.strikes).filter((x) => x.owner === twn);
@@ -133,16 +133,18 @@ describe('patrol', () => {
     return { port, zone };
   }
   /** o's planes at the port, enough to outnumber any enemy air base by two to one over the zone beside it. */
-  const airCover = (sim: Sim, o: number, port: number) => setForce(sim, port, o, FORCE.planes, 1_000_000);
+  const airCover = (sim: Sim, o: number, port: number) => setForce(sim, port, o, FORCE.planes, 10_000);
 
   // Catches a patrol that reads odds without the enemy's air, and one that never sails.
   it('sails at enemy warships seen in the next waters that it matches, once enemy air in reach does not cover them', () => {
     const { sim, g, s, f, chn, twn, set } = war(false);
     const { port, zone } = squadron(sim, g, f, chn, twn);
+    const base = g.regions.filter((r) => s.holder[r.id] === chn && forces(sim, r.id, chn, TALLY.aircraft) > 0 && distanceKm(g, r.id, zone) <= sim.params.airRangeKm)[0].id;
+    airCover(sim, chn, base);
     expect(set(twn, formationsAt(f, port, twn, [FORCE.ships]), 'patrol').ok).toBe(true);
     sim.advance(2);
     expect(sim.intents.filter((it) => it.owner === twn)).toEqual([]);
-    airCover(sim, twn, port);
+    setForce(sim, port, twn, FORCE.planes, 30_000);
     sim.advance(2);
     const sortie = sim.intents.find((it) => it.owner === twn);
     expect(sortie).toMatchObject({ origin: 'posture', verb: 'move' });

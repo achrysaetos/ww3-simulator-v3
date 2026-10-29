@@ -62,7 +62,7 @@ export class Force {
   /** `share` of b's troops and kit standing in region n. */
   region(b: number, n: number, share: number): this {
     const x = this.of(b), rd = this.rd;
-    for (let k = 0; k < TALLY_KINDS; k++) if (k !== TALLY.sailors && k !== TALLY.airmen) x.a[k] += share * rd.forces(b, n, k as TallyKind);
+    for (let k = 0; k < TALLY_KINDS; k++) if (k !== TALLY.sailors && k !== TALLY.aircraft) x.a[k] += share * rd.forces(b, n, k as TallyKind);
     x.ready += share * rd.forces(b, n, TALLY.troops) * (b === rd.o ? rd.readiness(n) : START_READINESS);
     return this;
   }
@@ -197,7 +197,7 @@ function enemyAt(rd: Reading, enemies: readonly number[], r: number): { weight: 
   let weight = 0, troops = 0, sailors = 0;
   for (const b of enemies) {
     const tr = rd.forces(b, r, TALLY.troops), sa = rd.forces(b, r, TALLY.sailors);
-    weight += fightingWeight(g, rd.P, r, tr, sa, rd.forces(b, r, TALLY.airmen));
+    weight += fightingWeight(g, rd.P, r, tr, sa, rd.forces(b, r, TALLY.aircraft));
     troops += tr;
     sailors += sa;
   }
@@ -294,14 +294,14 @@ function covered(rd: Reading, enemies: readonly number[], z: number): boolean {
   const g = rd.w.geo, s = rd.w.state, O = g.owners.length;
   const planes = (x: number) => {
     let p = 0;
-    for (let b = 0; b < O; b++) if (b === rd.o || s.stance[rd.o * O + b] === STANCE.ally) p += rd.forces(b, x, TALLY.airmen);
+    for (let b = 0; b < O; b++) if (b === rd.o || s.stance[rd.o * O + b] === STANCE.ally) p += rd.forces(b, x, TALLY.aircraft);
     return p;
   };
   let defence = planes(z);
   neighbours(g, z, (n) => { defence += 0.5 * planes(n); });
   for (let x = 0; x < g.regions.length; x++) {
     if (distanceKm(g, x, z) > rd.P.airRangeKm) continue;
-    for (const b of enemies) if (rd.forces(b, x, TALLY.airmen) > defence && canFlyFrom(g, s, b, x)) return true;
+    for (const b of enemies) if (rd.forces(b, x, TALLY.aircraft) > defence && canFlyFrom(g, s, b, x)) return true;
   }
   return false;
 }
@@ -364,7 +364,7 @@ export function airDefence(rd: Reading, r: number): number {
   const g = rd.w.geo, s = rd.w.state, O = g.owners.length;
   const planes = (x: number) => {
     let p = 0;
-    for (let b = 0; b < O; b++) if (s.stance[rd.o * O + b] === STANCE.war) p += rd.forces(b, x, TALLY.airmen);
+    for (let b = 0; b < O; b++) if (s.stance[rd.o * O + b] === STANCE.war) p += rd.forces(b, x, TALLY.aircraft);
     return p;
   };
   let d = planes(r);

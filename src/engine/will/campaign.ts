@@ -8,7 +8,7 @@
 // attack such land next to them (postures.ts), and the campaign gathers troops beside it and attacks
 // from there. Everything is read from the nation's picture (read.ts) and given as ordinary orders.
 
-import { TALLY, holds, pickForms, strikeMissiles, type TallyKind } from '../formations';
+import { TALLY, holds, pickForms, aircraftCarried, strikeMissiles, type TallyKind } from '../formations';
 import { seaStateIn } from '../season';
 import { LANDING_KM, LANDING_SEASON, claims } from '../aims';
 import { kmToPoint } from '../sites';
@@ -91,7 +91,7 @@ class View {
       for (let b = 0; b < O; b++) {
         if (this.s.stance[owner * O + b] === STANCE.war && (!bound[b] || bound[b]![r])) {
           const troops = rd.forces(b, r, TALLY.troops);
-          this.enemies[r] += fightingWeight(this.g, this.P, r, troops, rd.forces(b, r, TALLY.sailors), rd.forces(b, r, TALLY.airmen));
+          this.enemies[r] += fightingWeight(this.g, this.P, r, troops, rd.forces(b, r, TALLY.sailors), rd.forces(b, r, TALLY.aircraft));
           this.enemyTroops[r] += troops;
         }
       }
@@ -508,7 +508,7 @@ function strikeBases(v: View, e: number, kinds: readonly SiteKind[], out: Order[
   const targets = g.sites.filter((x) => kinds.includes(x.kind) && s.holder[x.region] === e && !struck.has(x.id) && v.rd.workSeen(x.id) > 0)
     .sort((a, b) => b.size * v.rd.siteSeen(b.id) - a.size * v.rd.siteSeen(a.id) || a.id - b.id);
   for (let r = 0; r < g.regions.length && targets.length; r++) {
-    const planes = v.own(r, TALLY.airmen);
+    const planes = v.own(r, TALLY.aircraft);
     if (planes * P.planeWeight < MIN_SEND || v.striking.has(r) || v.busy.has(r) || !canFlyFrom(g, s, o, r)) continue;
     const use = P.missilesPerSortie * planes * g.quality[o] * v.rd.readiness(r);
     if (use > spare) continue;
@@ -536,7 +536,7 @@ function munitionsSpare(v: View): number {
   for (const it of rd.intents) {
     if (it.verb !== 'strike' || it.status !== 'striking') continue;
     const r = it.path[0];
-    spare -= P.missilesPerSortie * Math.min(it.carry[FORCE.planes], v.own(r, TALLY.airmen)) * g.quality[o] * rd.readiness(r);
+    spare -= P.missilesPerSortie * aircraftCarried(g, s, it) * g.quality[o] * rd.readiness(r);
   }
   return spare;
 }
