@@ -47,7 +47,7 @@ module.exports = async ({ page, game, shot, log }) => {
   const waiting = await pencil();
   const knot = waiting.written.find((w) => w.kind === 'knot');
   log('a day on:', JSON.stringify(waiting.written));
-  assert(knot && /^Waiting on lift at Quanzhou: [\d.,]+k? berths for [\d.,]+k? troops$/.test(knot.text), 'a knot at Quanzhou says the troops wait on lift');
+  assert(knot && /^Waiting on lift at Quanzhou: it carries [\d.,]+k? a day; [\d.,]+k? wait$/.test(knot.text), 'a knot at Quanzhou says the troops wait on lift');
   assert(waiting.words.some((w) => w.kind === 'knot' && w.text.replace(/\n/g, ' ') === knot.text), 'the stall words are written beside the knot');
   await shot('knot');
   await view('Jinhu', 300);

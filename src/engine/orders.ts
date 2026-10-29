@@ -589,10 +589,10 @@ export function moveDay(g: Geography, s: State, P: Params, path: readonly number
   return stall;
 }
 
-/** A stall in a line for the order's card and its end: "waiting on lift at Quanzhou: 8k berths for 40k troops". */
+/** A stall in a line for the order's card and its end: "waiting on lift at Quanzhou: it carries 8k a day; 40k wait". */
 export function stallText(g: Geography, st: Stall): string {
   const at = g.regions[st.region].name, to = g.regions[st.to].name;
-  if (st.bound === 'lift') return `waiting on lift at ${at}: ${inK(st.berths)} berths for ${inK(st.waiting)} troops`;
+  if (st.bound === 'lift') return `waiting on lift at ${at}: it carries ${inK(st.perDay)} a day; ${inK(st.waiting)} wait`;
   if (st.bound === 'beach') return `the beach at ${to} passes ${inK(st.perDay)} a day; ${inK(st.waiting)} wait at ${at}`;
   if (st.bound === 'season') return `the seas let ${inK(st.perDay)} a day across to ${to}; ${inK(st.waiting)} wait at ${at}`;
   return `the roads from ${at} to ${to} pass ${inK(st.perDay)} a day; ${inK(st.waiting)} wait`;

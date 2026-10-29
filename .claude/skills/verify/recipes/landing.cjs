@@ -44,7 +44,7 @@ module.exports = async ({ page, game, shot, log }) => {
   await page.waitForTimeout(100);
   const card = await game(() => window.game.panelText());
   log('waiting card:', card.replace(/\n/g, ' | '));
-  assert(/Waiting on lift at Quanzhou: [\d.,]+k? berths for [\d.,]+k? troops\./.test(card), 'the card says the troops wait on lift, with berths and troops counted');
+  assert(/Waiting on lift at Quanzhou: it carries [\d.,]+k? a day; [\d.,]+k? wait\./.test(card), 'the card says the troops wait on lift, with berths and troops counted');
   await shot('waiting-on-lift');
   const ashore = [];
   for (let d = 0; d < 6; d++) {

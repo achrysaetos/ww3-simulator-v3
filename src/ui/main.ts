@@ -35,7 +35,7 @@ import { buildDots, drawDots, type Dots } from './dots';
 import { buildUrban, cityShare, drawUrban, type Urban } from './city';
 import { drawBrackets, footingWords, intelBrackets, type Bracket, type FootingWord } from './brackets';
 import { cordons, drawCordons, type Cordon } from './cordon';
-import { COAST, INK, NEUTRAL, OWNER_COLOURS, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, namedGroups, type NoteDrawn, AIM_NAMES_KM, LABEL_BUDGET, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
+import { COAST, INK, NEUTRAL, OWNER_COLOURS, OWNER_INK, SEA, fmt, pillBox, pointAt, buildRail, buildShipping, drawLabels, formationNote, namedGroups, type NoteDrawn, AIM_NAMES_KM, LABEL_BUDGET, drawPlaces, drawRail, drawShipping, drawWar, regionFill, type Rail, type Shipping } from './paint';
 import { ARM_WORD, aimHtml, baseMilitary, battlesHtml, cardBattle, flagSvg, dateOf, handHtml, handOf, lanesAt, nationHtml, offersHtml, panelHtml, placeHtml, placeLine, seasonOf, settingLabel, shortDate, unitHtml, whyHtml, type Hand, type HandDrag, type PlaceNews, type UnitPick } from './panel';
 import { BOYCOTT, STATECRAFT, banAt } from '../engine/statecraft';
 import { GOOD_DEFS } from '../engine/goods';
@@ -1842,7 +1842,7 @@ class Game {
       /** The hand's counts as the margin shows them: treasury, reservists, missiles, interceptors (null for a row the nation does not keep). */
       hand: () => handOf(this.sim).counts,
       /** The formation names drawn in the last frame, in priority order, and the budget they are held to. */
-      labels: () => ({ budget: LABEL_BUDGET, names: this.named.map((gr) => ({ name: gr.name, owner: g.owners[gr.owner].iso, arm: gr.arm, x: gr.sx, y: gr.sy, regions: gr.regions.map((r) => g.regions[r].name) })) }),
+      labels: () => ({ budget: LABEL_BUDGET, names: this.named.map((gr) => ({ name: gr.name, note: formationNote(gr, (b) => this.mission(b)), owner: g.owners[gr.owner].iso, arm: gr.arm, x: gr.sx, y: gr.sy, regions: gr.regions.map((r) => g.regions[r].name) })) }),
       /** The tint a region's land should carry: its holder's, whatever its condition. */
       holderTint: (name: string) => { const h = this.sim.world.state.holder[byName(name)]; return h >= 0 ? OWNER_COLOURS[g.owners[h].iso] ?? NEUTRAL : NEUTRAL; },
       /** Lines drawn in the last frame: raid arcs, denied-lane stubs, the selected port's lane routes and order segments. */

@@ -1,7 +1,8 @@
 // play=CHN. The hand's scarce things are spent by dragging them onto the map, and their counts fall.
 // The treasury dropped on Japan is a gift; dropped on Quanzhou with key 6 it builds a factory there.
 // The reservists dropped on Quanzhou raise a battalion: a token reads "Forming N of 600" while they
-// report, then the Quanzhou Reserve Battalion stands there. The military budget is a row of steps
+// report (its italics not repeating the count), then the Quanzhou Reserve Battalion stands there, as its
+// own token at the strait view too. The military budget is a row of steps
 // under the treasury. No slider is left anywhere, and a district card has no build chips.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
@@ -86,6 +87,7 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const reported = pool0 - (await pool());
   log('day 10:', JSON.stringify(mid), 'reservists down', reported, 'hand:', (await page.locator('#hand').innerText()).replace(/\n+/g, ' | '));
   assert.strictEqual(mid?.name, 'Forming 200 of 600', 'ten days in, 200 of 600 have reported');
+  assert(!/\d/.test(mid.note), `the italics under it do not repeat the count (${mid.note})`);
   assert(Math.abs(reported - 200) < 1, 'the reservists in the hand fell by 200');
   assert(money0 - (await money()) > 200 * 20000, 'the treasury paid for them, and for the factory');
   await shot('forming');
@@ -119,5 +121,10 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('day 33, the battalion:', JSON.stringify(done && { total: done.total, regions: done.regions }));
   assert(done && done.total > 595 && done.total < 650 && done.regions.includes('Quanzhou'), 'the Quanzhou Reserve Battalion stands at Quanzhou with its 600, and the call-up under the ×3 budget now tops it up like any other');
   assert(await building(), 'the factory is still being built');
+  await game(() => window.game.zoomTo('Quanzhou', 136));
+  await page.waitForTimeout(300);
+  const strait = (await game(() => window.game.badges())).find((b) => b.name === 'Quanzhou Reserve Battalion');
+  assert(strait && strait.regions.includes('Quanzhou'), 'at the strait view the raised battalion still stands as its own token at Quanzhou');
+  await shot('raised-strait');
   await shot('raised');
 };

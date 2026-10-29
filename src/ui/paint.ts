@@ -363,6 +363,14 @@ export function pillBox(text: string, width: (s: string) => number, x: number, y
 const CREW: Record<Group['arm'], string> = { army: 'troops', fleet: 'sailors', air: 'aircraft' };
 const SERVICE_WORD: Record<Group['arm'], string> = { army: 'ground forces', fleet: 'warships', air: 'air wing' };
 
+/** What a formation's name carries in italics under it: its strength and mission, or for one seen, how many and when. A battalion forming already counts itself in its name. */
+export function formationNote(b: Group, mission: (b: Group) => string): string {
+  if (b.forming) return 'reservists reporting';
+  if (b.how !== LOOK.own) return `about ${fmt(b.total)}${b.age > 1 ? `, seen ${b.age} days ago` : ''}`;
+  const doing = mission(b);
+  return `${fmt(b.total)} ${CREW[b.arm]}${doing ? ` · ${doing}` : ''}`;
+}
+
 /** A word set under a city's name, in its own ink. */
 export interface Note { readonly text: string; readonly colour: string }
 /** A note as drawn: the region whose city carries it, its words and screen point. */
@@ -473,7 +481,7 @@ export function drawLabels(ctx: CanvasRenderingContext2D, g: Geography, centre: 
     if (b.command >= 0 && b.arm !== 'army' && badges.some((o) => o.command === b.command && o.arm === 'army')) continue;
     const own = b.how === LOOK.own, sub = k >= 140 || b === hovered;
     const name = b.name || `${g.owners[b.owner].name} ${SERVICE_WORD[b.arm]}`;
-    const doing = own ? mission(b) : '', note = own ? `${fmt(b.total)} ${CREW[b.arm]}${doing ? ` · ${doing}` : ''}` : `about ${fmt(b.total)}${b.age > 1 ? `, seen ${b.age} days ago` : ''}`;
+    const note = formationNote(b, mission);
     ctx.font = `500 12px ${SANS}`;
     const w1 = ctx.measureText(name).width;
     ctx.font = `italic 400 11.5px ${SERIF}`;
