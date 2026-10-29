@@ -270,8 +270,8 @@ function tellSky(w: World, t: Tally, P: Params, intents: readonly Intent[], rep:
     if (h >= 0) won.set(h, [...(won.get(h) ?? []), r]);
     else if (h === CONTESTED && was >= 0) contested.push(r);
   }
-  const partners = (h: number, r: number) => skyPartners(w, rep, r, h).map((b) => g.owners[b].name);
-  const side = (h: number, r: number) => [g.owners[h].name, ...partners(h, r)].join(' and ');
+  const partners = (h: number, r: number) => skyPartners(w, rep, r, h).map((b) => inSentence(g.owners[b].name));
+  const side = (h: number, r: number) => list([g.owners[h].name, ...partners(h, r)]);
   for (const r of contested) {
     const lead = rep.skyLead[r], weight = (b: number) => rep.skyAir[r * O + b] + rep.skySam[r * O + b];
     let foe = -1;
@@ -281,7 +281,7 @@ function tellSky(w: World, t: Tally, P: Params, intents: readonly Intent[], rep:
   const told = new Map<string, number[]>();
   for (const [h, zones] of won) for (const r of zones) {
     const joint = partners(h, r).length > 0;
-    const who = h === p ? `${['You', ...partners(h, r)].join(' and ')} now hold` : `${side(h, r)} now hold${joint ? '' : 's'}`;
+    const who = h === p ? `${list(['You', ...partners(h, r)])} now hold` : `${side(h, r)} now hold${joint ? '' : 's'}`;
     told.set(who, [...(told.get(who) ?? []), r]);
   }
   for (const [who, zones] of told) {
@@ -468,6 +468,8 @@ function standDownWords(g: Geography, w: StandDownWord, p: number): string {
 
 /** A name's possessive: Taiwan's, the United States'. */
 const owns = (name: string) => (name.endsWith('s') ? `${name}'` : `${name}'s`);
+/** A nation's name after the start of a sentence: the United States. */
+const inSentence = (name: string) => (/^(United|Philippines|Netherlands)\b/.test(name) ? `the ${name}` : name);
 const list = (xs: readonly string[]) => (xs.length < 2 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`);
 const names = (all: readonly string[]) => { const xs = [...new Set(all)]; return xs.length > 3 ? `${xs.slice(0, 3).join(', ')} and ${xs.length - 3} more` : xs.join(' and '); };
 
