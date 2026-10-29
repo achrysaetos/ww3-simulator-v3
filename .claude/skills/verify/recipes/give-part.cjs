@@ -4,7 +4,7 @@ const assert = require('assert');
 module.exports = async ({ page, game, shot, log }) => {
   await game(() => window.game.zoomToPoint(125, 29, 12));
   await page.waitForFunction(() => window.game.badges().some((b) => b.owner === 'KOR' && b.arm === 'fleet'), null, { timeout: 5000 }).catch(() => {});
-  const fleet = (await game(() => window.game.badges())).filter((b) => b.owner === 'KOR' && b.arm === 'fleet' && b.moving < 0).sort((a, b) => b.total - a.total)[0];
+  const fleet = (await game(() => window.game.badges())).filter((b) => b.owner === 'KOR' && b.arm === 'fleet' && b.moving < 0 && b.x < page.viewportSize().width - 380).sort((a, b) => b.total - a.total)[0];
   assert(fleet, 'South Korea has a fleet badge in view');
   const navy = await game((regions) => regions.reduce((t, r) => t + window.game.truth(r, 'KOR', 1), 0), fleet.regions);
   log('fleet', JSON.stringify(fleet), 'ships in its regions', navy);

@@ -1,11 +1,9 @@
-// play=CHN. Drag the tax slider in Beijing's panel to 23% and the military budget slider up: each
+// play=CHN. Drag the tax slider in the nation card to 23% and the military budget slider up: each
 // label follows the thumb while it moves and after it is let go. A month later the government's
 // backing in Beijing has fallen, and its why-chain names the tax.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
-  await game(() => window.game.zoomTo('Beijing', 45));
-  await page.waitForTimeout(150);
-  await mouse.click(await game(() => window.game.groundPoint('Beijing')));
+  await page.locator('#hand button.nation').click();
   const label = (k) => page.locator(`label:has(input[data-setting="${k}"]) span`).innerText();
   /** Drags a slider's thumb with the mouse to `to`, returning the label read mid-drag, before letting go. */
   const slide = async (k, to) => {
@@ -35,6 +33,9 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(/relief/i.test(await label(2)), 'setting 2 is relief, not a reserve');
   await shot('sliders');
 
+  await game(() => window.game.zoomTo('Beijing', 45));
+  await page.waitForTimeout(150);
+  await mouse.click(await game(() => window.game.groundPoint('Beijing')));
   const backing = () => game(() => window.game.panelText()).then((t) => Number((/(\d+)% back the government/.exec(t) ?? [])[1]));
   const was = await backing();
   await game(() => window.game.advance(30));

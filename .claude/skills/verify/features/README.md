@@ -24,13 +24,14 @@ This directory is the maintained source for verifying what a player can do on th
 ## Features
 
 - [What the player's nation knows](./fog.md) covers foreign forces shown as last seen, with their age, the haze over land not looked at lately, and strikes refused or ended for want of a look.
-- [Region panel and why-chains](./region-panel.md) covers clicking a region, the details shown under fog, following a row's why-chain, and the tax and budget sliders.
+- [Region panel and why-chains](./region-panel.md) covers clicking a region, the details shown under fog, and following a row's why-chain.
 - [Places, rail and shipping](./places.md) covers the real sites drawn by zoom, their panels, rail, and merchant ships on the engine's lanes.
-- [The aim](./aim.md) covers dragging the flag to set an aim to take or protect a district, the obstacle strip, the target's mark and dropping the aim.
+- [The aim](./aim.md) covers dragging the flag to set an aim to take or protect a district, the obstacle block, the target's mark and dropping the aim.
 - [The arsenal](./arsenal.md) covers kit named by type on an army's card, the arms works line that sets what war money makes, and the monthly delivery line.
-- [Battles](./battles.md) covers the battle card under the aim strip (place, day, troops, strength bar, odds, last moment), Commit reserve and Pull back, the slowed clock, moment lines in the chronicle, and a formation's days in battle and history lines.
+- [Battles](./battles.md) covers the margin's one battle card (place, day, troops, strength bar, odds, last moment) and a line for each other battle, Commit reserve and Pull back, the slowed clock, moment lines in the chronicle, and a formation's days in battle and history lines.
 - [Supply](./supply.md) covers the card line saying where a force draws food and fuel and how many days that place holds, the cut-off card, red supply lines to a starved front, and the out-of-supply line.
 - [Opinion](./opinion.md) covers the `N% back you` line in the clock strip, voices in a district's panel, and the relief slider and crackdown button.
+- [The margin](./margin.md) covers the column at the right: the clock strip with the next calm window, the aim block, the hand with daily changes, peace offers, one battle card and lines, and the nation card with the national levers; nothing in the DOM over the map.
 - [The chronicle](./chronicle.md) covers the margin's headline and lines: every moment the player's nation knows, momentous ones inked in while the clock slows, each line's why-chain, and what an act did held on the drag tag.
 - [Intelligence](./intel.md) covers the intelligence and footing lines in a foreign nation's panel, the warning, stand-down and entry chronicle lines, AI aims at peace, their buildup and the rare war of choice.
 - [Weather at sea](./weather.md) covers the wind streaks, typhoon curls and fog drawn on the water from the season table, and the strait clearing in its crossing windows.
@@ -47,7 +48,7 @@ This directory is the maintained source for verifying what a player can do on th
 - [Clock](./clock.md) covers the speed buttons, the space key and pausing.
 - [Season](./season.md) covers the season at sea beside the date: heavy seas, typhoons, summer rains or a crossing window.
 - [Blockade](./blockade.md) covers dragging a fleet onto a foreign coast and the closing of its sea lanes.
-- [Goods](./goods.md) covers goods as days left and prices in the region panel, missiles and interceptors in the nation section, LNG terminals, and a blockade running a nation's gas dry.
+- [Goods](./goods.md) covers goods as days left and prices in the region panel, missiles and interceptors in the hand, LNG terminals, and a blockade running a nation's gas dry.
 - [Air strikes](./strike.md) covers air wings striking forces or industry every day, and AI air support.
 - [Infrastructure](./strike-site.md) covers striking a port, power plant, refinery, LNG terminal, air base or naval base by dragging onto its icon, what each supplies, damage on the map and repairs.
 - [Gifts of forces](./give.md) covers giving forces to a nation at peace through the ring, and AI aid to partners at war.

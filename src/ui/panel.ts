@@ -1,5 +1,6 @@
-// The details panel: what the player's nation knows about one region, a why-chain under any row
-// that has one, and the nation-level controls that belong there (settings at home, peace abroad).
+// The margin's words: what the player's nation knows about one region, place or formation with a
+// why-chain under any row that has one, the nation card with the national levers, the hand, the aim,
+// the battles and the clock strip's season.
 
 import type { Sim } from '../engine/sim';
 import {
@@ -25,7 +26,7 @@ import { wayOut } from '../engine/laws/contest';
 import { foodNeed, fuelNeed, sourceOf } from '../engine/laws/supply';
 import { voicesHtml } from './voices';
 import { friendly, unrestIn } from '../engine/laws/shared';
-import { obstacles, type Aim, type AimVerb } from '../engine/aims';
+import { LANDING_SEASON, obstacles, type Aim, type AimVerb } from '../engine/aims';
 import { TALLY, formsAt, forcesAt, formationName, formationParent, heldBy, kitAt, kitKind, kitOf, peopleOf, unitCount, type TallyKind } from '../engine/formations';
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
@@ -49,11 +50,20 @@ export function dateOf(day: number): string {
   return new Date(Date.UTC(2025, 0, 1 + day)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
-/** The sea a nation would cross, and a few words on its season for the date bar: the Taiwan Strait, or the Yellow Sea for the Koreas. */
-export function seasonOf(day: number, iso: string): { text: string; title: string } {
-  const st = iso === 'KOR' || iso === 'PRK' ? seaState(37.5, 125, day) : seaState(24, 119.5, day);
-  return { text: seasonWord(st), title: `${st.sea.replace(/^the /, '')}: beach landings and sea lift at ${Math.round(st.share * 100)}% of a calm day` };
+/**
+ * The sea a nation would cross, a few words on its season, and the next change of its crossing window
+ * for the clock strip: the Taiwan Strait, or the Yellow Sea for the Koreas.
+ */
+export function seasonOf(day: number, iso: string): { text: string; title: string; window: string } {
+  const [lat, lon] = iso === 'KOR' || iso === 'PRK' ? [37.5, 125] : [24, 119.5];
+  const st = seaState(lat, lon, day), open = st.share >= LANDING_SEASON;
+  let d = 1;
+  while (d < 366 && seaState(lat, lon, day + d).share >= LANDING_SEASON === open) d++;
+  const window = d >= 366 ? '' : open ? `calm until ${shortDate(day + d - 1)}` : `calm from ${shortDate(day + d)}`;
+  return { text: seasonWord(st), title: `${st.sea.replace(/^the /, '')}: beach landings and sea lift at ${Math.round(st.share * 100)}% of a calm day`, window };
 }
+
+export const shortDate = (day: number) => new Date(Date.UTC(2025, 0, 1 + day)).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
 
 /** The panel's markup for region r, with the why-chain open under the row for cell whyFor. */
 export function panelHtml(sim: Sim, r: number, whyFor: number, header?: string): string {
@@ -78,21 +88,6 @@ export function panelHtml(sim: Sim, r: number, whyFor: number, header?: string):
       rows.push(...worksRows(sim, r));
       rows.push(...buildRows(sim, r));
     }
-    if (holder === sim.player) {
-      const money = s.amount[cell(seatHolder(g, holder), KIND.money)];
-      const owed = debtYears(g, s, holder);
-      rows.push({
-        label: money < 0 ? 'National debt' : 'Treasury',
-        value: money < 0 ? `$${fmt(-money)}, ${Math.round(owed * 100)}% of a year's output` : `$${fmt(money)}`,
-        cell: cell(seatHolder(g, holder), KIND.money),
-        cls: owed > sim.params.debtTolerance ? 'bad' : owed > 0 ? 'warn' : '',
-      });
-      const due = s.nextElection[holder];
-      if (due >= 0) rows.push({ label: 'Next election', value: dateOf(due) });
-      const left = reservistsLeft(g, s, sim.params, holder);
-      if (left >= 1) rows.push({ label: 'Reservists not called up', value: fmt(left), cell: cell(seatHolder(g, holder), KIND.reservists) });
-      rows.push(...munitionRows(sim, holder));
-    }
   }
   // Forces as the player's nation knows them: its own and its allies' exactly, others as last seen.
   const p = sim.player, O = g.owners.length, look = lastLook(w, p, r);
@@ -114,18 +109,25 @@ export function panelHtml(sim: Sim, r: number, whyFor: number, header?: string):
   const holderName = holder >= 0 ? g.owners[holder].name : reg.kind === 'sea' ? 'Open sea' : '';
   const sub = reg.kind === 'sea' ? 'Sea zone' : `${reg.province} · ${holderName}`;
   let html = header ?? `<button class="close" aria-label="Close">×</button><h2>${reg.name}</h2><div class="sub">${sub}</div>`;
-  for (const row of rows) {
-    html += `<div class="row" data-cell="${row.cell ?? ''}"><span>${row.label}</span><span class="${row.cls ?? ''}">${row.value}</span></div>`;
-    if (row.cell !== undefined && row.cell === whyFor) html += whyHtml(row.why ? row.why() : why(w, sim.tally, sim.params, sim.causes, rep, sim.intents, row.cell));
-  }
+  html += rowsHtml(sim, rows, whyFor);
   if (!rows.length) html += `<div class="sub">${look.how === LOOK.none ? 'Your nation has no picture of here.' : 'Nothing here.'}</div>`;
   if (own || look.how !== LOOK.none) html += voicesHtml(sim, r);
-  if (sim.player >= 0 && holder === sim.player) html += buildLine(sim, r) + nationControls(sim);
+  if (sim.player >= 0 && holder === sim.player) html += buildLine(sim, r);
   else if (sim.player >= 0 && holder >= 0) html += diplomacy(sim, holder);
   return html;
 }
 
 type Row = { label: string; value: string; cell?: number; cls?: string; why?: () => WhyStep[] };
+
+/** Rows, each opening its why-chain under it when its cell is whyFor. */
+function rowsHtml(sim: Sim, rows: readonly Row[], whyFor: number): string {
+  let html = '';
+  for (const row of rows) {
+    html += `<div class="row" data-cell="${row.cell ?? ''}"><span>${row.label}</span><span class="${row.cls ?? ''}">${row.value}</span></div>`;
+    if (row.cell !== undefined && row.cell === whyFor) html += whyHtml(row.why ? row.why() : why(sim.world, sim.tally, sim.params, sim.causes, sim.report(), sim.intents, row.cell));
+  }
+  return html;
+}
 
 /** What was built here since the start and what it adds, so a finished building is seen where it stands. */
 function worksRows(sim: Sim, r: number): Row[] {
@@ -189,15 +191,6 @@ function goodsRows(sim: Sim, r: number): Row[] {
 }
 
 /** The nation's rounds, counted over its formations' magazines, marked as they fall well below its stock at the start. */
-function munitionRows(sim: Sim, o: number): Row[] {
-  const g = sim.world.geo, s = sim.world.state, N = ROUNDS.length;
-  if (!g.goods.armed[o]) return [];
-  return [1, 0].map((n) => {
-    const held = heldBy(g, s, o, ROUNDS[n]), share = held / Math.max(1, g.goods.rounds0[o * N + n]);
-    return { label: n ? 'Missiles' : 'Interceptors', value: fmt(held), cls: share < 0.2 ? 'bad' : share < 0.5 ? 'warn' : '' };
-  });
-}
-
 const capital = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
 
 /** A good's days left in a region, as words. */
@@ -350,16 +343,68 @@ function nationBeliefs(sim: Sim): string {
   return `<p class="note">${lines.join(' ')}</p>`;
 }
 
-function nationControls(sim: Sim): string {
-  const s = sim.world.state, p = sim.player;
+/**
+ * The nation card: the treasury and the next election with their why-chains, where its people stand,
+ * what the last month did, and the national levers (tax, budget, relief, the arms works, protests,
+ * gifts and bans), which act on the whole nation and so live here rather than in any district.
+ */
+export function nationHtml(sim: Sim, whyFor: number): string {
+  const g = sim.world.geo, s = sim.world.state, p = sim.player;
+  const money = s.amount[cell(seatHolder(g, p), KIND.money)], owed = debtYears(g, s, p);
+  const rows: Row[] = [{
+    label: money < 0 ? 'National debt' : 'Treasury',
+    value: money < 0 ? `$${fmt(-money)}, ${Math.round(owed * 100)}% of a year's output` : `$${fmt(money)}`,
+    cell: cell(seatHolder(g, p), KIND.money),
+    cls: owed > sim.params.debtTolerance ? 'bad' : owed > 0 ? 'warn' : '',
+  }];
+  const due = s.nextElection[p];
+  if (due >= 0) rows.push({ label: 'Next election', value: dateOf(due) });
   const tax = s.setting[p * SETTINGS + SETTING.taxRate];
   const mil = s.setting[p * SETTINGS + SETTING.militaryBudget] / (baseMilitary(sim, p) || 1);
   const relief = s.setting[p * SETTINGS + SETTING.relief], crack = s.setting[p * SETTINGS + SETTING.crackdown] > 0;
-  return `<div class="sub" style="margin-top:10px">Your nation</div>${nationBeliefs(sim)}${nationEconomy(sim)}
+  return `<button class="close" aria-label="Close">×</button><h2>${g.owners[p].name}</h2><div class="sub">Your nation</div>${rowsHtml(sim, rows, whyFor)}${nationBeliefs(sim)}${nationEconomy(sim)}
     <label><span>${settingLabel(SETTING.taxRate, tax)}</span><input type="range" min="0.05" max="0.5" step="0.01" value="${tax}" data-setting="${SETTING.taxRate}"></label>
     <label><span>${settingLabel(SETTING.militaryBudget, mil)}</span><input type="range" min="0.5" max="4" step="0.1" value="${mil}" data-setting="${SETTING.militaryBudget}"></label>${makesLine(sim)}
     <label><span>${settingLabel(SETTING.relief, relief)}</span><input type="range" min="0" max="0.05" step="0.005" value="${relief}" data-setting="${SETTING.relief}"></label>
     <div class="build"><span>Protests</span><button class="makechip${crack ? ' on' : ''}" data-crackdown="${crack ? 0 : 1}" aria-pressed="${crack}" title="${crack ? 'Stop breaking up protests by force' : 'Break up protests and strikes by force'}">${crack ? 'Crackdown on' : 'Let them march'}</button></div>${craftLine(sim)}`;
+}
+
+/** What the nation holds that it spends: one row each, read as a count. */
+const HAND: readonly { readonly label: (v: number) => string; readonly money?: true; readonly of: (sim: Sim, o: number) => number | null }[] = [
+  { label: (v) => (v < 0 ? 'National debt' : 'Treasury'), money: true, of: (sim, o) => (sim.world.geo.books[o] ? sim.world.state.amount[cell(seatHolder(sim.world.geo, o), KIND.money)] : null) },
+  { label: () => 'Reservists', of: (sim, o) => (sim.world.geo.owners[o].facts.reservists?.value ? reservistsLeft(sim.world.geo, sim.world.state, sim.params, o) : null) },
+  { label: () => 'Missiles', of: (sim, o) => (sim.world.geo.goods.armed[o] ? heldBy(sim.world.geo, sim.world.state, o, ROUNDS[1]) : null) },
+  { label: () => 'Interceptors', of: (sim, o) => (sim.world.geo.goods.armed[o] ? heldBy(sim.world.geo, sim.world.state, o, ROUNDS[0]) : null) },
+];
+
+/** The hand's counts on one day, in HAND's order; null for a row the nation does not keep. */
+export interface Hand { readonly day: number; readonly counts: readonly (number | null)[] }
+
+export const handOf = (sim: Sim): Hand => ({ day: sim.world.state.day, counts: HAND.map((h) => h.of(sim, sim.player)) });
+
+/**
+ * The hand: the nation's name, which opens its card, then each count with its change over the last
+ * day when the day before was kept, and for a treasury running down into debt the day it reaches
+ * the lenders' limit.
+ */
+export function handHtml(sim: Sim, before: Hand | null): string {
+  const g = sim.world.geo, p = sim.player, now = handOf(sim);
+  const yesterday = before && before.day === now.day - 1 ? before : null;
+  const rows = HAND.map((h, i) => {
+    const v = now.counts[i];
+    if (v === null) return '';
+    const money = (x: number) => (h.money ? `$${fmt(Math.abs(x))}` : fmt(Math.abs(x)));
+    const was = yesterday?.counts[i] ?? null, d = was === null ? 0 : v - was;
+    const steady = Math.abs(d) < (h.money ? 1e6 : 1);
+    const change = was === null ? '' : steady ? 'steady' : `${d > 0 ? '+' : '−'}${money(d)} a day`;
+    let limit = '';
+    if (h.money && d < 0 && !steady) {
+      const floor = -sim.params.debtTolerance * gdp0(g, p), days = Math.ceil((v - floor) / -d);
+      if (v > floor && days <= 3 * 365) limit = `<i>lenders' limit by ${dateOf(now.day + days)}</i>`;
+    }
+    return `<div class="hrow"><span>${h.label(v)}</span><span class="d">${change}</span><b>${money(v)}</b>${limit}</div>`;
+  });
+  return `<button class="nation" data-nation title="Open your nation's card">${g.owners[p].name}</button>${rows.join('')}`;
 }
 
 /** What the last month did to output and the treasury, and what has changed since the start, in plain words. */
@@ -743,11 +788,16 @@ export function oddsText(mine: number, theirs: number): string {
 }
 const ODDS: readonly [number, number][] = [[5, 4], [4, 3], [3, 2], [5, 3]];
 
-/** The player's battles, the largest first: where, how long, each side's troops and strength, the odds, the last moment and the two calls. */
-export function battlesHtml(sim: Sim, shown = 3): string {
+/**
+ * The player's battles: one card, for the battle last picked or else the largest, with where, how
+ * long, each side's troops and strength, the odds, the last moment and the two calls; every other
+ * battle as one line that picks it.
+ */
+export function battlesHtml(sim: Sim, picked: number): string {
   const g = sim.world.geo, s = sim.world.state, p = sim.player, O = g.owners.length;
   const live = liveBattles(s, O, p).map((b) => ({ b, st: strengths(b) })).sort((x, y) => y.st[0] + y.st[1] - (x.st[0] + x.st[1]));
   if (!live.length) return '';
+  const first = Math.max(0, live.findIndex((x) => x.b.id === picked));
   // Troops on land, sailors at sea.
   const troops = (b: Battle, side: 0 | 1) => {
     const kind = g.regions[b.region].kind === 'sea' ? TALLY.sailors : TALLY.troops;
@@ -764,7 +814,7 @@ export function battlesHtml(sim: Sim, shown = 3): string {
       return n >= 1 ? `<span title="${words}">${kitSvg(k, ink)}${fmt(n)}</span>` : '';
     }).join('');
   };
-  const cards = live.slice(0, shown).map(({ b, st }) => {
+  const card = ({ b, st }: (typeof live)[number]) => {
     const me = sideOf(s, O, b, p), them = (1 - me) as 0 | 1, share = st[0] + st[1] > 0 ? st[me] / (st[0] + st[1]) : 0.5;
     const inkOf = (side: 0 | 1) => OWNER_INK[g.owners[b.sides[side]].iso] ?? '#485866';
     const last = b.beats[b.beats.length - 1];
@@ -778,8 +828,22 @@ export function battlesHtml(sim: Sim, shown = 3): string {
       + `<div class="odds">Odds ${oddsText(st[me], st[them])}</div>${last ? `<div class="beat">${beatText(sim.world, sim.player, b, last)}</div>` : ''}`
       + `<div class="calls"><button data-commit="${b.id}"${reserves >= 1 ? '' : ' disabled'} title="${reserves >= 1 ? 'Send your troops from the quiet districts next to it' : 'No quiet district of yours next to it has troops'}">Commit reserve${reserves >= 1 ? ` · ${fmt(reserves)}` : ''}</button>`
       + `<button data-pullback="${b.id}"${out ? '' : ' disabled'} title="${back}">Pull back</button></div></div>`;
-  });
-  return cards.join('') + (live.length > shown ? `<div class="more">and ${live.length - shown} more battles</div>` : '');
+  };
+  const line = ({ b, st }: (typeof live)[number]) => {
+    const me = sideOf(s, O, b, p);
+    return `<button class="bline" data-pick="${b.id}"><b>${g.regions[b.region].name}</b> · day ${s.day - b.started + 1} · ${oddsText(st[me], st[1 - me])}</button>`;
+  };
+  return card(live[first]) + live.filter((_, i) => i !== first).map(line).join('');
+}
+
+/** Peace offered to the player, one line each with its answer. */
+export function offersHtml(sim: Sim): string {
+  const g = sim.world.geo, s = sim.world.state, p = sim.player, O = g.owners.length;
+  let html = '';
+  for (let b = 0; b < O; b++) {
+    if (b !== p && s.offers[b * O + p] === 1 && s.stance[p * O + b] === STANCE.war) html += `<div class="offer"><span>${g.owners[b].name} offers peace on current lines.</span><button data-peace="${b}">Accept peace</button></div>`;
+  }
+  return html;
 }
 
 /** A small pennant in a nation's ink: the player's will, dragged onto the map to set an aim. */

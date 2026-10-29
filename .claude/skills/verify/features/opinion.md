@@ -16,7 +16,7 @@ Beliefs are counts of people (`beliefs.ts`, `laws/change.ts`). This feature give
 
 ## How to get to it (user POV)
 
-Press any district of your own nation. Voices sit under the rows; the levers sit with the nation's sliders.
+Press any district of your own nation. Voices sit under the rows; the levers sit in the nation card, opened from the nation's name in the hand.
 
 ## Driving it with drive.cjs
 

@@ -1,4 +1,4 @@
-// Click a region on the map, read its panel, open a why-chain, and check fog on foreign regions:
+// Click a region on the map, read its panel, open a why-chain, open the treasury's why-chain in the nation card, and check fog on foreign regions:
 // China knows inland Taiwan from open sources as rough counts, and Taiwan knows inland China the same way.
 const assert = require('assert');
 module.exports = async ({ page, game, shot, log, mouse }) => {
@@ -14,7 +14,8 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   log('why:', whyText);
   assert(whyText.length > 10, 'why-chain opens under the clicked row');
   await shot('why-open');
-  assert(/Treasury|National debt/.test(own), 'own region panel shows the treasury');
+  assert(!/Treasury|National debt|Tax rate/.test(own), 'own region panel leaves the treasury and national levers to the nation card');
+  await page.locator('#hand button.nation').click();
   await page.locator('#panel .row', { hasText: /Treasury|National debt/ }).click();
   const moneyWhy = await page.locator('#panel .why').innerText();
   log('treasury why:', moneyWhy);

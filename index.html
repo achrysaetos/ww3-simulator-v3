@@ -23,21 +23,27 @@
   canvas { display: block; width: 100vw; height: 100vh; cursor: grab; touch-action: none; }
   canvas.dragging { cursor: grabbing; }
   canvas.ordering { cursor: grabbing; }
-  #bar { position: fixed; top: 0; right: 0; width: var(--margin); z-index: 3; display: flex; flex-wrap: wrap; gap: 2px 4px; align-items: baseline;
-    background: var(--paper); padding: 14px max(16px, env(safe-area-inset-right, 0px)) 11px 26px; border-left: 0.5px solid var(--ink-4); border-bottom: 0.5px solid var(--hair); }
-  #date { font: 500 16px/1 var(--serif); white-space: nowrap; margin-right: 4px; }
-  #season { color: var(--ink-3); font-size: 12px; white-space: nowrap; flex: 1; }
+  #margin { position: fixed; top: 0; right: 0; bottom: 0; width: var(--margin); z-index: 3; overflow: auto; display: flex; flex-direction: column;
+    background: var(--paper); padding: 0 max(16px, env(safe-area-inset-right, 0px)) 28px 26px; border-left: 0.5px solid var(--ink-4); }
+  #margin > section, #chronicle { border-top: 0.5px solid var(--hair); padding: 10px 0; }
+  #margin > [hidden] { display: none; }
+  #bar { position: sticky; top: 0; z-index: 1; display: flex; flex-wrap: wrap; gap: 2px 6px; align-items: baseline; background: var(--paper); padding: 14px 0 9px; }
+  #date { font: 500 16px/1 var(--serif); white-space: nowrap; }
+  #season, #window { color: var(--ink-3); font-size: 12px; white-space: nowrap; }
+  #window { flex: 1; }
+  #bar .break { flex-basis: 100%; height: 4px; }
+  #bar .speeds { display: flex; margin-left: -5px; flex: 1; }
+  #who { field-sizing: content; }
   #backs { color: var(--ink-2); font: 500 12px var(--sans); white-space: nowrap; }
   #backs.bad { color: var(--bad); }
-  #bar button:focus-visible, #bar select:focus-visible, #panel .row:focus-visible, #ring button:focus-visible { outline: 1px solid var(--ink-2); outline-offset: 1px; }
+  #margin button:focus-visible, #margin select:focus-visible, #panel .row:focus-visible, #ring button:focus-visible { outline: 1px solid var(--ink-2); outline-offset: 1px; }
   #bar button, #bar select { font: 500 11px/1 var(--sans); border: 0; background: transparent; border-radius: 2px; padding: 4px 5px; cursor: pointer; color: var(--ink-4); }
   #bar button:hover, #bar select:hover { color: var(--ink-2); }
   #bar button.on { color: var(--ink); box-shadow: inset 0 -1px 0 var(--ink); }
   #bar select { color: var(--ink-2); letter-spacing: 0.04em; }
   #bar button.icon { padding: 3px 4px; line-height: 0; }
   #bar button.icon svg { width: 13px; height: 13px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; }
-  #panel { position: fixed; top: 0; right: 0; bottom: 0; width: var(--margin); overflow: auto; display: none;
-    background: var(--paper); border-left: 0.5px solid var(--ink-4); padding: calc(var(--bar-h, 72px) + 20px) max(16px, env(safe-area-inset-right, 0px)) 28px 26px; }
+  #panel { position: relative; padding-top: 14px; }
   #panel .head { display: flex; gap: 12px; align-items: center; margin: 0 24px 10px 0; }
   #panel .chip { width: 30px; height: 30px; border-radius: 50%; flex: none; }
   #panel .ech { font: 500 10px/1 var(--sans); letter-spacing: 0.3em; color: var(--ink-3); }
@@ -82,7 +88,6 @@
   body.ordering, body.ordering * { cursor: grabbing !important; }
   #panel button.act { font: 500 13px var(--sans); margin-top: 8px; border: 1px solid var(--ink); color: var(--ink); background: none; border-radius: 0; padding: 5px 12px; cursor: pointer; letter-spacing: 0.04em; }
   #panel button.act:hover { background: var(--ink); color: var(--paper); }
-  #chronicle { flex: 1 0 100%; margin-top: 10px; max-height: 45vh; overflow: auto; }
   #chronicle[hidden] { display: none; }
   #chronicle > div { cursor: pointer; padding: 4px 0; border-top: 0.5px solid var(--hair); }
   #chronicle > div:hover { background: rgba(29,41,51,0.03); }
@@ -106,34 +111,39 @@
   #help p { margin: 0 0 12px; color: var(--ink-2); font: italic 400 15px/1.4 var(--serif); }
   #help ul { margin: 0 0 16px; padding-left: 18px; display: grid; gap: 7px; }
   #help .close, #panel .close { position: absolute; top: 12px; right: 14px; border: 0; background: none; width: 24px; height: 24px; font-size: 18px; line-height: 1; cursor: pointer; color: var(--ink-3); }
-  #panel .close { top: calc(var(--bar-h, 72px) + 14px); }
+  #panel .close { top: 8px; right: -6px; }
   #help .act { font: 500 14px var(--sans); border: 1px solid var(--ink); background: var(--ink); color: var(--paper); padding: 6px 18px; cursor: pointer; letter-spacing: 0.04em; }
   #help .alt { font: 500 14px var(--sans); border: 1px solid var(--ink-3); background: none; color: var(--ink); padding: 6px 14px; margin-left: 6px; cursor: pointer; }
   #help .alt[hidden] { display: none; }
-  #top { position: fixed; left: max(16px, env(safe-area-inset-left, 0px)); top: 16px; right: calc(var(--margin) + 16px); max-width: 980px; z-index: 2;
-    display: flex; flex-direction: column; gap: 10px; pointer-events: none; }
-  #top > * { pointer-events: auto; }
-  #aim { position: relative;
-    display: flex; align-items: flex-end; gap: 14px 28px; flex-wrap: wrap; padding: 12px 40px 11px 18px;
-    background: color-mix(in srgb, var(--paper) 96%, transparent); border-top: 1.5px solid var(--ink); border-bottom: 0.5px solid var(--ink-3); }
-  #aim[hidden] { display: none; }
-  #aim .lead { display: flex; flex-direction: column; gap: 3px; margin-right: 6px; }
+  #aim { position: relative; display: grid; grid-template-columns: 22px 1fr; gap: 0 8px; align-items: start; }
+  #aim .none { font: italic 400 15px/22px var(--serif); color: var(--ink-3); }
+  #aim .lead { display: flex; flex-direction: column; gap: 3px; margin-bottom: 6px; }
   #aim .lead .k { font: 500 10px/1 var(--sans); letter-spacing: 0.2em; text-transform: uppercase; color: var(--ink-3); }
-  #aim .lead .v { font: 500 22px/1.05 var(--serif); }
-  #aim .ob { display: flex; flex-direction: column; gap: 3px; flex: 1 1 0; min-width: 130px; }
-  #aim .ob .n { font: 500 21px/1 var(--sans); }
-  #aim .ob .w { font: 400 12px/1.25 var(--sans); color: var(--ink-2); }
-  #aim .close { position: absolute; top: 8px; right: 10px; border: 0; background: none; font-size: 17px; line-height: 1; cursor: pointer; color: var(--ink-3); }
+  #aim .lead .v { font: 500 21px/1.05 var(--serif); }
+  #aim .ob { display: grid; grid-template-columns: 64px 1fr; gap: 8px; align-items: baseline; padding: 4px 0; border-top: 0.5px solid var(--hair); }
+  #aim .ob .n { font: 500 17px/1 var(--sans); }
+  #aim .ob .w { font: 400 12px/1.3 var(--sans); color: var(--ink-2); }
+  #aim .close { position: absolute; top: 8px; right: -6px; border: 0; background: none; font-size: 17px; line-height: 1; cursor: pointer; color: var(--ink-3); }
+  #flag { padding: 2px 3px; border: 0; background: none; cursor: grab; touch-action: none; line-height: 0; }
+  #flag svg { width: 16px; height: 16px; }
+  #hand button.nation { font: 500 10px/1 var(--sans); letter-spacing: 0.2em; text-transform: uppercase; color: var(--ink-3); border: 0; background: none; padding: 0 0 6px; cursor: pointer; }
+  #hand button.nation:hover { color: var(--ink); }
+  #hand .hrow { display: grid; grid-template-columns: 1fr auto 76px; gap: 0 10px; align-items: baseline; padding: 3px 0; }
+  #hand .hrow span:first-child { color: var(--ink-2); font-size: 13px; }
+  #hand .hrow b { font: 500 16px/1.1 var(--sans); text-align: right; }
+  #hand .hrow .d { text-align: right; font-size: 11.5px; color: var(--ink-3); }
+  #hand .hrow .d.bad { color: var(--bad); }
+  #hand .hrow i { grid-column: 1 / -1; text-align: right; font: italic 400 12px var(--serif); color: var(--bad); }
+  #offers .offer { display: flex; gap: 8px; align-items: baseline; justify-content: space-between; font: 400 13px/1.35 var(--serif); }
+  #offers button, #battles .calls button { font: 500 12px var(--sans); border: 0.5px solid var(--ink-3); background: var(--paper); color: var(--ink); padding: 3px 9px; cursor: pointer; white-space: nowrap; }
   #panel .voice { display: flex; flex-direction: column; gap: 2px; padding: 7px 0; border-bottom: 0.5px solid var(--hair); }
   #panel .voice q { font: italic 400 15px/1.35 var(--serif); color: var(--ink); quotes: '\201C' '\201D'; }
   #panel .voice span { font: 400 12px var(--sans); color: var(--ink-3); }
   #panel .intel { font: 400 13px/1.4 var(--sans); color: var(--ink-2); margin: 8px 0; }
   #panel .intel span { display: block; font: 500 10px/1.6 var(--sans); letter-spacing: 0.2em; text-transform: uppercase; color: var(--ink-3); }
   #panel .supplies { font: 400 13px/1.4 var(--sans); color: var(--ink-2); margin: 10px 0 4px; }
-  #battles { display: flex; flex-wrap: wrap; gap: 10px; align-items: flex-start; align-self: flex-start; max-width: 100%; }
-  #battles[hidden] { display: none; }
-  #battles .battle { width: 250px; max-width: 100%; display: flex; flex-direction: column; gap: 6px; padding: 10px 14px 11px;
-    background: color-mix(in srgb, var(--paper) 96%, transparent); border-top: 1.5px solid var(--ink); border-bottom: 0.5px solid var(--ink-3); }
+  #battles { display: flex; flex-direction: column; gap: 4px; }
+  #battles .battle { display: flex; flex-direction: column; gap: 6px; padding-bottom: 4px; }
   #battles .head { display: flex; flex-direction: column; gap: 3px; }
   #battles .k { font: 500 10px/1 var(--sans); letter-spacing: 0.2em; text-transform: uppercase; color: var(--ink-3); }
   #battles button.v { font: 500 19px/1.05 var(--serif); border: 0; background: none; padding: 0; text-align: left; color: var(--ink); cursor: pointer; }
@@ -148,47 +158,50 @@
   #battles .odds { font: 500 13px var(--sans); }
   #battles .beat { font: italic 400 13px/1.3 var(--serif); color: var(--ink-2); }
   #battles .calls { display: flex; gap: 6px; margin-top: 2px; }
-  #battles .calls button { font: 500 12px var(--sans); border: 0.5px solid var(--ink-3); background: var(--paper); color: var(--ink); padding: 3px 9px; cursor: pointer; }
   #battles .calls button:disabled { color: var(--ink-4); border-color: var(--hair); cursor: default; }
-  #battles .more { font: 400 12px var(--sans); color: var(--ink-3); align-self: center; }
-  #bar button.flag { padding: 2px 4px; cursor: grab; touch-action: none; }
-  #bar button.flag svg { width: 15px; height: 15px; }
+  #battles button.bline { font: 400 12.5px var(--sans); color: var(--ink-2); border: 0; border-top: 0.5px solid var(--hair); background: none; padding: 5px 0 0; text-align: left; cursor: pointer; }
+  #battles button.bline b { font-weight: 500; color: var(--ink); }
   .ok { color: var(--ok); } .warn { color: var(--warn); } .bad { color: var(--bad); }
   @media (max-width: 640px) {
     :root { --margin: 100vw; }
-    #bar { border-left: 0; }
-    #panel { top: auto; height: 50vh; border-left: 0; border-top: 0.5px solid var(--ink-4); padding-top: 18px; }
-    #panel .close { top: 12px; }
-    #top { right: 16px; top: calc(var(--bar-h, 80px) + 16px); }
+    #margin { top: auto; height: 45vh; border-left: 0; border-top: 0.5px solid var(--ink-4); padding-left: 16px; }
   }
 </style>
 </head>
 <body>
 <canvas id="map"></canvas>
-<div id="bar">
-  <span id="date">1 Jan 2025</span>
-  <span id="season"></span>
-  <button data-speed="0" title="Pause (space)">Hold</button>
-  <button data-speed="1" title="A day a second">Day</button>
-  <button data-speed="7" title="A week a second">Week</button>
-  <button data-speed="30" title="A month a second">Month</button>
-  <select id="who" title="Which nation you are"></select>
-  <span id="backs" title="The share of your people who back your government"></span>
-  <button id="flag" class="flag" title="Drag your flag onto the map to set your aim" aria-label="Your flag: drag it onto the map to set your aim"></button>
-  <button id="save" class="icon" title="Save the game to a file" aria-label="Save the game to a file"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10"/></svg></button>
-  <button id="open" class="icon" title="Open a saved game" aria-label="Open a saved game"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10V2M4.5 5.5 8 2l3.5 3.5M3 13h10"/></svg></button>
+<aside id="margin">
+  <div id="bar">
+    <span id="date">1 Jan 2025</span>
+    <span id="season"></span>
+    <span id="window" title="When the sea next turns calm enough for beach landings and sea lift, or turns rough again"></span>
+    <button id="save" class="icon" title="Save the game to a file" aria-label="Save the game to a file"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8M4.5 6.5 8 10l3.5-3.5M3 13h10"/></svg></button>
+    <button id="open" class="icon" title="Open a saved game" aria-label="Open a saved game"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 10V2M4.5 5.5 8 2l3.5 3.5M3 13h10"/></svg></button>
+    <span class="break"></span>
+    <span class="speeds">
+      <button data-speed="0" title="Pause (space)">Hold</button>
+      <button data-speed="1" title="A day a second">Day</button>
+      <button data-speed="7" title="A week a second">Week</button>
+      <button data-speed="30" title="A month a second">Month</button>
+    </span>
+    <select id="who" title="Which nation you are"></select>
+    <span id="backs" title="The share of your people who back your government"></span>
+  </div>
+  <section id="aim"><button id="flag" class="flag" title="Drag your flag onto the map to set your aim" aria-label="Your flag: drag it onto the map to set your aim"></button><div id="aim-body"></div></section>
+  <section id="hand"></section>
+  <section id="offers" hidden></section>
+  <section id="battles" hidden></section>
   <div id="chronicle" hidden></div>
-</div>
-<div id="top"><div id="aim" hidden></div><div id="battles" hidden></div></div>
-<div id="panel"></div>
+  <section id="panel" hidden></section>
+</aside>
 <div id="ring"></div>
 <aside id="help" aria-label="How to play">
   <button class="close" aria-label="Close">×</button>
   <h2>1 January 2025. The world as it was.</h2>
   <p>You are the will of one nation. Everything else runs on its own habits, and nothing happens unless someone makes it happen.</p>
   <ul>
-    <li><b>Drag</b> your forces onto the map. Tanks take ground, ships blockade coasts, jets strike. A tag by the pointer says what letting go will do; while dragging, keys 1 to 9 send that many tenths and 0 sends all. Battles fight themselves; each gets a card where you can commit reserves or pull back.</li>
-    <li><b>Drag your flag</b> (beside your nation's name, top right) onto a district to aim at it: onto another nation's ground to take it, onto your own to protect it. The strip at the top shows what stands in the way, as your nation has seen it.</li>
+    <li><b>Drag</b> your forces onto the map. Tanks take ground, ships blockade coasts, jets strike. A tag by the pointer says what letting go will do; while dragging, keys 1 to 9 send that many tenths and 0 sends all. Battles fight themselves; the margin carries a card for one, where you can commit reserves or pull back.</li>
+    <li><b>Drag your flag</b> (beside <i>No aim</i> in the margin) onto a district to aim at it: onto another nation's ground to take it, onto your own to protect it. The margin then shows what stands in the way, as your nation has seen it.</li>
     <li><b>Click</b> a city, port, plant, base or formation to see what it is and what it can do; the map shows its reach.</li>
     <li><b>Build</b> on your own land: press a chip on the Build line of a district's panel, or drag it onto another of your districts.</li>
     <li><b>Click</b> another nation's land to trade with it, stop trading, make peace on current lines, or read what its forces seem gathered for.</li>

@@ -260,15 +260,19 @@ export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array
   return formations;
 }
 
-/** One formation's name; the command its formations all belong to; or, for several, the biggest and how many more. */
+/**
+ * One formation's name; the service its formations all belong to, at the district of the biggest
+ * (every parent in the order of battle is a whole service, so the service alone names several tokens
+ * alike); or, for several, the biggest and how many more.
+ */
 function groupName(w: World, gr: Group, cmds: Commands): string {
   const g = w.geo, f = w.state.forms;
   if (gr.command >= 0) return cmds.name[gr.command];
   if (!gr.forms.length) return '';
   if (gr.forms.length === 1) return formationName(g, f, gr.forms[0]);
-  const parent = formationParent(g, f, gr.forms[0]);
-  if (parent && gr.forms.every((i) => formationParent(g, f, i) === parent)) return parent;
   const big = [...gr.forms].sort((a, b) => peopleOf(g, w.state, b) - peopleOf(g, w.state, a))[0];
+  const parent = formationParent(g, f, big);
+  if (parent && gr.forms.every((i) => formationParent(g, f, i) === parent)) return `${parent} at ${g.regions[f.region[big]].name}`;
   return `${formationName(g, f, big)} and ${gr.forms.length - 1} more`;
 }
 
