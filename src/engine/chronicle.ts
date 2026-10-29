@@ -306,10 +306,11 @@ function pressureWords(g: Geography, w: PressureWord, p: number): string | null 
   if (p >= 0 && p !== w.owner && p !== w.toward) return null;
   const day = (n: number) => Math.round(n / 7), they = owns(g.owners[w.owner].name), there = owns(g.owners[w.toward].name);
   const forces = `${count(day(w.ships), 'ship')} and ${count(day(w.aircraft), 'aircraft')} a day`;
-  const met = w.met >= w.aircraft + w.ships ? 'all of them' : w.met > 0 ? `${Math.round((100 * w.met) / (w.aircraft + w.ships))}% of them` : 'none of them';
-  if (p === w.owner) return `${g.owners[w.toward].name} met ${met} of your forces in its waters this week: ${forces}.`;
-  if (p === w.toward) return `${they} forces in your waters this week: ${forces}. You met ${met}, at a cost of US$${fmt(w.usd)}.`;
-  return `${they} forces in ${there} waters this week: ${forces}. ${g.owners[w.toward].name} met ${met}, at a cost of US$${fmt(w.usd)}.`;
+  const share = w.met >= w.aircraft + w.ships ? 'all' : w.met > 0 ? `${Math.round((100 * w.met) / (w.aircraft + w.ships))}%` : 'none';
+  if (p === w.owner) return `${g.owners[w.toward].name} met ${share} of your forces in its waters this week: ${forces}.`;
+  const cost = `${share} of them, at a cost of US$${fmt(w.usd)}`;
+  if (p === w.toward) return `${they} forces in your waters this week: ${forces}. You met ${cost}.`;
+  return `${they} forces in ${there} waters this week: ${forces}. ${g.owners[w.toward].name} met ${cost}.`;
 }
 
 const count = (n: number, what: string) => (n === 0 ? `no ${what === 'ship' ? 'ships' : what}` : `${n} ${what === 'ship' && n !== 1 ? 'ships' : what}`);

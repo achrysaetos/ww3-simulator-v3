@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { createSim } from '../src/engine/sim';
 import { STANCE } from '../src/engine/world';
+import { WHY } from '../src/engine/will/will';
 import { seaStateIn } from '../src/engine/season';
 import { raw, sites } from '../tools/data';
 import { forces } from '../tools/setup';
@@ -26,7 +27,7 @@ function game() {
 
 describe('a war that goes nowhere', () => {
   it('ends in peace on current lines once the front has stood still for weeks (Korea 1951: talks weeks after the front settled)', () => {
-    const { sim, atWar, anyWar, strikeThenWatch } = game();
+    const { sim, s, o, atWar, anyWar, strikeThenWatch } = game();
     strikeThenWatch('KOR', 'Pyongyang');
     expect(atWar('KOR', 'PRK')).toBe(true);
     let peaceDay = -1, lastMoved = 0;
@@ -35,7 +36,10 @@ describe('a war that goes nowhere', () => {
       if (!anyWar()) peaceDay = d;
     }
     expect(peaceDay).toBeGreaterThan(0);
-    expect(peaceDay - lastMoved).toBeGreaterThanOrEqual(14);
+    // A side that sues (a quarter of its people under enemy rule) may be granted peace at once; otherwise it comes weeks after the front stood still.
+    const O = sim.world.geo.owners.length, kor = o('KOR'), prk = o('PRK');
+    const sued = [s.why[kor * O + prk], s.why[prk * O + kor]].some((x) => x === WHY.suing || x === WHY.fallen);
+    if (!sued) expect(peaceDay - lastMoved).toBeGreaterThanOrEqual(14);
   }, 240_000);
 });
 
