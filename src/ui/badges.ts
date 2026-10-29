@@ -247,6 +247,19 @@ export function groupForces(w: World, t: Tally, player: number, seen: Uint8Array
   const intruding = (gr: Group) => player >= 0 && gr.owner !== player && gr.regions.some((r) => coasts[r].includes(player) && s.pressedDay[r * O + gr.owner] >= s.day - 1);
   for (const gr of groups) if (gr.forms.length === 1 && isForming(s, gr.forms[0])) gr.forming = true;
   const formations = groups.filter((gr) => gr.total * AS_PEOPLE[gr.arm] >= MIN_SHOWN[gr.arm] * zoomFactor * (gr.moving ? 0.25 : 1) || (gr.moving?.will && gr.owner === player) || (gr.owner === player && gr.forms.length === 1 && apart(gr.forms[0])) || intruding(gr));
+  // Formations too small to draw join a drawn token of their owner and arm in the same district, so a
+  // drag of that token sends every force of its kind there, as an order for the district does.
+  const shown = new Set(formations);
+  for (const gr of groups) {
+    if (shown.has(gr) || gr.moving || !gr.forms.length) continue;
+    const into = formations.find((x) => !x.moving && x.owner === gr.owner && x.arm === gr.arm && !(x.forms.length === 1 && apart(x.forms[0])) && x.regions.some((r) => gr.regions.includes(r)));
+    if (!into) continue;
+    into.forms.push(...gr.forms);
+    for (const r of gr.regions) if (!into.regions.includes(r)) into.regions.push(r);
+    into.total += gr.total;
+    into.sx += gr.sx;
+    into.sy += gr.sy;
+  }
   for (const gr of formations) {
     gr.name = groupName(w, gr, cmds);
     gr.kit = kitOf(w, gr);
@@ -287,7 +300,9 @@ function groupName(w: World, gr: Group, cmds: Commands): string {
   if (gr.forms.length === 1) return formationName(g, f, gr.forms[0]);
   const big = [...gr.forms].sort((a, b) => peopleOf(g, w.state, b) - peopleOf(g, w.state, a))[0];
   const parent = formationParent(g, f, big);
-  if (parent && gr.forms.every((i) => formationParent(g, f, i) === parent)) return `${parent} at ${g.regions[f.region[big]].name}`;
+  // Named for the service most of its people belong to: a small unit of another beside them does not rename it.
+  const of = (pick: (i: number) => boolean) => gr.forms.reduce((n, i) => n + (pick(i) ? peopleOf(g, w.state, i) : 0), 0);
+  if (parent && of((i) => formationParent(g, f, i) === parent) * 2 > of(() => true)) return `${parent} at ${g.regions[f.region[big]].name}`;
   return `${formationName(g, f, big)} and ${gr.forms.length - 1} more`;
 }
 
