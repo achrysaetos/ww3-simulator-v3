@@ -106,7 +106,7 @@ export interface Intent {
   readonly recipient: number;
   /** For a strike aimed at one site, the site; -1 otherwise. */
   readonly site: number;
-  /** A move to rest at the end of its path: once ready again its formations go back to where it set out from (postures.ts rests). */
+  /** A move to rest at the end of its path: once ready again its formations go back to where it set out from (postures.ts rejoin). */
   readonly rest?: true;
   /** A one-day look over the target by a pair of aircraft, which strikes nothing (laws/contest airLaws). */
   readonly look?: true;
