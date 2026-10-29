@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 // Remake the README's screenshots and demo video from the real game.
-//   .claude/skills/verify/scripts/serve.sh && node tools/media.cjs [port]
-// Writes docs/media/*.jpg, docs/media/demo.mp4 and docs/media/demo.gif. Needs Playwright and ffmpeg.
+//   .claude/skills/verify/scripts/serve.sh && node tools/media.cjs [name ...]
+// Writes docs/media/<name>.jpg for each still and docs/media/demo.mp4 and demo.gif for `demo`; with no
+// names it makes them all. PORT picks the server (default 4173). Needs Playwright and ffmpeg.
 const { chromium } = require('playwright');
 const { execFileSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
-const PORT = process.argv[2] || process.env.PORT || '4173';
+const PORT = process.env.PORT || '4173';
 const OUT = path.resolve(__dirname, '../docs/media');
 const VIEW = { width: 1440, height: 900 };
 const WIDE = [122, 33.5, 30];
@@ -24,7 +25,7 @@ const CURSOR = `addEventListener('DOMContentLoaded', () => {
   addEventListener('mouseup', () => { c.style.scale = '1'; }, true);
 });`;
 
-async function open(browser, query, { scale = 1, cursor = false } = {}) {
+async function open(browser, query, { scale = 2, cursor = false } = {}) {
   const context = await browser.newContext({ viewport: VIEW, deviceScaleFactor: scale });
   if (cursor) await context.addInitScript(CURSOR);
   const page = await context.newPage();
@@ -45,78 +46,141 @@ async function open(browser, query, { scale = 1, cursor = false } = {}) {
     pointer = [x, y];
   };
   const click = async (p, ms) => { await glide(p, ms); await page.mouse.down(); await page.waitForTimeout(90); await page.mouse.up(); };
-  const drag = async (from, to, ms = 1100) => {
-    await glide(from); await page.mouse.down(); await page.waitForTimeout(150);
-    await glide(to, ms); await page.waitForTimeout(700); await page.mouse.up();
+  /** Press, carry and hold over the target for `hold` ms so the tag reads, then let go unless `keep`. */
+  const drag = async (from, to, ms = 1100, hold = 700, keep = false) => {
+    await glide(from, 600); await page.mouse.down(); await page.waitForTimeout(150);
+    await glide(to, ms); await page.waitForTimeout(hold);
+    if (!keep) await page.mouse.up();
   };
   const centre = async (selector) => { const b = await page.locator(selector).first().boundingBox(); return [b.x + b.width / 2, b.y + b.height / 2]; };
-  const badge = async (arm, near, region) => {
-    const p = await game((n) => window.game.screenPoint(n), near);
-    return (await game(() => window.game.badges()))
-      .filter((b) => b.owner === 'CHN' && b.arm === arm && b.moving < 0 && (!region || b.regions.includes(region)))
-      .sort((a, b) => Math.hypot(a.x - p[0], a.y - p[1]) - Math.hypot(b.x - p[0], b.y - p[1]))[0];
-  };
-  const confirm = async () => { if (await page.locator('#ring').isVisible()) await click(await centre('#ring button.danger'), 500); };
-  return { context, page, game, glide, click, drag, centre, badge, confirm };
+  const badge = async (owner, arm, test) => (await game(() => window.game.badges())).find((b) => b.owner === owner && b.arm === arm && b.moving < 0 && test(b));
+  const at = (name) => game((n) => window.game.screenPoint(n), name);
+  const ground = (name) => game((n) => window.game.groundPoint(n), name);
+  const zoom = async (name, k) => { await game(([n, z]) => window.game.zoomTo(n, z), [name, k]); await page.waitForTimeout(250); };
+  const zoomPoint = async (lon, lat, k) => { await game((v) => window.game.zoomToPoint(...v), [lon, lat, k]); await page.waitForTimeout(250); };
+  const away = () => page.mouse.move(VIEW.width - 370, VIEW.height - 6);
+  const shot = async (name) => { await page.waitForFunction(() => !window.game.said(), null, { timeout: 6000 }); await page.waitForTimeout(300); await page.screenshot({ path: path.join(OUT, `${name}.jpg`), type: 'jpeg', quality: 82 }); console.log(`wrote ${name}.jpg`); };
+  const start = () => page.locator('#help-go').click();
+  return { context, page, game, glide, click, drag, centre, badge, at, ground, zoom, zoomPoint, away, shot, start };
 }
 
-async function stills(browser) {
-  const shot = async (page, name) => { await page.waitForTimeout(250); await page.screenshot({ path: path.join(OUT, `${name}.jpg`), type: 'jpeg', quality: 82 }); console.log(`wrote ${name}.jpg`); };
-  const run = async (page, ms) => { await page.locator('#bar button[data-speed="1"]').click(); await page.waitForTimeout(ms); await page.locator('#bar button[data-speed="0"]').click(); };
-
-  let s = await open(browser, 'play=CHN', { scale: 2 });
-  await s.page.locator('#help-go').click();
-  await run(s.page, 2500);
-  await shot(s.page, 'strait');
-  await s.game(() => window.game.zoomTo('Quanzhou', 150));
-  await s.page.waitForTimeout(200);
-  await s.page.mouse.click(...await s.game(() => window.game.groundPoint('Quanzhou')));
-  await shot(s.page, 'district');
-  await s.page.keyboard.press('Escape');
-  await s.game(() => window.game.zoomToPoint(120.6, 24.6, 150));
-  await s.page.waitForTimeout(200);
-  await s.drag(await s.centre('#flag'), await s.game(() => window.game.groundPoint('Taipei')), 200);
-  await shot(s.page, 'aim');
-  await s.page.locator('#aim .close').click();
-  await s.game((v) => window.game.zoomToPoint(...v), WIDE);
-  await shot(s.page, 'east-asia');
-  await s.game(() => window.game.zoomToPoint(119.5, 25.1, 136));
-  await s.page.waitForTimeout(200);
-  for (const port of ['Quanzhou', 'Fuzhou']) {
-    const fleet = await s.badge('fleet', port);
-    await s.drag([fleet.x, fleet.y], await s.game(() => window.game.screenPoint('Kaohsiung')), 200);
-    await s.confirm();
-  }
-  const wing = await s.badge('air', 'Taichung');
-  await s.drag([wing.x, wing.y], await s.game(() => window.game.screenPoint('Taichung')), 200);
-  await s.game(() => window.game.advance(16));
-  await run(s.page, 1200);
-  await s.page.waitForTimeout(7500);
-  await shot(s.page, 'war');
-  await s.context.close();
-
-  s = await open(browser, 'play=KOR', { scale: 2 });
-  await s.page.locator('#help-go').click();
-  await s.game(() => {
-    const g = window.game.sim.world.geo, st = window.game.sim.world.state, O = g.owners.length;
-    const iso = (c) => g.owners.findIndex((o) => o.iso === c), kor = iso('KOR'), prk = iso('PRK');
-    st.stance[kor * O + prk] = st.stance[prk * O + kor] = 1;
-    window.game.plant('Suwon', 'PRK', 0, 250000);
-  });
-  await s.page.locator('#bar button[data-speed="7"]').click();
-  await s.game(() => window.game.advance(1));
-  await s.page.waitForTimeout(300);
-  await s.page.locator('#battles button.v').first().click();
-  await s.page.waitForTimeout(1500);
-  await s.page.locator('#bar button[data-speed="0"]').click();
-  await s.page.waitForTimeout(7500);
-  await shot(s.page, 'battle');
-  await s.context.close();
-}
+/** Each still: the page it opens, and the steps from boot to the picture. */
+const STILLS = {
+  async strait(s) {
+    await s.start();
+    await s.page.locator('#bar button[data-speed="1"]').click();
+    await s.page.waitForTimeout(2500);
+    await s.page.locator('#bar button[data-speed="0"]').click();
+    await s.away();
+    await s.shot('strait');
+  },
+  async aim(s) {
+    await s.start();
+    await s.zoomPoint(120.6, 24.6, 150);
+    await s.drag(await s.centre('#flag'), await s.ground('Taipei'), 200, 100);
+    await s.away();
+    await s.shot('aim');
+  },
+  async landing(s) {
+    await s.start();
+    await s.zoom('Quanzhou', 136);
+    const army = await s.badge('CHN', 'army', (b) => b.regions.includes('Quanzhou'));
+    await s.drag([army.x, army.y], await s.at('Jinhu'), 200, 100);
+    await s.page.locator('#ring button.danger').click();
+    await s.drag(await s.centre('#flag'), await s.ground('Jinhu'), 200, 100);
+    await s.zoomPoint(118.45, 24.6, 420);
+    await s.away();
+    await s.shot('landing');
+    let lens = null;
+    for (let d = 0; d < 30 && !lens; d++) {
+      await s.game(() => window.game.advance(1));
+      lens = await s.game(() => { const l = window.game.lens(), p = window.game.fronts().pushes.find((x) => x.region === 'Jinhu'); return l && p && p.share > 0.15 ? l : null; });
+    }
+    await s.zoom('Quanzhou', 136);
+    await s.away();
+    await s.shot('lens');
+  },
+  async air(s) {
+    await s.start();
+    await s.zoomPoint(119.5, 26.5, 250);
+    const brigade = (await s.game(() => window.game.badges())).find((b) => b.owner === 'CHN' && b.name.startsWith('614 Brigade'));
+    const base = (await s.game(() => window.game.places())).find((p) => p.name === 'Hsinchu Air Base');
+    await s.drag([brigade.x, brigade.y], [base.x, base.y], 200, 100);
+    await s.page.locator('#ring button.danger').click();
+    await s.game(() => window.game.advance(1));
+    await s.game(() => {
+      const sim = window.game.sim, g = sim.world.geo, s = sim.world.state, chn = sim.player;
+      const zones = g.regions.filter((r) => r.kind === 'sea' && /^Taiwan Strait/.test(r.name)).map((r) => r.id);
+      const km = (a, b) => { const x = g.regions[a], y = g.regions[b]; return 111 * Math.hypot(x.lat - y.lat, (x.lon - y.lon) * Math.cos((x.lat * Math.PI) / 180)); };
+      g.regions.filter((r) => s.holder[r.id] === chn && window.game.truth(r.name, 'CHN', 2) > 0).forEach((b, i) => {
+        const near = zones.filter((z) => km(b.id, z) < 900);
+        if (near.length) sim.order({ owner: chn, origin: 'will', act: { verb: 'fly', forms: sim.pick(chn, b.id, 'air'), to: near[i % near.length] } });
+      });
+    });
+    await s.game(() => window.game.advance(4));
+    await s.zoomPoint(120.25, 24.45, 150);
+    await s.away();
+    await s.shot('air');
+  },
+  async quarantine(s) {
+    await s.start();
+    for (let d = 0; d < 260; d++) {
+      await s.game(() => window.game.advance(1));
+      const ready = await s.game(() => {
+        const c = window.game.cordons()[0];
+        return !!c && window.game.badges().some((b) => b.owner === 'USA' && b.arm === 'fleet' && b.regions.some((r) => c.zones.includes(r)));
+      });
+      if (ready) break;
+    }
+    await s.zoomPoint(121.2, 23.6, 80);
+    await s.away();
+    await s.shot('quarantine');
+  },
+  async city(s) {
+    await s.start();
+    await s.zoomPoint(118.12, 24.55, 800);
+    const plant = (await s.game(() => window.game.places())).find((p) => p.name === 'Houshi power station');
+    await s.page.mouse.move(plant.x, plant.y);
+    await s.shot('city');
+  },
+  async korea(s) {
+    await s.start();
+    await s.game(() => window.game.plant('Kimchaek', 'KOR', 0, 60000));
+    await s.zoom('Kimchaek', 45);
+    const army = await s.badge('KOR', 'army', (b) => b.regions.includes('Kimchaek'));
+    await s.drag([army.x, army.y], await s.at('Paekam'), 200, 100);
+    await s.page.locator('#ring button.danger').first().click();
+    for (let d = 0; d < 30; d++) {
+      await s.game(() => window.game.advance(1));
+      if (await s.game(() => window.game.chronicle().some((l) => /threatens you with nuclear weapons/.test(l.text)))) break;
+    }
+    await s.zoom('Pyongyang', 60);
+    await s.away();
+    await s.shot('korea');
+  },
+  async hand(s) {
+    await s.start();
+    await s.zoom('Quanzhou', 220);
+    const row = await s.centre('#hand [data-hand="reservists"]');
+    await s.drag(row, await s.ground('Quanzhou'), 200, 100);
+    await s.game(() => window.game.advance(10));
+    await s.page.waitForFunction(() => !window.game.said(), null, { timeout: 6000 });
+    await s.drag(await s.centre('#hand [data-hand="reservists"]'), await s.ground('Putian'), 400, 300, true);
+    await s.shot('hand');
+    await s.page.mouse.up();
+  },
+  async 'east-asia'(s) {
+    await s.start();
+    await s.zoomPoint(...WIDE);
+    await s.away();
+    await s.shot('east-asia');
+  },
+};
+const QUERY = { quarantine: 'play=TWN&seed=10', korea: 'play=KOR' };
 
 /** The screen point to zoom out around, so the wheel takes the opening view to the wide one. */
 async function pivot(browser) {
-  const s = await open(browser, 'play=CHN');
+  const s = await open(browser, 'play=CHN', { scale: 1 });
   const at = () => s.game(() => ['Seoul', 'Taipei'].map((n) => window.game.screenPoint(n)));
   const [a0, b0] = await at();
   await s.game((v) => window.game.zoomToPoint(...v), WIDE);
@@ -128,8 +192,8 @@ async function pivot(browser) {
 
 async function video(browser) {
   const zoom = await pivot(browser);
-  const s = await open(browser, 'play=CHN', { cursor: true });
-  const { page, game, glide, click, drag, centre, badge, confirm } = s;
+  const s = await open(browser, 'play=CHN', { scale: 1, cursor: true });
+  const { page, game, glide, click, drag, centre, badge, at, ground } = s;
   const frames = [];
   const cdp = await s.context.newCDPSession(page);
   cdp.on('Page.screencastFrame', async (f) => {
@@ -141,40 +205,36 @@ async function video(browser) {
 
   await page.waitForTimeout(2000);
   await click(await centre('#help-go'), 900);
-  await page.waitForTimeout(600);
-  await speed(7);
-  await page.waitForTimeout(3000);
-  await speed(0);
+  await page.waitForTimeout(800);
 
-  await click(await game(() => window.game.groundPoint('Quanzhou')), 800);
-  await page.waitForTimeout(3200);
-  await click(await centre('#panel .close'), 600);
-  await page.waitForTimeout(400);
+  await drag(await centre('#flag'), await ground('Jinhu'), 1400, 300);
+  await page.waitForTimeout(3500);
 
-  await drag(await centre('#flag'), await game(() => window.game.groundPoint('Taipei')), 1400);
-  await page.waitForTimeout(2500);
-
-  const fleet = await badge('fleet', 'Quanzhou');
-  await drag([fleet.x, fleet.y], await game(() => window.game.screenPoint('Kaohsiung')));
-  await page.waitForTimeout(1600);
-  await confirm();
+  const army = await badge('CHN', 'army', (b) => b.regions.includes('Quanzhou'));
+  await drag([army.x, army.y], await at('Jinhu'), 1100, 1600);
   await page.waitForTimeout(1200);
-  const north = await badge('fleet', 'Fuzhou');
-  await drag([north.x, north.y], await game(() => window.game.screenPoint('Kaohsiung')));
-  await page.waitForTimeout(900);
-  const wing = await badge('air', 'Taichung');
-  await drag([wing.x, wing.y], await game(() => window.game.screenPoint('Taichung')));
-  await page.waitForTimeout(900);
-  const army = await badge('army', 'Fuzhou', 'Fuzhou');
-  await drag([army.x, army.y], await game(() => window.game.screenPoint('Zhongli')));
-  await page.waitForTimeout(1500);
+  await click(await centre('#ring button.danger'), 700);
+  await page.waitForTimeout(3000);
+
+  await speed(1);
+  await page.waitForTimeout(16000);
+  const lens = await game(() => window.game.lens());
+  if (lens) {
+    await click([lens.x, lens.y], 900);
+    await page.waitForTimeout(6000);
+    await game(() => window.game.zoomTo('Quanzhou', 136));
+  }
+  await page.waitForTimeout(8000);
+  await speed(0);
+  const line = page.locator('#chronicle .line').first();
+  if (await line.count()) { await click(await centre('#chronicle .line'), 900); await page.waitForTimeout(4500); }
 
   await speed(7);
-  await page.waitForTimeout(12000);
+  await page.waitForTimeout(6000);
   await glide(zoom.at, 900);
   const notches = 20, delta = -Math.log(zoom.f) / 0.0015 / notches;
   for (let i = 0; i < notches; i++) { await page.mouse.wheel(0, delta); await page.waitForTimeout(70); }
-  await page.waitForTimeout(4500);
+  await page.waitForTimeout(5000);
   await speed(0);
   await page.waitForTimeout(1500);
 
@@ -207,8 +267,15 @@ function encode(frames) {
 
 (async () => {
   fs.mkdirSync(OUT, { recursive: true });
+  const names = process.argv.slice(2);
+  const want = (n) => !names.length || names.includes(n);
   const browser = await chromium.launch();
-  await stills(browser);
-  encode(await video(browser));
+  for (const [name, steps] of Object.entries(STILLS)) {
+    if (!want(name)) continue;
+    const s = await open(browser, QUERY[name] || 'play=CHN');
+    await steps(s);
+    await s.context.close();
+  }
+  if (want('demo')) encode(await video(browser));
   await browser.close();
 })();
