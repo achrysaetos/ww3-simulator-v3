@@ -50,8 +50,9 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(/\d+% of your people back the government; \d+% would back a war to defend the nation\./.test(await nationCard()), 'the nation card sums up the people in one sentence');
 
   await page.selectOption('#who', { label: 'Play China' });
-  // The full blockade of tools/scenario.ts 'blockade-taiwan', air cover included: war, then every fleet of China's eastern
-  // and southern ports sails to the seas around Taiwan. Three fleets alone are driven off by Taiwan and its friends.
+  // A full blockade, air cover included as tools/scenario.ts 'blockade-taiwan' gives it: war, then every fleet of China's
+  // eastern and southern ports sails to the sea zones Taiwan's import lanes cross. Three fleets alone are driven off by
+  // Taiwan and its friends, and fleets spread over Taiwan's coastal waters leave half its gas lanes open.
   const sailed = await game(() => {
     const sim = window.game.sim, g = sim.world.geo, s = sim.world.state, chn = sim.player;
     const twn = g.owners.findIndex((o) => o.iso === 'TWN');
@@ -63,14 +64,13 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
     const wings = [];
     for (let i = 0; i < f.alive.length; i++) if (f.alive[i] && f.owner[i] === chn && f.arm[i] === 2 && near(f.region[i])) wings.push({ slot: i, gen: f.gen[i] });
     sim.order({ owner: chn, origin: 'will', act: { verb: 'posture', forms: wings, posture: 'support' } });
-    const zones = [...new Set(g.links.filter((l) => l.kind === 'coast').map((l) => (g.regions[l.a].kind === 'sea' ? [l.b, l.a] : [l.a, l.b]))
-      .filter(([land]) => s.holder[land] === twn).map(([, sea]) => sea))];
+    const zones = [...new Set(g.lanes.filter((l) => l.purpose === 'import' && s.holder[l.to] === twn).flatMap((l) => l.via))];
     const ports = g.regions.filter((r) => r.lon > 115 && r.lat < 32 && window.game.truth(r.name, 'CHN', 1) > 0).map((r) => r.id);
     return ports.flatMap((from) => zones.map((to) => sim.order({ owner: chn, origin: 'will', act: { verb: 'move', forms: sim.pick(chn, from, 'fleet', 1 / zones.length), to } }).ok))
       .filter(Boolean).length;
   });
-  log('fleets sent to the seas around Taiwan:', sailed);
-  assert(sailed > 3, 'China\'s fleets sail for the seas around Taiwan');
+  log('fleets sent to the zones Taiwan\'s import lanes cross:', sailed);
+  assert(sailed > 3, 'China\'s fleets sail for Taiwan\'s sea lanes');
   const protests = await until(/Protests and strikes spread in Taiwan/, 250);
   log('day', await game(() => window.game.day()), 'told:', [...new Set(protests.split('\n'))].join(' | '));
   assert(/Protests and strikes spread in Taiwan: only \d+% back the government\./.test(protests), 'protests raise a line once backing falls below a quarter');
