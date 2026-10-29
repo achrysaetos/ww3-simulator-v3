@@ -5,11 +5,13 @@ Air wings are triangles. Dragging one onto an enemy infrastructure icon strikes 
 ## Sub-features
 
 - `strike-ring` offers `Strike <region> (war with <nation>)` against a nation at peace.
-- `strike-daily` keeps the strike live (`striking`) and records damage in the day's report.
-- `strike-end` ends the strike as `impossible` on the next daily step when the target is out of range (1,200 km; not checked when ordering), no enemy is seen there any more (a fleet that sailed away is struck once, hitting empty sea), or no planes are left. A strike at sea or on friendly ground is refused when the nation has not looked there in 3 days. Making peace cancels it when the target is held by one of the two sides; a strike on a fleet at sea carries on.
+- `strike-daily` keeps the mission live (`flying`) and records damage in the day's report.
+- `strike-end` ends the strike as `impossible` on the next daily step when the target is out of range (1,200 km), or no planes are left. Where no enemy is seen there any more (a fleet that sailed away is struck once, hitting empty sea), the mission goes on as a cover of that sky. A strike at sea or on friendly ground is refused when the nation has not looked there in 3 days. Making peace cancels it when the target is held by one of the two sides; a strike on a fleet at sea carries on.
 - `strike-ai` makes idle wings of 2,000 weighted strength or more, the player's own included, strike invaders or blockaders near their ground, but not into more enemy planes than they have.
 - `air-fight` (`recipes/air-raid.cjs`) drags wings onto Taipei and Taichung, runs three days, and asserts the arcs, the marks' losses, that no raid loses all its planes, and the chronicle line `Your raid on Taichung lost 5 of 55 aircraft: 3 to fighters, 2 to air defence.` (a day losing 3% or more).
-- `air-rebase` moves a wing dragged onto your own ground there at 1,500 km a day, so a far base takes several days.
+- `air-cover` (`recipes/air-cover.cjs`): a wing dragged onto your own side's ground or a sea zone with no enemy seen covers that sky every day (tag `Cover <place> · all 26 aircraft`). It draws a racetrack orbit with one jet circling it in its nation's ink and no strike mark; it fights over the place and half of each neighbour's sky. Clicking an orbit or a raid mark opens the place's card: a `Sky, as seen` row and one line per mission of yours there with `Stand down`.
+- `air-rebase` moves a wing dragged onto one of your side's air base icons there at 1,500 km a day, so a far base takes several days (tag `Rebase to <base>`).
+- `air-line` (`recipes/air-line.cjs`): at war, each sea zone whose sky a side holds 2 to 1 as seen carries a soft wash in that side's ink; the chronicle's headline says `You now hold the air over the <zone>.` once a new holder has held it two days running.
 
 ## How to get to it (user POV)
 

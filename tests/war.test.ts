@@ -7,7 +7,7 @@ import { FORCE, KIND, SETTING, SETTINGS, STANCE, cell, debtYears, gdp0, shareOf,
 import { EQUIP_LIST } from '../src/engine/kit';
 import { TALLY, forceTotal, formationsAt } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
-import { airCover } from '../tools/scenario';
+import { airCover, coverSeas } from '../tools/scenario';
 import { clearForces, kit, setForce, setKit, forces as tallied } from '../tools/setup';
 
 /** China's biggest air wing within range of a target: real bases, wherever the data puts them. */
@@ -35,6 +35,8 @@ describe('a blockade', () => {
       expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms: sim.pick(chn, id(port), 'fleet'), coast: id('Kaohsiung') } }).ok).toBe(true);
     }
     expect(stance(sim, chn, twn)).toBe(STANCE.war);
+    // Taiwan's fighters over its own waters escort its shipping: the blockade needs China's air over them too.
+    coverSeas(sim, chn, [...new Set(sim.intents.filter((it) => it.owner === chn && it.verb === 'move').map((it) => it.path[it.path.length - 1]))]);
     const reports = sim.advance(21);
     expect(reports[reports.length - 1].exportAccess[twn]).toBeLessThan(0.3);
   }, 30_000);
@@ -69,10 +71,10 @@ describe('an air strike', () => {
     const target = id('Taichung'), s = sim.world.state;
     clearForces(sim, target);
     const cap0 = s.amount[cell(target, KIND.capacity)];
-    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, airBase(sim, target), 'air'), to: target } }).ok).toBe(true);
+    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'fly', forms: sim.pick(chn, airBase(sim, target), 'air'), to: target } }).ok).toBe(true);
     sim.advance(10);
     expect(s.amount[cell(target, KIND.capacity)]).toBeLessThan(cap0 * 0.98);
-    expect(sim.intents.some((i) => i.verb === 'strike' && i.status === 'striking')).toBe(true);
+    expect(sim.intents.some((i) => i.verb === 'fly' && i.status === 'flying')).toBe(true);
   }, 30_000);
 });
 
@@ -345,21 +347,21 @@ describe('a strike', () => {
     const [one, two] = formationsAt(f, base, chn, [FORCE.planes]);
     const wing = (i: number, people?: number) => [{ slot: i, gen: f.gen[i], ...(people === undefined ? {} : { people }) }];
     const [x, y] = g.sites.filter((t) => t.kind === 'airbase' && sim.world.state.holder[t.region] === twn).slice(0, 2);
-    const strike = (forms: ReturnType<typeof wing>, t: typeof x) => sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms, to: t.region, site: t.id } });
+    const strike = (forms: ReturnType<typeof wing>, t: typeof x) => sim.order({ owner: chn, origin: 'will', act: { verb: 'fly', forms, to: t.region, site: t.id } });
     const first = strike(wing(one), x), second = strike(wing(one), y), other = strike(wing(two), x);
     if (!first.ok || !second.ok || !other.ok) throw new Error('every strike should be accepted');
     expect(first.intent?.status).toBe('cancelled');
     expect(second.note).toBe(`redirected from ${x.name}`);
-    expect(second.intent?.status).toBe('striking');
+    expect(second.intent?.status).toBe('flying');
     expect(other.intent?.forms).toEqual([two]);
     expect(other.note).toBe('');
     const planes = second.intent!.carry[FORCE.planes];
     const half = strike(wing(one, planes / 2), x);
     if (!half.ok) throw new Error('half the wing should strike');
     expect(half.note).toBe('');
-    expect(second.intent?.status).toBe('striking');
+    expect(second.intent?.status).toBe('flying');
     expect(second.intent!.carry[FORCE.planes]).toBeCloseTo(planes / 2);
-    expect(other.intent?.status).toBe('striking');
+    expect(other.intent?.status).toBe('flying');
   });
 });
 

@@ -35,7 +35,7 @@ describe('magazines', () => {
     const start = held(wing, FORM.missiles), far0 = held(far, FORM.missiles);
     expect(start).toBeGreaterThan(0);
     expect(far0).toBeGreaterThan(0);
-    sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, base, 'air'), to: taipei } });
+    sim.order({ owner: chn, origin: 'will', act: { verb: 'fly', forms: sim.pick(chn, base, 'air'), to: taipei } });
     sim.advance(1);
     expect(held(wing, FORM.missiles)).toBeLessThan(start);
     expect(held(far, FORM.missiles)).toBeGreaterThanOrEqual(far0);

@@ -9,7 +9,7 @@ import { condition, isBuilt, kmToPoint, nationShares, progress, regionShare, sit
 import { postureOf } from '../postures';
 import { atWar, coastsOf, intrudes, linkBetween, depthOf, distanceKm, enemyForcesAt, enemyStrength, fightingWeight, fire, fleetsAt, friendly, inNationAtWar, strengthOf } from './shared';
 import { carryBeliefs } from '../beliefs';
-import { believedEnemies } from '../knowledge';
+import { strikesAt } from '../knowledge';
 
 /**
  * The parts of formations that orders given since yesterday send split off, as reactions. The first
@@ -246,7 +246,7 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
     let present = 0;
     for (let o = 0; o < O; o++) {
       const c = (r * O + o) * TALLY_KINDS;
-      str[o] = fightingWeight(g, P, r, t.amount[c], t.amount[c + TALLY.sailors], t.amount[c + TALLY.aircraft]) >= DEAD ? strengthOf(g, s, t, P, r, o) : 0;
+      str[o] = fightingWeight(g, P, r, t.amount[c], t.amount[c + TALLY.sailors], t.amount[c + TALLY.aircraft]) >= DEAD ? strengthOf(g, s, t, P, r, o, false, report.skyAir) : 0;
       if (str[o] > 0) present++;
     }
     if (present < 2) continue;
@@ -255,7 +255,7 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
     if (!fighting) continue;
     // Defenders of their own ground fight at an advantage, more so in a dense city or in mountains.
     const holder = s.holder[r];
-    if (holder >= 0) for (let o = 0; o < O; o++) if (str[o] > 0 && friendly(s, O, o, holder)) str[o] = strengthOf(g, s, t, P, r, o, true);
+    if (holder >= 0) for (let o = 0; o < O; o++) if (str[o] > 0 && friendly(s, O, o, holder)) str[o] = strengthOf(g, s, t, P, r, o, true, report.skyAir);
     // Formations that have fought before fight better.
     seasoned ??= seasonedAt(g, s);
     for (let o = 0; o < O; o++) if (str[o] > 0) str[o] *= 1 + P.veteranBonus * Math.min(1, seasoned[r * O + o] / P.veteranDays);
@@ -333,12 +333,14 @@ export function battleLaws(g: Geography, s: State, t: Tally, P: Params, intents:
   }
 }
 
-/** A strike flying today: its order, where from and to, and the aircraft it puts over the target. */
+/** A mission flying today: its order, where from and to, whether it strikes or covers, and the aircraft it puts over the target. */
 export interface Raid {
   readonly it: Intent;
   readonly base: number;
   readonly target: number;
   readonly km: number;
+  /** Whether it strikes the target today; otherwise it covers the sky there (knowledge.ts strikesAt). */
+  readonly strikes: boolean;
   /** Aircraft flying it. */
   readonly planes: number;
   /** Their sorties: aircraft times quality, readiness and the runways their base still has. */
@@ -350,10 +352,10 @@ export interface Raid {
   byLaunchers: number;
 }
 
-/** The air over the regions raided today, after the fight. Scratch: it lives one day. */
+/** The air over the regions it was reckoned over today, after the fight. Scratch: it lives one day. */
 export interface Sky {
   readonly raids: Raid[];
-  /** The regions raided today. */
+  /** The regions its sky was reckoned over: every mission's target, and the sea zones where a nation at war has forces. */
   readonly fought: number[];
   /** R x O, only over `fought`: aircraft weight over the region after the fight. */
   readonly air: Float64Array;
@@ -376,22 +378,24 @@ export function skyShare(g: Geography, s: State, sky: Sky, r: number, o: number)
 }
 
 /**
- * The air fight. Every wing has one place a day: a wing on a strike is over its target, at a weight
- * that falls with the distance flown (less time on station), and covers nothing else; every other
- * aircraft of a nation at war, carriers' included, covers the sky over where it stands and half of
- * each neighbour's. Over each raided region the warring sides fight: a side of weight A against B
- * loses `airLoss * min(A, B) * 2B / (A + B)` of its weight, so even numbers lose airLoss each and at
- * 3 to 1 the small side loses three times what the big side does. Launchers there and next door fire
- * interceptors at the incoming raids from their own magazines, so dry batteries stop defending, and
+ * The air fight. Every wing has one place a day: a wing on a mission is over its target, at a weight
+ * that falls with the distance flown (less time on station), and a covering one over half of each
+ * neighbour's sky as well; it covers nothing at home. Every other aircraft of a nation at war,
+ * carriers' included, covers the sky over where it stands and half of each neighbour's. The sky is reckoned over every mission's target and every sea zone where a nation
+ * at war has forces, so sea battles and blockades read who holds the air over them. Where a mission
+ * flies or warring fleets meet, the warring sides fight: a side of weight A against B loses
+ * `airLoss * min(A, B) * 2B / (A + B)` of its weight, so even numbers lose airLoss each and at 3 to 1
+ * the small side loses three times what the big side does. Launchers there and next door fire
+ * interceptors at the incoming missions from their own magazines, so dry batteries stop defending, and
  * take `samLoss * S * A / (A + S)` of the enemy's aircraft. Losses fall on each side's formations by
- * the aircraft each put over the region; a plane shot down takes its aircrew. Visits only raided
- * regions, so a world without strikes does no work here.
+ * the aircraft each put over the region; a plane shot down takes its aircrew. A world with no missions
+ * and no war does no work here.
  */
 export function airLaws(g: Geography, s: State, t: Tally, P: Params, intents: Intent[], report: DayReport, rx: Reactions): Sky {
-  const O = g.owners.length, R = g.regions.length;
+  const O = g.owners.length, R = g.regions.length, w = { geo: g, state: s };
   const raids: Raid[] = [];
   for (const it of intents) {
-    if (it.verb !== 'strike' || it.status !== 'striking') continue;
+    if (it.verb !== 'fly' || it.status !== 'flying') continue;
     const base = it.path[0], target = it.path[1], o = it.owner, aim = it.site;
     // The wings it names fly it, as many of their planes as it was given; a wing gone from the base has left it.
     it.forms = it.forms.filter((i) => s.forms.alive[i] && s.forms.owner[i] === o && s.forms.region[i] === base);
@@ -400,20 +404,35 @@ export function airLaws(g: Geography, s: State, t: Tally, P: Params, intents: In
     const km = aim >= 0 ? kmToPoint(g, base, g.sites[aim].lon, g.sites[aim].lat) : distanceKm(g, base, target);
     if (km > P.airRangeKm) { it.status = 'impossible'; it.reason = 'the target is out of range'; continue; }
     const holder = s.holder[target];
-    const enemyLand = holder >= 0 && atWar(s, O, o, holder);
-    if (aim >= 0 && !enemyLand) { it.status = 'impossible'; it.reason = 'its holder is no longer an enemy'; continue; }
+    if (aim >= 0 && !(holder >= 0 && atWar(s, O, o, holder))) { it.status = 'impossible'; it.reason = 'its holder is no longer an enemy'; continue; }
     // A wing flies at what its nation last saw there, so a force that has slipped away is missed once:
-    // the strike itself is a look, and the next day the wing stands down.
-    if (aim < 0 && !enemyLand && believedEnemies({ geo: g, state: s }, t, o, target) <= 0) { it.status = 'impossible'; it.reason = 'no enemy seen there any more'; continue; }
+    // the mission itself is a look, and from the next day the wing covers the empty sky it was sent to.
+    const strikes = aim >= 0 || strikesAt(w, t, o, target);
     // A wing flies as many sorties as its region's air bases can launch.
     const sortie = planes * g.quality[o] * t.readiness[base * O + o] * (1 - P.sortieBase * (1 - regionShare(g, s, base, 'airbase')));
-    raids.push({ it, base, target, km, planes, sortie, weight: sortie * (1 - (P.stationFalloff * km) / P.airRangeKm), byFighters: 0, byLaunchers: 0 });
+    raids.push({ it, base, target, km, strikes, planes, sortie, weight: sortie * (1 - (P.stationFalloff * km) / P.airRangeKm), byFighters: 0, byLaunchers: 0 });
   }
-  const air = new Float64Array(raids.length ? R * O : 0), sam = new Float64Array(air.length), sites = new Float64Array(air.length);
-  const fought = [...new Set(raids.map((x) => x.target))];
+  // Where missions fly, and the sea zones where a nation at war has forces: those where two warring sides stand fight.
+  const flown = new Set(raids.map((x) => x.target)), over = new Set(flown), meet = new Set(flown);
+  const warring: number[] = [];
+  for (let o = 0; o < O; o++) if (inNationAtWar(s, O, o)) warring.push(o);
+  if (warring.length >= 2) {
+    for (let z = 0; z < R; z++) {
+      if (g.regions[z].kind !== 'sea') continue;
+      let first = -1;
+      for (const o of warring) {
+        if (forcesAt(t, O, z, o, TALLY.sailors) + forcesAt(t, O, z, o, TALLY.aircraft) < 1) continue;
+        over.add(z);
+        if (first < 0) first = o;
+        else if (atWar(s, O, first, o)) meet.add(z);
+      }
+    }
+  }
+  const fought = [...over].sort((x, y) => x - y);
+  const air = new Float64Array(fought.length ? R * O : 0), sam = new Float64Array(air.length), sites = new Float64Array(air.length);
   const sky: Sky = { raids, fought, air, sam, sites };
-  if (!raids.length) return sky;
-  // The share of each formation's aircraft out on raids today: those cover nothing at home.
+  if (!fought.length) return sky;
+  // The share of each formation's aircraft out on missions today: those cover nothing at home.
   const away = new Map<number, number>();
   for (const x of raids) {
     const held = x.it.forms.reduce((a, i) => a + holds(g, s, i, FORM.aircraft), 0);
@@ -423,12 +442,12 @@ export function airLaws(g: Geography, s: State, t: Tally, P: Params, intents: In
   for (const r of fought) {
     exposed.clear();
     for (const list of contributors) list.length = 0;
-    const cover = (x: number, w: number) => {
+    const cover = (x: number, wt: number) => {
       for (let b = 0; b < O; b++) {
         if (!inNationAtWar(s, O, b) || forcesAt(t, O, x, b, TALLY.aircraft) <= 0) continue;
         const runway = 1 - P.sortieBase * (1 - regionShare(g, s, x, 'airbase'));
         for (const i of formsAt(t, O, x, b)) {
-          const n = holds(g, s, i, FORM.aircraft) * (1 - (away.get(i) ?? 0)) * w;
+          const n = holds(g, s, i, FORM.aircraft) * (1 - (away.get(i) ?? 0)) * wt;
           if (n <= 0) continue;
           air[r * O + b] += n * g.quality[b] * s.forms.readiness[i] * runway;
           if (!exposed.has(i)) contributors[b].push(i);
@@ -437,74 +456,82 @@ export function airLaws(g: Geography, s: State, t: Tally, P: Params, intents: In
       }
       for (let b = 0; b < O; b++) {
         if (!inNationAtWar(s, O, b)) continue;
-        const kit = w * kitAt(t, O, x, b, EQUIP.airDefence) * KIT[EQUIP.airDefence].airCover.value * g.quality[b];
+        const kit = wt * kitAt(t, O, x, b, EQUIP.airDefence) * KIT[EQUIP.airDefence].airCover.value * g.quality[b];
         if (kit > 0) sites[r * O + b] += kit;
       }
     };
     cover(r, 1);
     neighbours(g, r, (v) => cover(v, 0.5));
+    // A mission is over its target; a cover also reaches half of each neighbour's sky, as a wing at home does.
     for (const x of raids) {
-      if (x.target !== r) continue;
+      const wt = x.target === r ? 1 : !x.strikes && linkBetween(g, x.target, r) >= 0 ? 0.5 : 0;
+      if (wt <= 0) continue;
       const o = x.it.owner;
-      air[r * O + o] += x.weight;
+      air[r * O + o] += wt * x.weight;
       const held = x.it.forms.reduce((a, i) => a + holds(g, s, i, FORM.aircraft), 0);
       for (const i of x.it.forms) {
         if (!exposed.has(i)) contributors[o].push(i);
-        exposed.set(i, (exposed.get(i) ?? 0) + (x.planes * holds(g, s, i, FORM.aircraft)) / held);
+        exposed.set(i, (exposed.get(i) ?? 0) + (wt * x.planes * holds(g, s, i, FORM.aircraft)) / held);
       }
     }
-    // Launchers fire at the raids coming in, two interceptors for each missile their sorties fire, shared
-    // with the launchers of their side there: fighters meet aircraft, not missiles.
-    for (let d = 0; d < O; d++) {
-      const kit = sites[r * O + d];
-      if (kit <= 0) continue;
-      let incoming = 0, side = 0;
-      for (const x of raids) if (x.target === r && atWar(s, O, d, x.it.owner)) incoming += x.sortie;
-      for (let b = 0; b < O; b++) if (friendly(s, O, d, b)) side += sites[r * O + b];
-      if (incoming <= 0) continue;
-      const batteries: number[] = [];
-      const add = (x: number) => { for (const i of formsAt(t, O, x, d)) if (kitOf(g, s, i, EQUIP.airDefence) > 0) batteries.push(i); };
-      add(r);
-      neighbours(g, r, add);
-      const enemy = raids.find((x) => x.target === r && atWar(s, O, d, x.it.owner))!.it.owner;
-      sam[r * O + d] = kit * fire(g, s, d, batteries, FORM.interceptors, (P.interceptorsPerSortie * incoming * kit) / side, packLimit(LIMIT.enemy, enemy), rx);
-    }
-    // The fight, closed form: each owner loses its side's loss in proportion to what it put over the region.
-    const before = air.slice(r * O, r * O + O);
-    for (let o = 0; o < O; o++) {
-      const mine = before[o];
-      if (mine <= 0) continue;
-      let A = 0, B = 0, S = 0, foe = -1, most = 0;
-      for (let b = 0; b < O; b++) {
-        if (friendly(s, O, o, b)) A += before[b];
-        else if (atWar(s, O, o, b)) {
-          B += before[b];
-          S += sam[r * O + b];
-          if (before[b] + sam[r * O + b] > most) { most = before[b] + sam[r * O + b]; foe = b; }
-        }
+    if (meet.has(r)) {
+      // Launchers fire at the missions coming in, two interceptors for each missile their sorties fire,
+      // shared with the launchers of their side there: fighters meet aircraft, not missiles.
+      for (let d = 0; d < O; d++) {
+        const kit = sites[r * O + d];
+        if (kit <= 0) continue;
+        let incoming = 0, side = 0, enemy = -1;
+        for (const x of raids) if (x.target === r && atWar(s, O, d, x.it.owner)) { incoming += x.sortie; if (enemy < 0) enemy = x.it.owner; }
+        for (let b = 0; b < O; b++) if (friendly(s, O, d, b)) side += sites[r * O + b];
+        if (incoming <= 0) continue;
+        const batteries: number[] = [];
+        const add = (x: number) => { for (const i of formsAt(t, O, x, d)) if (kitOf(g, s, i, EQUIP.airDefence) > 0) batteries.push(i); };
+        add(r);
+        neighbours(g, r, add);
+        sam[r * O + d] = kit * fire(g, s, d, batteries, FORM.interceptors, (P.interceptorsPerSortie * incoming * kit) / side, packLimit(LIMIT.enemy, enemy), rx);
       }
-      const toFighters = B > 0 ? (P.airLoss * Math.min(A, B) * 2 * B) / ((A + B) * A) : 0;
-      const toLaunchers = S > 0 ? (P.samLoss * S) / (A + S) : 0;
-      const share = Math.min(1, toFighters + toLaunchers);
-      if (share <= 0) continue;
-      air[r * O + o] = mine * (1 - share);
-      const forms = contributors[o], lost = forms.map((i) => share * exposed.get(i)!);
-      const total = lost.reduce((a, x) => a + x, 0);
-      rx.begin(LAW.air, r, total, packLimit(LIMIT.enemy, foe));
-      aircraftLossTerms(g, forms, lost.map((x) => x / total), P.crewPerAircraft, rx);
-      for (const x of raids) {
-        if (x.target !== r || x.it.owner !== o) continue;
-        x.byFighters += x.planes * Math.min(toFighters, share);
-        x.byLaunchers += x.planes * (share - Math.min(toFighters, share));
-      }
+      fight(g, s, P, sky, r, contributors, exposed, rx);
     }
     let lead = -1, best = 0;
     for (let b = 0; b < O; b++) if (air[r * O + b] + sam[r * O + b] > best) { best = air[r * O + b] + sam[r * O + b]; lead = b; }
-    const share = lead >= 0 ? skyShare(g, s, sky, r, lead) : 0;
-    report.skyHolder[r] = share >= P.skyHold ? lead : -1;
-    report.skyShare[r] = share;
+    report.skyLead[r] = lead;
+    report.skyShare[r] = lead >= 0 ? skyShare(g, s, sky, r, lead) : 0;
+    for (let b = 0; b < O; b++) report.skyAir[r * O + b] = air[r * O + b];
   }
   return sky;
+}
+
+/** The fight over r, closed form: each owner loses its side's loss in proportion to what it put over the region. */
+function fight(g: Geography, s: State, P: Params, sky: Sky, r: number, contributors: readonly number[][], exposed: ReadonlyMap<number, number>, rx: Reactions) {
+  const O = g.owners.length, { air, sam, raids } = sky;
+  const before = air.slice(r * O, r * O + O);
+  for (let o = 0; o < O; o++) {
+    const mine = before[o];
+    if (mine <= 0) continue;
+    let A = 0, B = 0, S = 0, foe = -1, most = 0;
+    for (let b = 0; b < O; b++) {
+      if (friendly(s, O, o, b)) A += before[b];
+      else if (atWar(s, O, o, b)) {
+        B += before[b];
+        S += sam[r * O + b];
+        if (before[b] + sam[r * O + b] > most) { most = before[b] + sam[r * O + b]; foe = b; }
+      }
+    }
+    const toFighters = B > 0 ? (P.airLoss * Math.min(A, B) * 2 * B) / ((A + B) * A) : 0;
+    const toLaunchers = S > 0 ? (P.samLoss * S) / (A + S) : 0;
+    const share = Math.min(1, toFighters + toLaunchers);
+    if (share <= 0) continue;
+    air[r * O + o] = mine * (1 - share);
+    const forms = contributors[o], lost = forms.map((i) => share * exposed.get(i)!);
+    const total = lost.reduce((a, x) => a + x, 0);
+    rx.begin(LAW.air, r, total, packLimit(LIMIT.enemy, foe));
+    aircraftLossTerms(g, forms, lost.map((x) => x / total), P.crewPerAircraft, rx);
+    for (const x of raids) {
+      if (x.target !== r || x.it.owner !== o) continue;
+      x.byFighters += x.planes * Math.min(toFighters, share);
+      x.byLaunchers += x.planes * (share - Math.min(toFighters, share));
+    }
+  }
 }
 
 /**
@@ -523,6 +550,7 @@ export function strikeLaws(g: Geography, s: State, t: Tally, P: Params, sky: Sky
   const launchers: number[][] = Array.from({ length: O }, () => []);
   if (sky.raids.length) for (let i = 0; i < MAX_FORMATIONS; i++) if (s.forms.alive[i] && s.forms.arm[i] === FORCE.troops && s.amount[formCell(g, i, FORM.missiles)] > 0) launchers[s.forms.owner[i]].push(i);
   for (const x of sky.raids) {
+    if (!x.strikes) continue;
     const { it, base, target } = x, o = it.owner, aim = it.site;
     const kmFrom = (r: number) => (aim >= 0 ? kmToPoint(g, r, g.sites[aim].lon, g.sites[aim].lat) : distanceKm(g, r, target));
     const holder = s.holder[target];

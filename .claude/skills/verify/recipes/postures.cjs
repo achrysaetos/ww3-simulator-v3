@@ -66,13 +66,13 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert.strictEqual((await own()).find((b) => b.name === wing.name && b.arm === 'air').posture, 'support', 'one click puts the wing on support');
   await game(() => window.game.advance(1));
   await settle();
-  const strikes = await game(() => window.game.sim.intents.filter((i) => i.owner === window.game.sim.player && i.verb === 'strike' && i.status === 'striking').map((i) => ({ origin: i.origin, to: window.game.sim.world.geo.regions[i.path[1]].name })));
+  const strikes = await game(() => window.game.sim.intents.filter((i) => i.owner === window.game.sim.player && i.verb === 'fly' && i.status === 'flying').map((i) => ({ origin: i.origin, to: window.game.sim.world.geo.regions[i.path[1]].name })));
   log('wing on support', wing.name, JSON.stringify(strikes), 'raids', JSON.stringify(await game(() => window.game.raids())));
   await shot('support-strike');
 
   await mouse.click((await own()).find((b) => b.name === wing.name && b.arm === 'air').mark);
   await settle();
-  const left = await game(() => window.game.sim.intents.filter((i) => i.owner === window.game.sim.player && i.verb === 'strike' && i.status === 'striking').length);
+  const left = await game(() => window.game.sim.intents.filter((i) => i.owner === window.game.sim.player && i.verb === 'fly' && i.status === 'flying').length);
   log('strikes left after the wing goes back to defend', left);
   assert(strikes.some((x) => x.origin === 'posture' && x.to === 'Keelung'), 'the wing on support strikes the battle at Keelung, as a posture order');
   assert.strictEqual(left, 0, 'back on defend, the wing strikes nothing');

@@ -20,7 +20,7 @@ function war(): Sim {
 /** Orders given on day 96, so the save at day 100 catches them part way. */
 function lateOrders(sim: Sim) {
   const g = sim.world.geo, id = (name: string) => g.regions.find((r) => r.name === name)!.id;
-  sim.order({ owner: sim.player, origin: 'will', act: { verb: 'strike', forms: sim.pick(sim.player, id('Quanzhou'), 'air'), to: id('Kaohsiung') } });
+  sim.order({ owner: sim.player, origin: 'will', act: { verb: 'fly', forms: sim.pick(sim.player, id('Quanzhou'), 'air'), to: id('Kaohsiung') } });
   sim.order({ owner: sim.player, origin: 'will', act: { verb: 'move', forms: sim.pick(sim.player, id('Shanghai'), 'all', 0.3), to: id('Quanzhou') } });
 }
 
@@ -60,7 +60,7 @@ describe('a saved game', () => {
 
     const first = war();
     run(first, 100);
-    expect(first.intents.some((it) => it.status === 'moving' || it.status === 'striking')).toBe(true);
+    expect(first.intents.some((it) => it.status === 'moving' || it.status === 'flying')).toBe(true);
     const file = JSON.parse(JSON.stringify(first.save()));
 
     const resumed = createSim(raw, sites);

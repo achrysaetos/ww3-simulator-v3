@@ -76,7 +76,7 @@ export const SCENARIOS: Record<string, Scenario> = {
       const bases = g.regions.filter((r) => s.holder[r.id] === chn && forces(sim, r.id, chn, TALLY.aircraft) > 0 && r.lon > 110 && r.lat < 32);
       const targets = ['Taipei', 'New Taipei', 'Taichung', 'Kaohsiung'].map((n) => g.regions.find((r) => r.name === n)!.id);
       bases.forEach((b, i) => {
-        const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, b.id, 'air'), to: targets[i % targets.length] } });
+        const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'fly', forms: sim.pick(chn, b.id, 'air'), to: targets[i % targets.length] } });
         console.log(`strike from ${b.name}: ${res.ok ? 'ok' : res.reason}`);
       });
     },
@@ -101,7 +101,24 @@ function blockade(sim: Sim, usePort: (r: number) => boolean) {
     .filter((r) => g.regions[r].lon > 115 && g.regions[r].lat < 32 && usePort(r));
   const coast = g.regions.find((r) => r.name === 'Kaohsiung')!.id;
   sim.order({ owner: chn, origin: 'will', act: { verb: 'blockade', forms: ports.flatMap((r) => sim.pick(chn, r, 'fleet')), coast } });
+  coverSeas(sim, chn, zonesAround(sim, 'TWN'));
   airCover(sim, chn, sim.world.geo.capital[twn]);
+}
+
+/**
+ * Every air wing of `owner` within air range of the zones flies to cover one of them, as a player drags
+ * them: the biggest base first, each onto the zone in range with the least cover sent so far.
+ */
+export function coverSeas(sim: Sim, owner: number, zones: readonly number[]) {
+  const g = sim.world.geo, s = sim.world.state, sent = new Map(zones.map((z) => [z, 0]));
+  const bases = g.regions.filter((r) => s.holder[r.id] === owner && forces(sim, r.id, owner, TALLY.aircraft) > 0)
+    .sort((a, b) => forces(sim, b.id, owner, TALLY.aircraft) - forces(sim, a.id, owner, TALLY.aircraft) || a.id - b.id);
+  for (const b of bases) {
+    const reach = zones.filter((z) => distanceKm(g, b.id, z) <= sim.params.airRangeKm);
+    if (!reach.length) continue;
+    const z = reach.reduce((x, y) => (sent.get(y)! < sent.get(x)! || (sent.get(y) === sent.get(x) && distanceKm(g, b.id, y) < distanceKm(g, b.id, x)) ? y : x));
+    if (sim.order({ owner, origin: 'will', act: { verb: 'fly', forms: sim.pick(owner, b.id, 'air'), to: z } }).ok) sent.set(z, sent.get(z)! + forces(sim, b.id, owner, TALLY.aircraft));
+  }
 }
 
 /**

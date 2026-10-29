@@ -101,7 +101,7 @@ export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {})
         // Keep the intent list short: finished intents older than a month are dropped.
         for (let i = intents.length - 1; i >= 0; i--) {
           const it = intents[i];
-          if (it.status !== 'moving' && it.status !== 'striking' && world.state.day - it.issuedDay > 30) intents.splice(i, 1);
+          if (it.status !== 'moving' && it.status !== 'flying' && world.state.day - it.issuedDay > 30) intents.splice(i, 1);
         }
       }
       return out;
@@ -137,7 +137,7 @@ export function createSim(raw: RawWorld, sites: RawSites, opts: SimOptions = {})
 /** A strike beyond the air wings' range is refused before it can declare a war it could not wage. */
 function outOfReach(w: World, P: Params, order: Order): string | null {
   const act = order.act;
-  if (act.verb !== 'strike' || !act.forms.length) return null;
+  if (act.verb !== 'fly' || !act.forms.length) return null;
   const from = w.state.forms.region[act.forms[0].slot];
   const site = act.site === undefined ? null : w.geo.sites[act.site];
   const km = site ? kmToPoint(w.geo, from, site.lon, site.lat) : distanceKm(w.geo, from, act.to);
@@ -158,7 +158,7 @@ function malformed(w: World, order: Order): string | null {
   switch (act.verb) {
     case 'move': case 'take': case 'give':
       return place(act.to) ? null : 'no such place';
-    case 'strike':
+    case 'fly':
       if (!place(act.to)) return 'no such place';
       if (act.site === undefined) return null;
       return Number.isInteger(act.site) && act.site >= 0 && act.site < w.geo.sites.length ? (w.geo.sites[act.site].region === act.to ? null : 'that site is not in that place') : 'no such site';

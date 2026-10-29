@@ -46,9 +46,14 @@ export interface DayReport {
    * and `dry` whether launchers over the target had no interceptors left to fire.
    */
   readonly strikes: { from: number; to: number; site: number; owner: number; order: number; damage: number; hit: boolean; planes: number; byFighters: number; byLaunchers: number; dry: boolean }[];
-  /** Per region raided today, the owner holding its sky after the air fight (-1 where no side holds 2 to 1), and that side's share of it. */
-  readonly skyHolder: Float32Array;
+  /**
+   * Per region whose sky was reckoned today (laws/contest airLaws): the owner with the most aircraft and
+   * launchers over it after the air fight (-1 elsewhere) and its side's share of the sky; it holds the
+   * sky at `skyHold` or more. Per region x owner, the aircraft weight it had over the region.
+   */
+  readonly skyLead: Float32Array;
   readonly skyShare: Float32Array;
+  readonly skyAir: Float32Array;
   /** Intents that stopped being live today: arrived, or ended with a reason. */
   readonly ended: EndedOrder[];
   readonly politics: PoliticalEvent[];
@@ -137,7 +142,7 @@ export function snapshotReport(g: Geography): DayReport {
 /** A fresh report. Its arrays share one buffer: a report is made every day, and one allocation costs far less than twenty. */
 export function emptyReport(g: Geography): DayReport {
   const R = g.regions.length, O = g.owners.length, L = g.lanes.length;
-  const f64 = R * 9 + GOODS + L + R * O + O * (6 + EQUIP_KINDS) + O * GOODS * 2, f32 = R * GOODS * 4 + R * 2;
+  const f64 = R * 9 + GOODS + L + R * O + O * (6 + EQUIP_KINDS) + O * GOODS * 2, f32 = R * GOODS * 4 + R * 2 + R * O;
   const buf = new ArrayBuffer(f64 * 8 + f32 * 4 + R * 4);
   let at = 0;
   const d = (n: number, fill = 0) => { const a = new Float64Array(buf, at, n); at += n * 8; if (fill) a.fill(fill); return a; };
@@ -164,8 +169,9 @@ export function emptyReport(g: Geography): DayReport {
     burnMet: f(R * GOODS, 1),
     need: f(R * GOODS),
     price: f(R * GOODS),
-    skyHolder: f(R, -1),
+    skyLead: f(R, -1),
     skyShare: f(R),
+    skyAir: f(R * O),
     network: new Int32Array(buf, at, R).fill(-1),
     captures: [],
     battles: [],

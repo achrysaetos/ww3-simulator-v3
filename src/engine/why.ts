@@ -154,11 +154,11 @@ function explain(w: World, t: Tally, P: Params, report: DayReport, intents: read
       if (lost - banned > 0.005) steps.push({ text: `Nations at war with it or no longer trading with it used to buy ${Math.round((lost - banned) * 100)}% of them (sourced, UN Comtrade 2023).` });
       if (banned > 0.001) steps.push({ text: `Goods it withholds from other nations, and boycotts of its own, take ${(banned * 100).toFixed(1)}% of them (guess; a boycott stops ${Math.round(STATECRAFT.boycottShare.value * 100)}% of what the boycotting nation bought).` });
       const lane = g.lanes.find((l) => l.purpose === 'import' && s.holder[l.to] === lim.index && report.laneOpen[l.id] < 0.99);
-      if (lane) next = laneStep(w, t, P, lane.id, steps);
+      if (lane) next = laneStep(w, t, P, report, lane.id, steps);
       break;
     }
     case LIMIT.lane:
-      next = laneStep(w, t, P, lim.index, steps);
+      next = laneStep(w, t, P, report, lim.index, steps);
       break;
     case LIMIT.protest:
       if (unrestIn(g, s, P, lim.index)) {
@@ -346,7 +346,7 @@ function goodsCause(w: World, t: Tally, P: Params, report: DayReport, r: number,
         steps.push({ text: `The LNG terminals at ${g.regions[to].name} are damaged: ${g.sites[terminal].name} is at ${Math.round(condition(g, s, terminal) * 100)}%.`, region: to });
         return siteCell(g, terminal);
       }
-      return laneStep(w, t, P, worst, steps);
+      return laneStep(w, t, P, report, worst, steps);
     }
   }
   if (report.worldPrice[k] > gd.price0[k] * 1.05) {
@@ -373,7 +373,7 @@ export function whyGood(w: World, t: Tally, P: Params, causes: Causes, report: D
   return next < 0 ? steps : follow(w, t, P, causes, report, intents, steps, next);
 }
 
-function laneStep(w: World, t: Tally, P: Params, laneId: number, steps: WhyStep[]): number {
+function laneStep(w: World, t: Tally, P: Params, report: DayReport, laneId: number, steps: WhyStep[]): number {
   const g = w.geo, s = w.state, O = g.owners.length;
   const lane = g.lanes[laneId];
   const port = worstIn(g, s, lane.to, 'port');
@@ -381,7 +381,7 @@ function laneStep(w: World, t: Tally, P: Params, laneId: number, steps: WhyStep[
     steps.push({ text: `The port at ${g.regions[lane.to].name} is damaged: ${g.sites[port].name} is at ${Math.round(condition(g, s, port) * 100)}%.`, region: lane.to });
     return siteCell(g, port);
   }
-  const z = worstZone(g, s, laneId, navalDenial(g, s, t, P));
+  const z = worstZone(g, s, laneId, navalDenial(g, s, t, P, report.skyAir));
   if (z < 0) {
     steps.push({ text: `The sea lane to ${g.regions[lane.to].name} is partly closed.`, region: lane.to });
     return -1;

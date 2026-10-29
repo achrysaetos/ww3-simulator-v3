@@ -50,7 +50,7 @@ function randomOrder(sim: Sim, r: Rng, owner: number): Order {
     { verb: 'take', forms, to: near(from) },
     { verb: 'move', forms, to: near(from) },
     { verb: 'give', forms, to: near(from) },
-    { verb: 'strike', forms: junk ? forms : sim.pick(owner, from, 'air', share), to: near(from) },
+    { verb: 'fly', forms: junk ? forms : sim.pick(owner, from, 'air', share), to: near(from) },
     { verb: 'blockade', forms: junk ? forms : sim.pick(owner, from, 'fleet', share), coast: near(from) },
     { verb: 'hold', forms },
     { verb: 'peace', with: nation },
@@ -85,7 +85,7 @@ function broken(sim: Sim, prev: { stance: Int8Array }, ordered: boolean, capture
   }
   for (const it of sim.intents) if ([...it.carry, ...it.kit].some((x) => !Number.isFinite(x) || x < 0)) out.push(`intent ${it.id} carries ${it.carry} and kit ${it.kit}`);
   // Every move set going had a plan: when its first and last troops arrive, in that order.
-  for (const it of sim.intents) if (it.verb !== 'strike' && !(Number.isFinite(it.eta.first) && Number.isFinite(it.eta.last) && it.issuedDay <= it.eta.first && it.eta.first <= it.eta.last)) out.push(`intent ${it.id} has no arrival estimate (${it.eta.first} to ${it.eta.last})`);
+  for (const it of sim.intents) if (it.verb !== 'fly' && !(Number.isFinite(it.eta.first) && Number.isFinite(it.eta.last) && it.issuedDay <= it.eta.first && it.eta.first <= it.eta.last)) out.push(`intent ${it.id} has no arrival estimate (${it.eta.first} to ${it.eta.last})`);
   return out;
 }
 

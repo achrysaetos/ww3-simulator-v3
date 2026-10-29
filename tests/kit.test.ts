@@ -119,7 +119,7 @@ describe('an air strike', () => {
     setKit(target, twn, EQUIP.airDefence, airDefence);
     s.amount[cell(target, KIND.arms)] = 1e6;
     const cap0 = s.amount[cell(target, KIND.capacity)], planes0 = forces(sim, base, chn, TALLY.aircraft);
-    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, base, 'air'), to: target } }).ok).toBe(true);
+    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'fly', forms: sim.pick(chn, base, 'air'), to: target } }).ok).toBe(true);
     sim.advance(days);
     return {
       capacityLost: 1 - s.amount[cell(target, KIND.capacity)] / cap0,

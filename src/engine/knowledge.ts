@@ -10,10 +10,12 @@
 // Every constant is a guess unless its note says otherwise.
 
 import { AIM, LANDING_KM, inClaim } from './aims';
-import { distanceKm } from './laws/shared';
+import { distanceKm, linkBetween } from './laws/shared';
 import { isSlot, progress } from './sites';
-import { FOOTING, FORM, SITE_BUILDS, STANCE, buildCell, siteBase, type Geography, type State, type World } from './world';
-import { TALLY, TALLY_KINDS, forceTotal, forcesAt, heldBy, type Tally, type TallyKind } from './formations';
+import { EQUIP, FOOTING, FORM, SITE_BUILDS, STANCE, buildCell, siteBase, type Geography, type State, type World } from './world';
+import { KIT } from './kit';
+import type { DayReport } from './report';
+import { TALLY, TALLY_KINDS, aircraftCarried, forceTotal, forcesAt, heldBy, type Tally, type TallyKind } from './formations';
 import type { Intent } from './orders';
 import { STREAM, noise } from './noise';
 
@@ -412,9 +414,9 @@ export function look(g: Geography, s: State, t: Tally, intents: readonly Intent[
     for (let i = 0; i < n; i++) see(g, s, t, sc, o, sc.marked[i], LOOK.watched, day);
   }
   for (const it of intents) {
-    if (it.verb !== 'strike' || it.status !== 'striking') continue;
+    if (it.verb !== 'fly' || it.status !== 'flying') continue;
     see(g, s, t, sc, it.owner, it.path[1], LOOK.strike, day);
-    raided(g, s, sc, it, day);
+    if (it.site >= 0 || strikesAt({ geo: g, state: s }, t, it.owner, it.path[1])) raided(g, s, sc, it, day);
   }
   // Forces that set out from a home are followed by the same satellites and press to where they go.
   for (const it of intents) {
@@ -513,6 +515,64 @@ export function believedEnemies(w: World, t: Tally, o: number, r: number): numbe
   for (let b = 0; b < O; b++) if (s.stance[o * O + b] === STANCE.war) n += believedForces(w, t, o, r, b);
   return n;
 }
+
+/**
+ * Whether a mission o flies over r today strikes, rather than covers its sky: over the land of a nation
+ * it is at war with, or wherever it last saw enemy forces. Anywhere else, its own ground, an ally's or
+ * empty sea, the wings cover the sky.
+ */
+export function strikesAt(w: World, t: Tally, o: number, r: number): boolean {
+  const h = w.state.holder[r];
+  return (h >= 0 && w.state.stance[o * w.geo.owners.length + h] === STANCE.war) || believedEnemies(w, t, o, r) > 0;
+}
+
+/**
+ * The sky over r as o sees it: its side's weight and its enemies', aircraft times quality and air
+ * defence launchers at their air cover. Where the sky was fought over today (DayReport.skyLead), o's
+ * pilots saw the outcome, and that split is read, with o's side carrying the report's shares. Elsewhere
+ * it is reckoned from the picture as the air fight would: aircraft and launchers at r count whole and
+ * those next to it half, o's own wings away on missions count only over their targets, and the enemy's
+ * as last seen. `extra` is weight o would add over r, a wing it is thinking of sending; `rival` a nation
+ * at peace counted as an enemy, the holder of land o aims at.
+ */
+export function skySeen(w: World, t: Tally, report: DayReport, intents: readonly Intent[], o: number, r: number, extra = 0, rival = -1): { readonly ours: number; readonly theirs: number } {
+  const g = w.geo, s = w.state, O = g.owners.length, lead = report.skyLead[r];
+  const mine = (b: number) => b === o || s.stance[o * O + b] === STANCE.ally, foe = (b: number) => b === rival || s.stance[o * O + b] === STANCE.war;
+  if (lead >= 0 && (mine(lead) || foe(lead))) {
+    let total = 0;
+    for (let b = 0; b < O; b++) if (mine(b) || foe(b)) total += report.skyAir[r * O + b];
+    const share = mine(lead) ? report.skyShare[r] : 1 - report.skyShare[r];
+    return { ours: share * total + extra, theirs: (1 - share) * total };
+  }
+  const cover = KIT[EQUIP.airDefence].airCover.value;
+  const away = new Map<number, number>();
+  let ours = extra, theirs = 0;
+  for (const it of intents) {
+    if (it.owner !== o || it.verb !== 'fly' || it.status !== 'flying') continue;
+    const planes = aircraftCarried(g, s, it);
+    away.set(it.path[0], (away.get(it.path[0]) ?? 0) + planes);
+    if (it.path[1] === r) ours += planes * g.quality[o];
+    else if (it.site < 0 && linkBetween(g, it.path[1], r) >= 0 && !strikesAt(w, t, o, it.path[1])) ours += 0.5 * planes * g.quality[o];
+  }
+  const add = (x: number, share: number) => {
+    for (let b = 0; b < O; b++) {
+      if (!mine(b) && !foe(b)) continue;
+      let planes = believed(w, t, o, x, b, TALLY.aircraft);
+      if (b === o) planes = Math.max(0, planes - (away.get(x) ?? 0));
+      const weight = share * g.quality[b] * (planes + cover * believed(w, t, o, x, b, TALLY.airDefence));
+      if (mine(b)) ours += weight; else theirs += weight;
+    }
+  };
+  add(r, 1);
+  for (let k = g.adjStart[r]; k < g.adjStart[r + 1]; k++) {
+    const l = g.links[g.adjLink[k]], v = l.a === r ? l.b : l.a;
+    if (g.regions[v].kind !== 'home') add(v, 0.5);
+  }
+  return { ours, theirs };
+}
+
+/** o's side's share of a sky as seen (skySeen), 0 to 1; a sky nobody flies in is o's. */
+export const skyShareSeen = (sky: { readonly ours: number; readonly theirs: number }) => (sky.ours + sky.theirs > 0 ? sky.ours / (sky.ours + sky.theirs) : 1);
 
 /** The raids o has seen within the last `days` days, by the region they were flown from. */
 export function raidsSeen(w: World, o: number, days: number): Raid[] {

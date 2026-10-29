@@ -10,7 +10,7 @@ import {
 import { POLLS, nationalShares, seedOf } from '../engine/beliefs';
 import { GOOD_DEFS } from '../engine/goods';
 import { EQUIP_LIST } from '../engine/kit';
-import { LOOK, believed, gathering, lastLook, rivalSeen, siteSeen, workSeen, type Look } from '../engine/knowledge';
+import { LOOK, believed, gathering, lastLook, rivalSeen, siteSeen, skySeen, strikesAt, workSeen, type Look } from '../engine/knowledge';
 import { level } from '../engine/will/will';
 import { read } from '../engine/will/read';
 import { sayReasons, stake } from '../engine/will/stakes';
@@ -27,7 +27,7 @@ import { foodNeed, fuelNeed, sourceOf } from '../engine/laws/supply';
 import { voicesHtml } from './voices';
 import { friendly, unrestIn } from '../engine/laws/shared';
 import { LANDING_SEASON, obstacles, type Aim, type AimVerb } from '../engine/aims';
-import { TALLY, formsAt, forcesAt, formationName, formationParent, heldBy, kitAt, kitKind, kitOf, peopleOf, unitCount, type TallyKind } from '../engine/formations';
+import { TALLY, aircraftCarried, formsAt, forcesAt, formationName, formationParent, heldBy, kitAt, kitKind, kitOf, peopleOf, unitCount, type TallyKind } from '../engine/formations';
 import type { Place } from './places';
 import type { Site, SiteSource } from './sites';
 import { goodDays, why, whyBelief, whyGood, whyOutput, type WhyStep } from '../engine/why';
@@ -105,12 +105,15 @@ export function panelHtml(sim: Sim, r: number, whyFor: number, header?: string):
     const supplied = rep.supplied[r * O + o];
     if (mine && supplied < 0.95) rows.push({ label: 'Supplied', value: `${Math.round(supplied * 100)}% of food and fuel`, cls: supplied < 0.5 ? 'bad' : 'warn' });
   }
+  const sky = skyRow(sim, r);
+  if (sky) rows.push(sky);
   if (look.how !== LOOK.own && look.how !== LOOK.none) rows.push({ label: 'Last look', value: seenWhen(look.how, s.day - look.day), cls: 'faint' });
   const holderName = holder >= 0 ? g.owners[holder].name : reg.kind === 'sea' ? 'Open sea' : '';
   const sub = reg.kind === 'sea' ? 'Sea zone' : `${reg.province} · ${holderName}`;
   let html = header ?? `<button class="close" aria-label="Close">×</button><h2>${reg.name}</h2><div class="sub">${sub}</div>`;
   html += rowsHtml(sim, rows, whyFor);
   if (!rows.length) html += `<div class="sub">${look.how === LOOK.none ? 'Your nation has no picture of here.' : 'Nothing here.'}</div>`;
+  html += missionsHtml(sim, r);
   if (own || look.how !== LOOK.none) html += voicesHtml(sim, r);
   if (sim.player >= 0 && holder === sim.player) html += buildLine(sim, r);
   else if (sim.player >= 0 && holder >= 0) html += diplomacy(sim, holder);
@@ -118,6 +121,37 @@ export function panelHtml(sim: Sim, r: number, whyFor: number, header?: string):
 }
 
 type Row = { label: string; value: string; cell?: number; cls?: string; why?: () => WhyStep[] };
+
+/** Who holds the sky over a place, in words, as the player's nation sees it; null where it is at war with nobody or nobody flies there. */
+export function skyWords(sim: Sim, r: number): { words: string; cls: string } | null {
+  const g = sim.world.geo, s = sim.world.state, p = sim.player, O = g.owners.length;
+  if (p < 0 || !s.stance.subarray(p * O, p * O + O).includes(STANCE.war)) return null;
+  const { ours, theirs } = skySeen(sim.world, sim.tally, sim.report(), sim.intents, p, r);
+  if (ours + theirs <= 0) return null;
+  const share = ours / (ours + theirs), hold = sim.params.skyHold, lead = sim.report().skyLead[r];
+  const enemy = lead >= 0 && s.stance[p * O + lead] === STANCE.war ? `${g.owners[lead].name}'s` : 'the enemy\'s';
+  if (share >= hold) return { words: `yours, ${theirs <= 0 ? 'none of theirs seen' : oddsText(ours, theirs).replace(/ in your favour$/, '')}`, cls: 'ok' };
+  if (share <= 1 - hold) return { words: `${enemy}, ${ours <= 0 ? 'none of yours there' : oddsText(ours, theirs).replace(/ against you$/, '')}`, cls: 'bad' };
+  return { words: `contested, ${oddsText(ours, theirs)}`, cls: 'warn' };
+}
+
+function skyRow(sim: Sim, r: number): Row | null {
+  const sky = skyWords(sim, r);
+  return sky && { label: 'Sky, as seen', value: capitalise(sky.words), cls: sky.cls };
+}
+
+/** The player's missions over a place, one line each with the one call a mission has: stand down. */
+function missionsHtml(sim: Sim, r: number): string {
+  const g = sim.world.geo, p = sim.player, rep = sim.report();
+  return sim.intents.filter((it) => it.owner === p && it.verb === 'fly' && it.status === 'flying' && it.path[1] === r).map((it) => {
+    const covers = it.site < 0 && !strikesAt(sim.world, sim.tally, p, r);
+    const lost = rep.strikes.filter((x) => x.order === it.id).reduce((a, x) => a + x.byFighters + x.byLaunchers, 0);
+    const what = `${covers ? 'Covering' : 'Striking'}${it.site >= 0 ? ` ${g.sites[it.site].name}` : ''} from ${g.regions[it.path[0]].name} · ${fmt(aircraftCarried(g, sim.world.state, it))} aircraft${lost >= 0.5 ? ` · lost ${fmt(lost)} today` : ''}`;
+    return `<div class="mission"><span>${what}</span><button data-standdown="${it.id}" title="The wings go back to their posture">Stand down</button></div>`;
+  }).join('');
+}
+
+const capitalise = (x: string) => x.charAt(0).toUpperCase() + x.slice(1);
 
 /** Rows, each opening its why-chain under it when its cell is whyFor. */
 function rowsHtml(sim: Sim, rows: readonly Row[], whyFor: number): string {
@@ -882,7 +916,7 @@ export function aimHtml(sim: Sim, aim: Aim): string {
   const g = sim.world.geo, s = sim.world.state, place = g.regions[aim.at].name, holder = s.holder[aim.at];
   const seen = (age: number) => (age < 0 ? ', never seen' : age > 1 ? `, seen ${age} days ago` : '');
   const ob = (n: string, w: string) => `<div class="ob"><span class="n">${n}</span><span class="w">${w}</span></div>`;
-  const parts = obstacles(sim.world, sim.tally, sim.params, sim.player, aim).map((o) => {
+  const parts = obstacles(sim.world, sim.tally, sim.params, sim.player, aim, sim.report(), sim.intents).map((o) => {
     switch (o.key) {
       case 'defenders': return ob(o.age < 0 ? '?' : fmt(o.value), `${holder >= 0 ? g.owners[holder].name : 'Enemy'} troops in and around ${place}${seen(o.age)}. ${o.overland ? `Yours next to it: ${fmt(o.against)}` : `Your ships in reach land ${fmt(o.against)} at a time`}`);
       case 'warships': return ob(o.age < 0 ? '?' : fmt(o.value), `sailors on their warships off it${seen(o.age)}. Yours there: ${fmt(o.against)}`);
@@ -890,6 +924,12 @@ export function aimHtml(sim: Sim, aim: Aim): string {
       case 'threat': return ob(o.age < 0 ? '?' : fmt(o.value), `foreign troops within a crossing of it${seen(o.age)}. Yours there: ${fmt(o.against)}`);
       case 'weather': return ob(`${o.value >= 366 ? '365+' : o.value} days`, o.open ? 'until the crossing window closes' : 'until the crossing window opens');
       case 'backing': return ob(`${Math.round(o.value * 100)}%`, 'of your people back the government');
+      case 'sky': {
+        const share = o.ours / Math.max(o.ours + o.theirs, 1e-9), hold = sim.params.skyHold, over = g.regions[o.over];
+        const who = o.ours + o.theirs <= 0 ? 'Empty' : share >= hold ? 'Yours' : share <= 1 - hold ? 'Theirs' : 'Contested';
+        const odds = o.ours + o.theirs <= 0 ? 'nobody flies there' : o.theirs <= 0 ? 'none of theirs seen' : o.ours <= 0 ? 'none of yours there' : oddsText(o.ours, o.theirs).replace(/ (in your favour|against you)$/, who === 'Contested' ? ' $1' : '');
+        return ob(who, `air over ${over.kind === 'sea' ? 'the ' : ''}${over.name}, ${odds}, as seen`);
+      }
     }
   });
   return `<button class="close" aria-label="Drop the aim">×</button><div class="lead"><span class="k">Your aim</span><span class="v">${AIM_WORD[aim.verb]} ${place}</span></div>${parts.join('')}`;

@@ -52,10 +52,10 @@ describe('postures are the only standing action', () => {
     const wing = formationsAt(f, base, twn, [FORCE.planes])[0];
     expect(set(twn, [wing], 'support').ok).toBe(true);
     const struck = sim.advance(3).flatMap((r) => r.strikes);
-    const order = sim.intents.find((it) => it.owner === twn && it.verb === 'strike');
+    const order = sim.intents.find((it) => it.owner === twn && it.verb === 'fly');
     expect(order).toMatchObject({ origin: 'posture', path: [base, kinmen] });
     expect(struck.some((x) => x.owner === twn && x.to === kinmen)).toBe(true);
-    expect(sim.intents.filter((it) => it.owner === twn && it.verb !== 'strike')).toHaveLength(0);
+    expect(sim.intents.filter((it) => it.owner === twn && it.verb !== 'fly')).toHaveLength(0);
 
     // Back to defend: its strike ends with the posture that gave it.
     expect(set(twn, [wing], 'defend').ok).toBe(true);
@@ -85,7 +85,7 @@ describe('postures are the only standing action', () => {
     expect(set(twn, [formationsAt(f, base, twn, [FORCE.planes])[0]], 'support').ok).toBe(true);
     const struck = sim.advance(5).flatMap((r) => r.strikes).filter((x) => x.owner === twn);
     expect(struck.length).toBeGreaterThan(0);
-    expect(new Set(sim.intents.filter((it) => it.owner === twn).map((it) => `${it.origin} ${it.verb} ${it.path[0]}`))).toEqual(new Set([`posture strike ${base}`]));
+    expect(new Set(sim.intents.filter((it) => it.owner === twn).map((it) => `${it.origin} ${it.verb} ${it.path[0]}`))).toEqual(new Set([`posture fly ${base}`]));
   }, 120_000);
 
   it('a formation\'s arm decides its postures: a fleet cannot counter-attack', () => {
@@ -136,11 +136,12 @@ describe('patrol', () => {
   const airCover = (sim: Sim, o: number, port: number) => setForce(sim, port, o, FORCE.planes, 10_000);
 
   // Catches a patrol that reads odds without the enemy's air, and one that never sails.
-  it('sails at enemy warships seen in the next waters that it matches, once enemy air in reach does not cover them', () => {
+  it('sails at enemy warships seen in the next waters that it matches, once the enemy does not hold the sky over them', () => {
     const { sim, g, s, f, chn, twn, set } = war(false);
     const { port, zone } = squadron(sim, g, f, chn, twn);
     const base = g.regions.filter((r) => s.holder[r.id] === chn && forces(sim, r.id, chn, TALLY.aircraft) > 0 && distanceKm(g, r.id, zone) <= sim.params.airRangeKm)[0].id;
     airCover(sim, chn, base);
+    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'fly', forms: sim.pick(chn, base, 'air'), to: zone } }).ok).toBe(true);
     expect(set(twn, formationsAt(f, port, twn, [FORCE.ships]), 'patrol').ok).toBe(true);
     sim.advance(2);
     expect(sim.intents.filter((it) => it.owner === twn)).toEqual([]);

@@ -53,7 +53,7 @@ const WARS: Record<string, () => Sim> = {
     const { sim, r, once, o } = game();
     const s = sim.world.state, O = sim.world.geo.owners.length;
     const from = sim.world.geo.regions.find((x) => s.holder[x.id] === o('TWN') && forcesAt(sim.tally, O, x.id, o('TWN'), TALLY.aircraft) > 0)!.id;
-    once('TWN', { verb: 'strike', forms: sim.pick(o('TWN'), from, 'air'), to: r('Quanzhou') });
+    once('TWN', { verb: 'fly', forms: sim.pick(o('TWN'), from, 'air'), to: r('Quanzhou') });
     return sim;
   },
   'South Korea attacks Kaesong': () => {
@@ -141,7 +141,7 @@ describe('the will', () => {
   it('remembers a raid as the side it falls on saw it, and nobody else', () => {
     const sim = WARS['Taiwan strikes Quanzhou']();
     const g = sim.world.geo, o = (iso: string) => g.owners.findIndex((x) => x.iso === iso);
-    const strike = sim.intents.find((i) => i.owner === o('TWN') && i.verb === 'strike')!;
+    const strike = sim.intents.find((i) => i.owner === o('TWN') && i.verb === 'fly')!;
     const raidsOf = (iso: string) => read(sim.world, sim.tally, o(iso), sim.report(), sim.intents, sim.params).raids;
     expect(raidsOf('CHN')).toEqual([]);
     sim.advance(1);

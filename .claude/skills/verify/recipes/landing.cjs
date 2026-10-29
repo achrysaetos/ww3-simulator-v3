@@ -73,6 +73,16 @@ module.exports = async ({ page, game, shot, log }) => {
   log('blockade orders under way', blockading);
   assert(blockading > 0, 'the fleets sail to blockade');
 
+  await game(() => window.game.advance(97 - window.game.day()));
+  // A blockade squadron beaten off Taiwan sails home to a port; if it came home to Putian it rejoins the
+  // blockade, so the Putian army below has no ships of its own.
+  await game(() => window.game.zoomTo('Putian', 120));
+  await page.waitForTimeout(150);
+  const home = await badgeOf('fleet', 'Putian');
+  if (home) {
+    assert(/^Blockade Taiwan's coast/.test(await dragTo(home, 'Kaohsiung', 'putian-fleet-rejoins')), 'the squadron at Putian is sent back to the blockade');
+    if (await page.locator('#ring').isVisible()) await page.locator('#ring button.danger').click();
+  }
   await game(() => window.game.advance(100 - window.game.day()));
   log('date', await page.locator('#date').innerText());
   assert.strictEqual(await page.locator('#date').innerText(), '11 Apr 2025', 'the drag happens on 11 April 2025');

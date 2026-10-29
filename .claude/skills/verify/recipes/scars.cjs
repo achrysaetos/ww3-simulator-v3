@@ -48,12 +48,12 @@ module.exports = async ({ page, game, shot, log }) => {
     const chn = g.owners.findIndex((o) => o.iso === 'CHN'), twn = g.owners.findIndex((o) => o.iso === 'TWN');
     const region = (name) => g.regions.find((x) => x.name === name).id;
     const plants = g.sites.filter((x) => x.kind === 'power' && s.holder[x.region] === twn).sort((a, b) => b.size - a.size).slice(1, 8);
-    const struck = sim.intents.filter((i) => i.status === 'striking').flatMap((i) => i.forms);
+    const struck = sim.intents.filter((i) => i.status === 'flying').flatMap((i) => i.forms);
     const bases = g.regions.filter((r) => s.holder[r.id] === chn && sim.pick(chn, r.id, 'air').some((f) => !struck.includes(f.slot)));
-    bases.forEach((r, i) => { const p = plants[i % plants.length]; sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, r.id, 'air'), to: p.region, site: p.id } }); });
+    bases.forEach((r, i) => { const p = plants[i % plants.length]; sim.order({ owner: chn, origin: 'will', act: { verb: 'fly', forms: sim.pick(chn, r.id, 'air'), to: p.region, site: p.id } }); });
     const houshi = g.sites.find((x) => x.name === 'Houshi power station');
     const from = g.regions.filter((r) => s.holder[r.id] === twn && sim.pick(twn, r.id, 'air').length);
-    const ok = from.map((r) => sim.order({ owner: twn, origin: 'will', act: { verb: 'strike', forms: sim.pick(twn, r.id, 'air'), to: houshi.region, site: houshi.id } }).ok);
+    const ok = from.map((r) => sim.order({ owner: twn, origin: 'will', act: { verb: 'fly', forms: sim.pick(twn, r.id, 'air'), to: houshi.region, site: houshi.id } }).ok);
     const landing = sim.order({ owner: chn, origin: 'will', act: { verb: 'take', forms: sim.pick(chn, region('Quanzhou'), 'landing'), to: region('Jinhu') } });
     return { onHoushi: ok.filter(Boolean).length, landing: landing.ok };
   });
@@ -93,8 +93,8 @@ module.exports = async ({ page, game, shot, log }) => {
   await game(() => {
     const sim = window.game.sim, g = sim.world.geo, s = sim.world.state, twn = g.owners.findIndex((o) => o.iso === 'TWN');
     const houshi = g.sites.find((x) => x.name === 'Houshi power station').id, quanzhou = g.regions.find((x) => x.name === 'Quanzhou').id;
-    for (const it of sim.intents.filter((x) => x.owner === twn && x.status === 'striking' && x.site === houshi)) {
-      sim.order({ owner: twn, origin: 'will', act: { verb: 'strike', forms: it.forms.map((slot) => ({ slot, gen: s.forms.gen[slot] })), to: quanzhou } });
+    for (const it of sim.intents.filter((x) => x.owner === twn && x.status === 'flying' && x.site === houshi)) {
+      sim.order({ owner: twn, origin: 'will', act: { verb: 'fly', forms: it.forms.map((slot) => ({ slot, gen: s.forms.gen[slot] })), to: quanzhou } });
     }
   });
   let day = await game(() => window.game.day());

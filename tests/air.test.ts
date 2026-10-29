@@ -4,7 +4,7 @@ import { FORCE, FORM, MAX_FORMATIONS, STANCE, formCell } from '../src/engine/wor
 import { TALLY, formationsAt, heldBy } from '../src/engine/formations';
 import { distanceKm } from '../src/engine/laws/shared';
 import { raw, sites } from '../tools/data';
-import { SCENARIOS } from '../tools/scenario';
+import { SCENARIOS, coverSeas } from '../tools/scenario';
 import { forces } from '../tools/setup';
 
 function game() {
@@ -20,7 +20,7 @@ function strikeMonth(days = 30) {
   const { sim, g, s, chn, twn } = game();
   sim.player = chn;
   SCENARIOS['strike-taiwan'].setup(sim);
-  const targets = new Set(sim.intents.filter((i) => i.verb === 'strike').map((i) => i.path[1]));
+  const targets = new Set(sim.intents.filter((i) => i.verb === 'fly').map((i) => i.path[1]));
   const batteries = () => {
     let x = 0;
     for (let i = 0; i < MAX_FORMATIONS; i++) {
@@ -56,7 +56,7 @@ describe('the air war', () => {
         .sort((a, b) => forces(sim, b.id, chn, TALLY.aircraft) - forces(sim, a.id, chn, TALLY.aircraft))[0].id;
       for (const i of formationsAt(s.forms, base, chn, [FORCE.planes])) s.amount[formCell(g, i, FORM.people)] = crew * s.amount[formCell(g, i, FORM.aircraft)];
       sim.player = chn;
-      expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, base, 'air'), to: target } }).ok).toBe(true);
+      expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'fly', forms: sim.pick(chn, base, 'air'), to: target } }).ok).toBe(true);
       const before = forces(sim, base, chn, TALLY.aircraft);
       const [rep] = sim.advance(1);
       return { lost: before - forces(sim, base, chn, TALLY.aircraft), damage: rep.strikes[0].damage };
@@ -121,10 +121,10 @@ describe('the air war', () => {
         .sort((a, b) => distanceKm(g, a.id, from) - distanceKm(g, b.id, from))[0].id;
       if (away) {
         sim.player = chn;
-        expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, base, 'air'), to: id('Taipei') } }).ok).toBe(true);
+        expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'fly', forms: sim.pick(chn, base, 'air'), to: id('Taipei') } }).ok).toBe(true);
       }
       sim.player = twn;
-      expect(sim.order({ owner: twn, origin: 'will', act: { verb: 'strike', forms: sim.pick(twn, from, 'air'), to: base } }).ok).toBe(true);
+      expect(sim.order({ owner: twn, origin: 'will', act: { verb: 'fly', forms: sim.pick(twn, from, 'air'), to: base } }).ok).toBe(true);
       const raid = sim.advance(1)[0].strikes.find((x) => x.owner === twn)!;
       return raid;
     };
@@ -132,4 +132,53 @@ describe('the air war', () => {
     expect(away.byFighters).toBeLessThan(home.byFighters);
     expect(away.damage).toBeGreaterThan(home.damage);
   }, 60_000);
+
+  // Catches cover that is a strike by another name, or that never puts the wing over the sea it was sent to.
+  it('covers a sea zone it is dragged onto: the wing is over it the next day, strikes nothing, and stands down on hold', () => {
+    const { sim, g, s, O, chn, twn, id } = game();
+    s.stance[chn * O + twn] = s.stance[twn * O + chn] = STANCE.war;
+    sim.player = chn;
+    const zone = id('Taiwan Strait off Magong');
+    const base = g.regions.filter((r) => s.holder[r.id] === chn && forces(sim, r.id, chn, TALLY.aircraft) > 0 && distanceKm(g, r.id, zone) <= 400)
+      .sort((a, b) => forces(sim, b.id, chn, TALLY.aircraft) - forces(sim, a.id, chn, TALLY.aircraft))[0].id;
+    const forms = sim.pick(chn, base, 'air');
+    const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'fly', forms, to: zone } });
+    expect(res.ok && res.note).toMatch(/^covering Taiwan Strait off Magong/);
+    const day = sim.advance(1)[0];
+    expect(day.skyAir[zone * O + chn]).toBeGreaterThan(0.5 * forces(sim, base, chn, TALLY.aircraft) * g.quality[chn]);
+    expect(day.strikes.filter((x) => x.owner === chn)).toHaveLength(0);
+    const it = sim.intents.find((x) => x.owner === chn && x.verb === 'fly')!;
+    expect(it.status).toBe('flying');
+    expect(sim.order({ owner: chn, origin: 'will', act: { verb: 'hold', forms } }).ok).toBe(true);
+    expect(it.status).toBe('cancelled');
+    expect(it.reason).toBe('stood down');
+  }, 60_000);
+
+  // Catches cover that does not reach the crossing: the same landing must do worse under the enemy's sky.
+  it('lets the sky decide the crossing: fewer troops get ashore under Taiwan\'s cover of the sea off the beach than under China\'s', () => {
+    const land = (coverer: 'CHN' | 'TWN') => {
+      const { sim, g, s, O, o, chn, twn, id } = game();
+      s.stance[chn * O + twn] = s.stance[twn * O + chn] = STANCE.war;
+      sim.player = chn;
+      const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'take', forms: sim.pick(chn, id('Quanzhou'), 'landing'), to: id('Taichung') } });
+      if (!res.ok || !res.intent) throw new Error('the landing did not sail');
+      const zone = res.intent.path[res.intent.path.indexOf(res.intent.beach) - 1];
+      coverSeas(sim, o(coverer), [zone]);
+      const home = new Set(g.regions.filter((r) => r.kind === 'land' && g.homeOwner[r.id] === twn).map((r) => r.id));
+      let most = 0, held = 0;
+      for (let d = 0; d < 8; d++) {
+        const rep = sim.advance(1)[0];
+        held = Math.max(held, rep.skyLead[zone] >= 0 && rep.skyShare[zone] >= sim.params.skyHold && rep.skyLead[zone] === o(coverer) ? 1 : 0);
+        let n = 0;
+        for (let i = 0; i < MAX_FORMATIONS; i++) if (s.forms.alive[i] && s.forms.owner[i] === chn && s.forms.arm[i] === FORCE.troops && home.has(s.forms.region[i])) n += s.amount[formCell(g, i, FORM.people)];
+        most = Math.max(most, n);
+      }
+      return { most, held };
+    };
+    const ours = land('CHN'), theirs = land('TWN');
+    expect(ours.held).toBe(1);
+    expect(theirs.held).toBe(1);
+    expect(ours.most).toBeGreaterThan(500);
+    expect(theirs.most).toBeLessThan(ours.most / 2);
+  }, 90_000);
 });

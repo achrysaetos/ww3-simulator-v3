@@ -844,7 +844,7 @@ function side(s: State, O: number, o: number, x: number): boolean {
 /** Whether a live intent of the reader's is an attack on a side: a take, a strike, or a fleet bound for its seas. */
 function attacking(w: World, it: Intent, onSide: (x: number) => boolean): boolean {
   const { geo: g, state: s } = w;
-  if ((it.status !== 'moving' && it.status !== 'striking') || it.verb === 'give') return false;
+  if ((it.status !== 'moving' && it.status !== 'flying') || it.verb === 'give') return false;
   const to = it.path[it.path.length - 1];
   if (it.verb === 'move') return g.regions[to].kind === 'sea' && offCoast(g, s, to, onSide);
   return onSide(s.holder[to]);

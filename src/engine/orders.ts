@@ -13,7 +13,7 @@ import {
 } from './world';
 import { buildTerms } from './build';
 import { effectivePorts, isBuilt, progress, siteWord, slotOf } from './sites';
-import { strikeUnseen, watch } from './knowledge';
+import { strikeUnseen, strikesAt, watch } from './knowledge';
 import type { Params } from './rules';
 import { BANS, banAt, giveMoney } from './statecraft';
 import { ARM_KINDS, MAX_FORMATIONS, TALLY, forcesAt, holds, kitOf, peopleOf, refPeople, type FormRef, type Tally, type TallyKind } from './formations';
@@ -23,7 +23,7 @@ import { atWar, distanceKm, friendly, linkBetween } from './laws/shared';
 
 export type { FormRef };
 
-export type Verb = 'take' | 'hold' | 'strike' | 'give' | 'move' | 'change' | 'watch';
+export type Verb = 'take' | 'hold' | 'fly' | 'give' | 'move' | 'change' | 'watch';
 
 /** Which of a place's forces a pick sends: all of them, one arm, or troops with the ships that carry them (formations.ts ARM_KINDS). */
 export type Arm = 'all' | 'fleet' | 'army' | 'air' | 'landing';
@@ -33,9 +33,9 @@ export type Act =
   | { readonly verb: 'move' | 'take' | 'give'; readonly forms: readonly FormRef[]; readonly to: number }
   /** The fleets spread over the seas along that coast. */
   | { readonly verb: 'blockade'; readonly forms: readonly FormRef[]; readonly coast: number }
-  /** A strike on a place, or with `site` on one site in it (`to` is then the site's region), by these air wings. */
-  | { readonly verb: 'strike'; readonly forms: readonly FormRef[]; readonly to: number; readonly site?: number }
-  /** These formations stop where they stand. */
+  /** A day's flying by these air wings over a place, or with `site` at one site in it (`to` is then the site's region): over hostile ground or enemy forces they strike, anywhere else they cover the sky. */
+  | { readonly verb: 'fly'; readonly forms: readonly FormRef[]; readonly to: number; readonly site?: number }
+  /** These formations stop where they stand; wings on a mission stand down. */
   | { readonly verb: 'hold'; readonly forms: readonly FormRef[] }
   /** These formations take up a posture of their arm (postures.ts); the orders their old one gave end. */
   | { readonly verb: 'posture'; readonly forms: readonly FormRef[]; readonly posture: PostureName }
@@ -74,13 +74,13 @@ export interface Order {
 
 export type Origin = 'will' | 'habit' | 'posture';
 
-/** 'moving' and 'striking' are the live states; the rest are ends. */
-export type IntentStatus = 'moving' | 'striking' | 'arrived' | 'impossible' | 'cancelled';
+/** 'moving' and 'flying' are the live states; the rest are ends. */
+export type IntentStatus = 'moving' | 'flying' | 'arrived' | 'impossible' | 'cancelled';
 
 export interface Intent {
   readonly id: number;
   readonly owner: number;
-  readonly verb: 'move' | 'take' | 'give' | 'strike';
+  readonly verb: 'move' | 'take' | 'give' | 'fly';
   readonly origin: Origin;
   readonly path: readonly number[];
   /** Where its lead wave is: the index on the path of the furthest region its troops (or, with none, its forces) have reached, and km on toward the next. */
@@ -96,7 +96,7 @@ export interface Intent {
   readonly carry: number[];
   /** Armour, artillery and air defence moving with the troops: the kit of the formations it carries. */
   readonly kit: number[];
-  /** The formations it carries, carry and kit their sums where they stand; for a strike, the wings that fly it. */
+  /** The formations it carries, carry and kit their sums where they stand; for a mission, the wings that fly it. */
   forms: number[];
   /** Parts of formations it sends, split off on its first day, when it forms up; then empty. */
   split: FormRef[];
@@ -684,18 +684,21 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       }
       return { ok: true, intent: sent[0], note };
     }
-    case 'strike': {
-      // Air wings stay at their base and strike the target every day until told otherwise. On an
-      // ally's ground they strike only the enemies standing there.
+    case 'fly': {
+      // Air wings stay at their base and fly to the target every day until told otherwise: over hostile
+      // ground or enemy forces they strike, over their own side's ground or empty sea they cover the sky.
+      // On an ally's ground they strike only the enemies standing there.
       const f = s.forms, wings = act.forms.filter((r) => f.alive[r.slot] && f.gen[r.slot] === r.gen && f.owner[r.slot] === order.owner && f.arm[r.slot] === FORCE.planes);
       if (!wings.length) return { ok: false, reason: 'no air wing there' };
       const from = f.region[wings[0].slot];
       if (wings.some((r) => f.region[r.slot] !== from)) return { ok: false, reason: 'the formations stand in different places' };
       const planes = wings.reduce((a, r) => a + refPeople(g, s, r), 0);
       watch(w, t, order.owner);
-      const blind = act.site === undefined ? strikeUnseen(w, order.owner, act.to) : null;
-      if (blind) return { ok: false, reason: blind };
       const target = s.holder[act.to];
+      const foreign = target >= 0 && target !== order.owner && s.stance[order.owner * O + target] !== STANCE.ally;
+      const covers = act.site === undefined && !foreign && !strikesAt(w, t, order.owner, act.to);
+      const blind = act.site === undefined && !covers ? strikeUnseen(w, order.owner, act.to) : null;
+      if (blind) return { ok: false, reason: blind };
       if (act.site !== undefined && progress(g, s, g.sites[act.site]) <= 0) return { ok: false, reason: 'nothing has been built there yet' };
       if (act.site !== undefined && (target === order.owner || (target >= 0 && s.stance[order.owner * O + target] === STANCE.ally))) {
         return { ok: false, reason: target === order.owner ? 'it is your own' : `it belongs to ${g.owners[target].name}, an ally` };
@@ -720,7 +723,7 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       for (const r of wings) {
         let part = r.people;
         for (const it of intents) {
-          if (it.owner !== order.owner || it.verb !== 'strike' || it.status !== 'striking' || !it.forms.includes(r.slot)) continue;
+          if (it.owner !== order.owner || it.verb !== 'fly' || it.status !== 'flying' || !it.forms.includes(r.slot)) continue;
           if (part !== undefined) {
             const taken = Math.min(part, it.carry[FORCE.planes]);
             it.carry[FORCE.planes] -= taken;
@@ -733,25 +736,35 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
           if (part === undefined && it.origin === 'will' && !notes.includes(`redirected from ${was}`)) notes.push(`redirected from ${was}`);
         }
       }
+      if (covers) notes.unshift(`covering ${g.regions[act.to].name}`);
       const note = notes.join(', ');
       const intent: Intent = {
-        id: nextId(), owner: order.owner, verb: 'strike', origin: order.origin, path: [from, act.to], at: 0, progressKm: 0, stall: null, recipient: -1, site: act.site ?? -1,
-        carry: [0, 0, planes], kit: [0, 0, 0], forms: wings.map((r) => r.slot), split: [], beach: -1, eta: { first: s.day, last: s.day, bound: 'march' }, status: 'striking', reason: '', issuedDay: s.day,
+        id: nextId(), owner: order.owner, verb: 'fly', origin: order.origin, path: [from, act.to], at: 0, progressKm: 0, stall: null, recipient: -1, site: act.site ?? -1,
+        carry: [0, 0, planes], kit: [0, 0, 0], forms: wings.map((r) => r.slot), split: [], beach: -1, eta: { first: s.day, last: s.day, bound: 'march' }, status: 'flying', reason: '', issuedDay: s.day,
       };
       intents.push(intent);
       return { ok: true, intent, note };
     }
     case 'hold': {
       const slots = new Set(act.forms.filter((r) => s.forms.gen[r.slot] === r.gen).map((r) => r.slot));
-      let n = 0;
+      let n = 0, down = 0;
       for (const it of intents) {
-        if (it.owner !== order.owner || it.status !== 'moving' || !dropForms(it, slots)) continue;
+        if (it.owner !== order.owner) continue;
+        // Wings on a mission stand down and go back to their posture.
+        if (it.status === 'flying' && it.forms.some((i) => slots.has(i))) {
+          it.status = 'cancelled';
+          it.reason = 'stood down';
+          down++;
+          continue;
+        }
+        if (it.status !== 'moving' || !dropForms(it, slots)) continue;
         if (it.forms.length || it.split.length) continue;
         it.status = 'cancelled';
         it.reason = 'ordered to hold';
         n++;
       }
-      return { ok: true, note: n ? `${n} movement stopped` : 'holding' };
+      const said = [n ? `${n} movement stopped` : '', down ? 'stood down' : ''].filter(Boolean).join(', ');
+      return { ok: true, note: said || 'holding' };
     }
     case 'posture': {
       const f = s.forms, slots = new Set<number>();
@@ -766,7 +779,7 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       // The standing orders the formations' posture gave end with it.
       for (const it of intents) {
         if (it.owner !== order.owner || it.origin !== 'posture') continue;
-        const ends = it.status === 'striking' ? it.forms.some((i) => slots.has(i)) : it.status === 'moving' && dropForms(it, slots) && !it.forms.length && !it.split.length;
+        const ends = it.status === 'flying' ? it.forms.some((i) => slots.has(i)) : it.status === 'moving' && dropForms(it, slots) && !it.forms.length && !it.split.length;
         if (!ends) continue;
         it.status = 'cancelled';
         it.reason = 'its posture changed';
@@ -944,8 +957,8 @@ export function loadOf(g: Geography, s: State, forms: readonly (number | FormRef
 /** Whether an order is an attack on a nation its owner is at peace with, counting the nation that runs a struck base. */
 function wouldStartWar(g: Geography, s: State, order: Order): boolean {
   const act = order.act, O = g.owners.length;
-  const target = act.verb === 'take' || act.verb === 'strike' ? s.holder[act.to] : act.verb === 'blockade' ? s.holder[act.coast] : -1;
-  const operator = act.verb === 'strike' && act.site !== undefined ? g.sites[act.site].operator : -1;
+  const target = act.verb === 'take' || act.verb === 'fly' ? s.holder[act.to] : act.verb === 'blockade' ? s.holder[act.coast] : -1;
+  const operator = act.verb === 'fly' && act.site !== undefined ? g.sites[act.site].operator : -1;
   return [target, operator].some((x) => x >= 0 && x !== order.owner && s.stance[order.owner * O + x] === STANCE.peace);
 }
 
@@ -1029,7 +1042,7 @@ function makePeace(s: State, O: number, intents: Intent[], a: number, b: number)
   s.started[a * O + b] = s.started[b * O + a] = 0;
   s.commit[a * O + b] = s.commit[b * O + a] = COMMIT.none;
   for (const it of intents) {
-    if ((it.status !== 'moving' && it.status !== 'striking') || it.verb === 'move' || it.verb === 'give' || (it.owner !== a && it.owner !== b)) continue;
+    if ((it.status !== 'moving' && it.status !== 'flying') || it.verb === 'move' || it.verb === 'give' || (it.owner !== a && it.owner !== b)) continue;
     const target = s.holder[it.path[it.path.length - 1]];
     if (target === a || target === b) {
       it.status = 'cancelled';

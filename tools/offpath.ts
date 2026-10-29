@@ -56,7 +56,7 @@ const probes: Probe[] = [
     const sim = createSim(raw, sites); const jpn = O(sim, 'JPN'); sim.player = jpn;
     const g = sim.world.geo, s = sim.world.state;
     const bases = g.regions.filter((r) => s.holder[r.id] === jpn && forces(sim, r.id, jpn, TALLY.aircraft) > 0);
-    for (const b of bases) say(sim, 'strike from ' + b.name, sim.order({ owner: jpn, origin: 'will', act: { verb: 'strike', forms: sim.pick(jpn, b.id, 'air'), to: R(sim, 'Shanghai') } }));
+    for (const b of bases) say(sim, 'strike from ' + b.name, sim.order({ owner: jpn, origin: 'will', act: { verb: 'fly', forms: sim.pick(jpn, b.id, 'air'), to: R(sim, 'Shanghai') } }));
     console.log('   wars now', wars(sim)); run(sim, 120);
     console.log('   habit orders:', habitOrders(sim, 0)); console.log('   JPN', people(sim, jpn), 'forces', totals(sim, jpn), '| CHN forces', totals(sim, O(sim, 'CHN')));
   }],
@@ -109,7 +109,7 @@ const probes: Probe[] = [
     const g = sim.world.geo, s = sim.world.state; const from = g.regions.find((r) => s.holder[r.id] === chn && r.lon > 119 && r.lat > 24 && r.lat < 26.5 && forces(sim, r.id, chn, TALLY.aircraft) > 0);
     let peaces = 0;
     for (let d = 0; d < 60; d++) {
-      if (from) sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, from.id, 'air'), to: R(sim, 'Taipei') } });
+      if (from) sim.order({ owner: chn, origin: 'will', act: { verb: 'fly', forms: sim.pick(chn, from.id, 'air'), to: R(sim, 'Taipei') } });
       const r = sim.order({ owner: chn, origin: 'will', act: { verb: 'peace', with: twn } }); if (r.ok && r.note?.startsWith('peace')) peaces++;
       sim.advance(1);
     }
@@ -125,8 +125,8 @@ const probes: Probe[] = [
       ['share -5', { verb: 'move', from: home, to: R(sim, 'Beijing'), share: -5 }],
       ['region 99999', { verb: 'move', from: home, to: 99999, share: 1 }],
       ['region -1', { verb: 'move', from: -1, to: home, share: 1 }],
-      ['strike own city', { verb: 'strike', from: home, to: R(sim, 'Beijing') }],
-      ['strike open sea', { verb: 'strike', from: home, to: sea }],
+      ['strike own city', { verb: 'fly', from: home, to: R(sim, 'Beijing') }],
+      ['strike open sea', { verb: 'fly', from: home, to: sea }],
       ['give to the sea', { verb: 'give', from: home, to: sea, share: 1 }],
       ['peace with self', { verb: 'peace', with: chn }],
       ['peace with nobody', { verb: 'peace', with: 999 }],
@@ -147,9 +147,9 @@ const probes: Probe[] = [
   ['K Strike a target with a wing, then give the planes away', () => {
     const sim = createSim(raw, sites); const usa = O(sim, 'USA'), jpn = O(sim, 'JPN'); sim.player = jpn; const g = sim.world.geo, s = sim.world.state;
     const base = g.regions.filter((r) => s.holder[r.id] === jpn && forces(sim, r.id, jpn, TALLY.aircraft) > 0)[0];
-    say(sim, 'strike Shanghai from ' + base.name, sim.order({ owner: jpn, origin: 'will', act: { verb: 'strike', forms: sim.pick(jpn, base.id, 'air'), to: R(sim, 'Shanghai') } }));
+    say(sim, 'strike Shanghai from ' + base.name, sim.order({ owner: jpn, origin: 'will', act: { verb: 'fly', forms: sim.pick(jpn, base.id, 'air'), to: R(sim, 'Shanghai') } }));
     say(sim, 'give everything to Taiwan', sim.order({ owner: jpn, origin: 'will', act: { verb: 'give', forms: sim.pick(jpn, base.id), to: R(sim, 'Taipei') } }));
-    run(sim, 20); const st = sim.intents.filter((i) => i.owner === jpn && i.verb === 'strike'); console.log('   strike intents', st.map((i) => i.status + ' carry ' + i.carry.map(Math.round)).join('; '));
+    run(sim, 20); const st = sim.intents.filter((i) => i.owner === jpn && i.verb === 'fly'); console.log('   strike intents', st.map((i) => i.status + ' carry ' + i.carry.map(Math.round)).join('; '));
     void usa;
   }],
   ['L China takes Mongolia', () => {

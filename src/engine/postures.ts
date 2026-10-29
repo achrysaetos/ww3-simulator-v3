@@ -135,9 +135,9 @@ export function standing(w: World, t: Tally, P: Params, intents: readonly Intent
   for (let b = 0; b < O && !war; b++) war = s.stance[o * O + b] === STANCE.war;
   if (!war || s.fellDay[o] >= 0) return out;
   const rd = read(w, t, o, report, intents, P);
-  const busy = new Set<number>(), striking = new Set<number>();
+  const busy = new Set<number>(), flying = new Set<number>();
   for (const it of rd.intents) {
-    if (it.status === 'striking') striking.add(it.path[0]);
+    if (it.status === 'flying') flying.add(it.path[0]);
     if (it.status !== 'moving') continue;
     for (const i of it.forms) busy.add(i);
     for (const r of it.split) busy.add(r.slot);
@@ -149,7 +149,7 @@ export function standing(w: World, t: Tally, P: Params, intents: readonly Intent
   }
   counter(rd, by[FORCE.troops], out);
   patrol(rd, by[FORCE.ships], out);
-  support(rd, by[FORCE.planes], striking, out);
+  support(rd, by[FORCE.planes], flying, out);
   return out;
 }
 
@@ -260,19 +260,14 @@ function counter(rd: Reading, at: readonly number[][], out: Order[]) {
 
 /**
  * Patrol: the patrol fleets standing in one place sail together at the strongest enemy squadron seen
- * in the next waters that they match PATROL_ODDS to one by fighting weight, where no enemy air base
- * in reach could cover it. A patrol already at sea fights an enemy squadron there on the same odds,
+ * in the next waters that they match PATROL_ODDS to one by fighting weight, where the enemy does not
+ * hold the sky as seen (Reading.sky). A patrol already at sea fights an enemy squadron there on the same odds,
  * and otherwise makes for the nearest port its side holds.
  */
 function patrol(rd: Reading, at: readonly number[][], out: Order[]) {
   const { w, o, P } = rd, g = w.geo, s = w.state, enemies = enemiesOf(s, g.owners.length, o);
-  const cover = new Map<number, boolean>();
-  const fair = (z: number, own: number) => {
-    const enemy = enemyAt(rd, enemies, z).weight;
-    if (own < PATROL_ODDS * enemy) return false;
-    if (!cover.has(z)) cover.set(z, covered(rd, enemies, z));
-    return !cover.get(z);
-  };
+  // A squadron under an enemy sky is a fight with the enemy's air force too.
+  const fair = (z: number, own: number) => own >= PATROL_ODDS * enemyAt(rd, enemies, z).weight && rd.sky(z) > 1 - P.skyHold;
   for (let r = 0; r < at.length; r++) {
     const here = at[r];
     if (!here) continue;
@@ -292,27 +287,6 @@ function patrol(rd: Reading, at: readonly number[][], out: Order[]) {
   }
 }
 
-/**
- * Whether an enemy air base in reach of sea zone z holds more planes, as seen, than o's side has over
- * and beside it: the reading a support wing makes before it strikes (`support`, `airDefence`), made
- * from the other side. A squadron under such cover is a fight with the enemy's air force too.
- */
-function covered(rd: Reading, enemies: readonly number[], z: number): boolean {
-  const g = rd.w.geo, s = rd.w.state, O = g.owners.length;
-  const planes = (x: number) => {
-    let p = 0;
-    for (let b = 0; b < O; b++) if (b === rd.o || s.stance[rd.o * O + b] === STANCE.ally) p += rd.forces(b, x, TALLY.aircraft);
-    return p;
-  };
-  let defence = planes(z);
-  neighbours(g, z, (n) => { defence += 0.5 * planes(n); });
-  for (let x = 0; x < g.regions.length; x++) {
-    if (distanceKm(g, x, z) > rd.P.airRangeKm) continue;
-    for (const b of enemies) if (rd.forces(b, x, TALLY.aircraft) > defence && canFlyFrom(g, s, b, x)) return true;
-  }
-  return false;
-}
-
 /** The port o holds nearest to r, or -1. */
 function nearestPort(w: World, o: number, r: number): number {
   const g = w.geo, s = w.state;
@@ -327,29 +301,29 @@ function nearestPort(w: World, o: number, r: number): number {
 
 /**
  * Support: the support wings at one base strike, from the picture, the enemy in the biggest of
- * yesterday's battles that its side fought within reach, where enemy planes as seen do not outnumber
- * them. Once no battle its side fights stands where a support strike is flying, the posture is
+ * yesterday's battles that its side fought within reach, where its side would hold at least half the
+ * sky with them over it, as seen. Once no battle its side fights stands where a support strike is flying, the posture is
  * restated for the wings flying it, which ends the strike.
  */
-function support(rd: Reading, at: readonly number[][], striking: ReadonlySet<number>, out: Order[]) {
+function support(rd: Reading, at: readonly number[][], flying: ReadonlySet<number>, out: Order[]) {
   const { w, o, P } = rd, g = w.geo, s = w.state, O = g.owners.length, enemies = enemiesOf(s, O, o);
   const fights = rd.report.battles.filter((b) => b.sides.some((x) => friendly(s, O, o, x)) && b.sides.some((x) => enemies.includes(x)) && !rd.strikeUnseen(b.region));
   const fought = new Set(fights.map((b) => b.region));
   for (const it of rd.intents) {
-    if (it.origin !== 'posture' || it.status !== 'striking' || fought.has(it.path[1])) continue;
+    if (it.origin !== 'posture' || it.status !== 'flying' || fought.has(it.path[1])) continue;
     if (it.forms.length) out.push({ owner: o, origin: 'posture', act: { verb: 'posture', forms: refs(s.forms, it.forms), posture: 'support' } });
   }
   for (let r = 0; r < at.length; r++) {
     const here = at[r];
-    if (!here || striking.has(r) || !canFlyFrom(g, s, o, r)) continue;
-    const planes = people(rd, here);
+    if (!here || flying.has(r) || !canFlyFrom(g, s, o, r)) continue;
+    const planes = here.reduce((a, i) => a + s.amount[formCell(g, i, FORM.aircraft)], 0) * g.quality[o];
     let best = -1, most = 0;
     for (const b of fights) {
-      if (distanceKm(g, r, b.region) > P.airRangeKm || airDefence(rd, b.region) >= planes) continue;
+      if (distanceKm(g, r, b.region) > P.airRangeKm || rd.sky(b.region, planes) < 1 / 2) continue;
       const e = enemyAt(rd, enemies, b.region).weight;
       if (e > most) { most = e; best = b.region; }
     }
-    if (best >= 0) out.push({ owner: o, origin: 'posture', act: { verb: 'strike', forms: refs(s.forms, here), to: best } });
+    if (best >= 0) out.push({ owner: o, origin: 'posture', act: { verb: 'fly', forms: refs(s.forms, here), to: best } });
   }
 }
 
@@ -364,17 +338,4 @@ export function canFlyFrom(g: Geography, s: State, o: number, r: number): boolea
   if (h < 0 || s.stance[o * O + h] !== STANCE.ally) return false;
   for (let e = 0; e < O; e++) if (s.stance[o * O + e] === STANCE.war && s.stance[h * O + e] === STANCE.war) return true;
   return false;
-}
-
-/** Enemy planes, as last seen, that would meet a strike on r: there, and half of those next to it. */
-export function airDefence(rd: Reading, r: number): number {
-  const g = rd.w.geo, s = rd.w.state, O = g.owners.length;
-  const planes = (x: number) => {
-    let p = 0;
-    for (let b = 0; b < O; b++) if (s.stance[rd.o * O + b] === STANCE.war) p += rd.forces(b, x, TALLY.aircraft);
-    return p;
-  };
-  let d = planes(r);
-  neighbours(g, r, (n) => { d += 0.5 * planes(n); });
-  return d;
 }

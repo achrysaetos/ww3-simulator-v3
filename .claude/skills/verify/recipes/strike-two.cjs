@@ -38,7 +38,7 @@ module.exports = async ({ page, game, shot, log }) => {
     log(`told ${wait} ms later:`, later.join(' | '));
     return { tag, told: now.find((t) => t.startsWith(`Air wings striking ${name}`)), later };
   };
-  const strikes = () => game(() => window.game.sim.intents.filter((i) => i.verb === 'strike' && i.origin === 'will' && i.status === 'striking').map((i) => ({ site: i.site, planes: Math.round(i.carry[2]), wings: i.forms.map((k) => window.game.formationName(k)) })));
+  const strikes = () => game(() => window.game.sim.intents.filter((i) => i.verb === 'fly' && i.origin === 'will' && i.status === 'flying').map((i) => ({ site: i.site, planes: Math.round(i.carry[2]), wings: i.forms.map((k) => window.game.formationName(k)) })));
 
   const lng = await strikeOn('Yong-An LNG terminal');
   assert(/^Strike Yong-An LNG terminal · all [\d.,]+k? aircraft$/.test(lng.tag), 'the tag names the terminal');
