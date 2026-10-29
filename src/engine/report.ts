@@ -24,6 +24,7 @@ export interface DayReport {
   /** Per good: the world market's price today. */
   readonly worldPrice: Float64Array;
   readonly laneOpen: Float64Array; // per lane, share of capacity not denied
+  readonly laneInspected: Float64Array; // per lane, share of its energy cargo a quarantine turns back
   readonly network: Int32Array; // per region, its supply network (lowest region id), -1 if none
   readonly supplied: Float64Array; // per region x owner, share of that force's food and fuel met today
   readonly exportAccess: Float64Array; // per owner
@@ -75,7 +76,13 @@ export interface DayReport {
  * (will/will.ts WHY says why) or, at calm, a stand-down; on entering a war against it, or fighting it
  * further, the reasons the enter order named (will/stakes.ts), beside the nation they were for or -1.
  */
-export type Word = FootingWord | EnterWord | StandDownWord | PressureWord;
+export type Word = FootingWord | EnterWord | StandDownWord | PressureWord | QuarantineWord;
+/**
+ * A week of one nation's quarantine of another's energy shipping, as the inspections announce it: the
+ * share of the tankers bound for it turned back yesterday, the days its LNG and oil last at
+ * yesterday's use, and the share of its people's power need its grid met.
+ */
+export interface QuarantineWord { readonly kind: 'quarantine'; readonly owner: number; readonly toward: number; readonly week: number; readonly inspected: number; readonly gasDays: number; readonly oilDays: number; readonly power: number }
 export interface Presence { readonly zone: number; readonly by: number; readonly on: number; readonly weight: number; readonly aircraft: number; readonly ships: number; readonly met: boolean; readonly usd: number }
 /** A week of one nation's forces in another's waters, as the nation whose waters they are counted them: aircraft and ships a day summed over the week, how many it met, and what meeting them cost it. */
 export interface PressureWord { readonly kind: 'pressure'; readonly owner: number; readonly toward: number; readonly aircraft: number; readonly ships: number; readonly met: number; readonly usd: number }
@@ -142,7 +149,7 @@ export function snapshotReport(g: Geography): DayReport {
 /** A fresh report. Its arrays share one buffer: a report is made every day, and one allocation costs far less than twenty. */
 export function emptyReport(g: Geography): DayReport {
   const R = g.regions.length, O = g.owners.length, L = g.lanes.length;
-  const f64 = R * 9 + GOODS + L + R * O + O * (6 + EQUIP_KINDS) + O * GOODS * 2, f32 = R * GOODS * 4 + R * 2 + R * O;
+  const f64 = R * 9 + GOODS + 2 * L + R * O + O * (6 + EQUIP_KINDS) + O * GOODS * 2, f32 = R * GOODS * 4 + R * 2 + R * O;
   const buf = new ArrayBuffer(f64 * 8 + f32 * 4 + R * 4);
   let at = 0;
   const d = (n: number, fill = 0) => { const a = new Float64Array(buf, at, n); at += n * 8; if (fill) a.fill(fill); return a; };
@@ -157,6 +164,7 @@ export function emptyReport(g: Geography): DayReport {
     gridWhy: d(R),
     worldPrice: d(GOODS),
     laneOpen: d(L, 1),
+    laneInspected: d(L),
     supplied: d(R * O, 1),
     exportAccess: d(O, 1),
     marketsLost: d(O),

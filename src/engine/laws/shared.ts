@@ -60,12 +60,12 @@ export function watersOf(g: Geography): readonly (readonly number[])[] {
 /**
  * Whether x's forces in sea zone z stand in b's waters as an intruder: z touches b's home coast, the two
  * are at peace and neither's ally or partner. In waters x shares with b, its ships are at home unless
- * it stands at pressure toward b.
+ * it stands at pressure or quarantine toward b.
  */
 export function intrudes(g: Geography, s: State, x: number, b: number, z: number): boolean {
   const O = g.owners.length, coasts = coastsOf(g)[z];
   if (x === b || !coasts.includes(b) || s.stance[x * O + b] !== STANCE.peace || g.partners[x * O + b]) return false;
-  return !coasts.includes(x) || s.footing[x * O + b] === FOOTING.pressure;
+  return !coasts.includes(x) || s.footing[x * O + b] >= FOOTING.pressure;
 }
 
 export function inNationAtWar(s: State, O: number, o: number): boolean {

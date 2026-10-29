@@ -7,7 +7,7 @@
 import type { Sim } from '../engine/sim';
 import type { DayReport } from '../engine/report';
 import { LOOK } from '../engine/knowledge';
-import { STANCE, type Geography } from '../engine/world';
+import { FOOTING, STANCE, type Geography } from '../engine/world';
 import { TALLY, forcesAt } from '../engine/formations';
 import { OWNER_INK, type Shipping } from './paint';
 import { detail } from './motion';
@@ -17,6 +17,8 @@ type Box = { x0: number; y0: number; x1: number; y1: number };
 /** One road leg of a supply line, from the rear toward the front. */
 interface Leg { ax: number; ay: number; bx: number; by: number; len: number; share: number; ink: string }
 
+/** guess: share of the merchant ships bound for a nation that carry energy: tankers and bulk coal carriers are most of the deep-sea ships Taiwan lands, about 1,000 energy cargoes a year (rules.ts inspectFloor). */
+const TANKER_SHARE = 0.65;
 /** Screen pixels between supply particles on a leg carrying a full army's needs. */
 const SUPPLY_GAP_PX = 22;
 /** World units a particle moves per second of motion. */
@@ -33,8 +35,10 @@ const CUT_INK = '#9c3a30';
 const CUT_SHOWN = 0.25;
 
 export class Flows {
-  /** Per lane: the distance along it where a hostile fleet stops traffic, or Infinity. */
+  /** Per lane: the distance along it where a hostile fleet or a quarantine stops traffic, or Infinity. */
   readonly block: Float64Array;
+  /** Per lane: the share of its merchant ships that sail on, past blockades and quarantines. */
+  readonly sailing: Float64Array;
   private legs: Leg[] = [];
   /** The day and the player the flows were last read for. */
   private read = '';
@@ -43,6 +47,7 @@ export class Flows {
 
   constructor(private readonly g: Geography, private readonly sh: Shipping) {
     this.block = new Float64Array(g.lanes.length).fill(Infinity);
+    this.sailing = new Float64Array(g.lanes.length).fill(1);
   }
 
   /** Re-read once per day. */
@@ -52,17 +57,18 @@ export class Flows {
     this.read = `${s.day},${p}`;
     const g = this.g, O = g.owners.length;
     for (const lane of g.lanes) {
-      const o = s.holder[lane.to], open = rep.laneOpen[lane.id];
+      const o = s.holder[lane.to], open = rep.laneOpen[lane.id], inspected = rep.laneInspected[lane.id];
       this.block[lane.id] = Infinity;
+      this.sailing[lane.id] = open * (1 - TANKER_SHARE * inspected);
       const L = this.sh.lanes[lane.id];
-      if (!L || o < 0 || open > 0.95) continue;
+      if (!L || o < 0 || (open > 0.95 && inspected < 0.05)) continue;
       if (p >= 0 && o !== p && seen[lane.to] < LOOK.watched) continue;
-      // Traffic stops at the first zone, coming from the far end, where a navy at war with the port's holder stands.
+      // Traffic stops at the first zone, coming from the far end, where a navy at war with the port's holder, or one quarantining it, stands.
       for (let i = 0; i < lane.via.length; i++) {
         const z = lane.via[i];
-        let hostile = false;
-        for (let b = 0; b < O && !hostile; b++) hostile = s.stance[o * O + b] === STANCE.war && forcesAt(sim.tally, O, z, b, TALLY.sailors) >= 1;
-        if (hostile) { this.block[lane.id] = L.zones[i]; break; }
+        let stops = false;
+        for (let b = 0; b < O && !stops; b++) stops = (s.stance[o * O + b] === STANCE.war || s.footing[b * O + o] === FOOTING.quarantine) && forcesAt(sim.tally, O, z, b, TALLY.sailors) >= 1;
+        if (stops) { this.block[lane.id] = L.zones[i]; break; }
       }
     }
     this.legs = supplyLegs(sim, rep, seen, centre);

@@ -1,10 +1,10 @@
 // Intel brackets on the map: a pencil bracket in a nation's ink around the place it presses, with
 // what the player's nation counted there beside it (designs/look.md section 3: one mark, only where
 // something departs from normal). Today that is one kind: another nation's forces in the player's
-// waters this week.
+// waters this week, unless that nation quarantines the player, whose cordon marks them instead.
 
 import type { Sim } from '../engine/sim';
-import { PRESSED, PRESSED_KINDS } from '../engine/world';
+import { FOOTING, PRESSED, PRESSED_KINDS } from '../engine/world';
 import { watersOf } from '../engine/laws/shared';
 import { INK, OWNER_INK, SERIF } from './paint';
 import type { Shapes } from './shapes';
@@ -28,7 +28,8 @@ export function pressureBrackets(sim: Sim): Bracket[] {
   if (p < 0) return [];
   const out: Bracket[] = [];
   for (let x = 0; x < O; x++) {
-    if (x === p) continue;
+    // A quarantine's cordon is the one mark for its ships (cordon.ts).
+    if (x === p || s.footing[x * O + p] === FOOTING.quarantine) continue;
     const zones = watersOf(g)[p].filter((z) => s.pressedDay[z * O + x] >= 0 && s.day - s.pressedDay[z * O + x] <= WEEK);
     if (!zones.length) continue;
     const at = (x * O + p) * 2 * PRESSED_KINDS, last = at + PRESSED_KINDS, w = s.pressed;

@@ -4,11 +4,12 @@
 
 import type { Sim } from '../engine/sim';
 import {
-  BUILDS, BUILD_KINDS, EQUIP, EQUIP_NAMES, FOOTING_NAMES, FORM, GOOD, GOODS, KIND, PRESSED, PRESSED_KINDS, ROUNDS, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, formCell, gdp0, goodKind, kitForm, seatHolder,
+  BUILDS, BUILD_KINDS, EQUIP, EQUIP_NAMES, FOOTING, FOOTING_NAMES, FORM, GOOD, GOODS, KIND, PRESSED, PRESSED_KINDS, ROUNDS, SETTING, SETTINGS, STANCE, buildCell, cell, debtYears, formCell, gdp0, goodKind, kitForm, seatHolder,
   shareOf, peopleIn, siteCell, type Belief, type BuildKind, type EquipKind, type FormKind, type Geography, type SiteBuildKind,
 } from '../engine/world';
 import { POLLS, nationalShares, seedOf } from '../engine/beliefs';
 import { GOOD_DEFS } from '../engine/goods';
+import { turnedBack } from '../engine/laws/sea';
 import { EQUIP_LIST } from '../engine/kit';
 import { LOOK, believed, gathering, lastLook, rivalSeen, siteSeen, skySeen, strikesAt, workSeen, type Look } from '../engine/knowledge';
 import { level } from '../engine/will/will';
@@ -248,7 +249,8 @@ function diplomacy(sim: Sim, b: number): string {
     const theyStopped = (s.embargo[b * O + p] === 1 ? ` ${name} no longer trades with you.` : '') + banWords(sim, b, p) + banWords(sim, p, b);
     const weStopped = s.embargo[p * O + b] === 1;
     const button = `<button class="act" data-trade="${b}" data-open="${weStopped ? 1 : 0}">${weStopped ? 'Resume trade' : 'Stop trading'} with ${name}</button>`;
-    return `<div class="sub" style="margin-top:10px">${standing}${theyStopped}</div><p class="note">${favourWords(sim, b)}</p>${footingLine(sim, b)}${intelLine(sim, b)}${button}`;
+    const lift = s.footing[p * O + b] === FOOTING.quarantine ? `<button class="act" data-lift="${b}">Lift the quarantine of ${name}</button>` : '';
+    return `<div class="sub" style="margin-top:10px">${standing}${theyStopped}</div><p class="note">${favourWords(sim, b)}</p>${footingLine(sim, b)}${intelLine(sim, b)}${button}${lift}`;
   }
   const theyOffer = s.offers[b * O + p] === 1, weOffer = s.offers[p * O + b] === 1;
   const line = theyOffer ? `${name} offers peace on current lines.` : weOffer ? `You have offered ${name} peace on current lines.` : `You are at war with ${name}.`;
@@ -286,6 +288,10 @@ function standingLines(sim: Sim, b: number): string[] {
     if (lv === 'calm') continue;
     if (lv === 'pressure') {
       out.push(pressureLine(sim, b, x));
+      continue;
+    }
+    if (lv === 'quarantine') {
+      out.push(`${who} quarantines ${x === p ? 'your' : `${g.owners[x].name}'s`} energy shipping since ${dateOf(s.footingDay[b * O + x])}: ${Math.round(turnedBack(g, s, sim.report(), x) * 100)}% of the tankers bound for ${x === p ? 'you' : 'it'} were turned back yesterday. It is not war.`);
       continue;
     }
     if (lv === 'limited' || lv === 'full') {

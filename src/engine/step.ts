@@ -19,7 +19,7 @@ import { COHORTS, FORM, FORM_KINDS, GOOD, GOODS, KIND, KINDS, formBase, peopleIn
 import type { Intent } from './orders';
 import { LAW, Reactions, apply, ration, type Causes } from './reactions';
 import { emptyReport, snapshotReport, type DayReport } from './report';
-import { lanesOpen, navalDenial } from './laws/sea';
+import { lanesOpen, navalDenial, sayQuarantine } from './laws/sea';
 import { convertLaws } from './laws/convert';
 import { changeLaws } from './laws/change';
 import { desertionLaws, peopleLaws, repairLaws } from './laws/people';
@@ -77,6 +77,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   const rx = sc.rx, t = sc.tally;
   sayFootings(w, t, prev, intents, P, report.words);
   sayPressure(g, s, report.words);
+  sayQuarantine(g, s, prev, report.words);
   rx.reset();
   resetGoodsDay(sc.goods);
   const live = intents.filter(isLive);
@@ -84,8 +85,7 @@ export function step(w: World, intents: Intent[], P: Params, causes: Causes, sc:
   regroupLaws(g, s, carried(intents), rx);
   // The sky is fought first: sea control, sea battles and strikes all read who holds the air.
   const sky = airLaws(g, s, t, P, intents, report, rx);
-  const seaControl = navalDenial(g, s, t, P, report.skyAir);
-  lanesOpen(g, s, seaControl, report);
+  lanesOpen(g, s, navalDenial(g, s, t, P, report.skyAir), report);
   nationalShares(g, s, report.shares);
   convertLaws(g, s, P, prev, report, rx, sc.goods);
   changeLaws(g, s, P, prev, rx);

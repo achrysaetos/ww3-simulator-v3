@@ -342,12 +342,12 @@ function firstLook(pic: Picture, k: number) {
 /** guess: days over which what a nation sees on a rival's land becomes the normal it measures a gathering against, while it is not ready toward that rival: half a year. */
 const BASE_DAYS = 180;
 
-/** A watcher not ready toward a region's holder takes what it sees there, a little each day, as the new normal: a slow change settles in, a sudden gathering stands out. */
+/** A watcher neither ready toward nor quarantining a region's holder takes what it sees there, a little each day, as the new normal: a slow change settles in, a sudden gathering stands out. */
 function settle(g: Geography, s: State, o: number) {
   const pic = s.picture, R = g.regions.length, O = g.owners.length;
   for (let r = 0; r < R; r++) {
     const k = o * R + r, h = s.holder[r];
-    if (pic.base[k] < 0 || h < 0 || h === o || s.footing[o * O + h] === FOOTING.ready) continue;
+    if (pic.base[k] < 0 || h < 0 || h === o || s.footing[o * O + h] === FOOTING.ready || s.footing[o * O + h] === FOOTING.quarantine) continue;
     pic.base[k] += (seenThere(pic, k) - pic.base[k]) / BASE_DAYS;
   }
 }

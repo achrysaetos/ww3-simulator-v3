@@ -232,6 +232,8 @@ function patrol(rd: Reading): Order[] {
   const orders: Order[] = [], week = Math.floor(s.day / REVIEW_DAYS);
   for (let b = 0; b < O; b++) {
     if (b === o || s.stance[o * O + b] !== STANCE.peace) continue;
+    // A quarantine's ships stand where its order spread them: the patrols neither move nor recall them.
+    if (s.footing[o * O + b] === FOOTING.quarantine) continue;
     const waters = watersOf(g)[b].filter((z) => intrudes(g, s, o, b, z));
     if (!waters.length) continue;
     const n = s.footing[o * O + b] !== FOOTING.pressure ? 0 : s.aim[o] === AIM.take && s.holder[s.aimAt[o]] === b ? PATROLS.pressing : PATROLS.standing;

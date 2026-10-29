@@ -5,7 +5,7 @@
 // it stood that day.
 // The lines say what is true and never what to do.
 
-import type { DayReport, PressureWord, StandDownWord, Word } from './report';
+import type { DayReport, PressureWord, QuarantineWord, StandDownWord, Word } from './report';
 import { watersOf } from './laws/shared';
 import type { Intent } from './orders';
 import type { Params } from './rules';
@@ -121,8 +121,9 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
   for (const word of rep.words) {
     const text = sayWord(w, t, word, p);
     if (!text) continue;
-    const toYou = word.kind !== 'pressure' && (word.toward === p || (word.kind === 'enter' && word.beside === p));
-    write(s, text, toYou, word.kind === 'footing' && word.seen ? word.seen.from : word.kind === 'standdown' ? word.from : word.kind === 'pressure' ? pressedZone(g, s, word.owner, word.toward) : g.capital[word.owner]);
+    const toYou = word.kind !== 'pressure' && word.kind !== 'quarantine' && (word.toward === p || (word.kind === 'enter' && word.beside === p));
+    write(s, text, toYou, word.kind === 'footing' && word.seen ? word.seen.from : word.kind === 'standdown' ? word.from : word.kind === 'pressure' ? pressedZone(g, s, word.owner, word.toward)
+      : word.kind === 'quarantine' || (word.kind === 'footing' && word.footing === FOOTING.quarantine) ? g.capital[word.toward] : g.capital[word.owner]);
   }
   if (p >= 0) {
     const fresh = [...cutOff(w, t, rep, p)].filter((r) => !short.has(r));
@@ -353,10 +354,12 @@ export function sayWord(world: World, t: Tally, w: Word, p: number): string | nu
     if (w.footing === FOOTING.calm) return `${who} stands down toward ${name(w.toward)}.`;
     const theirs = w.toward === p ? 'your' : owns(g.owners[w.toward].name);
     if (w.footing === FOOTING.pressure) return `${who} presses ${name(w.toward)}: its coast guard and aircraft patrol ${theirs} waters.`;
+    if (w.footing === FOOTING.quarantine) return `${who} quarantines ${theirs} energy shipping: its ships inspect the tankers bound for ${w.toward === p ? 'your' : 'its'} ports and turn them back. Food and other goods pass. It is not war.`;
     if (!w.seen) return `${who} is watching ${name(w.toward)}: ${theirs} forces are in ${w.owner === p ? 'your' : 'its'} waters.`;
     return `${who} ${w.footing === FOOTING.ready ? 'warns' : 'is watching'} ${name(w.toward)}: ${sawWords(g, p, w.owner, w.seen)}.`;
   }
   if (w.kind === 'pressure') return pressureWords(g, w, p);
+  if (w.kind === 'quarantine') return quarantineWords(g, w, p);
   if (!concerns(g, s, p, w.owner) && !concerns(g, s, p, w.toward) && !concerns(g, s, p, w.beside)) return null;
   const why = w.reasons.length ? `: ${sayReasons(g, w.toward, w.reasons)}` : '';
   const how = w.level === COMMIT.limited ? ', with air strikes from its bases' : '';
@@ -378,6 +381,17 @@ function pressureWords(g: Geography, w: PressureWord, p: number): string | null 
   const cost = `${share} of them, at a cost of US$${fmt(w.usd)}`;
   if (p === w.toward) return `${they} forces in your waters this week: ${forces}. You met ${cost}.`;
   return `${they} forces in ${there} waters this week: ${forces}. ${g.owners[w.toward].name} met ${cost}.`;
+}
+
+/** A week of a quarantine, told to the nation inspected, to the one inspecting and to a watcher: what was turned back, and how long the target's energy lasts. */
+function quarantineWords(g: Geography, w: QuarantineWord, p: number): string | null {
+  if (p >= 0 && p !== w.owner && p !== w.toward) return null;
+  const they = g.owners[w.owner].name, there = g.owners[w.toward].name, turned = `${Math.round(w.inspected * 100)}%`;
+  const days = (n: number) => (!Number.isFinite(n) ? 'as long as it is needed' : n < 1 ? 'under a day' : `${Math.round(n)} days`);
+  const grid = Math.round(w.power * 100);
+  if (p === w.toward) return `Quarantine, week ${w.week}: ${they} turned back ${turned} of the tankers bound for you. Your LNG lasts ${days(w.gasDays)} and your oil ${days(w.oilDays)}; your grid meets ${grid}% of need.`;
+  const whose = p === w.owner ? 'you' : they;
+  return `Quarantine of ${there}, week ${w.week}: ${whose} turned back ${turned} of the tankers bound for it. Its LNG lasts ${days(w.gasDays)} and its oil ${days(w.oilDays)}; its grid meets ${grid}% of need.`;
 }
 
 const count = (n: number, what: string) => (n === 0 ? `no ${what === 'ship' ? 'ships' : what}` : `${n} ${what === 'ship' && n !== 1 ? 'ships' : what}`);

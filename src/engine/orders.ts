@@ -32,7 +32,8 @@ export type Arm = 'all' | 'fleet' | 'army' | 'air' | 'landing';
 export type Act =
   | { readonly verb: 'move' | 'take' | 'give'; readonly forms: readonly FormRef[]; readonly to: number }
   /** The fleets spread over the seas along that coast. */
-  | { readonly verb: 'blockade'; readonly forms: readonly FormRef[]; readonly coast: number }
+  /** With `quarantine`, a nation at peace with the coast's holder inspects its energy shipping instead: no war (designs/ladder.md 2.2). */
+  | { readonly verb: 'blockade'; readonly forms: readonly FormRef[]; readonly coast: number; readonly quarantine?: true }
   /** A day's flying by these air wings over a place, or with `site` at one site in it (`to` is then the site's region): over hostile ground or enemy forces they strike, anywhere else they cover the sky. */
   | { readonly verb: 'fly'; readonly forms: readonly FormRef[]; readonly to: number; readonly site?: number }
   /** These formations stop where they stand; wings on a mission stand down. */
@@ -529,6 +530,14 @@ export function moveDay(g: Geography, s: State, P: Params, path: readonly number
     if (l < 0 || g.links[l].kind !== 'land' || !ground.assault(path[m.hop + 1])) continue;
     assaults.set(m.hop, !walkers.some((x) => x.arm === FORCE.troops && x.people > 0 && (x.aboard || x.hop < m.hop)));
   }
+  const overWater = (from: number, stop: number) => {
+    let km = 0;
+    for (let j = from; j < stop; j++) {
+      km += hopKm(g, path[j], path[j + 1]);
+      if (!sea(path[j + 1])) break;
+    }
+    return km;
+  };
   const walk = (m: Walker) => {
     const troops = m.arm === FORCE.troops, stop = troops && leg && m.hop < leg.port ? leg.port : stopOf(m, path, leg);
     if (m.hop >= stop || ground.pinned(path[m.hop])) return;
@@ -541,7 +550,9 @@ export function moveDay(g: Geography, s: State, P: Params, path: readonly number
     }
     for (let first = true; m.hop < stop; first = false) {
       const a = path[m.hop], b = path[m.hop + 1];
-      if (!first && (ground.barred(a) || ground.barred(b) || (m.arm !== FORCE.planes && sea(a) !== sea(b)))) break;
+      // Enemies on the way stop troops and ships for the day; a wing flies over them, and does not spend
+      // the night over the sea: it sets out over water only on a day it reaches land beyond it.
+      if (m.arm === FORCE.planes ? sea(b) && m.km < overWater(m.hop, stop) : !first && (ground.barred(a) || ground.barred(b) || sea(a) !== sea(b))) break;
       // Links run centre to centre; against enemies on land the fighting starts at the border, half way.
       const need = hopKm(g, a, b) * (troops && first && !sea(b) && ground.enemyAt(b) ? 0.5 : 1);
       if (m.km < need) break;
@@ -665,7 +676,8 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
     }
     case 'blockade': {
       // The fleet spreads over the seas along that stretch of coast. Shipping to the coast's holder
-      // through any zone the fleet holds is denied once they are at war.
+      // through any zone the fleet holds is denied once they are at war; at peace, a quarantine
+      // inspects its energy shipping there instead, and turns it back.
       const target = s.holder[act.coast];
       if (target < 0 || target === order.owner) return { ok: false, reason: 'not a foreign coast' };
       if (s.stance[order.owner * O + target] === STANCE.ally) return { ok: false, reason: `${g.owners[target].name} is an ally` };
@@ -677,8 +689,14 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
         if (res.ok && res.intent) sent.push(res.intent); else if (!res.ok) reason = res.reason;
       }
       if (!sent.length) return { ok: false, reason };
-      let note = `blockading from ${new Set(sent.map((it) => it.path[it.path.length - 1])).size} sea zones`;
-      if (s.stance[order.owner * O + target] !== STANCE.war) {
+      const zoned = new Set(sent.map((it) => it.path[it.path.length - 1])).size, peace = s.stance[order.owner * O + target] !== STANCE.war;
+      if (act.quarantine && peace) {
+        const i = order.owner * O + target;
+        if (s.footing[i] !== FOOTING.quarantine) issue(w, t, P, intents, { owner: order.owner, origin: order.origin, act: { verb: 'footing', toward: target, footing: FOOTING.quarantine, why: s.why[i] } }, nextId);
+        return { ok: true, intent: sent[0], note: `quarantining from ${zoned} sea zones, not war` };
+      }
+      let note = `${act.quarantine ? 'at war already, so a blockade: ' : ''}blockading from ${zoned} sea zones`;
+      if (peace) {
         declareWar(s, O, order.owner, target);
         note += `, war with ${g.owners[target].name}`;
       }
@@ -854,7 +872,8 @@ export function issue(w: World, t: Tally, P: Params, intents: Intent[], order: O
       s.footing[i] = act.footing;
       s.why[i] = act.why;
       s.footingDay[i] = s.day;
-      return { ok: true, note: act.footing === FOOTING.pressure ? `presses ${g.owners[act.toward].name}` : rise ? `warns ${g.owners[act.toward].name}` : `stands down toward ${g.owners[act.toward].name}` };
+      const toward = g.owners[act.toward].name;
+      return { ok: true, note: act.footing === FOOTING.quarantine ? `quarantines ${toward}'s energy shipping` : act.footing === FOOTING.pressure ? `presses ${toward}` : rise ? `warns ${toward}` : `stands down toward ${toward}` };
     }
     case 'produce': {
       const kind = act.kind;
@@ -957,7 +976,7 @@ export function loadOf(g: Geography, s: State, forms: readonly (number | FormRef
 /** Whether an order is an attack on a nation its owner is at peace with, counting the nation that runs a struck base. */
 function wouldStartWar(g: Geography, s: State, order: Order): boolean {
   const act = order.act, O = g.owners.length;
-  const target = act.verb === 'take' || act.verb === 'fly' ? s.holder[act.to] : act.verb === 'blockade' ? s.holder[act.coast] : -1;
+  const target = act.verb === 'take' || act.verb === 'fly' ? s.holder[act.to] : act.verb === 'blockade' && !act.quarantine ? s.holder[act.coast] : -1;
   const operator = act.verb === 'fly' && act.site !== undefined ? g.sites[act.site].operator : -1;
   return [target, operator].some((x) => x >= 0 && x !== order.owner && s.stance[order.owner * O + x] === STANCE.peace);
 }

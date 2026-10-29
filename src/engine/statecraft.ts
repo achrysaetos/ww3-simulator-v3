@@ -124,20 +124,24 @@ export function favourTarget(g: Geography, s: State, P: Params, v: number, a: nu
   if (s.stance[v * O + a] === STANCE.war) keep *= 1 - STATECRAFT.warHit.value;
   if (s.embargo[a * O + v]) keep *= 1 - STATECRAFT.cutHit.value;
   if (bans(g, s, a, v).length) keep *= 1 - STATECRAFT.banHit.value;
-  keep *= 1 - STATECRAFT.pressHit.value * pressing(g, s, a, v);
+  keep *= 1 - pressing(g, s, a, v);
   return { target: seed * keep + P.wander * wander(s.seed, v, a, STREAM.favour, s.day, P.wanderDays), grievance: keep < 1 };
 }
 
 /**
- * How far a's pressure weighs on v's people: 1 while a stands at pressure toward v, a half while it
- * presses v's ally or partner, 0 otherwise. A rung a held from the first day is already in the polls.
+ * How far a's rung above ready costs it v's favour: `pressHit` while a stands at pressure toward v,
+ * `cutHit` while it quarantines v, as a stopped trade does; half that while it does so to v's ally or
+ * partner. A rung a held from the first day is already in the polls.
  */
 function pressing(g: Geography, s: State, a: number, v: number): number {
   const O = g.owners.length;
-  const on = (b: number) => s.footing[a * O + b] === FOOTING.pressure && g.floor[a * O + b] !== FOOTING.pressure;
-  if (on(v)) return 1;
-  for (let b = 0; b < O; b++) if (b !== v && b !== a && (s.stance[v * O + b] === STANCE.ally || g.partners[v * O + b]) && on(b)) return 0.5;
-  return 0;
+  const hit = (b: number) => {
+    const rung = s.footing[a * O + b];
+    return rung === FOOTING.quarantine ? STATECRAFT.cutHit.value : rung === FOOTING.pressure && g.floor[a * O + b] !== FOOTING.pressure ? STATECRAFT.pressHit.value : 0;
+  };
+  let most = hit(v);
+  for (let b = 0; b < O; b++) if (b !== v && b !== a && (s.stance[v * O + b] === STANCE.ally || g.partners[v * O + b])) most = Math.max(most, hit(b) / 2);
+  return most;
 }
 
 /** Each day favour moves toward its target: quickly under a grievance, slowly back otherwise. */

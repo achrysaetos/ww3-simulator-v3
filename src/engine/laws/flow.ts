@@ -6,6 +6,7 @@ import type { DayReport } from '../report';
 import type { ArmySupply } from './supply';
 import type { GoodsDay } from './shared';
 import { regionShare, siteSize, slotOf, worstIn } from '../sites';
+import { ENERGY } from '../goods';
 
 /**
  * Goods move and are priced. Inside each connected supply network of a nation, each good flows
@@ -84,6 +85,8 @@ export function flowLaws(g: Geography, s: State, P: Params, sup: ArmySupply, day
     }
     // A lane serves the nation holding its home port; gas lands as far as the port's terminals stand.
     // An LNG terminal built at a port adds what it can land a year to the gas the lanes into it carry.
+    // A quarantine turns back the energy cargo bound for the nation it inspects, and lets the rest through.
+    const passes = (l: number, k: number, want: number) => (ENERGY[k] && want > 0 ? 1 - report.laneInspected[l] : 1);
     const lanes = g.lanes, serves = new Int32Array(lanes.length).fill(-1), terminals = new Float64Array(lanes.length);
     const shares = gd.laneShare.slice(), landings = new Int32Array(g.regions.length);
     for (const lane of lanes) if (lane.purpose === 'import' && lane.via.length > 0) landings[lane.to]++;
@@ -96,7 +99,7 @@ export function flowLaws(g: Geography, s: State, P: Params, sup: ArmySupply, day
       if (built >= 0 && lane.via.length > 0 && gd.lane0[o * G + GOOD.gas] > 0) shares[l * G + GOOD.gas] += siteSize(g, s, g.sites[built]) / 365 / gd.lane0[o * G + GOOD.gas] / landings[lane.to];
       for (let k = 0; k < G; k++) {
         const share = shares[l * G + k];
-        if (share > 0) openSum[o * G + k] += share * report.laneOpen[l] * (k === GOOD.gas ? terminals[l] : 1);
+        if (share > 0) openSum[o * G + k] += share * report.laneOpen[l] * (k === GOOD.gas ? terminals[l] : 1) * passes(l, k, want[o * G + k]);
       }
     }
     for (let l = 0; l < lanes.length; l++) {
@@ -106,13 +109,14 @@ export function flowLaws(g: Geography, s: State, P: Params, sup: ArmySupply, day
       for (let k = 0; k < G; k++) {
         const i = o * G + k, share = shares[l * G + k];
         if (share <= 0 || openSum[i] <= 0 || want[i] === 0) continue;
-        const landing = k === GOOD.gas ? terminals[l] : 1, through = open * landing;
+        const passed = passes(l, k, want[i]), landing = k === GOOD.gas ? terminals[l] : 1, through = open * landing * passed;
         const dir = want[i] > 0 ? 1 : -1;
         const banned = dir > 0 ? importCut(g, s, o, k) : 0;
         const rate = through * Math.min((Math.abs(want[i]) * share) / openSum[i], gd.lane0[i] * share * P.laneHeadroom * through) * (dir < 0 ? 1 - report.marketsLost[o] : 1 - banned);
         if (!(rate > 0)) continue;
-        const limit = banned > 0.001 ? packLimit(LIMIT.ban, i) : landing < Math.min(open, 0.999) ? packLimit(LIMIT.site, worstIn(g, s, lane.to, 'terminal'))
-          : open < 0.999 ? packLimit(LIMIT.lane, l) : packLimit(LIMIT.stock, o);
+        const limit = banned > 0.001 ? packLimit(LIMIT.ban, i) : passed < 0.999 && passed <= Math.min(open, landing) ? packLimit(LIMIT.quarantine, l)
+          : landing < Math.min(open, 0.999) ? packLimit(LIMIT.site, worstIn(g, s, lane.to, 'terminal'))
+            : open < 0.999 ? packLimit(LIMIT.lane, l) : packLimit(LIMIT.stock, o);
         planned.push(l, k, dir, rate, limit);
         if (dir < 0) exportDraw[lane.to * G + k] += rate;
       }

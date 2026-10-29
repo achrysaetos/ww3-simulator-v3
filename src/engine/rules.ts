@@ -75,6 +75,7 @@ export const PARAM_DEFS = {
   priceFloor: p(0.5, 'guess', 'least a price can fall to however much is in store'),
   laneHeadroom: p(2.0, 'guess', 'how much more than its normal share a fully open sea lane can carry when others are cut; a contested lane carries less in proportion to how open it is'),
   navalFloor: p(1500, 'guess', 'naval personnel-equivalents of escort that a blockade must overcome even with no navy present'),
+  inspectFloor: p(160, 'guess', 'naval personnel-equivalents a quarantine needs in a zone to inspect half the energy shipping through it: about five coast guard cutters (32 people a hull, orbat) boarding the 3 to 4 tankers and bulk carriers a day bound for Taiwan (about 280 LNG cargoes, 180 crude cargoes and 600 coal cargoes a year, from goods.json volumes at 70k t, 2m bbl and 100k t a cargo); merchant ships comply when hailed, so it is far under a blockade\'s floor'),
 
   // Contest
   frontDensity: p(1500, 'guess', 'personnel that can fight per km of front at once; Ukraine 2023 averaged about 500 a km on each side, WWII breakthrough sectors packed 5,000 to 10,000'),
@@ -163,7 +164,7 @@ export const PARAM_DEFS = {
   planesOnGround: p(0.15, 'guess', 'share of the planes at an air base destroyed on the ground for each whole of the base wrecked; Israel caught most of Egypt\'s air force on the ground in 1967, hardened shelters now protect most'),
   meetKm: p(300, 'guess', 'km from a sea zone within which a nation\'s defending air wings meet foreign forces in its waters: all of Taiwan\'s waters lie within reach of its bases'),
   meetWear: p(0.15, 'guess', 'share of the readiness a force settles toward that it loses while meeting at least its own weight of intruders: crews and airframes on alert fly harder'),
-  meetUsd: p(300_000, 'guess', 'US$ a day a nation pays per 1,000 intruding weight it meets: a coast guard hull-day about US$95k, an aircraft-day about US$30k, well under the US$0.3m a scramble Taiwan paid in 2020 (sourced: defence minister Yen De-fa, Oct 2020, NT$25.5bn for 2,972 scrambles), since 2024 brought 3,070 aircraft without such a bill (sourced: Taiwan NSB 2024 total)'),
+  meetUsd: p(300_000, 'guess', 'US$ a day a nation pays per 1,000 intruding weight it meets: a coast guard hull-day about US$10k, an aircraft-day about US$30k, well under the US$0.3m a scramble Taiwan paid in 2020 (sourced: defence minister Yen De-fa, Oct 2020, NT$25.5bn for 2,972 scrambles), since 2024 brought 3,070 aircraft without such a bill (sourced: Taiwan NSB 2024 total)'),
   navalBaseNeed: p(0.5, 'guess', 'share of its readiness a navy loses when all its naval bases are wrecked: docks, fuel, munitions and crew rest are there'),
   siteHardness: p(1000, 'guess', 'strike damage that wrecks a whole site: every Chinese air wing in range wrecks Taiwan\'s largest power plant in about three days through Taiwan\'s air defence, one large wing in about six weeks'),
   repairPerDay: p(0.006, 'guess', 'share of a wrecked site restored per day while its nation holds it; about five months from wrecked to whole, as Ukraine\'s grid repairs took'),
