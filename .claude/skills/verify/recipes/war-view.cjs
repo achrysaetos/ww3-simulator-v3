@@ -19,6 +19,16 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   };
 
   await game(() => { window.game.order('take', 'Quanzhou', 'Taipei'); window.game.order('take', 'Zhangzhou', 'Kaohsiung'); window.game.advance(40); });
+  // A war to take Taiwan raids nothing by habit, so China's wings in reach strike Taiwan's biggest air base by order.
+  await game(() => {
+    const sim = window.game.sim, g = sim.world.geo, s = sim.world.state, chn = sim.player, twn = g.owners.findIndex((o) => o.iso === 'TWN');
+    const base = g.sites.filter((x) => x.kind === 'airbase' && s.holder[x.region] === twn).sort((a, b) => b.size - a.size)[0];
+    for (const r of g.regions) {
+      if (r.kind !== 'land' || s.holder[r.id] !== chn || r.lon < 115 || r.lat < 21 || r.lat > 30 || window.game.truth(r.name, 'CHN', 2) <= 0) continue;
+      sim.order({ owner: chn, origin: 'will', act: { verb: 'strike', forms: sim.pick(chn, r.id, 'air'), to: base.region, site: base.id } });
+    }
+    window.game.advance(2);
+  });
   await game(() => window.game.zoomToPoint(120.5, 24.2, 136));
   await settle();
   const strait = await look('war-strait');

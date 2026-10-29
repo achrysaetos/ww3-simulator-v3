@@ -28,8 +28,8 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   assert(/You are at peace with Taiwan\./.test(foreign), 'the diplomacy line follows');
   assert(!/Equipment\s*\|?\s*\d/.test(foreign), 'foreign equipment shows only as a rough count');
   await shot('foreign');
-  const rough = foreign.match(/Taiwan forces\s+about ([\d.]+)(k|m) troops/);
-  assert(rough && /^[1-9]0*$/.test(rough[1]), 'China knows Taiwan\'s troops from open sources, to one significant figure');
+  const rough = foreign.match(/Taiwan forces\s+about ([\d.,]+)(k|m)? troops/);
+  assert(rough && /^[1-9]0*$/.test(rough[1].replace(/,/g, '')), 'China knows Taiwan\'s troops from open sources, to one significant figure');
   await page.selectOption('#who', { label: 'Play Taiwan' });
   await game(() => window.game.select('Chengdu'));
   const shared = await game(() => window.game.panelText());
