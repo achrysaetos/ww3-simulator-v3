@@ -30,7 +30,7 @@ import { levelSeen, lookedWords } from './brackets';
 import { friendly, knowsLosses, unrestIn } from '../engine/laws/shared';
 import { LANDING_SEASON, obstacles, type Aim, type AimVerb } from '../engine/aims';
 import { BATTALION, TALLY, aircraftCarried, isForming, formsAt, fullMissiles, isSalvo, forcesAt, formationName, formationParent, heldBy, homeOf, kitAt, kitKind, kitOf, peopleOf, unitCount, type TallyKind } from '../engine/formations';
-import type { Place } from './places';
+import { SITE_WHOLE, WRECKED, type Place } from './places';
 import type { Site, SiteSource } from './sites';
 import { goodDays, why, whyBelief, whyGood, whyOutput, type WhyStep } from '../engine/why';
 import { DONE, SITE_KINDS, gridShares, powerLoss, nationShares, regionShare, restOf, siteSize } from '../engine/sites';
@@ -611,6 +611,37 @@ function describe(site: Site): string {
     ].join('');
     case 'naval_base': return site.weight === 3 ? 'A fleet headquarters.' : site.weight === 2 ? 'A main naval base.' : 'A naval base.';
   }
+}
+
+/** What the map knows of a place's district today, for its hover line: lights out, and people leaving. */
+export interface PlaceNews { readonly dark: boolean; readonly leaving: string }
+
+/**
+ * The one line a place shows on hover: its name, what it is, and whether it works and why, as the
+ * player's nation knows it. "Houshi power station · 4.2 GW of coal · wrecked, 8% left, struck 3 Feb".
+ */
+export function placeLine(sim: Sim, place: Place, struck: number | undefined, news: PlaceNews): string {
+  const w = sim.world, g = w.geo, s = w.state, p = sim.player, site = place.site, r = site.region, holder = s.holder[r];
+  const what = describe(site).replace(/\.$/, '');
+  const parts = [site.name, what.charAt(0).toLowerCase() + what.slice(1)];
+  if (place.siteId < 0) {
+    if (news.dark) parts.push('lights out');
+    if (news.leaving) parts.push(news.leaving);
+    return parts.join(' · ');
+  }
+  const own = p < 0 || holder === p, x = g.sites[place.siteId], left = siteSeen(w, p, place.siteId), work = workSeen(w, p, place.siteId);
+  const look = lastLook(w, p, r), known = own || look.how >= LOOK.strike;
+  const when = struck !== undefined ? `, struck ${dateOf(struck).replace(/ \d{4}$/, '')}` : '';
+  const short = own && x.kind === 'power' && x.good >= 0 ? sim.report().burnMet[r * GOODS + x.good] : 1;
+  if (work < DONE) parts.push(`being built, ${own ? '' : 'about '}${Math.round(work * 100)}% done`);
+  else if (!known) parts.push('condition unseen');
+  else if (left < WRECKED) parts.push(`wrecked, ${Math.round(left * 100)}% left${when}`);
+  else if (left < SITE_WHOLE) parts.push(`damaged, ${Math.round(left * 100)}% working${when}`);
+  else if (short < WRECKED) parts.push(`idle for want of ${GOOD_DEFS[x.good].name.toLowerCase()}`);
+  else parts.push('working');
+  if (known && !own) parts[parts.length - 1] += ` (${seenWhen(look.how, s.day - look.day)})`;
+  if (holder >= 0 && holder !== g.homeOwner[r]) parts.push(`held by ${g.owners[holder].name}`);
+  return parts.join(' · ');
 }
 
 /** The panel for a real place: what it is, what it is doing now, and what the map now shows of it. */

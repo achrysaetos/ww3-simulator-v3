@@ -261,10 +261,10 @@ export function drawShipping(ctx: CanvasRenderingContext2D, sh: Shipping, open: 
   return { sailing: drawn, waiting: waitingDrawn };
 }
 
-/** Cities as white dots ringed in ink, infrastructure as small coloured chips with a glyph. */
 /**
- * Place marks. A damaged site reads as a gauge: pale grey covers the share of its chip that is lost,
- * clockwise from the top, under a thin red rim of the same length.
+ * Cities as white dots ringed in ink, infrastructure as small coloured chips with a glyph. A damaged
+ * site reads as a gauge: graphite covers the share of its chip that is lost, clockwise from the top,
+ * under a thin red rim of the same length, so a wrecked one has gone dark.
  */
 export function drawPlaces(ctx: CanvasRenderingContext2D, shown: readonly Place[], px: number, condition: (siteId: number) => number, selected?: Place | null) {
   for (const p of shown) {
@@ -281,7 +281,7 @@ export function drawPlaces(ctx: CanvasRenderingContext2D, shown: readonly Place[
     const lost = p.siteId >= 0 ? 1 - condition(p.siteId) : 0;
     if (lost > 1 - SITE_WHOLE) {
       const a0 = -Math.PI / 2, a1 = a0 + lost * Math.PI * 2;
-      ctx.fillStyle = '#c9ced4';
+      ctx.fillStyle = '#3b4047';
       ctx.beginPath();
       ctx.moveTo(p.x, p.y);
       ctx.arc(p.x, p.y, INFRA_R * px, a0, a1);
