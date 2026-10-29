@@ -18,7 +18,7 @@
 // fight only in their theatre. A nation in a limited war strikes from where it may fly and sends its
 // fleets to break a blockade of its side's lanes, nothing more.
 
-import { TALLY, pickForms, strikeMissiles, type Tally, type TallyKind } from './formations';
+import { TALLY, holds, pickForms, strikeMissiles, type Tally, type TallyKind } from './formations';
 import { seaStateIn } from './season';
 import { AIM, LANDING_KM, LANDING_SEASON, claims, type AimVerb } from './aims';
 import { kmToPoint } from './sites';
@@ -33,10 +33,12 @@ import { RESERVE } from './goods';
 import { RAID_DAYS, read, type Reading } from './will/read';
 import { BLOCKADE_SHUT, SUE_FORCES, forcesLost, hasAirBase, invades, seen, siege, stake, theatre } from './will/stakes';
 import { ATTACK_ODDS, REVIEW_DAYS, press } from './will/will';
-import { COMMIT, FORCE, GOOD, GOODS, KIND, ROUNDS, SETTING, SETTINGS, STANCE, commitment, debtYears, type Commit, type Geography, type State, type World, peopleIn } from './world';
+import { COMMIT, FORCE, FORM, GOOD, GOODS, KIND, ROUNDS, SETTING, SETTINGS, STANCE, commitment, debtYears, type Commit, type Geography, type State, type World, peopleIn } from './world';
 
 /** What a habit order sends: the formations making up `share` of an arm's forces at a place that are not already on the way. */
 const pick = (rd: Reading, r: number, arm: Arm, share = 1) => pickForms(rd.w, rd.intents, rd.o, r, arm, share);
+/** The fleets that fight for the sea: ferries and other fleets with no warships stay in port as lift. */
+const warships = (rd: Reading, r: number, share: number) => pick(rd, r, 'fleet', share).filter((x) => holds(rd.w.geo, rd.w.state, x.slot, FORM.warships) > 0);
 
 // Every constant below is a guess: judgement about how governments behave, not data.
 
@@ -400,7 +402,7 @@ function breakBlockade(v: View, out: Order[]) {
     }
   }
   if (worst < 0) return;
-  for (const r of fleets) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', forms: pick(v.rd, r, 'fleet', RESERVE_SHARE), to: worst } });
+  for (const r of fleets) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', forms: warships(v.rd, r, RESERVE_SHARE), to: worst } });
 }
 
 /**
@@ -547,7 +549,7 @@ function clearSeas(v: View, e: number, out: Order[]) {
     if (enemy > most && strength >= BLOCKADE_ODDS * enemy && !v.incoming.has(z)) { most = enemy; target = z; }
   }
   if (target < 0) return;
-  for (const r of fleets) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', forms: pick(v.rd, r, 'fleet', RESERVE_SHARE), to: target } });
+  for (const r of fleets) out.push({ owner: v.owner, origin: 'habit', act: { verb: 'move', forms: warships(v.rd, r, RESERVE_SHARE), to: target } });
   v.sailing = true;
 }
 

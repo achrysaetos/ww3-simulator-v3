@@ -4,7 +4,7 @@ import { AIM, aimOf, obstacles, type Obstacle } from '../src/engine/aims';
 import { COMMIT, FORCE, STANCE } from '../src/engine/world';
 import { TALLY } from '../src/engine/formations';
 import { raw, sites } from '../tools/data';
-import { forces, setForce } from '../tools/setup';
+import { forces, setForce, setLift } from '../tools/setup';
 
 function world(habits = false) {
   const sim = createSim(raw, sites, { habits });
@@ -38,9 +38,9 @@ describe('aims', () => {
     expect(keys).toEqual(['defenders', 'warships', 'airDefence', 'weather']);
     const before = of(chn, 'defenders');
     expect(before.key === 'defenders' && !before.overland).toBe(true);
-    // More ships in a port in reach lift more troops at a time.
+    // More troop berths in a port in reach land more troops a day.
     const port = id('Fuzhou');
-    setForce(sim, port, chn, FORCE.ships, forces(sim, port, chn, TALLY.sailors) + 100_000);
+    setLift(sim, port, chn, 20_000);
     expect(of(chn, 'defenders').key === 'defenders' && (of(chn, 'defenders') as { against: number }).against).toBeGreaterThan((before as { against: number }).against);
     // What China believes, not the truth: Taiwan's troops doubling unseen change nothing.
     const held = (before as { value: number }).value;
