@@ -2,10 +2,11 @@
 // that spot and, at wide views, by raids close by, with jets flying out and back. The player's own
 // raids always draw a hairline arc from their bases in the nation's ink; anyone else's show their arcs
 // only for what the player has selected. A day a raid the player flies or suffers loses aircraft,
-// ink bursts sit on the last third of its arc and its mark carries the loss.
+// ink bursts sit on the last third of its arc and its mark carries the loss. A wing covering a sky
+// draws a small racetrack orbit over it in its nation's ink, with one jet circling it, instead of a mark.
 
 import type { Sim } from '../engine/sim';
-import { LOOK } from '../engine/knowledge';
+import { LOOK, strikesAt } from '../engine/knowledge';
 import { aircraftCarried } from '../engine/formations';
 import { project } from './shapes';
 import { drawGlyph } from './icons';
@@ -14,9 +15,11 @@ import { detail } from './motion';
 
 type Pt = readonly [number, number];
 
-/** Every live strike on one target, a region or one site in it, whoever flies it. */
+/** Every live strike on one target, a region or one site in it, whoever flies it; or one nation's cover over a region. */
 export interface Raid {
   readonly target: number;
+  /** Covering the sky there rather than striking it: flown by one nation, drawn as an orbit. */
+  readonly cover: boolean;
   readonly at: Pt;
   planes: number;
   /** Strike orders flying at it. */
@@ -52,11 +55,12 @@ export function gatherRaids(sim: Sim, seen: Uint8Array, centre: readonly Pt[]): 
   const lost = new Map(sim.report().strikes.map((x) => [x.order, x.byFighters + x.byLaunchers]));
   for (const it of sim.intents) {
     if (it.status !== 'flying' || !(it.owner === p || p < 0 || Math.max(seen[it.path[0]], seen[it.path[1]]) >= LOOK.watched)) continue;
-    const key = `${it.path[1]},${it.site}`;
+    const cover = it.site < 0 && !strikesAt(sim.world, sim.tally, it.owner, it.path[1]);
+    const key = cover ? `${it.path[1]},cover,${it.owner}` : `${it.path[1]},${it.site}`;
     let raid = raids.get(key);
     if (!raid) {
       const site = it.site >= 0 ? g.sites[it.site] : null;
-      raid = { target: it.path[1], at: site ? project(site.lon, site.lat) : centre[it.path[1]], planes: 0, wings: 0, byOwner: new Map(), from: new Map(), lost: 0, mine: false, told: false };
+      raid = { target: it.path[1], cover, at: site ? project(site.lon, site.lat) : centre[it.path[1]], planes: 0, wings: 0, byOwner: new Map(), from: new Map(), lost: 0, mine: false, told: false };
       raids.set(key, raid);
     }
     const w = Math.max(1, aircraftCarried(g, sim.world.state, it));
@@ -84,24 +88,26 @@ const bend = (a: Pt, b: Pt): Pt => [(a[0] + b[0]) / 2 - (b[1] - a[1]) * 0.2, (a[
 
 /**
  * Jets on every raid; arcs from their bases (bases close together on screen share one) for the
- * player's own raids, in its ink, and red and dashed for raids `picked` says it selected; bursts on the
- * arcs of raids that lost aircraft yesterday. Drawn under the formations. Returns how many arcs it drew.
+ * player's own raids and covers, in its ink, and red and dashed for raids `picked` says it selected;
+ * bursts on the arcs of raids that lost aircraft yesterday; an orbit over every cover. Drawn under the
+ * formations. Returns how many arcs and orbits it drew.
  */
-export function drawRaids(ctx: CanvasRenderingContext2D, sim: Sim, raids: readonly Raid[], centre: readonly Pt[], k: number, t: number, picked: (r: Raid) => boolean): number {
+export function drawRaids(ctx: CanvasRenderingContext2D, sim: Sim, raids: readonly Raid[], centre: readonly Pt[], k: number, t: number, picked: (r: Raid) => boolean): { arcs: number; orbits: number } {
   const px = 1 / k, close = detail(k), g = sim.world.geo;
-  let arcs = 0;
+  let arcs = 0, orbits = 0;
   raids.forEach((raid, n) => {
-    const b = raid.at, lit = picked(raid), ink = OWNER_INK[g.owners[leadOf(raid)].iso] ?? '#555';
+    const lit = picked(raid), ink = OWNER_INK[g.owners[leadOf(raid)].iso] ?? '#555';
+    const b = raid.cover ? orbitAt(raid, px) : raid.at, red = lit && !raid.cover;
     if (lit || raid.mine) {
-      ctx.strokeStyle = lit ? RED : ink;
-      ctx.globalAlpha = lit ? 1 : 0.55;
-      if (lit) ctx.setLineDash([2 * px, 3 * px]);
-      ctx.lineDashOffset = lit ? -t * 30 * px : 0;
+      ctx.strokeStyle = red ? RED : ink;
+      ctx.globalAlpha = red ? 1 : 0.55;
+      if (red) ctx.setLineDash([2 * px, 3 * px]);
+      ctx.lineDashOffset = red ? -t * 30 * px : 0;
       // Bases seen from the target in about the same direction share one arc, from their middle.
       const bearing = ([r]: [number, number]): Pt => { const [x, y] = centre[r], d = Math.hypot(x - b[0], y - b[1]) || 1; return [(x - b[0]) / d, (y - b[1]) / d]; };
       for (const base of cluster([...raid.from], bearing, ([, planes]) => planes, 2 * Math.sin((BASES_DEG * Math.PI) / 360))) {
         const a = weightedMiddle(base.members, centre), m = bend(a, b);
-        ctx.lineWidth = (lit ? 1 + 0.4 * Math.log10(base.weight) : 0.6 + 0.25 * Math.log10(base.weight)) * px;
+        ctx.lineWidth = (red ? 1 + 0.4 * Math.log10(base.weight) : 0.6 + 0.25 * Math.log10(base.weight)) * px;
         ctx.beginPath();
         ctx.moveTo(a[0], a[1]);
         ctx.quadraticCurveTo(m[0], m[1], b[0], b[1]);
@@ -113,11 +119,56 @@ export function drawRaids(ctx: CanvasRenderingContext2D, sim: Sim, raids: readon
       ctx.lineDashOffset = 0;
       ctx.globalAlpha = 1;
     }
+    if (raid.cover) {
+      drawOrbit(ctx, b, ink, (n * 0.37) % 1, t, px);
+      orbits++;
+      return;
+    }
     if (close <= 0) return;
     const a = weightedMiddle([...raid.from], centre);
     drawSorties(ctx, a, bend(a, b), b, raid.planes, ink, (n * 0.37) % 1, t, px, close);
   });
-  return arcs;
+  return { arcs, orbits };
+}
+
+/** Screen pixels of an orbit's half length and turn radius. */
+const ORBIT_PX = [13, 5] as const;
+/** Seconds of motion a jet takes round an orbit. */
+const ORBIT_S = 3.2;
+
+/** Where a cover's orbit sits: over its target, nudged up by the owner so two sides' orbits over one sea do not overlap. */
+export function orbitAt(raid: Raid, px: number): Pt {
+  const lead = [...raid.byOwner.keys()][0] ?? 0;
+  return [raid.at[0], raid.at[1] - (lead % 2 ? 1 : -1) * 4 * px];
+}
+
+/** A racetrack orbit, a hairline in the owner's ink, with one jet flying round it on the motion clock. */
+function drawOrbit(ctx: CanvasRenderingContext2D, c: Pt, ink: string, offset: number, t: number, px: number) {
+  const L = ORBIT_PX[0] * px, R = ORBIT_PX[1] * px, [x, y] = c;
+  ctx.save();
+  ctx.strokeStyle = ink;
+  ctx.globalAlpha = 0.8;
+  ctx.lineWidth = 1.2 * px;
+  ctx.beginPath();
+  ctx.moveTo(x - L, y - R);
+  ctx.lineTo(x + L, y - R);
+  ctx.arc(x + L, y, R, -Math.PI / 2, Math.PI / 2);
+  ctx.lineTo(x - L, y + R);
+  ctx.arc(x - L, y, R, Math.PI / 2, (3 * Math.PI) / 2);
+  ctx.stroke();
+  // The jet's place along the track: the two straights, then the two turns.
+  const straight = 2 * L, turn = Math.PI * R, total = 2 * straight + 2 * turn;
+  let d = ((t / ORBIT_S + offset) % 1) * total, jx: number, jy: number, heading: number;
+  if (d < straight) { jx = x - L + d; jy = y - R; heading = 0; }
+  else if ((d -= straight) < turn) { const a = -Math.PI / 2 + d / R; jx = x + L + R * Math.cos(a); jy = y + R * Math.sin(a); heading = a + Math.PI / 2; }
+  else if ((d -= turn) < straight) { jx = x + L - d; jy = y + R; heading = Math.PI; }
+  else { d -= straight; const a = Math.PI / 2 + d / R; jx = x - L + R * Math.cos(a); jy = y + R * Math.sin(a); heading = a + Math.PI / 2; }
+  ctx.fillStyle = ink;
+  ctx.globalAlpha = 1;
+  ctx.translate(jx, jy);
+  ctx.rotate(heading + Math.PI / 2);
+  drawGlyph(ctx, 'jet', 0, 0, 6.5 * px);
+  ctx.restore();
 }
 
 /** The nation flying most of a raid's planes. */
@@ -154,7 +205,7 @@ function drawBursts(ctx: CanvasRenderingContext2D, a: Pt, m: Pt, b: Pt, lost: nu
 
 /** Raids close together on screen share one mark, on the heaviest; `picked` says which raids the player selected. */
 export function markRaids(raids: readonly Raid[], k: number, picked: (r: Raid) => boolean): RaidMark[] {
-  return cluster(raids, (r) => r.at, (r) => r.planes, BUNDLE_PX(k) / k).map((c) => ({
+  return cluster(raids.filter((r) => !r.cover), (r) => r.at, (r) => r.planes, BUNDLE_PX(k) / k).map((c) => ({
     x: c.x, y: c.y, planes: c.weight, wings: c.members.reduce((n, r) => n + r.wings, 0), targets: c.members.map((r) => r.target), lit: c.members.some(picked),
     lost: c.members.reduce((n, r) => n + (r.told ? r.lost : 0), 0),
   }));

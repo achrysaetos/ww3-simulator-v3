@@ -535,7 +535,7 @@ export function cloneState(s: State): State {
     ledger: s.ledger.slice(),
     forms: Object.fromEntries(Object.entries(s.forms).map(([k, v]) => [k, v.slice()])) as unknown as Formations,
     battles: s.battles.map((b) => ({ ...b, forms: b.forms.slice(), log: b.log.slice(), beats: b.beats.slice(), outnumbered: [...b.outnumbered] as [number, number] })),
-    chronicle: { lines: s.chronicle.lines.slice(), made: s.chronicle.made.slice() },
+    chronicle: { lines: s.chronicle.lines.slice(), made: s.chronicle.made.slice(), sky: s.chronicle.sky.slice(), skyNext: s.chronicle.skyNext.slice() },
   };
 }
 

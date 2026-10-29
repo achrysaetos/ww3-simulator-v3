@@ -106,7 +106,7 @@ export function read(w: World, t: Tally, o: number, report: DayReport, intents: 
     path: (from, to, arm) => findPath(g, s, t, o, from, to, arm),
     reserves: (r) => neighbours(r).filter((v) => g.regions[v].kind === 'land' && s.holder[v] === o && forcesAt(t, O, v, o, TALLY.troops) >= 1 &&
       !enemyThere(v) && !neighbours(v).some((u) => u !== r && hostile(u))),
-    obstacles: (aim) => obstacles(w, t, P, o, aim),
+    obstacles: (aim) => obstacles(w, t, P, o, aim, report, intents),
     gathering: (b, rise) => gathering(w, t, o, b, rise),
   };
 }

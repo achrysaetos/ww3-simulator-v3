@@ -11,7 +11,7 @@ import type { Intent } from './orders';
 import type { Params } from './rules';
 import type { Causes } from './reactions';
 import { why as explain } from './why';
-import { gathering, sight, type RivalSeen } from './knowledge';
+import { gathering, sight, skySeen, type RivalSeen } from './knowledge';
 import { claims } from './aims';
 import { sayReasons } from './will/stakes';
 import { TALLY, forcesAt, formationName, formationsAt, peopleOf, type Tally } from './formations';
@@ -38,12 +38,15 @@ export interface Chronicle {
   readonly lines: Line[];
   /** Heavy equipment the player's arms works made since the month began, by kind, told on the 1st. */
   readonly made: Float64Array;
+  /** Per region, the side the player was last told holds its sky (the player, an enemy, or -1), and today's candidate to replace it. */
+  readonly sky: Int16Array;
+  readonly skyNext: Int16Array;
 }
 
 /** guess: a long war writes a few thousand lines a year; the oldest go past this many, to keep a save small. */
 const MAX_LINES = 1500;
 
-export const createChronicle = (): Chronicle => ({ lines: [], made: new Float64Array(EQUIP_KINDS) });
+export const createChronicle = (regions: number): Chronicle => ({ lines: [], made: new Float64Array(EQUIP_KINDS), sky: new Int16Array(regions).fill(-1), skyNext: new Int16Array(regions).fill(-1) });
 
 /** The player's ties to every nation, as they stood before an order or a day: what a change is measured from. */
 export interface Ties { readonly stance: Int8Array; readonly offers: Uint8Array; readonly cut: Uint8Array; readonly bans: Uint8Array }
@@ -134,6 +137,7 @@ export function tellDay(w: World, t: Tally, P: Params, causes: Causes, intents: 
     }
   }
   if (p >= 0) tellRaids(w, rep, p);
+  if (p >= 0) tellSky(w, t, P, intents, rep, p);
   for (const it of rep.ended) {
     if (it.owner !== p || it.origin !== 'will') continue;
     const place = g.regions[it.to].name;
@@ -221,6 +225,35 @@ function tellRaids(w: World, rep: DayReport, p: number) {
     }
     const dry = `${place}'s air defence fired its last interceptors.`;
     if (d.dry && !s.chronicle.lines.some((l) => l.text === dry)) write(s, dry, s.holder[d.to] === p, d.to);
+  }
+}
+
+/**
+ * A sea zone's sky changing hands, as the player's nation sees it: told as a headline once the new
+ * holder has held it two days running, so a sky won and lost from one day to the next says nothing.
+ */
+function tellSky(w: World, t: Tally, P: Params, intents: readonly Intent[], rep: DayReport, p: number) {
+  const g = w.geo, s = w.state, O = g.owners.length, hold = w.state.chronicle, won = new Map<number, number[]>();
+  const skyHold = P.skyHold;
+  for (let r = 0; r < g.regions.length; r++) {
+    if (g.regions[r].kind !== 'sea' || (rep.skyLead[r] < 0 && hold.sky[r] < 0 && hold.skyNext[r] < 0)) continue;
+    let h = -1;
+    if (rep.skyLead[r] >= 0) {
+      const { ours, theirs } = skySeen(w, t, rep, intents, p, r), share = ours / Math.max(ours + theirs, 1e-9);
+      if (share >= skyHold) h = p;
+      else if (share <= 1 - skyHold) {
+        let most = -1;
+        for (let b = 0; b < O; b++) if (s.stance[p * O + b] === STANCE.war && rep.skyAir[r * O + b] > most) { most = rep.skyAir[r * O + b]; h = b; }
+      }
+    }
+    if (h === hold.sky[r]) { hold.skyNext[r] = h; continue; }
+    if (h !== hold.skyNext[r]) { hold.skyNext[r] = h; continue; }
+    hold.sky[r] = h;
+    if (h >= 0) won.set(h, [...(won.get(h) ?? []), r]);
+  }
+  for (const [h, zones] of won) {
+    const more = zones.length > 1 ? ` and ${zones.length - 1} more sea zone${zones.length > 2 ? 's' : ''}` : '';
+    write(s, `${h === p ? 'You now hold' : `${g.owners[h].name} now holds`} the air over the ${g.regions[zones[0]].name}${more}.`, true, zones[0]);
   }
 }
 

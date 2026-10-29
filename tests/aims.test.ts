@@ -13,7 +13,7 @@ function world(habits = false) {
   const id = (name: string) => g.regions.find((r) => r.name === name)!.id;
   const of = (o: number, key: Obstacle['key']) => {
     const aim = aimOf(sim.world, o)!;
-    return obstacles(sim.world, sim.tally, sim.params, o, aim).find((x) => x.key === key)!;
+    return obstacles(sim.world, sim.tally, sim.params, o, aim, sim.report(), sim.intents).find((x) => x.key === key)!;
   };
   return { sim, g, s, O, iso, id, of };
 }
@@ -34,8 +34,8 @@ describe('aims', () => {
     const { sim, iso, id, of } = world();
     const chn = iso('CHN'), twn = iso('TWN');
     sim.order({ owner: chn, origin: 'will', act: { verb: 'aim', aim: 'take', at: id('Taipei') } });
-    const keys = obstacles(sim.world, sim.tally, sim.params, chn, aimOf(sim.world, chn)!).map((o) => o.key);
-    expect(keys).toEqual(['defenders', 'warships', 'airDefence', 'weather']);
+    const keys = obstacles(sim.world, sim.tally, sim.params, chn, aimOf(sim.world, chn)!, sim.report(), sim.intents).map((o) => o.key);
+    expect(keys).toEqual(['defenders', 'warships', 'airDefence', 'sky', 'weather']);
     const before = of(chn, 'defenders');
     expect(before.key === 'defenders' && !before.overland).toBe(true);
     // More troop berths in a port in reach land more troops a day.

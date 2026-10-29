@@ -14,14 +14,14 @@ import type { RawGoods } from '../engine/goods';
 import type { RawOrbat } from '../engine/formations';
 import { BUILD, BUILDS, FORCE, FORM, KIND, SETTING, STANCE, formCell, gdp0, type BuildKind, type EquipKind, type SiteBuildKind, type World } from '../engine/world';
 import { national } from '../engine/beliefs';
-import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, lastLook, sight, siteSeen, workSeen } from '../engine/knowledge';
+import { FADE_DAYS, LOOK, STRIKE_SEEN_DAYS, lastLook, sight, siteSeen, strikesAt, workSeen } from '../engine/knowledge';
 import { DONE, progress } from '../engine/sites';
 import { aBuild, buildTerms } from '../engine/build';
 import type { DayReport } from '../engine/report';
 import { buildRefusal, plan, type Act, type Arm, type Bound, type FormRef, type Issued } from '../engine/orders';
 import { buildShapes, project, type Geometry, type Shapes } from './shapes';
 import { commandsFor, type Commands } from './commands';
-import { ARM_KINDS, START_READINESS, berthsAt, forceTotal, forcesAt, formationName, formationsAt, garrisonOf, peopleOf, pickForms, tallyOf, type TallyKind } from '../engine/formations';
+import { ARM_KINDS, START_READINESS, berthsAt, forcesAt, formationName, formationsAt, garrisonOf, peopleOf, pickForms, tallyOf, type TallyKind } from '../engine/formations';
 import { aimOf, aimRefusal } from '../engine/aims';
 import { liveBattles, reservesFor } from '../engine/battles';
 import type { Line } from '../engine/chronicle';
@@ -42,8 +42,9 @@ import { Flashes, Trips, motionRate, type Convoy } from './motion';
 import { Fronts } from './fronts';
 import { Flows } from './flows';
 import { drawWeather } from './weather';
-import { drawRaidMarks, drawRaids, gatherRaids, markBox, markRaids, type Raid, type RaidMark } from './raids';
+import { drawRaidMarks, drawRaids, gatherRaids, markBox, markRaids, orbitAt, type Raid, type RaidMark } from './raids';
 import { downloadSave, pickSave, readAutosave, writeAutosave } from './saves';
+import { drawSky, skyHeld, type SkyHeld } from './sky';
 
 /** Kilometres per world unit: the projection keeps a degree of latitude as one unit. */
 const KM_PER_UNIT = 111;
@@ -127,6 +128,11 @@ class Game {
   private weatherDrawn = 0;
   /** Raid marks as last drawn. */
   private raidMarks: RaidMark[] = [];
+  /** Held skies as last drawn. */
+  private skyDrawn: SkyHeld[] = [];
+  skyFace = 'wash';
+  /** Cover orbits as last drawn, in world units: over which region, whose, and how many aircraft. */
+  private orbits: { at: readonly [number, number]; target: number; owner: number; planes: number }[] = [];
   /** Every real place, in the order they show as you zoom in. */
   private readonly basePlaces: Place[];
   /** The real places and the sites being built or built since, in the same order. */
@@ -331,7 +337,7 @@ class Game {
         this.dirty = true;
       } else {
         this.hover = this.regionAt(e.clientX, e.clientY);
-        this.hoverSite = d.from?.arm === 'air' ? this.strikableAt(e.clientX, e.clientY) : null;
+        this.hoverSite = d.from?.arm === 'air' ? this.airSiteAt(e.clientX, e.clientY) : null;
       }
       d.x = e.clientX;
       d.y = e.clientY;
@@ -345,7 +351,7 @@ class Game {
       if (!d.moved) {
         this.pickAt(e.clientX, e.clientY);
       } else if (d.from) {
-        const site = d.from.arm === 'air' ? this.strikableAt(e.clientX, e.clientY) : null;
+        const site = d.from.arm === 'air' ? this.airSiteAt(e.clientX, e.clientY) : null;
         this.dropAt(d.from, this.regionAt(e.clientX, e.clientY), site, d.share)?.drop(e.clientX, e.clientY);
       }
       this.hover = -1;
@@ -523,10 +529,26 @@ class Game {
     this.renderPanel();
   }
 
-  /** A click picks, in order, a token's posture mark, a formation, a real place, or the district under the pointer. */
+  /** The region a raid mark or a cover's orbit under the pointer flies at, or -1: clicking one opens that place, with the missions over it. */
+  private missionAt(px: number, py: number): number {
+    const toScreen = (x: number, y: number) => [x * this.k + this.tx, y * this.k + this.ty] as const;
+    for (const o of this.orbits) {
+      const [x, y] = toScreen(o.at[0], o.at[1]);
+      if (Math.abs(px - x) <= 14 && Math.abs(py - y) <= 7) return o.target;
+    }
+    for (const m of this.raidMarks) {
+      const [x, y] = toScreen(m.x, m.y), b = markBox(x, y);
+      if (px >= b.x0 && px <= b.x0 + 22 && py >= b.y0 && py <= b.y1) return m.targets[0];
+    }
+    return -1;
+  }
+
+  /** A click picks, in order, a token's posture mark, a raid mark or orbit, a formation, a real place, or the district under the pointer. */
   private pickAt(px: number, py: number) {
     const marked = this.postureAt(px, py);
     if (marked) return this.switchPosture(marked);
+    const flown = this.missionAt(px, py);
+    if (flown >= 0) return this.select(flown);
     // A port, plant or base's mark is drawn over the tokens and wins; inside a token's frame the token
     // wins over a city beneath it; then whatever is near.
     const works = this.placeAt(px, py, 1);
@@ -542,13 +564,17 @@ class Game {
     this.select(this.regionAt(px, py));
   }
 
-  /** An engine site under the pointer that the player could strike: one held by a nation that is not the player's or an ally's. */
-  private strikableAt(px: number, py: number): Place | null {
+  /**
+   * An engine site under the pointer that a dragged air wing acts on: one held by a nation that is not
+   * the player's or an ally's, which it strikes, or an air base on its own side's ground, where it rebases.
+   */
+  private airSiteAt(px: number, py: number): Place | null {
     const place = this.placeAt(px, py);
     if (!place || place.siteId < 0) return null;
     const s = this.sim.world.state, p = this.sim.player, O = this.sim.world.geo.owners.length;
     const holder = s.holder[place.site.region];
-    return holder >= 0 && holder !== p && s.stance[p * O + holder] !== STANCE.ally ? place : null;
+    if (holder < 0) return null;
+    return holder !== p && s.stance[p * O + holder] !== STANCE.ally ? place : place.kind === 'airbase' ? place : null;
   }
 
   /**
@@ -567,6 +593,13 @@ class Game {
     const asks = (items: RingItem[]) => (px: number, py: number) => this.showRing(px, py, items);
     if (site) {
       const holder = s.holder[site.site.region], atWar = s.stance[p * O + holder] === STANCE.war;
+      if (holder === p || s.stance[p * O + holder] === STANCE.ally) {
+        const at = site.site.region, from = group.regions.filter((r) => r !== at);
+        if (!from.length) return null;
+        const lift = this.planFor(group, from, at, share);
+        if (!lift.ok) return { tag: capitalise(lift.refusal), war: false, drop: () => this.say(`Cannot rebase to ${site.site.name}: ${lift.refusal}.`) };
+        return { tag: `Rebase to ${site.site.name}${size}${lift.text}`, war: false, drop: () => this.send('move', group, from, at, 'air', share) };
+      }
       const strike = () => this.strikeSite(group, site, share);
       return {
         tag: `Strike ${site.site.name}${size}${atWar ? '' : ' · means war'}`, war: !atWar,
@@ -581,8 +614,12 @@ class Game {
     const part = share < 1 ? `${Math.round(share * 100)}% of ` : '';
     const give: RingItem = { label: `Give ${part}these forces to ${nation}`, run: () => this.send('give', group, from, to, group.arm, share) };
     const foreign = holder >= 0 && holder !== p;
-    const hostileAtSea = holder < 0 && group.arm === 'air' && this.enemiesAt(to);
     const ally = foreign && stance === STANCE.ally;
+    // A wing onto its own side's ground or the sea covers the sky there, unless it has seen enemies there to strike.
+    if (group.arm === 'air' && (!foreign || ally) && !strikesAt(w, this.sim.tally, p, to)) {
+      return { tag: `Cover ${name}${size}`, war: false, drop: () => this.fly(group, from, to, share) };
+    }
+    const hostileAtSea = holder < 0 && group.arm === 'air';
     // A fleet onto a foreign coast blockades and a wing onto hostile ground strikes: neither travels a plan.
     const lift = ally || (!foreign && !hostileAtSea) || group.arm === 'army' ? this.planFor(group, from, to, share) : null;
     const lifted = lift?.ok ? lift.text : '';
@@ -594,7 +631,7 @@ class Game {
       return { tag: `Move to ${name}${size}${lifted}`, war: false, drop: () => this.send('move', group, from, to, group.arm, share) };
     }
     const act: RingItem = group.arm === 'fleet' ? { label: `Blockade ${nation}'s coast`, run: () => this.blockade(group, from, to, share) }
-      : group.arm === 'air' ? { label: `Strike ${name}`, run: () => this.strike(group, from, to, share) }
+      : group.arm === 'air' ? { label: `Strike ${name}`, run: () => this.fly(group, from, to, share) }
         : { label: `Take ${name}`, run: () => this.send('take', group, from, to, 'army', share) };
     const friend = !hostileAtSea && stance !== STANCE.war && this.friendOf(holder);
     if (lift && !lift.ok) return { tag: capitalise(lift.refusal), war: false, drop: () => this.say(`Cannot ${friend ? 'give' : 'take'} ${name}: ${lift.refusal}.`) };
@@ -675,20 +712,19 @@ class Game {
     return { sent, reason, note };
   }
 
-  private enemiesAt(r: number): boolean {
-    const w = this.sim.world, g = w.geo, p = this.sim.player, O = g.owners.length;
-    for (let b = 0; b < O; b++) {
-      if (w.state.stance[p * O + b] !== STANCE.war) continue;
-      if (forceTotal(this.sim.tally, O, r, b) > 0) return true;
-    }
-    return false;
+  /** The wings fly to a place every day: over hostile ground or enemies they strike it, anywhere else they cover its sky. */
+  private fly(group: Group, from: number[], to: number, share: number) {
+    const name = this.sim.world.geo.regions[to].name, covers = !this.foreignTo(to) && !strikesAt(this.sim.world, this.sim.tally, this.sim.player, to);
+    const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'fly', forms: this.refsAt(group, r, 'air', share), to })));
+    const said = note.replace(/^covering [^,]*(, )?/, '');
+    this.say(sent ? `Air wings ${covers ? 'covering' : 'striking'} ${name} every day${said ? `: ${said}` : ''}.` : `Cannot ${covers ? 'cover' : 'strike'} ${name}: ${reason}.`);
+    this.dirty = true;
   }
 
-  private strike(group: Group, from: number[], to: number, share: number) {
-    const name = this.sim.world.geo.regions[to].name;
-    const { sent, reason, note } = this.orders(from.map((r) => ({ verb: 'fly', forms: this.refsAt(group, r, 'air', share), to })));
-    this.say(sent ? `Air wings striking ${name} every day${note ? `: ${note}` : ''}.` : `Cannot strike ${name}: ${reason}.`);
-    this.dirty = true;
+  /** Held by a nation that is neither the player's nor an ally. */
+  private foreignTo(r: number): boolean {
+    const s = this.sim.world.state, p = this.sim.player, h = s.holder[r];
+    return h >= 0 && h !== p && s.stance[p * this.sim.world.geo.owners.length + h] !== STANCE.ally;
   }
 
   private blockade(group: Group, from: number[], coast: number, share: number) {
@@ -1039,6 +1075,8 @@ class Game {
     this.drawAim(ctx, px);
     this.bracketsDrawn = pressureBrackets(this.sim);
     drawBrackets(ctx, this.bracketsDrawn, this.shapes, g.owners.map((o) => o.iso), px);
+    this.skyDrawn = skyHeld(this.sim);
+    drawSky(ctx, this.sim, this.shapes, this.skyDrawn, this.skyFace, px);
     this.frontsDrawn = this.fronts.draw(ctx, this.k, this.t);
     this.flows.draw(ctx, this.t, this.k, { x0, y0, x1, y1 });
     ({ sailing: this.shipsDrawn, waiting: this.shipsWaiting } = drawShipping(ctx, this.shipping, rep.laneOpen, this.flows.block, this.t, px, { x0, y0, x1, y1 }, lit));
@@ -1054,7 +1092,9 @@ class Game {
     // A raid's arcs show for its selected target, or for a selected formation it flies from or strikes.
     const sel = this.selected, raids = gatherRaids(this.sim, this.seen, this.shapes.centre);
     const picked = (r: Raid) => r.target === sel || (!!u && (u.regions.includes(r.target) || (u.arm === 'air' && r.byOwner.has(u.owner) && u.regions.some((x) => r.from.has(x)))));
-    this.linesDrawn = { raids: drawRaids(ctx, this.sim, raids, this.shapes.centre, this.k, this.t, picked), lanes, routes: [...lit].filter((id) => this.shipping.lanes[id]).length, orders };
+    const flown = drawRaids(ctx, this.sim, raids, this.shapes.centre, this.k, this.t, picked);
+    this.linesDrawn = { raids: flown.arcs, lanes, routes: [...lit].filter((id) => this.shipping.lanes[id]).length, orders };
+    this.orbits = raids.filter((r) => r.cover).map((r) => ({ at: orbitAt(r, px), target: r.target, owner: [...r.byOwner.keys()][0], planes: r.planes }));
     this.flashesDrawn = this.flashes.draw(ctx, this.t, px);
     this.raidMarks = markRaids(raids, this.k, picked);
     const hovered = this.pointer && !this.drag ? this.groupAt(...this.pointer) : null;
@@ -1405,6 +1445,17 @@ class Game {
         this.renderPanel();
       });
     }
+    for (const el of panel.querySelectorAll<HTMLButtonElement>('button[data-standdown]')) {
+      el.addEventListener('click', () => {
+        const it = this.sim.intents.find((x) => x.id === Number(el.dataset.standdown));
+        if (!it) return;
+        const f = this.sim.world.state.forms, place = this.sim.world.geo.regions[it.path[1]].name;
+        const res = this.will({ verb: 'hold', forms: it.forms.map((i) => ({ slot: i, gen: f.gen[i] })) });
+        this.say(res.ok ? `The wings over ${place} stand down.` : `Cannot stand down: ${res.reason}.`);
+        this.renderPanel();
+        this.dirty = true;
+      });
+    }
     for (const el of panel.querySelectorAll<HTMLButtonElement>('button[data-make]')) {
       el.addEventListener('click', () => {
         const res = this.will({ verb: 'produce', kind: Number(el.dataset.make) as EquipKind | -1 });
@@ -1528,6 +1579,11 @@ class Game {
       weather: () => this.weatherDrawn,
       /** Raid marks as last drawn: each target's screen point, the strike orders and planes it bundles, its targets, and whether it is selected. */
       raids: () => this.raidMarks.map((m) => ({ x: m.x * this.k + this.tx, y: m.y * this.k + this.ty, wings: m.wings, planes: Math.round(m.planes), targets: m.targets.map((r) => g.regions[r].name), lit: m.lit, lost: Math.round(m.lost) })),
+      /** Sea zones washed as held in the last frame: the zone, whose ink, whether the player's side, and the holding share. */
+      sky: () => this.skyDrawn.map((h) => ({ region: g.regions[h.region].name, owner: g.owners[h.owner].iso, ours: h.ours, share: Math.round(h.share * 100) / 100 })),
+      setSkyFace: (face: string) => { this.skyFace = face; this.dirty = true; },
+      /** Cover orbits as last drawn: the region covered, whose, the aircraft, and the orbit's screen point. */
+      covers: () => this.orbits.map((o) => ({ region: g.regions[o.target].name, owner: g.owners[o.owner].iso, planes: Math.round(o.planes), x: o.at[0] * this.k + this.tx, y: o.at[1] * this.k + this.ty })),
       /** Groups on the move as last drawn, at their screen points along their paths. */
       convoys: () => this.convoys.map((c) => ({
         id: c.id, owner: g.owners[c.owner].iso, arm: c.arm, afloat: c.afloat, here: g.regions[c.here].name, next: g.regions[c.next].name,

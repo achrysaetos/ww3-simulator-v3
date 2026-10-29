@@ -330,7 +330,7 @@ export function parseWorld(raw: RawWorld, rawSites: RawSites, seed: number): Wor
     ledger: new Float64Array(O * LEDGER),
     forms: createFormations(),
     battles: [],
-    chronicle: createChronicle(),
+    chronicle: createChronicle(R),
   };
   state.footing.set(geo.floor);
   const a = state.amount;

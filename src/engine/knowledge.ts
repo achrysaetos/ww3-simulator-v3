@@ -12,10 +12,10 @@
 import { AIM, LANDING_KM, inClaim } from './aims';
 import { distanceKm } from './laws/shared';
 import { isSlot, progress } from './sites';
-import { EQUIP, FOOTING, FORCE, FORM, SITE_BUILDS, STANCE, buildCell, siteBase, type Geography, type State, type World } from './world';
+import { EQUIP, FOOTING, FORM, SITE_BUILDS, STANCE, buildCell, siteBase, type Geography, type State, type World } from './world';
 import { KIT } from './kit';
 import type { DayReport } from './report';
-import { TALLY, TALLY_KINDS, forceTotal, forcesAt, heldBy, type Tally, type TallyKind } from './formations';
+import { TALLY, TALLY_KINDS, aircraftCarried, forceTotal, forcesAt, heldBy, type Tally, type TallyKind } from './formations';
 import type { Intent } from './orders';
 import { STREAM, noise } from './noise';
 
@@ -532,11 +532,12 @@ export function strikesAt(w: World, t: Tally, o: number, r: number): boolean {
  * pilots saw the outcome, and that split is read, with o's side carrying the report's shares. Elsewhere
  * it is reckoned from the picture as the air fight would: aircraft and launchers at r count whole and
  * those next to it half, o's own wings away on missions count only over their targets, and the enemy's
- * as last seen. `extra` is weight o would add over r, a wing it is thinking of sending.
+ * as last seen. `extra` is weight o would add over r, a wing it is thinking of sending; `rival` a nation
+ * at peace counted as an enemy, the holder of land o aims at.
  */
-export function skySeen(w: World, t: Tally, report: DayReport, intents: readonly Intent[], o: number, r: number, extra = 0): { readonly ours: number; readonly theirs: number } {
+export function skySeen(w: World, t: Tally, report: DayReport, intents: readonly Intent[], o: number, r: number, extra = 0, rival = -1): { readonly ours: number; readonly theirs: number } {
   const g = w.geo, s = w.state, O = g.owners.length, lead = report.skyLead[r];
-  const mine = (b: number) => b === o || s.stance[o * O + b] === STANCE.ally, foe = (b: number) => s.stance[o * O + b] === STANCE.war;
+  const mine = (b: number) => b === o || s.stance[o * O + b] === STANCE.ally, foe = (b: number) => b === rival || s.stance[o * O + b] === STANCE.war;
   if (lead >= 0 && (mine(lead) || foe(lead))) {
     let total = 0;
     for (let b = 0; b < O; b++) if (mine(b) || foe(b)) total += report.skyAir[r * O + b];
@@ -548,7 +549,7 @@ export function skySeen(w: World, t: Tally, report: DayReport, intents: readonly
   let ours = extra, theirs = 0;
   for (const it of intents) {
     if (it.owner !== o || it.verb !== 'fly' || it.status !== 'flying') continue;
-    const planes = it.carry[FORCE.planes];
+    const planes = aircraftCarried(g, s, it);
     away.set(it.path[0], (away.get(it.path[0]) ?? 0) + planes);
     if (it.path[1] === r) ours += planes * g.quality[o];
   }
