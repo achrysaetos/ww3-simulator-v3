@@ -44,9 +44,10 @@ export interface DayReport {
   /**
    * Each strike today, by its order: `site` is the site aimed at or -1, `hit` is false when nothing it
    * could damage was left, `planes` the aircraft it flew and what it lost to fighters and to launchers,
-   * and `dry` whether launchers over the target had no interceptors left to fire.
+   * `dry` whether launchers over the target had no interceptors left to fire, and `caught` the aircraft
+   * it destroyed on the ground at an air base.
    */
-  readonly strikes: { from: number; to: number; site: number; owner: number; order: number; damage: number; hit: boolean; planes: number; byFighters: number; byLaunchers: number; dry: boolean }[];
+  readonly strikes: { from: number; to: number; site: number; owner: number; order: number; damage: number; hit: boolean; planes: number; byFighters: number; byLaunchers: number; dry: boolean; caught: number }[];
   /**
    * Per region whose sky was reckoned today (laws/contest airLaws): the owner with the most aircraft and
    * launchers over it after the air fight (-1 elsewhere) and its side's share of the sky; it holds the

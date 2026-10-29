@@ -204,15 +204,17 @@ const RAID_LOSS_TOLD = 0.03;
 
 /**
  * The day's raids the player flew or suffered, by target: a heavy day's losses, split between fighters
- * and launchers, and the first day a place's air defence had no interceptors left to fire.
+ * and launchers, the aircraft caught on the ground at its air bases, and the first day a place's air
+ * defence had no interceptors left to fire.
  */
 function tellRaids(w: World, rep: DayReport, p: number) {
   const g = w.geo, s = w.state;
-  const days = new Map<string, { owner: number; to: number; planes: number; fighters: number; launchers: number; dry: boolean }>();
+  const days = new Map<string, { owner: number; to: number; planes: number; fighters: number; launchers: number; dry: boolean; caught: number }>();
   for (const x of rep.strikes) {
     if (x.owner !== p && s.holder[x.to] !== p) continue;
-    const key = `${x.owner},${x.to}`, d = days.get(key) ?? { owner: x.owner, to: x.to, planes: 0, fighters: 0, launchers: 0, dry: false };
+    const key = `${x.owner},${x.to}`, d = days.get(key) ?? { owner: x.owner, to: x.to, planes: 0, fighters: 0, launchers: 0, dry: false, caught: 0 };
     d.planes += x.planes;
+    d.caught += x.caught;
     d.fighters += x.byFighters;
     d.launchers += x.byLaunchers;
     d.dry ||= x.dry;
@@ -225,6 +227,7 @@ function tellRaids(w: World, rep: DayReport, p: number) {
       write(s, d.owner === p ? `Your raid on ${place} lost ${fmt(lost)} of ${fmt(Math.round(d.planes))} aircraft: ${split}.`
         : `${g.owners[d.owner].name}'s raid on ${place} lost ${fmt(lost)} of ${fmt(Math.round(d.planes))} aircraft: ${split}.`, false, d.to);
     }
+    if (d.caught >= 1) write(s, `${fmt(Math.round(d.caught))} aircraft destroyed on the ground at ${place}.`, false, d.to);
     const dry = `${place}'s air defence fired its last interceptors.`;
     if (d.dry && !s.chronicle.lines.some((l) => l.text === dry)) write(s, dry, s.holder[d.to] === p, d.to);
   }

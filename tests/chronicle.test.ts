@@ -7,7 +7,7 @@ import { setForce } from '../tools/setup';
 
 const ADVICE = /\b(should|consider|recommend|must|try)\b/i;
 
-/** China, played, lands the Quanzhou army on Jinhu with no war yet: the order starts it. */
+/** China, played, lands the Quanzhou army on a Jinhu reinforced to 30k, as chronicle.cjs does, with no war yet: the order starts it. */
 function kinmen() {
   const sim = createSim(raw, sites);
   const g = sim.world.geo, s = sim.world.state;
@@ -15,6 +15,7 @@ function kinmen() {
   const r = (name: string) => g.regions.find((x) => x.name === name)!.id;
   const chn = o('CHN');
   sim.player = chn;
+  setForce(sim, r('Jinhu'), o('TWN'), FORCE.troops, 30000);
   const res = sim.order({ owner: chn, origin: 'will', act: { verb: 'take', forms: sim.pick(chn, r('Quanzhou'), 'landing'), to: r('Jinhu') } });
   if (!res.ok) throw new Error(res.reason);
   return { sim, g, s, o, r };

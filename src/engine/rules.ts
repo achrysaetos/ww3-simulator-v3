@@ -132,7 +132,9 @@ export const PARAM_DEFS = {
   sailKmPerDay: p(400, 'guess', 'km a naval group covers per day'),
   flyKmPerDay: p(1500, 'guess', 'km an air wing covers per day when it rebases'),
   airRangeKm: p(1200, 'guess', 'farthest a target can be from the air base for daily strikes'),
-  strikePower: p(9.8, 'guess', 'strength destroyed per day per striking aircraft (aircraft times quality and readiness): the 0.05 per air force member it replaces times China\'s 196 members per aircraft'),
+  strikePower: p(9.8, 'guess', 'damage to places and sites per strike sortie that gets through (aircraft times quality and readiness), which siteHardness and strikeCapacityUsd turn into wrecked sites and capacity; forces take sortieCasualties instead. The 0.05 per air force member it replaces times China\'s 196 members per aircraft'),
+  sortieCasualties: p(0.4, 'sourced', 'people lost by enemy forces for each strike sortie that gets through to them: about 9,000 Iraqi field troops killed in the 1991 air war (Conetta, The Wages of War, Project on Defense Alternatives 2003, after the Aspin/Dickinson report) under at least 23,430 coalition strikes on Iraqi surface forces (Gulf War Air Power Survey 1993) is 0.38 a strike; killed only, against dug-in and dispersed troops'),
+  sortieAtSea: p(9.8, 'guess', 'people lost by forces at sea, crews and the troops aboard, for each strike sortie that gets through to them, with their ships, berths and rounds in the same share: a hit sinks a hull whole. Argentina\'s aircraft sank six British ships in 1982, about 1,300 crews\' worth, for about 300 sorties that reached the fleet (recalled), about 4 a sortie with bombs that often failed to go off; anti-ship missiles hit harder. The strike rate before sortieCasualties split from it, kept'),
   strikeCapacityUsd: p(5000, 'guess', 'US$ of daily output capacity destroyed per unit of strike damage where no forces stand'),
   flight: p(0.01, 'guess', 'share of people who flee a region each day while it is fought over or starving'),
   stayShare: p(0.4, 'guess', 'share of a region\'s people who stay whatever happens; front-line towns in Ukraine kept roughly a quarter to a half'),
@@ -171,6 +173,7 @@ export const PARAM_DEFS = {
 
   // Munitions
   missilesPerSortie: p(0.39, 'guess', 'missiles a wing fires a day from its own magazine per striking aircraft (aircraft times quality and readiness), 0.002 per air force member times 196; every Chinese wing in range of Taiwan striking fires a few hundred a day, near the opening salvos war games assume'),
+  salvoShare: p(0.2, 'guess', 'share of its full magazine a rocket force fires a day on a salvo of its own: a PLA Rocket Force brigade of about 36 launchers, each firing about one round a day, holds about 190 missiles in the orbat'),
   missileShare: p(0.6, 'guess', 'share of a strike\'s damage that stand-off missiles do; without them aircraft must fly into air defence with bombs, and Russia\'s strikes on Ukraine fell off whenever its missile stocks ran low'),
   interceptorsPerSortie: p(0.39, 'guess', 'interceptors air defence fires a day from its formations\' magazines per striking aircraft met by surface-to-air defence (0.002 per air force member times 196): about two per incoming missile, the usual doctrine'),
   missilesPerSailor: p(0.0002, 'guess', 'anti-ship missiles a fleet fires a day from its own magazines per crew member per day of battle at sea: a fleet of 20k sailors fires a few a day'),

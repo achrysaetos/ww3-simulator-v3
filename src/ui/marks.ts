@@ -1,7 +1,8 @@
 // Marks that stay: the map remembers where something happened. A condition is drawn only where it
 // departs from normal, at the place it is true, as one mark, in graphite or ochre and never a
 // nation's ink: a city gone dark, a queue under a hungry city, a crowd where protests run, the
-// resisters in an occupied city, smoke over a struck site, a stamp where a battle ended that shrinks
+// resisters in an occupied city, smoke over a struck site, craters on a struck air base until it is
+// repaired, a stamp where a battle ended that shrinks
 // to a scar, and at most two voices where people's minds moved most this month. Each is read from
 // what the player's nation knows on the day, so nothing is drawn that it could not see.
 
@@ -16,6 +17,7 @@ import { KIND, shareOf, siteCell, type Geography } from '../engine/world';
 import { project } from './shapes';
 import { said, speaker } from './voices';
 import { SANS, SERIF, fmt, type Box } from './paint';
+import { SITE_WHOLE } from './places';
 
 /** guess: a stamp is drawn full for a month after its battle, then shrinks to a scar for the rest of the game. */
 export const STAMP_FULL_DAYS = 30;
@@ -36,7 +38,7 @@ const THEATRE_K = 45, STRAIT_K = 100, WORDS_K = 250;
 const GRAPHITE = '#59616a';
 const OCHRE = '#b3762c';
 
-export type MarkKind = 'stamp' | 'scar' | 'plume' | 'blackout' | 'queue' | 'crowd' | 'resisters' | 'voice';
+export type MarkKind = 'stamp' | 'scar' | 'plume' | 'crater' | 'blackout' | 'queue' | 'crowd' | 'resisters' | 'voice';
 
 /** One mark, as the day's facts give it: where it is true and what it says. */
 export interface Mark {
@@ -50,6 +52,8 @@ export interface Mark {
   readonly day: number;
   /** Shown from the region view out: a capital's crowd or blackout, a capital taken. */
   readonly wide: boolean;
+  /** For an air base's craters, how many: one to three by the share of it wrecked. */
+  readonly craters?: number;
 }
 
 /** A mark placed on the screen at this view. */
@@ -127,10 +131,15 @@ export function gatherMarks(sim: Sim, seen: Uint8Array, memory: Memory): Mark[] 
     mark(st.scar ? 'scar' : 'stamp', b.region, st.words, -1, b.ended, b.outcome === 'taken' && isCapital(b.region));
   }
 
-  // Air bases carry the air war's own marks.
+  // Air bases carry the air war's own marks: craters that stay until the runways are repaired.
   for (const [id, when] of memory.struck) {
     if (day - when > PLUME_DAYS || g.sites[id].kind === 'airbase') continue;
     if (siteSeen(w, p, id) < PLUME_BELOW) mark('plume', g.sites[id].region, '', id, when);
+  }
+  for (const x of g.sites) {
+    if (x.kind !== 'airbase') continue;
+    const left = siteSeen(w, p, x.id);
+    if (left < SITE_WHOLE) out.push({ kind: 'crater', region: x.region, site: x.id, text: '', day, wide: false, craters: Math.min(3, 1 + Math.floor(3 * (1 - left))) });
   }
 
   for (let r = 0; r < g.regions.length; r++) {
@@ -255,6 +264,9 @@ export function drawUnder(ctx: CanvasRenderingContext2D, marks: readonly Placed[
       case 'plume':
         plume(ctx, x, y, v.k, t, m.site);
         break;
+      case 'crater':
+        for (let n = 0; n < (m.craters ?? 1); n++) crater(ctx, x + CRATER_AT[n][0], y + CRATER_AT[n][1], m.site + n);
+        break;
     }
   }
   ctx.restore();
@@ -376,6 +388,28 @@ function plume(ctx: CanvasRenderingContext2D, x: number, y: number, k: number, t
   ctx.beginPath();
   ctx.arc(x, y, 1.8 * z, 0, Math.PI * 2);
   ctx.fill();
+}
+
+/** Where an air base's craters sit, in pixels: a row under the frame of the wing token based there, above the base's name. */
+const CRATER_AT: readonly (readonly [number, number])[] = [[0, 16], [-9, 15], [9, 15]];
+
+/** A crater stamp: a pale scooped ring in graphite with a few ejecta ticks, turned by the seed so no two match. */
+function crater(ctx: CanvasRenderingContext2D, x: number, y: number, seed: number) {
+  ctx.fillStyle = 'rgba(89,97,106,0.18)';
+  ctx.strokeStyle = GRAPHITE;
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.arc(x, y, 2.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  for (let i = 0; i < 6; i++) {
+    const a = seed * 1.3 + (i * Math.PI) / 3, r0 = 3.5, r1 = 4.4 + (i % 2) * 0.9;
+    ctx.moveTo(x + Math.cos(a) * r0, y + Math.sin(a) * r0);
+    ctx.lineTo(x + Math.cos(a) * r1, y + Math.sin(a) * r1);
+  }
+  ctx.stroke();
 }
 
 function wrap(ctx: CanvasRenderingContext2D, text: string, width: number): string[] {

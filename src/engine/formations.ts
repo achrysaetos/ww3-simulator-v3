@@ -123,6 +123,21 @@ export function aircraftCarried(g: Geography, s: State, it: Intent): number {
   return crews > 0 ? Math.min(1, it.carry[FORCE.planes] / crews) * it.forms.reduce((a, i) => a + holds(g, s, i, FORM.aircraft), 0) : 0;
 }
 
+/** Whether a mission is a rocket force's salvo: its formations are no air wings. */
+export const isSalvo = (s: State, it: Intent) => it.forms.length > 0 && s.forms.arm[it.forms[0]] !== FORCE.planes;
+
+/** The missiles these formations hold at establishment: a rocket force's salvo is a share of it. */
+export const fullMissiles = (s: State, forms: readonly number[]) => forms.reduce((a, i) => a + s.forms.kitFull[i * FORM_KINDS + FORM.missiles], 0);
+
+/**
+ * A rocket force: an army formation built to fight with its missiles more than with guns and armour (a
+ * missile brigade, a coastal battery). It fires salvos of its own, by the same order a wing flies.
+ */
+export function firesSalvos(s: State, i: number): boolean {
+  const f = s.forms, at = i * FORM_KINDS;
+  return f.arm[i] === FORCE.troops && f.kitFull[at + FORM.missiles] > f.kitFull[at + FORM.armour] + f.kitFull[at + FORM.artillery];
+}
+
 /** What a formation counts as on the map: aircraft for an air wing, people for the rest. */
 export const unitCount = (g: Geography, s: State, i: number) => (s.forms.arm[i] === FORCE.planes ? holds(g, s, i, FORM.aircraft) : peopleOf(g, s, i));
 

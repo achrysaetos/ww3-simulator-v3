@@ -2,7 +2,7 @@ import { type Params } from '../rules';
 import { BUILD, COHORTS, EQUIP, FORCE, FORCE_KINDS, FORM, KIND, MAX_FORMATIONS, PRESSED, PRESSED_KINDS, buildCell, cell, depthKm, formCell, peopleIn, seatHolder, siteCell, type Geography, type SiteBuildKind, type State } from '../world';
 import { KIT } from '../kit';
 import { beatenOffText, hopCapacity, legCapacity, loadOf, moveDay, screenFor, seaLegOf, stallText, stopOf, type Intent, type Walker } from '../orders';
-import { DEAD, NAMING, TALLY, TALLY_KINDS, aircraftLossTerms, detach, aircraftCarried, forceTotal, forcesAt, formationName, formsAt, holds, kitAt, kitOf, lossTerms, peopleOf, splitOff, whiteHulls, type Formations, type Relocations, type Tally } from '../formations';
+import { DEAD, NAMING, TALLY, TALLY_KINDS, aircraftLossTerms, detach, aircraftCarried, forceTotal, forcesAt, formationName, formsAt, fullMissiles, holds, isSalvo, kitAt, kitOf, lossTerms, peopleOf, splitOff, whiteHulls, type Formations, type Relocations, type Tally } from '../formations';
 import { LAW, LIMIT, packLimit, type Reactions } from '../reactions';
 import type { DayReport, Word } from '../report';
 import { condition, isBuilt, kmToPoint, nationShares, progress, regionShare, siteSize, sizeIn } from '../sites';
@@ -341,9 +341,11 @@ export interface Raid {
   readonly km: number;
   /** Whether it strikes the target today; otherwise it covers the sky there (knowledge.ts strikesAt). */
   readonly strikes: boolean;
+  /** A rocket force's salvo: missiles and no aircraft, so nothing over the target to fight. */
+  readonly salvo: boolean;
   /** Aircraft flying it. */
   readonly planes: number;
-  /** Their sorties: aircraft times quality, readiness and the runways their base still has. */
+  /** Their sorties: aircraft times quality, readiness and the runways their base still has. A salvo counts the missiles it fires as the sorties that would fire them. */
   readonly sortie: number;
   /** Their weight over the target: sorties times the share of the day they can stay there. */
   readonly weight: number;
@@ -398,19 +400,26 @@ export function airLaws(g: Geography, s: State, t: Tally, P: Params, intents: In
     if (it.verb !== 'fly' || it.status !== 'flying') continue;
     const base = it.path[0], target = it.path[1], o = it.owner, aim = it.site;
     // The wings it names fly it, as many of their planes as it was given; a wing gone from the base has left it.
+    const salvo = isSalvo(s, it);
     it.forms = it.forms.filter((i) => s.forms.alive[i] && s.forms.owner[i] === o && s.forms.region[i] === base);
-    const planes = aircraftCarried(g, s, it);
-    if (planes <= 0) { it.status = 'impossible'; it.reason = 'no planes left at the base'; continue; }
+    const planes = salvo ? 0 : aircraftCarried(g, s, it);
+    if (!salvo && planes <= 0) { it.status = 'impossible'; it.reason = 'no planes left at the base'; continue; }
+    if (salvo && !it.forms.length) { it.status = 'impossible'; it.reason = 'no rocket forces left there'; continue; }
     const km = aim >= 0 ? kmToPoint(g, base, g.sites[aim].lon, g.sites[aim].lat) : distanceKm(g, base, target);
     if (km > P.airRangeKm) { it.status = 'impossible'; it.reason = 'the target is out of range'; continue; }
     const holder = s.holder[target];
     if (aim >= 0 && !(holder >= 0 && atWar(s, O, o, holder))) { it.status = 'impossible'; it.reason = 'its holder is no longer an enemy'; continue; }
     // A wing flies at what its nation last saw there, so a force that has slipped away is missed once:
     // the mission itself is a look, and from the next day the wing covers the empty sky it was sent to.
-    const strikes = aim >= 0 || strikesAt(w, t, o, target);
-    // A wing flies as many sorties as its region's air bases can launch.
+    const strikes = salvo || aim >= 0 || strikesAt(w, t, o, target);
+    // A wing flies as many sorties as its region's air bases can launch; a rocket force fires its launchers' day.
+    if (salvo) {
+      const rounds = P.salvoShare * Math.min(1, it.carry[FORCE.planes] / it.forms.reduce((a, i) => a + peopleOf(g, s, i), 0)) * fullMissiles(s, it.forms);
+      raids.push({ it, base, target, km, strikes, salvo, planes: 0, sortie: rounds / P.missilesPerSortie, weight: 0, byFighters: 0, byLaunchers: 0 });
+      continue;
+    }
     const sortie = planes * g.quality[o] * t.readiness[base * O + o] * (1 - P.sortieBase * (1 - regionShare(g, s, base, 'airbase')));
-    raids.push({ it, base, target, km, strikes, planes, sortie, weight: sortie * (1 - (P.stationFalloff * km) / P.airRangeKm), byFighters: 0, byLaunchers: 0 });
+    raids.push({ it, base, target, km, strikes, salvo, planes, sortie, weight: sortie * (1 - (P.stationFalloff * km) / P.airRangeKm), byFighters: 0, byLaunchers: 0 });
   }
   // Where missions fly, and the sea zones where a nation at war has forces: those where two warring sides stand fight.
   const flown = new Set(raids.map((x) => x.target)), over = new Set(flown), meet = new Set(flown);
@@ -435,6 +444,7 @@ export function airLaws(g: Geography, s: State, t: Tally, P: Params, intents: In
   // The share of each formation's aircraft out on missions today: those cover nothing at home.
   const away = new Map<number, number>();
   for (const x of raids) {
+    if (x.salvo) continue;
     const held = x.it.forms.reduce((a, i) => a + holds(g, s, i, FORM.aircraft), 0);
     for (const i of x.it.forms) away.set(i, Math.min(1, (away.get(i) ?? 0) + x.planes / held));
   }
@@ -464,7 +474,7 @@ export function airLaws(g: Geography, s: State, t: Tally, P: Params, intents: In
     skyNeighbours(g, r, (v) => cover(v, 0.5));
     // A mission is over its target; a cover also reaches half of each neighbour's sky, as a wing at home does.
     for (const x of raids) {
-      const wt = x.target === r ? 1 : !x.strikes && skyReaches(g, x.target, r) ? 0.5 : 0;
+      const wt = x.salvo ? 0 : x.target === r ? 1 : !x.strikes && skyReaches(g, x.target, r) ? 0.5 : 0;
       if (wt <= 0) continue;
       const o = x.it.owner;
       air[r * O + o] += wt * x.weight;
@@ -546,9 +556,10 @@ function fight(g: Geography, s: State, P: Params, sky: Sky, r: number, contribut
 export function strikeLaws(g: Geography, s: State, t: Tally, P: Params, sky: Sky, report: DayReport, rx: Reactions) {
   const O = g.owners.length;
   const wrecking = new Map<number, number>();
-  // Missile brigades and coastal batteries: army formations holding missiles, which join every strike their side flies within reach.
+  // Missile brigades and coastal batteries: army formations holding missiles, which join every strike their side flies within reach unless they fire a salvo of their own.
   const launchers: number[][] = Array.from({ length: O }, () => []);
-  if (sky.raids.length) for (let i = 0; i < MAX_FORMATIONS; i++) if (s.forms.alive[i] && s.forms.arm[i] === FORCE.troops && s.amount[formCell(g, i, FORM.missiles)] > 0) launchers[s.forms.owner[i]].push(i);
+  const salvoes = new Set(sky.raids.flatMap((x) => (x.salvo ? x.it.forms : [])));
+  if (sky.raids.length) for (let i = 0; i < MAX_FORMATIONS; i++) if (s.forms.alive[i] && s.forms.arm[i] === FORCE.troops && s.amount[formCell(g, i, FORM.missiles)] > 0 && !salvoes.has(i)) launchers[s.forms.owner[i]].push(i);
   for (const x of sky.raids) {
     if (!x.strikes) continue;
     const { it, base, target } = x, o = it.owner, aim = it.site;
@@ -560,24 +571,33 @@ export function strikeLaws(g: Geography, s: State, t: Tally, P: Params, sky: Sky
     const sortie = x.sortie;
     // Stand-off missiles do most of the damage, fired from the magazines of the wings and of the
     // missile brigades within reach; without them the wing bombs what it can reach.
+    // A salvo is the missiles' part of a strike alone: what the launchers over the target do not stop.
     const shooters = [...it.forms];
-    for (const i of launchers[o]) if (kmFrom(s.forms.region[i]) <= P.airRangeKm) shooters.push(i);
+    if (!x.salvo) for (const i of launchers[o]) if (kmFrom(s.forms.region[i]) <= P.airRangeKm) shooters.push(i);
     const missiles = fire(g, s, o, shooters, FORM.missiles, P.missilesPerSortie * sortie, why, rx);
-    const damage = P.strikePower * sortie * skyShare(g, s, sky, target, o) * (1 - P.missileShare * (1 - missiles));
+    // The sorties that get through: those of its side's share of the sky, at less effect without missiles.
+    const aimed = g.quality[o] * t.readiness[base * O + o];
+    const hits = x.salvo ? sortie * aimed * P.missileShare * missiles * salvoThrough(g, s, sky, target, o, sortie * aimed * missiles)
+      : sortie * skyShare(g, s, sky, target, o) * (1 - P.missileShare * (1 - missiles));
+    const damage = P.strikePower * hits;
     const record = (hit: boolean) => {
       let dry = false;
       for (let b = 0; b < O; b++) if (atWar(s, O, o, b) && sky.sites[target * O + b] > 0 && sky.sam[target * O + b] <= 0) dry = true;
-      report.strikes.push({ from: base, to: target, site: aim, owner: o, order: it.id, damage, hit, planes: x.planes, byFighters: x.byFighters, byLaunchers: x.byLaunchers, dry });
+      report.strikes.push({ from: base, to: target, site: aim, owner: o, order: it.id, damage, hit, planes: x.planes, byFighters: x.byFighters, byLaunchers: x.byLaunchers, dry, caught });
     };
+    let caught = 0;
     if (aim >= 0) {
-      record(siteStrike(g, s, t, P, aim, damage, why, wrecking, rx));
+      const done = siteStrike(g, s, t, P, aim, damage, why, wrecking, rx);
+      caught = done.caught;
+      record(done.hit);
       continue;
     }
     const onForces = enemies <= 0 ? 0 : enemyLand ? P.strikeOnForces : 1;
     let hit = false;
     if (onForces > 0) {
       hit = true;
-      rx.begin(LAW.strike, target, damage * onForces, why);
+      // Troops ashore are lost one by one; a fleet hit at sea loses whole hulls with their crews.
+      rx.begin(LAW.strike, target, (g.regions[target].kind === 'sea' ? P.sortieAtSea : P.sortieCasualties) * hits * onForces, why);
       for (let b = 0; b < O; b++) {
         if (atWar(s, O, o, b)) lossTerms(g, s, formsAt(t, O, target, b), 1 / enemies, false, rx);
       }
@@ -605,6 +625,14 @@ export function strikeLaws(g: Geography, s: State, t: Tally, P: Params, sky: Sky
   }
 }
 
+/** The share of a salvo of this weight that o's enemies' launchers over r do not stop: missiles against launchers, as skyShare weighs them. */
+function salvoThrough(g: Geography, s: State, sky: Sky, r: number, o: number, weight: number): number {
+  const O = g.owners.length;
+  let stop = 0;
+  for (let b = 0; b < O; b++) if (atWar(s, O, o, b)) stop += sky.sam[r * O + b];
+  return weight > 0 ? weight / (weight + stop) : 0;
+}
+
 /** An owner's air formations standing in a region. */
 const airUnits = (s: State, t: Tally, O: number, r: number, o: number) => formsAt(t, O, r, o).filter((i) => s.forms.arm[i] === FORCE.planes);
 
@@ -612,24 +640,24 @@ const airUnits = (s: State, t: Tally, O: number, r: number, o: number) => formsA
  * A strike aimed at one site wrecks it in proportion to the damage that gets through, out of what
  * today's earlier strikes on it left (`wrecking` counts those). At an air base it also catches planes
  * of the base's holder on the ground, in the base's share of the region's airfields. Returns whether
- * anything was left to hit. A base another nation runs (a US base in Japan) holds that nation's planes.
+ * anything was left to hit and the aircraft caught. A base another nation runs (a US base in Japan) holds that nation's planes.
  */
-function siteStrike(g: Geography, s: State, t: Tally, P: Params, aim: number, damage: number, why: number, wrecking: Map<number, number>, rx: Reactions): boolean {
+function siteStrike(g: Geography, s: State, t: Tally, P: Params, aim: number, damage: number, why: number, wrecking: Map<number, number>, rx: Reactions): { hit: boolean; caught: number } {
   // A site still being built loses work done instead of condition.
   const site = g.sites[aim], building = !isBuilt(g, s, site);
   const left = (building ? progress(g, s, site) : condition(g, s, aim)) - (wrecking.get(aim) ?? 0);
-  if (left <= 0) return false;
+  if (left <= 0) return { hit: false, caught: 0 };
   const wrecked = Math.min(left, damage / P.siteHardness);
   wrecking.set(aim, (wrecking.get(aim) ?? 0) + wrecked);
   rx.begin(LAW.strike, site.region, wrecked, why);
   rx.term(building ? buildCell(g, site.region, BUILD[site.kind as SiteBuildKind]) : siteCell(g, aim), -1);
-  if (building) return true;
+  if (building) return { hit: true, caught: 0 };
   const owner = site.operator >= 0 ? site.operator : s.holder[site.region];
-  if (site.kind === 'airbase' && owner >= 0) {
-    const wings = airUnits(s, t, g.owners.length, site.region, owner), caught = P.planesOnGround * (siteSize(g, s, site) / sizeIn(g, s, site.region, 'airbase'));
-    aircraftLossTerms(g, wings, wings.map((i) => caught * holds(g, s, i, FORM.aircraft)), 0, rx);
-  }
-  return true;
+  if (site.kind !== 'airbase' || owner < 0) return { hit: true, caught: 0 };
+  const wings = airUnits(s, t, g.owners.length, site.region, owner), share = P.planesOnGround * (siteSize(g, s, site) / sizeIn(g, s, site.region, 'airbase'));
+  const lost = wings.map((i) => share * holds(g, s, i, FORM.aircraft));
+  aircraftLossTerms(g, wings, lost, 0, rx);
+  return { hit: true, caught: wrecked * lost.reduce((a, x) => a + x, 0) };
 }
 
 /** Per region and owner, the days of battle its formations have lived through, weighted by their people. */

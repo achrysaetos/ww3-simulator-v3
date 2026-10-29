@@ -81,7 +81,8 @@ function broken(sim: Sim, prev: { stance: Int8Array }, ordered: boolean, capture
   }
   for (const c of captures) {
     if (g.regions[c.region].kind !== 'land') out.push(`${g.regions[c.region].name} (${g.regions[c.region].kind}) captured`);
-    if (forces(sim, c.region, c.to, TALLY.troops) <= 0) out.push(`${g.regions[c.region].name} taken by ${g.owners[c.to].iso} with no troops there`);
+    // An abandoned occupied district goes back to its home nation with nobody marching in (core.md, occupation).
+    if (forces(sim, c.region, c.to, TALLY.troops) <= 0 && c.to !== g.homeOwner[c.region]) out.push(`${g.regions[c.region].name} taken by ${g.owners[c.to].iso} with no troops there`);
   }
   for (const it of sim.intents) if ([...it.carry, ...it.kit].some((x) => !Number.isFinite(x) || x < 0)) out.push(`intent ${it.id} carries ${it.carry} and kit ${it.kit}`);
   // Every move set going had a plan: when its first and last troops arrive, in that order.

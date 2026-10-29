@@ -4,10 +4,11 @@
 // only for what the player has selected. A day a raid the player flies or suffers loses aircraft,
 // ink bursts sit on the last third of its arc and its mark carries the loss. A wing covering a sky
 // draws a small racetrack orbit over it in its nation's ink, with one jet circling it, instead of a mark.
+// A rocket force's salvo flies the same arc with missiles that do not come back.
 
 import type { Sim } from '../engine/sim';
 import { LOOK, strikesAt } from '../engine/knowledge';
-import { aircraftCarried } from '../engine/formations';
+import { aircraftCarried, isSalvo } from '../engine/formations';
 import { project } from './shapes';
 import { drawGlyph } from './icons';
 import { OWNER_INK } from './paint';
@@ -20,6 +21,8 @@ export interface Raid {
   readonly target: number;
   /** Covering the sky there rather than striking it: flown by one nation, drawn as an orbit. */
   readonly cover: boolean;
+  /** Rocket forces' salvos, missiles that fly out and do not come back. */
+  readonly salvo: boolean;
   readonly at: Pt;
   planes: number;
   /** Strike orders flying at it. */
@@ -55,12 +58,13 @@ export function gatherRaids(sim: Sim, seen: Uint8Array, centre: readonly Pt[]): 
   const lost = new Map(sim.report().strikes.map((x) => [x.order, x.byFighters + x.byLaunchers]));
   for (const it of sim.intents) {
     if (it.status !== 'flying' || !(it.owner === p || p < 0 || Math.max(seen[it.path[0]], seen[it.path[1]]) >= LOOK.watched)) continue;
-    const cover = it.site < 0 && !strikesAt(sim.world, sim.tally, it.owner, it.path[1]);
-    const key = cover ? `${it.path[1]},cover,${it.owner}` : `${it.path[1]},${it.site}`;
+    const salvo = isSalvo(s, it);
+    const cover = !salvo && it.site < 0 && !strikesAt(sim.world, sim.tally, it.owner, it.path[1]);
+    const key = cover ? `${it.path[1]},cover,${it.owner}` : `${it.path[1]},${it.site}${salvo ? ',salvo' : ''}`;
     let raid = raids.get(key);
     if (!raid) {
       const site = it.site >= 0 ? g.sites[it.site] : null;
-      raid = { target: it.path[1], cover, at: site ? project(site.lon, site.lat) : centre[it.path[1]], planes: 0, wings: 0, byOwner: new Map(), from: new Map(), lost: 0, mine: false, told: false };
+      raid = { target: it.path[1], cover, salvo, at: site ? project(site.lon, site.lat) : centre[it.path[1]], planes: 0, wings: 0, byOwner: new Map(), from: new Map(), lost: 0, mine: false, told: false };
       raids.set(key, raid);
     }
     const w = Math.max(1, aircraftCarried(g, sim.world.state, it));
@@ -126,7 +130,7 @@ export function drawRaids(ctx: CanvasRenderingContext2D, sim: Sim, raids: readon
     }
     if (close <= 0) return;
     const a = weightedMiddle([...raid.from], centre);
-    drawSorties(ctx, a, bend(a, b), b, raid.planes, ink, (n * 0.37) % 1, t, px, close);
+    drawSorties(ctx, a, bend(a, b), b, raid.planes, ink, (n * 0.37) % 1, t, px, close, raid.salvo);
   });
   return { arcs, orbits };
 }
@@ -276,21 +280,22 @@ const SORTIE_S = 2.4;
 
 /**
  * Jets flying a raid's arc out to the target and back, one to three by the raid's size, spaced along
- * it. They fly on the motion clock, so they hang in the air while the game is paused.
+ * it; a salvo's missiles fly it out only, as short ink strokes. They fly on the motion clock, so they hang in the air while the game is paused.
  */
-function drawSorties(ctx: CanvasRenderingContext2D, a: Pt, m: Pt, b: Pt, planes: number, ink: string, offset: number, t: number, px: number, close: number) {
-  const jets = Math.min(3, 1 + Math.floor(Math.log10(Math.max(1, planes))));
+function drawSorties(ctx: CanvasRenderingContext2D, a: Pt, m: Pt, b: Pt, planes: number, ink: string, offset: number, t: number, px: number, close: number, salvo: boolean) {
+  const jets = salvo ? 3 : Math.min(3, 1 + Math.floor(Math.log10(Math.max(1, planes))));
   ctx.fillStyle = ink;
   ctx.globalAlpha = 0.5 + 0.5 * close;
   for (let j = 0; j < jets; j++) {
-    const f = (t / SORTIE_S + offset + j * 0.12) % 1, home = f >= 0.5, u = home ? 2 - 2 * f : 2 * f;
+    const f = (t / SORTIE_S + offset + j * 0.12) % 1, home = !salvo && f >= 0.5, u = salvo ? f : home ? 2 - 2 * f : 2 * f;
     const x = (1 - u) ** 2 * a[0] + 2 * u * (1 - u) * m[0] + u * u * b[0], y = (1 - u) ** 2 * a[1] + 2 * u * (1 - u) * m[1] + u * u * b[1];
     let dx = 2 * (1 - u) * (m[0] - a[0]) + 2 * u * (b[0] - m[0]), dy = 2 * (1 - u) * (m[1] - a[1]) + 2 * u * (b[1] - m[1]);
     if (home) { dx = -dx; dy = -dy; }
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(Math.atan2(dy, dx) + Math.PI / 2);
-    drawGlyph(ctx, 'jet', 0, 0, (4 + 2 * close) * px);
+    if (salvo) ctx.fillRect(-0.8 * px, -2.5 * px, 1.6 * px, 5 * px);
+    else drawGlyph(ctx, 'jet', 0, 0, (4 + 2 * close) * px);
     ctx.restore();
   }
   ctx.globalAlpha = 1;
