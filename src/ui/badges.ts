@@ -274,11 +274,18 @@ function groupName(w: World, gr: Group, cmds: Commands): string {
   const g = w.geo, f = w.state.forms;
   if (gr.command >= 0) return cmds.name[gr.command];
   if (!gr.forms.length) return '';
+  if (gr.forms.length === 1 && gr.arm === 'air' && f.arm[gr.forms[0]] === FORCE.ships) return wingName(formationName(g, f, gr.forms[0]));
   if (gr.forms.length === 1) return formationName(g, f, gr.forms[0]);
   const big = [...gr.forms].sort((a, b) => peopleOf(g, w.state, b) - peopleOf(g, w.state, a))[0];
   const parent = formationParent(g, f, big);
   if (parent && gr.forms.every((i) => formationParent(g, f, i) === parent)) return `${parent} at ${g.regions[f.region[big]].name}`;
   return `${formationName(g, f, big)} and ${gr.forms.length - 1} more`;
+}
+
+/** A carrier's air wing, named from its group's: "CVW-2 from the Carl Vinson" for "Carrier Strike Group 1 (Carl Vinson, CVW-2)". */
+function wingName(group: string): string {
+  const m = /\(([^,()]+), ([^()]+)\)$/.exec(group);
+  return m ? `${m[2]} from the ${m[1]}` : `${group} air wing`;
 }
 
 /** A token's scale: 0.75 for a battalion-sized force, 1 for a brigade of 5,000, growing with the log of strength to 1.15. */
