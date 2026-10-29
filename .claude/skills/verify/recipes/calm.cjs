@@ -74,9 +74,11 @@ module.exports = async ({ page, game, shot, log, mouse }) => {
   const samples = await game((names) => {
     const c = document.getElementById('map'), ctx = c.getContext('2d'), dpr = devicePixelRatio, out = [];
     const hex = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    // A formation's name runs right of its token along its row: what lies under it is ink, not land.
+    const named = window.game.labels().names, underName = (x, y) => named.some((n) => Math.abs(y - n.y) <= 10 && x >= n.x && x <= n.x + 40 + 7 * n.name.length);
     for (const name of names) {
       const [x, y] = window.game.groundPoint(name);
-      if (x < 20 || y < 20 || x > innerWidth - 380 || y > innerHeight - 20) continue;
+      if (x < 20 || y < 20 || x > innerWidth - 380 || y > innerHeight - 20 || underName(x, y)) continue;
       const d = ctx.getImageData(Math.round((x - 3) * dpr), Math.round((y - 3) * dpr), 7, 7).data, ch = [[], [], []];
       for (let i = 0; i < d.length; i += 4) for (let k = 0; k < 3; k++) ch[k].push(d[i + k]);
       const px = ch.map((v) => v.sort((a, b) => a - b)[v.length >> 1]), tint = hex(window.game.holderTint(name));
