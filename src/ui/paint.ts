@@ -17,7 +17,7 @@ export const INK = {
 } as const;
 /** Each nation's ink, for its formations, its name and the faint wash over its ground. */
 export const OWNER_INK: Record<string, string> = {
-  CHN: '#9c4a42', TWN: '#3f5f86', JPN: '#86566f', KOR: '#4f7a72', PRK: '#6a5a86', RUS: '#7a6c4a', USA: '#5d7491',
+  CHN: '#9c4a42', TWN: '#3f5f86', JPN: '#86566f', KOR: '#4f7a72', PRK: '#6a5a86', RUS: '#7a6c4a', USA: '#4b4592',
 };
 /** Land in its holder's ink, washed over the paper at this strength. */
 const WASH = 0.045;
