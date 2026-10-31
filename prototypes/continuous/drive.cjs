@@ -1,10 +1,12 @@
 #!/usr/bin/env node
 // Drive the second slice in headless Chromium with the real mouse and keyboard, and screenshot each moment.
-//   node prototypes/continuous/drive.cjs war|peace [url] [outdir]
+//   node prototypes/continuous/drive.cjs war|peace|quarantine [url] [outdir]
 // war: the page starts paused and framed; demand talks with the flag; hover a rocket brigade over a SAM battery and
 // read the preview; right-click and confirm the war in the ring; move a wing up; send two groups across with the
 // odds on the cursor; let the clock run until a battle wakes it; commit the reserve; read the why line.
 // peace: give no order, run ten days, and check nothing happens.
+// quarantine: blockade the Kaohsiung approach with two fleets and run until a US-escorted tanker wakes the player with the
+// fire-or-let-pass ring; let it pass.
 const { chromium } = require(process.env.PLAYWRIGHT || 'playwright');
 const assert = require('assert');
 const fs = require('fs');
@@ -42,7 +44,33 @@ const errors = [];
   assert.equal(s0.speed, 0, 'the page starts paused');
   await shot('start-paused-framed');
 
-  if (mode === 'peace') {
+  if (mode === 'quarantine') {
+    await g(() => proto.centre(121.6, 30.2, 1.3));
+    await page.waitForTimeout(100);
+    const d = await unit('3rd Destroyer'), f = await unit('Frigate Flotilla');
+    await page.mouse.click(...d.xy);
+    await page.keyboard.down('Shift'); await page.mouse.click(...f.xy); await page.keyboard.up('Shift');
+    await g(() => proto.centre(120.4, 23.6, 1.3));
+    await page.waitForTimeout(100);
+    const lane = await at(119.85, 22.5);
+    await page.mouse.move(...lane);
+    await page.waitForTimeout(150);
+    const pv = await g(([x, y]) => { const r = document.getElementById('map').getBoundingClientRect(); return proto.preview(x - r.left, y - r.top); }, lane);
+    console.log('preview', JSON.stringify(pv));
+    assert.ok(/Blockade/.test(pv.lines[0]) && !pv.war, 'a blockade previews as short of war');
+    await shot('blockade-preview');
+    await page.mouse.click(...lane, { button: 'right' });
+    await page.keyboard.press('3');
+    await page.waitForFunction(() => proto.s.pending || proto.s.t > 400, null, { timeout: 120000, polling: 100 });
+    await page.waitForSelector('#ring.open', { timeout: 5000 });
+    const q = await state();
+    console.log(JSON.stringify(q));
+    assert.equal(q.speed, 0, 'the escorted tanker woke the player');
+    assert.ok(!q.war.USA && !q.war.TWN, 'a quarantine is short of war');
+    await shot('escort-ring');
+    await page.click('#ring button:has-text("Let it pass")');
+    assert.ok(!(await state()).war.USA, 'letting the tanker pass keeps the peace with the US');
+  } else if (mode === 'peace') {
     await g(() => proto.resetCost());
     await page.keyboard.press('3');
     await page.waitForFunction(() => proto.s.t >= 240, null, { timeout: 120000, polling: 250 });
