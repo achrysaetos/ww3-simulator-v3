@@ -24,6 +24,8 @@ const cities = theatre.sites.filter((x) => x.kind === 'city' && ((x.pop ?? 0) >=
   .map((x) => ({ name: x.name, p: project(x.lon, x.lat), big: (x.pop ?? 0) >= 2_500_000 || x.seat === 'capital' }));
 
 let base: HTMLCanvasElement | null = null, baseKey = '';
+/** km of land-coloured stroke that closes the slivers between separately simplified district outlines (measured by eye: the widest is about 2 km). */
+const SEAM_KM = 2.6;
 
 /** The paper, land, relief, coast and city names: redrawn only when the view moves. */
 function baseLayer(v: View, dpr: number): HTMLCanvasElement {
@@ -39,10 +41,10 @@ function baseLayer(v: View, dpr: number): HTMLCanvasElement {
   const px = 1 / v.k;
   ctx.lineJoin = 'round';
   ctx.strokeStyle = INK.ink2;
-  ctx.lineWidth = 4 * px;
+  ctx.lineWidth = SEAM_KM + 2.4 * px;
   ctx.stroke(landPath);
   ctx.fillStyle = ctx.strokeStyle = INK.land;
-  ctx.lineWidth = 2.2 * px;
+  ctx.lineWidth = SEAM_KM;
   ctx.fill(landPath);
   ctx.stroke(landPath);
   if (relief.complete && relief.naturalWidth) {

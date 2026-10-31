@@ -122,16 +122,34 @@ const errors = [];
     console.log(JSON.stringify(s1));
     assert.ok(s1.war.TWN, 'the landing opened the war');
     const fronts = [];
-    for (let i = 0; i < 6 && !(await state()).over; i++) {
+    const sample = async () => fronts.push(await g(() => Array.from(proto.s.front)));
+    for (let i = 0; i < 4; i++) { await runFor(6); await sample(); }
+
+    await g(() => proto.centre(119.4, 25.6, 1.6));
+    await page.waitForTimeout(100);
+    const wave = ['86th Heavy', '91st Medium', '92nd Light'];
+    for (const [i, name] of wave.entries()) {
+      const u = await unit(name);
+      if (i) await page.keyboard.down('Shift');
+      await page.mouse.click(...u.xy);
+      await page.keyboard.up('Shift');
+    }
+    assert.equal((await g(() => proto.selected())).length, 3, 'three brigades of the second wave selected');
+    await g(() => proto.centre(120.3, 24.4, 1.6));
+    await page.waitForTimeout(100);
+    await page.mouse.click(...(await at(120.5, 24.3)), { button: 'right' });
+    await shot('second-wave-ordered');
+    for (let i = 0; i < 5 && !(await state()).over; i++) {
       await runFor(24);
+      await sample();
       const s = await state();
-      fronts.push(await g(() => Array.from(proto.s.front.slice(0, 400))));
       console.log(JSON.stringify(s));
-      if (i === 1 || i === 4) await shot(`day-${i + 2}`);
+      if (i === 1 || i === 3) { await g(() => proto.centre(120.6, 24.1, 2)); await shot(`day-${i + 3}`); }
     }
     const end = await state();
-    const moved = fronts.length > 1 && fronts.some((f) => f.length && JSON.stringify(f) !== JSON.stringify(fronts[0]));
-    assert.ok(fronts.some((f) => f.length), 'a front line was drawn');
+    const drawn = fronts.filter((f) => f.length);
+    const moved = drawn.some((f) => JSON.stringify(f) !== JSON.stringify(drawn[0]));
+    assert.ok(drawn.length >= 2, `a front line was drawn (${drawn.length} of ${fronts.length} samples)`);
     assert.ok(moved, 'the front line moved');
     assert.ok(end.twn < mid.twn - 3 || end.over, `Taiwan's will fell (${mid.twn.toFixed(1)} to ${end.twn.toFixed(1)})`);
     await g(() => proto.centre(120.4, 24.0, 1.1));

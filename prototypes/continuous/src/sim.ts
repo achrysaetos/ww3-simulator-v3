@@ -71,7 +71,7 @@ const REACH = { land: 15, beach: 20, coastal: 60, naval: 80 };
 /** Radius in km an air wing covers around its point (guess). */
 export const COVER_R = 100;
 /** Share of a target's strength lost per hour per unit of attacking power over the target's own (guess, tuned so even brigades grind for three or four days). */
-const K = { land: 0.008, beach: 0.016, coastal: 0.015, naval: 0.008, navalLift: 0.03, airAir: 0.015, airGround: 0.002, airSea: 0.003 };
+const K = { land: 0.008, beach: 0.016, coastal: 0.015, naval: 0.008, navalLift: 0.015, airAir: 0.015, airGround: 0.002, airSea: 0.003 };
 /** A formation below this share of its strength breaks and leaves the map (guess). */
 const BREAK = 0.3;
 /** Hours to load at a port and to come ashore (guess). */
@@ -506,7 +506,8 @@ function fight(s: State) {
     u.frac = Math.max(0, u.frac - dmg[u.id] / u.power0);
     const lost = (before - u.frac) * u.crew0;
     s.nat[u.side].casualties += lost;
-    if (u.lift) u.lift = menOf(u);
+    /** guess: half the hulls of troops lost afloat go down with them; the rest sail home. */
+    if (u.lift && u.phase === 'afloat') { s.liftTotal -= (u.lift - menOf(u)) / 2; s.liftBack.push({ men: (u.lift - menOf(u)) / 2, at: s.t + 18 }); u.lift = menOf(u); }
     if (u.frac < BREAK) {
       u.dead = true;
       if (u.lift) { s.liftBack.push({ men: u.lift, at: s.t + 18 }); u.lift = 0; }
@@ -711,7 +712,7 @@ function will(s: State) {
   const parts = taiwanParts(s);
   const tTarget = WILL0.TWN + parts.reduce((a, p) => a + p.v, 0);
   const held = s.keys.filter((k) => k.holder === 'CHN').reduce((a, k) => a + k.weight, 0);
-  const cTarget = WILL0.CHN - Math.min(40, cn.casualties / 2000) - s.strain - (s.war.USA ? 10 : 0) + 0.4 * held;
+  const cTarget = WILL0.CHN - Math.min(35, cn.casualties / 3000) - s.strain - (s.war.USA ? 10 : 0) + 0.4 * held;
   const uTarget = WILL0.USA - Math.min(40, us.casualties / 300) + (s.demand === 'surrender' ? 10 : 0);
   /** guess: will moves a twelfth of the way to its target each hour. */
   tw.will += (tTarget - tw.will) / 12;
@@ -734,7 +735,7 @@ export function taiwanParts(s: State): { what: string; v: number }[] {
   if (hw) parts.push({ what: `${held.length} key ${held.length === 1 ? 'point' : 'points'} held`, v: -hw });
   const short = 1 - s.lng / LNG_DAYS;
   if (short > 0.01) parts.push({ what: s.lng <= 0 ? 'blackouts, no LNG left' : `LNG for ${s.lng.toFixed(1)} days`, v: -(20 * short + (s.lng <= 0 ? 10 : 0)) });
-  if (s.nat.TWN.casualties > 100) parts.push({ what: `${fmt(s.nat.TWN.casualties)} of its own lost`, v: -Math.min(25, s.nat.TWN.casualties / 600) });
+  if (s.nat.TWN.casualties > 100) parts.push({ what: `${fmt(s.nat.TWN.casualties)} of its own lost`, v: -Math.min(25, s.nat.TWN.casualties / 400) });
   /** guess: attack rallies Taiwan by 10, fading with a five-day time constant. */
   if (s.war.TWN) parts.push({ what: 'rallying under attack', v: 10 * Math.exp(-(s.t - s.warAt) / 120) });
   if (s.war.USA) parts.push({ what: 'the United States fights', v: 10 });
