@@ -564,7 +564,8 @@ function lanes(s: State) {
     } else if (!l.closed && was) say(s, `The ${l.name} reopens`);
     if (!l.closed) open += l.share;
   }
-  s.lng = Math.max(0, Math.min(LNG_DAYS, s.lng + (open - 1) / 24));
+  /** guess: open lanes land up to 1.3 days of LNG a day, so stocks refill slowly once tankers get through. */
+  s.lng = Math.max(0, Math.min(LNG_DAYS, s.lng + (open * 1.3 - 1) / 24));
 }
 
 function holdKeys(s: State) {
@@ -584,7 +585,7 @@ function holdKeys(s: State) {
   }
 }
 
-/** China's sensors in km (guess): soldiers see 30, ships 120 (only ships and aircraft beyond 40), wings 180, four coastal radars 300 (ships and aircraft). */
+/** China's sensors in km (guess): soldiers see 30, ships 120 (only ships and aircraft beyond 40), wings aloft away from their field 180, four coastal radars 300 (ships and aircraft). */
 const RADARS = [[119.8, 25.5], [118.1, 24.4], [116.7, 23.3], [120.9, 27.9]].map(([lon, lat]) => project(lon, lat));
 
 function fog(s: State) {
@@ -598,7 +599,7 @@ function fog(s: State) {
       const d = dist(e, u);
       if (e.arm === 'army') seen = d < 30;
       else if (e.arm === 'fleet') seen = d < (surface ? 120 : 40);
-      else seen = d < 180;
+      else seen = d < 180 && Math.hypot(e.x - e.home.x, e.y - e.home.y) > 5;
     }
     u.visible = seen;
     if (seen) u.seen = { x: u.x, y: u.y, t: s.t };

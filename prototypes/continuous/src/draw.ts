@@ -20,8 +20,11 @@ export const toWorld = (v: View, x: number, y: number): Pt => ({ x: (x - v.tx) /
 const relief = new Image();
 relief.src = reliefUrl;
 const landPath = (() => { const p = new Path2D(); for (const r of LAND) p.addPath(ringPath(r.rings)); return p; })();
-const cities = theatre.sites.filter((x) => x.kind === 'city' && ((x.pop ?? 0) >= 1_500_000 || (x.owner === 'TWN' && (x.pop ?? 0) >= 400_000) || x.seat === 'capital'))
-  .map((x) => ({ name: x.name, p: project(x.lon, x.lat), big: (x.pop ?? 0) >= 2_500_000 || x.seat === 'capital' }));
+/** Cities of 1.5 million or capitals, biggest first, leaving out any within 25 km of a bigger one so names never collide. */
+const cities = theatre.sites.filter((x) => x.kind === 'city' && ((x.pop ?? 0) >= 1_500_000 || x.seat === 'capital'))
+  .sort((a, b) => (b.seat === 'capital' ? 1e9 : b.pop ?? 0) - (a.seat === 'capital' ? 1e9 : a.pop ?? 0))
+  .map((x) => ({ name: x.name, p: project(x.lon, x.lat), big: (x.pop ?? 0) >= 2_500_000 || x.seat === 'capital' }))
+  .filter((c, i, all) => !all.slice(0, i).some((b) => Math.hypot(b.p.x - c.p.x, b.p.y - c.p.y) < 25));
 
 let base: HTMLCanvasElement | null = null, baseKey = '';
 /** km of land-coloured stroke that closes the slivers between separately simplified district outlines (measured by eye: the widest is about 2 km). */

@@ -87,7 +87,11 @@ const errors = [];
     await page.keyboard.down('Shift');
     for (const w of wings.slice(1)) await page.mouse.click(...w.xy);
     await page.keyboard.up('Shift');
-    await page.mouse.click(...(await at(120.35, 24.15)), { button: 'right' });
+    const cover = await at(120.35, 24.15), from = (await unit('7th Air Brigade')).xy;
+    await page.mouse.move(...from); await page.mouse.down();
+    for (let i = 1; i <= 10; i++) await page.mouse.move(from[0] + (cover[0] - from[0]) * i / 10, from[1] + (cover[1] - from[1]) * i / 10);
+    await page.mouse.up();
+    assert.ok(await g((ids) => ids.every((id) => proto.s.units[id].orders[0]?.verb === 'cover'), wings.map((w) => w.id)), 'dragging one selected wing sends all three to cover');
 
     await runFor(96);
     await shot('blockade-holds');
