@@ -7,6 +7,7 @@ prototypes/continuous/src/theatre.json and src/relief.jpg. Rerunnable.
 """
 import json
 import math
+import re
 from pathlib import Path
 
 from PIL import Image
@@ -126,13 +127,25 @@ def units(orbat, regions, site_rows, all_sites):
     home = (-117.16, 32.72)
     for r in rows:
         reg = regions[r["region"]]
+        if "(Base 61" in r["name"]:
+            m = re.search(r"DF(\d+)", r["name"])
+            if m and m.group(1) in ROCKET_KINDS:
+                lon, lat = max(LON0 + 0.2, reg["lon"]), reg["lat"]
+                out.append({"owner": "CHN", "arm": "missile", "name": r["name"], "people": r["people"], "lon": lon, "lat": lat, "label": r["label"], "source": r["source"]})
+            continue
         if r.get("source", "").find("DF") >= 0 or "Strategic Strike" in r["name"] or "(Base 6" in r["name"]:
+            continue
+        if r["owner"] == "TWN" and r["name"].startswith("Air Defense Missile Command"):
             continue
         kit = r["kit"]
         if r["arm"] == "fleet" and not kit.get("warships") and not r.get("whiteHulls"):
             if r["owner"] == "CHN" and in_box(reg["lon"], reg["lat"]):
-                out.append({"owner": "CHN", "arm": "lift", "name": r["name"], "lift": kit.get("lift", 0), "label": r["label"], "source": r["source"]})
+                out += lift_groups(r["name"], kit.get("lift", 0), r["label"], r["source"])
             continue
+        if r["owner"] == "CHN" and r["arm"] == "fleet" and kit.get("lift") and in_box(reg["lon"], reg["lat"]):
+            out += lift_groups("Eastern TC Navy landing ships", kit["lift"], r["label"], r["source"])
+            kit = dict(kit, lift=0)
+            r = dict(r, kit=kit)
         if r["owner"] == "USA" and r["arm"] == "fleet" and not in_box(reg["lon"], reg["lat"]):
             if "Carrier" not in r["name"] and "Destroyer Squadron 15" not in r["name"]:
                 continue
@@ -159,6 +172,7 @@ def units(orbat, regions, site_rows, all_sites):
             row["role"] = "coastal"
         out.append(row)
     out = merge_air(out)
+    out = merge_groups(out)
     for s in support:
         reg = regions[s["region"]]
         here = (reg["lon"], reg["lat"])
@@ -171,6 +185,76 @@ def units(orbat, regions, site_rows, all_sites):
             m[k] += s["kit"].get(k, 0)
         m.setdefault("folded", []).append(s["name"])
     return out
+
+
+# Where China's sealift waits, as ship groups on the map (guess: the RO-RO requisition split three ways over the Fujian ports).
+LIFT_HOMES = {
+    "Fujian strategic projection support ferry group": [("Fujian ferry group", 119.62, 25.95, 1)],
+    "Fujian RO-RO requisition": [("RO-RO group, Xiamen", 118.15, 24.42, 1 / 3), ("RO-RO group, Fuzhou", 119.75, 26.1, 1 / 3), ("RO-RO group, Quanzhou", 118.75, 24.75, 1 / 3)],
+    "Eastern TC Navy landing ships": [("Eastern TC landing ships", 121.95, 29.95, 1)],
+}
+
+
+def lift_groups(name, lift, label, source):
+    return [{"owner": "CHN", "arm": "lift", "name": n, "lift": round(lift * share), "lon": lon, "lat": lat, "label": label, "source": source + "; split and placed by guess"}
+            for n, lon, lat, share in LIFT_HOMES[name]]
+
+
+ROCKET_KINDS = {"11", "15", "16", "17"}
+
+# Heavy tokens: rows whose name matches a pattern fly, sail or march as one command (guess at the grouping, after the
+# real chain of command: group armies in pairs of brigades, Taiwan's corps by area, rocket brigades by base).
+GROUPS = [
+    ("CHN", "72nd Group Army amphibious brigades", r"^(5th|124th) Amphibious.*72nd"),
+    ("CHN", "72nd Group Army, 34th and 85th brigades", r"^(34th|85th) Medium.*72nd"),
+    ("CHN", "72nd Group Army, 90th and special operations", r"^90th Light.*72nd|^72nd GA Special"),
+    ("CHN", "73rd Group Army amphibious brigades", r"^(3rd|14th) Amphibious.*73rd|^73rd GA Special"),
+    ("CHN", "73rd Group Army, 86th and 91st brigades", r"^(86th|91st) .*73rd"),
+    ("CHN", "73rd Group Army, 145th and 92nd brigades", r"^(145th|92nd) .*73rd"),
+    ("CHN", "74th Group Army, 154th and 163rd brigades", r"^(154th|163rd) .*74th"),
+    ("CHN", "Rocket Force, Base 61 short-range brigades", r"Brigade \(Base 61, DF(11A|15B)\)"),
+    ("CHN", "Rocket Force, Base 61 DF-16 and DF-17 brigades", r"Brigade \(Base 61, DF(16|17)\)"),
+    ("TWN", "6th Army Corps, Taoyuan", r"^(269th|153rd) |^Special Forces Command"),
+    ("TWN", "6th Army Corps, Hsinchu armour", r"^(542nd|584th|234th) "),
+    ("TWN", "8th Army Corps, Chiayi and Tainan", r"^(564th|333rd) "),
+    ("TWN", "Marine Corps, southern brigades", r"^(77th|99th) Marine"),
+]
+
+
+def merge_groups(rows):
+    kept, heads = [], {}
+    for u in rows:
+        g = next((g for g in GROUPS if g[0] == u["owner"] and re.search(g[2], u["name"])), None)
+        if not g:
+            kept.append(u)
+            continue
+        if g[1] not in heads:
+            head = dict(u)
+            head["name"] = g[1]
+            head["folded"] = [u["name"]] + u.get("folded", [])
+            heads[g[1]] = head
+            kept.append(head)
+            continue
+        h = heads[g[1]]
+        for k in ("people", "armour", "artillery", "airDefence", "aircraft", "warships", "lift"):
+            if k in u:
+                h[k] = h.get(k, 0) + u[k]
+        h["folded"] += [u["name"]] + u.get("folded", [])
+    return kept
+
+
+# Taiwan's three air-defence missile commands as batteries on the map (sourced launcher counts, orbat.json; placed by
+# guess near the cities they guard), and the Rocket Force's theatre stock (guess, the order of published SRBM estimates).
+SAM_SITES = [
+    ("Air defence north", 121.45, 25.0, "Air Defense Missile Command North"),
+    ("Air defence centre", 120.6, 24.15, "Air Defense Missile Command Central"),
+    ("Air defence south", 120.35, 22.75, "Air Defense Missile Command South"),
+]
+
+
+def sam_sites(orbat):
+    by = {r["name"]: r for r in orbat["rows"]}
+    return [{"kind": "sam", "name": n, "owner": "TWN", "lon": lon, "lat": lat, "launchers": by[src]["kit"]["airDefence"]} for n, lon, lat, src in SAM_SITES]
 
 
 def merge_air(rows):
@@ -226,12 +310,12 @@ def main():
         "box": [LON0, LON1, LAT0, LAT1],
         "relief": relief(),
         "land": land(geometry, regions),
-        "sites": site_rows,
+        "sites": site_rows + sam_sites(orbat),
         "units": units(orbat, regions, site_rows, raw_sites),
         "labels": {
             "land": "measured: geometry.json land regions, rugged from world.json (ETOPO1 relief, 400 m = 1)",
             "sites": "sourced: sites.json (GeoNames cities of 300k+, WPI large and medium ports, GPPD plants of 1.5 GW+, OurAirports military fields)",
-            "units": "sourced: orbat.json rows in the box; support rows (artillery, air defence, small units) folded into the nearest manoeuvre brigade (guess); rocket force rows dropped; US ships outside the box enter at the east edge after great-circle km at 30 km/h (measured distance, guess speed)",
+            "units": "sourced: orbat.json rows in the box; support rows (artillery, air defence, small units) folded into the nearest manoeuvre brigade (guess); Base 61 rocket brigades kept as two tokens; rows grouped into heavy tokens per GROUPS (guess); US ships outside the box enter at the east edge after great-circle km at 30 km/h (measured distance, guess speed)",
         },
     }
     DEST.mkdir(parents=True, exist_ok=True)
