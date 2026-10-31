@@ -19,7 +19,8 @@ export interface Battle {
   id: number; name: string; x: number; y: number; t0: number; tLast: number; open: boolean;
   start: Map<number, number>;
   camp: Record<Camp, Acc>;
-  result: { loser: Camp; text: string; why: Factor[]; decisive: boolean } | null;
+  /** `explained`: the factors the line names, taken together, account for the gap between the camps. */
+  result: { loser: Camp; text: string; why: Factor[]; explained: boolean } | null;
 }
 
 /** km within which a new land fight joins an open battle rather than starting its own (guess). */
@@ -56,7 +57,7 @@ export function rankWhy(loser: Camp, l: ReturnType<typeof avg>, w: ReturnType<ty
   const name = (c: Camp) => (c === 'CHN' ? 'China' : 'Taiwan');
   const other = loser === 'CHN' ? 'DEF' : 'CHN';
   const f: Factor[] = [
-    { name: 'force', mult: l.power / Math.max(1e-6, w.power), text: `outnumbered 1 to ${(w.power / Math.max(1e-6, l.power)).toFixed(1)}` },
+    { name: 'force', mult: Math.max(0.05, l.power / Math.max(1e-6, w.power)), text: l.power < 0.05 * w.power ? 'overwhelmed before it could fight' : `outnumbered 1 to ${(w.power / Math.max(1e-6, l.power)).toFixed(1)}` },
     { name: 'air', mult: l.air / w.air, text: `${name(other)} held the air over it` },
     { name: 'supply', mult: l.supply / w.supply, text: `supply down to ${Math.round(l.supply * 100)}%` },
     { name: 'ground', mult: l.def / w.def, text: loser === 'CHN' ? 'fought coming ashore or in the open against troops dug in' : 'caught in the open' },
@@ -87,10 +88,10 @@ export function closeBattles(s: State) {
     const why = rankWhy(loser, l, w);
     const eff = (x: typeof l, y: typeof l) => (x.power * x.supply * x.air * x.ready * x.def) / Math.max(1e-6, y.power * y.supply * y.air * y.ready * y.def);
     const ratio = eff(l, w);
-    const decisive = why.length > 0 && ratio / why[0].mult >= 1;
+    const decisive = why.length > 0 && ratio / why.slice(0, 3).reduce((a, x) => a * x.mult, 1) >= 0.9;
     const who = loser === 'CHN' ? 'China' : 'Taiwan';
     const text = `Battle ${bt.name}: ${who} broke.${why.length ? ` Why: ${why.slice(0, 3).map((x) => x.text).join('; ')}.` : ' Evenly matched; it broke on losses.'}`;
-    bt.result = { loser, text, why, decisive };
+    bt.result = { loser, text, why, explained: decisive };
     say(s, text, true);
   }
 }

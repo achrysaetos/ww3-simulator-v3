@@ -10,7 +10,7 @@ import { will, type Offer, type Wills } from './will';
 
 export type Side = 'CHN' | 'TWN' | 'USA' | 'JPN';
 export type Arm = 'army' | 'fleet' | 'air' | 'missile' | 'lift' | 'tanker';
-export type Verb = 'move' | 'attack' | 'land' | 'blockade' | 'patrol' | 'cover' | 'strike' | 'salvo' | 'escort';
+export type Verb = 'move' | 'attack' | 'land' | 'blockade' | 'patrol' | 'cover' | 'strike' | 'salvo' | 'rebase';
 export type Phase = 'idle' | 'march' | 'embark' | 'afloat' | 'landing' | 'offmap';
 export type Demand = 'talks' | 'surrender';
 export type Foe = 'TWN' | 'USA' | 'JPN';
@@ -95,6 +95,12 @@ export const COVER_R = 100;
 export const SAM_R = 130;
 /** Share of a target's strength lost per hour per unit of attacking power over the target's own (guess, tuned so even groups grind for days). */
 const K = { land: 0.008, beach: 0.016, coastal: 0.015, naval: 0.008, navalLift: 0.015, airAir: 0.015, airSea: 0.003 };
+/**
+ * Multipliers on the guesses that most decide a war, for the robustness runs of the plan spread gate (all 1 in play):
+ * land and beach lethality, air-to-air and SAM lethality, and how fast each people's will moves with losses.
+ */
+export const TUNE = { land: 1, air: 1, will: 1 };
+
 /** A formation below this share of its strength breaks and leaves the map (guess). */
 export const BREAK = 0.3;
 /** Hours to load at a quay, to come ashore over a beach, and to unload in a held port (guess). */
@@ -109,13 +115,13 @@ const TANKER_EVERY = 30, CARGO_DAYS = 1.3;
 /** Where Taiwan's will gives way, per demand (guess: talks are an easier yes than surrender). */
 export const YIELD_AT: Record<Demand, number> = { talks: 25, surrender: 0 };
 /** The Rocket Force's theatre stock and one salvo (guess: the order of published SRBM estimates; a few brigades' launchers once). */
-export const MISSILES0 = 1000, SALVO = 60;
+export const MISSILES0 = 1000, SALVO = 80;
 /** Taiwan's interceptors (guess: PAC-3 and Tien Kung III, order of published buys). */
 export const INTERCEPTORS0 = 600;
 /** Hours a rocket brigade needs to reload (guess). */
 const RELOAD_H = 4;
 /** Health one missile that gets through takes from a site (guess: 60 hits close a runway for a day). */
-const HIT: Record<SiteKind, number> = { airfield: 0.012, sam: 0.011, port: 0.01, power: 0.012, city: 0.004 };
+const HIT: Record<SiteKind, number> = { airfield: 0.015, sam: 0.015, port: 0.01, power: 0.012, city: 0.004 };
 /** Health a site regains a day when its owner holds it (guess: runways patched in a day, plants and ports slower, launchers rarely). */
 const REPAIR: Record<SiteKind, number> = { airfield: 0.35, sam: 0.03, port: 0.06, power: 0.08, city: 0.1 };
 /** Taiwan's readiness at peace and the hours it takes to close most of the gap once it is alerted (guess). */
@@ -229,6 +235,9 @@ function nearestSite(sites: Site[], p: Pt, kind: SiteKind, owner: Side, within: 
  * host a wing and Taiwan's SAM batteries. Weights (guess): the capital 12, 20 shared by city population, ports 3 or 2,
  * 10 shared by plant megawatts; military points carry no will.
  */
+/** Fujian fields within easy reach of the strait that China's wings can move up to (sourced: OurAirports military fields). */
+const FORWARD_FIELDS = ['Fuzhou Air Base', 'Huian Air Base', 'Longtian Air Base', 'Quanzhou Jinjiang International Airport'];
+
 function buildSites(): Site[] {
   const all = theatre.sites as { kind: string; name: string; owner: string; lon: number; lat: number; pop?: number; seat?: string; harbour?: string; mw?: number; launchers?: number }[];
   const tw = all.filter((x) => x.owner === 'TWN');
@@ -255,8 +264,8 @@ function buildSites(): Site[] {
     if (x.kind === 'sam') add(x.name, project(x.lon, x.lat), 'sam', 'TWN', 0, x.launchers ?? 0);
     if (x.kind !== 'airport') continue;
     const p = project(x.lon, x.lat);
-    const hosts = (theatre.units as Raw[]).some((u) => u.arm === 'air' && u.owner !== 'CHN' && dist(project(u.lon!, u.lat!), p) < 6);
-    if (hosts && !sites.some((k) => k.kind === 'airfield' && dist(k, p) < 8)) add(x.name.replace(/ International Airport \/ /, ', ').replace(/ \(.*\)/, ''), p, 'airfield', x.owner as Side, 0);
+    const hosts = (theatre.units as Raw[]).some((u) => u.arm === 'air' && dist(project(u.lon!, u.lat!), p) < 6);
+    if ((hosts || FORWARD_FIELDS.includes(x.name)) && !sites.some((k) => k.kind === 'airfield' && dist(k, p) < 8)) add(x.name.replace(/ International Airport \/ /, ', ').replace(/ \(.*\)/, ''), p, 'airfield', x.owner as Side, 0);
   }
   return sites;
 }
@@ -399,7 +408,7 @@ const SHORE_SNAP = 40;
 /** What a drop at p means for this formation, or null when it can do nothing there. */
 export function verbAt(s: State, u: Unit, p: Pt, unit: number, site: number): Verb | null {
   if (u.arm === 'missile') return site >= 0 && dist(u, s.sites[site]) <= u.range ? 'salvo' : null;
-  if (u.arm === 'air') return site >= 0 || unit >= 0 ? 'strike' : 'cover';
+  if (u.arm === 'air') return site >= 0 && s.sites[site].owner === u.side ? (s.sites[site].kind === 'airfield' && site !== u.field ? 'rebase' : 'cover') : site >= 0 || unit >= 0 ? 'strike' : 'cover';
   if (unit >= 0) return u.arm === 'lift' || u.arm === 'tanker' ? null : 'attack';
   const land = G.land[cellOf(p)] === 1;
   if (u.arm === 'fleet') return land ? null : s.lanes.some((l) => dist(l, p) < LANE_R) && u.side === 'CHN' ? 'blockade' : 'patrol';
@@ -413,7 +422,7 @@ export function verbAt(s: State, u: Unit, p: Pt, unit: number, site: number): Ve
 export function opensWar(s: State, verb: Verb, p: Pt, unit: number, site: number): Foe[] {
   const out = new Set<Foe>();
   if (unit >= 0) out.add(foeOf(s.units[unit].side) ?? 'TWN');
-  if (site >= 0) {
+  if (site >= 0 && s.sites[site].owner !== 'CHN') {
     const x = s.sites[site];
     if (x.owner === 'JPN') { out.add('USA'); out.add('JPN'); } else out.add(foeOf(x.owner) ?? 'TWN');
   }
@@ -499,11 +508,7 @@ export function fireSalvo(s: State, u: Unit, site: number) {
 
 /** The share of incoming missiles the defenders can stop over a site (guess: up to 45% under a full battery, 30% at Kadena). */
 function shield(s: State, p: Pt & { owner?: Side }): number {
-  if (p.owner === 'JPN') return 0.3;
-  if (s.interceptors <= 0) return 0;
-  let best = 0;
-  for (const b of s.sites) if (b.kind === 'sam' && b.health > 0.2 && dist(b, p) < SAM_R) best = Math.max(best, b.health);
-  return 0.45 * best;
+  return p.owner === 'JPN' ? 0.3 : 0.45 * samCover(s, p);
 }
 
 /** A wing's strike lands: it wrecks a site or hurts a formation, then the wing turns for home. */
@@ -526,6 +531,13 @@ function strike(s: State, w: Unit, o: Order) {
   }
   w.orders = [{ verb: 'move', to: { ...w.home }, unit: -1, site: -1 }];
   plan(s, w);
+}
+
+/** A wing lands at a new field and makes it home; its crews and stores catch up, so it starts with no sorties ready. */
+function rebase(s: State, w: Unit, site: number) {
+  const k = s.sites[site];
+  w.home = { x: k.x, y: k.y }; w.field = site; w.sorties = 0; w.posture = 'cover';
+  say(s, `${short(w)} moves up to ${k.name}`);
 }
 
 /** Take `power` worth of strength off a formation, with the crew it kills, sunk lift and broken units. */
@@ -572,16 +584,16 @@ export function step(s: State): void {
   if (Math.floor(s.t) !== Math.floor(t0)) hourly(s);
 }
 
-const surface = (u: Unit): 'land' | 'sea' | null =>
-  u.arm === 'army' ? (u.phase === 'afloat' ? 'sea' : u.phase === 'embark' ? null : 'land') : u.arm === 'fleet' || u.arm === 'lift' ? 'sea' : null;
+/** Tokens that hold ground and so never overlap an enemy of the same kind: armies ashore, and warships. */
+const solid = (u: Unit): 'land' | 'sea' | null => (u.arm === 'army' && u.phase !== 'afloat' && u.phase !== 'embark' ? 'land' : u.arm === 'fleet' ? 'sea' : null);
 
-/** True when standing at p would put u closer than SEP to an opposing token on the same surface. */
+/** True when standing at p would put u closer than SEP to an enemy token it is at war with, on the same surface. */
 function crowded(s: State, u: Unit, p: Pt): boolean {
-  const m = surface(u);
-  if (!m || u.arm === 'lift') return false;
+  const m = solid(u);
+  if (!m) return false;
   const sep = SEP[m];
   for (const o of s.units) {
-    if (o.side === u.side || !alive(o) || o.arm === 'tanker' || o.arm === 'lift' || surface(o) !== m || (u.side !== 'CHN' && o.side !== 'CHN')) continue;
+    if (solid(o) !== m || !alive(o) || !atWar(s, u.side, o.side)) continue;
     if (Math.abs(o.x - p.x) < sep && Math.abs(o.y - p.y) < sep && dist(o, p) < sep && dist(o, p) < dist(o, u)) return true;
   }
   return false;
@@ -604,6 +616,7 @@ function move(s: State) {
     if (!leg) {
       if (o) {
         if (o.verb === 'strike') { strike(s, u, o); continue; }
+        if (o.verb === 'rebase') { rebase(s, u, o.site); u.orders.shift(); u.phase = 'idle'; continue; }
         const done = u.orders.shift()!;
         u.posture = done.verb === 'move' || done.verb === 'land' || done.verb === 'attack' ? (u.posture === 'withdraw' ? 'withdraw' : 'hold') : done.verb;
         if (u.orders.length) plan(s, u);
@@ -699,22 +712,28 @@ const fighter = (w: Unit) => w.range >= 500;
 /** A wing on station: away from its field, not in transit, not grounded. */
 const onStation = (s: State, w: Unit) => w.arm === 'air' && alive(w) && !w.legs.length && !grounded(s, w) && w.sorties > 0;
 
-/** Air over a point for `side`: wings covering it and SAM batteries over it, against the enemy's (guess: up to 1.5 when one side alone holds the air, down to 0.5). */
+/**
+ * Air over a point for `side`: its wings on station there against the enemy's (guess: up to 1.5 when one side alone holds the
+ * air, down to 0.5). Taiwan's SAM batteries do not fly; they thin out Chinese wings over the point, by up to 70% under a full battery.
+ */
 export function airMod(s: State, side: Side, p: Pt): number {
   let a = 0, e = 0;
   const mine = (x: Side) => x === side || (side !== 'CHN' && x !== 'CHN');
+  const denied = s.war.TWN ? 1 - 0.7 * samCover(s, p) : 1;
   for (const w of s.units) {
     if (!onStation(s, w) || Math.abs(w.x - p.x) > COVER_R || dist(w, p) > COVER_R) continue;
-    const f = powerNow(w) * w.supply * (fighter(w) ? 1 : 0.3);
+    const f = powerNow(w) * w.supply * (fighter(w) ? 1 : 0.3) * (w.side === 'CHN' ? denied : 1);
     if (mine(w.side)) a += f; else if (atWar(s, side, w.side)) e += f;
   }
-  for (const b of s.sites) {
-    if (b.kind !== 'sam' || b.holder !== 'TWN' || dist(b, p) > SAM_R) continue;
-    /** guess: a full battery counts as one point of air power per five launchers while interceptors last. */
-    const f = s.interceptors > 0 ? b.health * b.launchers / 5 : 0;
-    if (side === 'CHN') { if (s.war.TWN) e += f; } else a += f;
-  }
   return a + e > 0 ? 1 + 0.5 * (a - e) / (a + e) : 1;
+}
+
+/** How strongly Taiwan's batteries cover a point: the best battery's health while interceptors last. */
+export function samCover(s: State, p: Pt): number {
+  if (s.interceptors <= 0) return 0;
+  let best = 0;
+  for (const b of s.sites) if (b.kind === 'sam' && b.holder === 'TWN' && dist(b, p) < SAM_R) best = Math.max(best, b.health);
+  return best;
 }
 
 /** How hard a formation is to hurt where it stands (guess): cities 1.6, rough ground up to 1.5, afloat 0.5, coming ashore 0.7, pulling back 1.5. */
@@ -738,12 +757,12 @@ function law(a: Unit, b: Unit): { k: number; reach: number } | null {
   if (a.arm === 'fleet') {
     if (b.arm === 'fleet') return { k: K.naval, reach: REACH.naval };
     if (b.phase === 'afloat' || b.arm === 'lift') return { k: K.navalLift, reach: REACH.naval };
-    return b.phase === 'landing' ? { k: K.beach * 0.5, reach: REACH.beach } : null;
+    return b.phase === 'landing' ? { k: K.beach * 0.5 * TUNE.land, reach: REACH.beach } : null;
   }
   if (onLand(a) && b.arm === 'army') {
     if (b.phase === 'afloat') return null;
-    if (b.phase === 'landing') return { k: K.beach, reach: REACH.beach };
-    return { k: K.land, reach: REACH.land };
+    if (b.phase === 'landing') return { k: K.beach * TUNE.land, reach: REACH.beach };
+    return { k: K.land * TUNE.land, reach: REACH.land };
   }
   return null;
 }
@@ -792,14 +811,14 @@ function airFight(s: State, w: Unit, live: Unit[], dmg: Float64Array) {
   for (const e of live) {
     if (!fighter(w) || e.arm !== 'air' || !atWar(s, w.side, e.side) || !onStation(s, e) || dist(w, e) > 2 * COVER_R) continue;
     if (!away && dist(e, e.home) <= 30) continue;
-    dmg[e.id] += K.airAir * powerNow(w) * w.supply * DT;
+    dmg[e.id] += K.airAir * TUNE.air * powerNow(w) * w.supply * DT;
     w.engaged = e.engaged = true;
   }
   if (w.side !== 'CHN' || !s.war.TWN || !away) return;
   for (const b of s.sites) {
     if (b.kind !== 'sam' || b.holder !== 'TWN' || b.health <= 0.05 || s.interceptors <= 0 || dist(b, w) > SAM_R) continue;
     /** guess: a full battery of 50 launchers kills 1.2% of a wing over it an hour, two interceptors spent per aircraft. */
-    const share = 0.012 * b.health * b.launchers / 50 * DT;
+    const share = 0.012 * TUNE.air * b.health * b.launchers / 50 * DT;
     dmg[w.id] += share * w.power0;
     s.interceptors = Math.max(0, s.interceptors - 2 * share * w.aircraft0);
     w.engaged = true;
@@ -850,13 +869,18 @@ export function powerLeft(s: State): number {
 }
 
 /** Wings fly sorties out of their field's health: covering far away spends faster than the field can turn them round. */
+const FIELD_CAP = 120;
+
 function sorties(s: State) {
   for (const w of s.units) {
     if (w.arm !== 'air' || !alive(w)) continue;
     const planes = aircraftOf(w), field = w.field >= 0 ? s.sites[w.field] : null, health = field ? field.health : 1;
     const atHome = dist(w, w.home) < 30;
     /** guess: two sorties an aircraft a day from a whole field; a wing on station far out spends half again as many. */
-    if (atHome) w.sorties = Math.min(2 * planes, w.sorties + planes * 2 / 24 * health);
+    const crowd = field ? s.units.filter((x) => x.field === w.field && alive(x)).reduce((a, x) => a + aircraftOf(x), 0) : planes;
+    /** guess: a field turns round up to 120 aircraft at full rate; more than that share its crews. */
+    const share = Math.min(1, FIELD_CAP / Math.max(1, crowd));
+    if (atHome) w.sorties = Math.min(2 * planes, w.sorties + planes * 2 / 24 * health * share);
     else if (!w.legs.length) w.sorties -= planes * 2 / 24 * (0.5 + dist(w, w.home) / w.range);
     if (w.sorties <= 0 && !atHome && w.orders[0]?.to !== w.home) {
       w.sorties = 0;

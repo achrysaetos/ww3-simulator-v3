@@ -2,7 +2,7 @@
 // Taiwan and China decide the war's end; the US and Japan decide escorts, basing and entry from theirs. Near a threshold
 // the losing side offers a way out, and the player may take it.
 
-import { YIELD_AT, alive, fmt, onLand, powerLeft, say, wake, G, type Side, type State } from './sim';
+import { TUNE, YIELD_AT, alive, fmt, onLand, powerLeft, say, wake, G, type Side, type State } from './sim';
 import { cellOf } from './geo';
 
 export type Wills = Record<Side, number>;
@@ -43,9 +43,9 @@ export function parts(s: State, side: Side): Part[] {
     if (s.crisisAt >= 0 && !relief) push('no relief in sight', -Math.min(15, 0.35 * days(s, s.crisisAt)));
     if (s.casualties.CHN > 100) push(`${fmt(s.casualties.CHN)} Chinese lost`, Math.min(10, s.casualties.CHN / 4000));
   } else if (side === 'CHN') {
-    if (s.casualties.CHN > 100) push(`${fmt(s.casualties.CHN)} of its own lost`, -Math.min(30, s.casualties.CHN / 2500));
+    if (s.casualties.CHN > 100) push(`${fmt(s.casualties.CHN)} of its own lost`, -Math.min(30, s.casualties.CHN / 4000));
     if (s.liftLost > 200) push(`${fmt(s.liftLost)} troops of sealift sunk`, -Math.min(8, s.liftLost / 2500));
-    if (atWar) push('war drags on with no gain', -Math.min(25, 0.5 * days(s, Math.max(s.warAt, s.lastGain))));
+    if (atWar) push('war drags on with no gain', -Math.min(20, 0.4 * days(s, Math.max(s.warAt, s.lastGain))));
     else if (s.crisisAt >= 0) push('a long standoff', -Math.min(10, 0.15 * days(s, s.crisisAt)));
     if (s.war.USA) push('the United States fights', -8);
     if (s.war.JPN) push('Japan fights', -5);
@@ -70,7 +70,7 @@ export function parts(s: State, side: Side): Part[] {
   return p;
 }
 
-export const target = (s: State, side: Side) => WILL0[side] + parts(s, side).reduce((a, x) => a + x.v, 0);
+export const target = (s: State, side: Side) => WILL0[side] + TUNE.will * parts(s, side).reduce((a, x) => a + x.v, 0);
 
 /** Ease every will toward its target, wake the player at thresholds, make offers near the end, and end the war. */
 export function will(s: State) {

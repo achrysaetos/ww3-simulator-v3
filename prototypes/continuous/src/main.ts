@@ -4,7 +4,7 @@
 import { draw, drawnAt, siteAt, toScreen, toWorld, unitAt, SIDE_INK, type Look, type View } from './draw';
 import { cellOf, dist, project, unproject, type Pt } from './geo';
 import {
-  DT, G, LNG_DAYS, MISSILES0, SALVO, START, YIELD_AT, alive, command, fireOnEscort, fmt, initState, letPass, liftOf, menOf,
+  DT, G, LNG_DAYS, TUNE, MISSILES0, SALVO, START, YIELD_AT, alive, command, fireOnEscort, fmt, initState, letPass, liftOf, menOf,
   opensWar, setDemand, step, verbAt, type Demand, type Foe, type State, type Unit, type Verb, type Wake,
 } from './sim';
 import { commitReserve, currentBattle, inBattle, odds, pullBack } from './battle';
@@ -14,6 +14,10 @@ const canvas = document.getElementById('map') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
 const $ = (id: string) => document.getElementById(id)!;
 
+for (const kv of (new URLSearchParams(location.search).get('tune') ?? '').split(',').filter(Boolean)) {
+  const [k, v] = kv.split(':');
+  if (k in TUNE) TUNE[k as keyof typeof TUNE] = Number(v);
+}
 const s: State = initState();
 const view: View = { k: 1, tx: 0, ty: 0, w: 0, h: 0 };
 const look: Look = { selected: new Set(), box: null, hover: -1, hoverSite: -1, alpha: 1, laneHint: false, siteHint: false, preview: null };
@@ -162,7 +166,7 @@ function aimAt(x: number, y: number): { p: Pt; unit: number; site: number } {
 
 const VERB_TEXT: Record<Verb, string> = {
   move: 'March', attack: 'Attack', land: 'Land', blockade: 'Blockade: turn back tankers', patrol: 'Patrol', cover: 'Cover from the air',
-  strike: 'Air strike', salvo: 'Missile salvo', escort: 'Escort',
+  strike: 'Air strike', salvo: 'Missile salvo', rebase: 'Move up to this field',
 };
 const FOE_NAME: Record<Foe, string> = { TWN: 'Taiwan', USA: 'the United States', JPN: 'Japan' };
 const hrs = (h: number) => (h < 1 ? 'under an hour' : h < 48 ? `about ${Math.round(h)} h` : `about ${Math.round(h / 24)} days`);
@@ -179,7 +183,8 @@ function preview(x: number, y: number) {
   if (verb === 'salvo') {
     const ready = lead.reload <= 0;
     lines.push(`${Math.min(SALVO, s.missiles)} of ${fmt(s.missiles)} missiles left${ready ? ', fires now' : `, fires in ${Math.ceil(lead.reload)} h`}`);
-  } else if (verb === 'cover' || verb === 'strike') {
+  } else if (verb === 'rebase') lines.push(`there in ${hrs(d / 700)}; no sorties until its crews catch up`);
+  else if (verb === 'cover' || verb === 'strike') {
     const pct = Math.round(100 * lead.sorties / Math.max(1, 2 * lead.aircraft0 * lead.frac));
     lines.push(`arrives in ${hrs(d / 700)}, ${pct}% sorties left${verb === 'strike' ? ', spends half' : d > lead.range * 0.6 ? ', far from its field' : ''}`);
   } else if (verb === 'land') {
@@ -396,6 +401,7 @@ window.proto = {
   lonlat: (id: number) => unproject(s.units[id]),
   lonlatOfPt: (p: Pt) => unproject(p),
   oddsAt: (ids: number[], ll: [number, number]) => odds(s, 'CHN', ids, project(...ll)),
+  cellInfo: (ll: [number, number]) => { const c = cellOf(project(...ll)); return { land: G.land[c], owner: G.owner[c], mass: G.mass[c] }; },
   selected: () => [...look.selected],
   speed: (v: number) => setSpeed(v),
   getSpeed: () => speed,

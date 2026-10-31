@@ -52,7 +52,7 @@ export function ringPath(rings: Float32Array[]): Path2D {
   return p;
 }
 
-/** The raster, drawn once by the browser: each region filled in a colour that encodes owner and ruggedness. */
+/** The raster, drawn once by the browser: each region filled in a colour that encodes owner and ruggedness (ImageData is not premultiplied, so channels read directly). */
 export function buildGround(): Ground {
   const cv = document.createElement('canvas');
   cv.width = GW; cv.height = GH;
@@ -68,8 +68,8 @@ export function buildGround(): Ground {
   for (let i = 0; i < n; i++) {
     if (px[i * 4 + 3] < 128) continue;
     g.land[i] = 1;
-    g.owner[i] = Math.max(1, Math.min(3, Math.round(px[i * 4] / (px[i * 4 + 3] / 255) / 60)));
-    g.rug[i] = px[i * 4 + 1] / 160 / (px[i * 4 + 3] / 255);
+    g.owner[i] = Math.max(1, Math.min(3, Math.round(px[i * 4] / 60)));
+    g.rug[i] = px[i * 4 + 1] / 160;
   }
   let id = 0;
   const stack: number[] = [], size: number[] = [];

@@ -78,9 +78,10 @@ function taiwan(s: State) {
       if (sent >= 1.3 * t.power) break;
       if (u.role === 'reserve' && dist(u, t.aim) > 250) continue;
       command(s, [u.id], t.aim, t.u.arm === 'army' ? t.u.id : -1);
+      const was = stuck.get(u.id)?.threat;
       busy.add(u.id); stuck.set(u.id, { threat: t.u.id, t: s.t });
       sent += powerNow(u);
-      if (u.role === 'reserve') say(s, `Taiwan's ${short(u)} moves against the landing near ${placeName(t.aim)}`);
+      if (u.role === 'reserve' && was !== t.u.id) say(s, `Taiwan's ${short(u)} moves against the landing near ${placeName(t.aim)}`);
     }
   }
   for (const u of army) {
