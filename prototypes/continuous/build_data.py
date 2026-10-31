@@ -17,7 +17,7 @@ OUT = ROOT / "data-build" / "out"
 DEST = Path(__file__).resolve().parent / "src"
 
 LON0, LON1, LAT0, LAT1 = 115.0, 129.0, 20.5, 31.5
-SIDES = {"CHN", "TWN", "USA"}
+SIDES = {"CHN", "TWN", "USA", "JPN"}
 RELIEF_NW, RELIEF_SE = (71.9833, 55.0167), (150.0167, 3.9833)
 US_SHIP_KMH = 30
 
@@ -158,7 +158,7 @@ def units(orbat, regions, site_rows, all_sites):
             continue
         if not in_box(reg["lon"], reg["lat"]):
             continue
-        if r["owner"] == "USA" and r["arm"] == "army":
+        if r["owner"] in ("USA", "JPN") and r["arm"] != "air" and r["arm"] != "fleet":
             continue
         if is_support(r) and "Coastal Defense" not in r["name"] and "Defense Command" not in r["name"]:
             support.append(r)

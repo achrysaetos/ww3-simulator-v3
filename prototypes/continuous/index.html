@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Taiwan Strait: one body, continuous</title>
+<title>Taiwan Strait: the second slice</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Semi+Condensed:wght@400;500;600&family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;1,6..72,400;1,6..72,500&display=swap">
@@ -58,6 +58,16 @@
   #ring button { font: 500 13px var(--sans); text-align: left; border: 0.5px solid var(--ink-4); background: #fff; padding: 5px 9px; cursor: pointer; color: var(--ink); }
   #ring button:hover { border-color: var(--ink); }
   #ring button.danger { color: #9c3a30; }
+  #wake { font: 500 11px var(--sans); color: var(--ink-4); padding: 0 0 8px; }
+  #wake span[data-w] { cursor: pointer; margin-left: 6px; }
+  #wake span.on { color: var(--ink-2); box-shadow: inset 0 -1px 0 var(--ink-3); }
+  .ally { margin: 4px 0 0; font-size: 12px; color: var(--ink-2); line-height: 1.3; }
+  .ally b { font-weight: 600; color: var(--ink); }
+  #battle h4 { margin: 0 0 2px; font: 500 16px/1.15 var(--serif); }
+  #battle p { margin: 0; font-size: 12.5px; color: var(--ink-2); }
+  .calls { display: flex; gap: 6px; margin-top: 6px; }
+  .calls button { font: 500 12.5px var(--sans); border: 0.5px solid var(--ink-3); background: #fff; padding: 4px 10px; cursor: pointer; color: var(--ink); }
+  .calls button:hover { border-color: var(--ink); }
   #end { display: none; font: 500 20px/1.25 var(--serif); padding: 12px 0; }
   #end.open { display: block; }
   #end small { display: block; font: 500 12px var(--sans); color: var(--ink-3); margin-top: 4px; }
@@ -69,6 +79,7 @@
   <div id="clock"><span id="date"></span>
     <button data-speed="0">Pause</button><button data-speed="1">1 h/s</button><button data-speed="4">4 h/s</button><button data-speed="12">12 h/s</button>
   </div>
+  <div id="wake">Wake me on<span data-w="contact">contact</span><span data-w="battle">battles</span><span data-w="will">will</span><span data-w="decision">decisions</span></div>
   <section id="end"></section>
   <section id="headline"></section>
   <section>
@@ -80,9 +91,10 @@
     <div class="side" id="chn"></div>
   </section>
   <section class="stocks" id="stocks"></section>
+  <section id="battle" hidden></section>
   <section id="sel" hidden></section>
   <section><ul id="chron"></ul></section>
-  <div id="help">Drag a box or click to select your forces. Right-click (or drag a token) to send them: onto land to march, across the strait to land, onto a lane to blockade, anywhere for a wing to cover. Shift queues waypoints. Space pauses, 1 2 3 set speed, wheel zooms, middle-drag or arrows pan.</div>
+  <div id="help">Click or box-drag to select. Drag a token, or right-click, to send the selection: across the strait to land, onto an approach to blockade, a wing anywhere to cover or onto a site to strike, a rocket brigade onto a site to fire. Acts that open a war ask first. Space pauses, 1 2 3 set speed, wheel zooms, middle-drag or arrows pan.</div>
 </aside>
 <div id="ring"></div>
 <script type="module" src="./src/main.ts"></script>

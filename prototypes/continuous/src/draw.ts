@@ -5,7 +5,7 @@ import theatre from './theatre.json';
 import reliefUrl from './relief.jpg?inline';
 import { LAND, project, ringPath, type Pt } from './geo';
 import { kitPath } from '../../../src/ui/kit';
-import { COVER_R, LANE_R, alive, fmt, menOf, type State, type Unit } from './sim';
+import { COVER_R, LANE_R, SAM_R, alive, blockade, fmt, liftOf, menOf, type Site, type State, type Unit } from './sim';
 
 export const INK = { paper: '#f5f6f4', land: '#f3f2ee', sea: '#dfe7ec', ink: '#1d2933', ink2: '#485866', ink3: '#7d8b96', ink4: '#a9b4bc', hair: '#cbd3d9' };
 export const SIDE_INK: Record<string, string> = { CHN: '#9c4a42', TWN: '#3f5f86', USA: '#4b4592' };
@@ -72,7 +72,11 @@ function baseLayer(v: View, dpr: number): HTMLCanvasElement {
   return base;
 }
 
-export interface Look { selected: Set<number>; box: [number, number, number, number] | null; hover: number; alpha: number; laneHint: boolean }
+export interface Preview { x: number; y: number; lines: string[]; war: string | null }
+export interface Look {
+  selected: Set<number>; box: [number, number, number, number] | null; hover: number; hoverSite: number; alpha: number; laneHint: boolean;
+  siteHint: boolean; preview: Preview | null;
+}
 
 const TOKEN_W = 38, TOKEN_H = 22;
 
@@ -89,10 +93,11 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, look: Loo
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
   const S = (p: Pt) => toScreen(v, p);
 
-  if (look.laneHint || s.lanes.some((l) => l.closed)) for (const l of s.lanes) {
+  for (const l of s.lanes) {
+    const closed = !!blockade(s, l);
+    if (!closed && !look.laneHint) continue;
     const [x, y] = S(l);
-    if (!l.closed && !look.laneHint) continue;
-    ctx.strokeStyle = l.closed ? SIDE_INK.CHN : INK.ink4;
+    ctx.strokeStyle = closed ? SIDE_INK.CHN : INK.ink4;
     ctx.globalAlpha = 0.5;
     ctx.setLineDash([3, 4]);
     ctx.lineWidth = 1;
@@ -100,28 +105,13 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, look: Loo
     ctx.setLineDash([]);
     ctx.globalAlpha = 1;
     ctx.font = `500 11px ${SANS}`;
-    ctx.fillStyle = l.closed ? SIDE_INK.CHN : INK.ink3;
+    ctx.fillStyle = closed ? SIDE_INK.CHN : INK.ink3;
     ctx.textAlign = 'center';
-    ctx.fillText(`${l.name}${l.closed ? ' closed' : ''} · ${Math.round(l.share * 100)}% of LNG`, x, y - LANE_R * v.k - 7);
+    ctx.fillText(`${l.name}${closed ? ', blockaded' : ''}`, x, y - LANE_R * v.k - 7);
     ctx.textAlign = 'left';
   }
 
-  for (const k of s.keys) {
-    const [x, y] = S(k), r = 2.6 + Math.sqrt(k.weight) * 1.5, held = k.holder === 'CHN';
-    ctx.save();
-    ctx.translate(x, y); ctx.rotate(Math.PI / 4);
-    ctx.fillStyle = held ? SIDE_INK.CHN : 'rgba(245,246,244,0.9)';
-    ctx.strokeStyle = held ? SIDE_INK.CHN : INK.ink2;
-    ctx.lineWidth = 1;
-    ctx.fillRect(-r, -r, 2 * r, 2 * r); ctx.strokeRect(-r, -r, 2 * r, 2 * r);
-    ctx.restore();
-    if (k.weight >= 2.5 || v.k > 1.4) {
-      ctx.font = `600 10px ${SANS}`;
-      ctx.fillStyle = held ? SIDE_INK.CHN : INK.ink2;
-      ctx.textBaseline = 'middle';
-      ctx.fillText(k.weight >= 1 ? `${Math.round(k.weight)}` : k.weight.toFixed(1), x + r + 3, y + 0.5);
-    }
-  }
+  for (const k of s.sites) site(ctx, k, S(k), v, look, s.t);
 
   if (s.front.length) {
     ctx.lineCap = 'round';
@@ -172,14 +162,34 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, look: Loo
     ctx.globalAlpha = 1;
   }
 
+  for (const b of s.battles) {
+    if (b.open || !b.result) continue;
+    const [x, y] = S(b);
+    ctx.strokeStyle = b.result.loser === 'CHN' ? SIDE_INK.CHN : SIDE_INK.TWN;
+    ctx.globalAlpha = 0.55; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.moveTo(x - 4, y - 4); ctx.lineTo(x + 4, y + 4); ctx.moveTo(x + 4, y - 4); ctx.lineTo(x - 4, y + 4); ctx.stroke();
+    ctx.globalAlpha = 1;
+  }
+  for (const m of s.salvos) {
+    const [x1, y1] = S(m.from), [x2, y2] = S(m.to), age = s.t - m.t;
+    ctx.strokeStyle = FIRE; ctx.globalAlpha = Math.max(0, 0.8 - age / 3); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x1, y1);
+    ctx.quadraticCurveTo((x1 + x2) / 2, Math.min(y1, y2) - 0.25 * Math.hypot(x2 - x1, y2 - y1), x2, y2);
+    ctx.stroke(); ctx.globalAlpha = 1;
+  }
+
   const ordered = [...s.units].sort((a, b) => (a.arm === 'air' ? 0 : 1) - (b.arm === 'air' ? 0 : 1));
+  const showTankers = s.crisisAt >= 0 || look.laneHint;
   for (const u of ordered) {
-    if (u.phase === 'offmap') continue;
+    if (u.phase === 'offmap' || u.carrying >= 0) continue;
+    if (u.arm === 'tanker') { if (showTankers && !u.dead) tanker(ctx, S(drawnAt(u, look.alpha))); continue; }
     if (u.side === 'CHN') { if (!u.dead) token(ctx, u, S(drawnAt(u, look.alpha)), v, 'own', look.selected.has(u.id) || look.hover === u.id); continue; }
     if (u.dead) continue;
     if (u.visible) token(ctx, u, S(drawnAt(u, look.alpha)), v, 'seen', look.hover === u.id);
     else if (u.seen) token(ctx, u, S(u.seen), v, 'ghost', look.hover === u.id, s.t - u.seen.t);
   }
+
+  if (look.preview) chip(ctx, look.preview);
 
   if (look.box) {
     const [x0, y0, x1, y1] = look.box;
@@ -219,7 +229,9 @@ function token(ctx: CanvasRenderingContext2D, u: Unit, [cx, cy]: [number, number
   ctx.font = `500 ${Math.round(9.5 * Math.max(0.85, s))}px ${SANS}`;
   if (how === 'own' && v.k > 0.55) {
     ctx.fillStyle = INK.ink2;
-    const note = u.waitingLift ? 'waiting for sealift' : u.phase === 'embark' ? 'loading' : u.phase === 'landing' ? 'coming ashore' : fmt(menOf(u));
+    const note = u.waitingLift ? 'waiting for ships' : u.phase === 'embark' ? 'loading' : u.phase === 'landing' ? 'coming ashore'
+      : u.posture === 'withdraw' ? 'pulling back' : u.arm === 'missile' ? (u.reload > 0 ? `reloading ${Math.ceil(u.reload)} h` : 'ready')
+      : u.arm === 'air' ? `${Math.round(100 * u.sorties / Math.max(1, 2 * u.aircraft0 * u.frac))}% sorties` : u.arm === 'lift' ? `lift ${fmt(liftOf(u))}` : fmt(menOf(u));
     ctx.fillText(note, cx, y + h + 2);
   } else if (how === 'ghost' && (hi || (u.seen && u.seen.t > 0))) {
     ctx.fillStyle = INK.ink3;
@@ -233,7 +245,7 @@ function token(ctx: CanvasRenderingContext2D, u: Unit, [cx, cy]: [number, number
 export function unitAt(s: State, v: View, sx: number, sy: number, alpha: number, own: boolean): number {
   let best = -1, bd = Infinity;
   for (const u of s.units) {
-    if (u.dead || u.phase === 'offmap') continue;
+    if (u.dead || u.phase === 'offmap' || u.carrying >= 0 || u.arm === 'tanker') continue;
     if (own !== (u.side === 'CHN')) continue;
     const p = u.side === 'CHN' || u.visible ? drawnAt(u, alpha) : u.seen;
     if (!p) continue;
@@ -242,6 +254,84 @@ export function unitAt(s: State, v: View, sx: number, sy: number, alpha: number,
     if (dx > TOKEN_W * sc / 2 + 3 || dy > TOKEN_H * sc / 2 + 3) continue;
     const d = dx + dy + (u.arm === 'air' ? 6 : 0);
     if (d < bd) { bd = d; best = u.id; }
+  }
+  return best;
+}
+
+/** A site: Taiwan's key points as quiet diamonds with their weight; airfields and batteries as small marks shown on demand; damage as a broken outline with what is left. */
+function site(ctx: CanvasRenderingContext2D, k: Site, [x, y]: [number, number], v: View, look: Look, t: number) {
+  const held = k.holder === 'CHN', hurt = k.health < 0.97, hi = look.hoverSite === k.id;
+  if (k.weight > 0) {
+    const r = 2.6 + Math.sqrt(k.weight) * 1.5;
+    ctx.save();
+    ctx.translate(x, y); ctx.rotate(Math.PI / 4);
+    ctx.fillStyle = held ? SIDE_INK.CHN : 'rgba(245,246,244,0.9)';
+    ctx.strokeStyle = held ? SIDE_INK.CHN : INK.ink2;
+    ctx.lineWidth = hi ? 1.6 : 1;
+    if (hurt) ctx.setLineDash([2, 1.5]);
+    ctx.fillRect(-r, -r, 2 * r, 2 * r); ctx.strokeRect(-r, -r, 2 * r, 2 * r);
+    ctx.restore();
+    if (k.weight >= 2.5 || v.k > 1.4) {
+      ctx.font = `600 10px ${SANS}`;
+      ctx.fillStyle = held ? SIDE_INK.CHN : INK.ink2;
+      ctx.textBaseline = 'middle';
+      ctx.fillText(k.weight >= 1 ? `${Math.round(k.weight)}` : k.weight.toFixed(1), x + r + 3, y + 0.5);
+    }
+  } else {
+    if (!(look.siteHint || hurt || hi || v.k > 1.5 || held)) return;
+    ctx.strokeStyle = held ? SIDE_INK.CHN : SIDE_INK[k.owner] ?? INK.ink2;
+    ctx.fillStyle = 'rgba(245,246,244,0.9)';
+    ctx.lineWidth = hi ? 1.6 : 1.1;
+    if (hurt) ctx.setLineDash([2, 1.5]);
+    ctx.beginPath();
+    if (k.kind === 'airfield') { ctx.moveTo(x - 6, y + 2.5); ctx.lineTo(x + 6, y - 2.5); ctx.moveTo(x - 2, y - 3.5); ctx.lineTo(x + 2, y + 3.5); }
+    else { ctx.moveTo(x, y - 5); ctx.lineTo(x + 4.5, y + 3.5); ctx.lineTo(x - 4.5, y + 3.5); ctx.closePath(); ctx.fill(); }
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (k.kind === 'sam' && (look.siteHint || hi)) {
+      ctx.globalAlpha = 0.25; ctx.setLineDash([1, 4]);
+      ctx.beginPath(); ctx.arc(x, y, SAM_R * v.k, 0, Math.PI * 2); ctx.stroke();
+      ctx.setLineDash([]); ctx.globalAlpha = 1;
+    }
+  }
+  if (hurt || (k.struck >= 0 && t - k.struck < 3)) {
+    ctx.font = `500 10px ${SANS}`;
+    ctx.fillStyle = FIRE;
+    ctx.textBaseline = 'top';
+    ctx.fillText(`${Math.round(k.health * 100)}%`, x + 6, y + 3);
+  }
+  ctx.setLineDash([]);
+}
+
+/** A tanker: a small hull in plain ink, shown only once a crisis starts or a fleet is in hand. */
+function tanker(ctx: CanvasRenderingContext2D, [x, y]: [number, number]) {
+  ctx.fillStyle = INK.ink3;
+  ctx.beginPath(); ctx.moveTo(x - 6, y - 1.5); ctx.lineTo(x + 6, y - 1.5); ctx.lineTo(x + 4.5, y + 2); ctx.lineTo(x - 4.5, y + 2); ctx.closePath(); ctx.fill();
+}
+
+/** The order preview on the cursor: verb, time, cost, odds, and in red the war it opens. */
+function chip(ctx: CanvasRenderingContext2D, p: Preview) {
+  const lines = p.war ? [...p.lines, p.war] : p.lines;
+  ctx.font = `500 12px ${SANS}`;
+  const w = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 14, h = lines.length * 15 + 8;
+  const x = p.x + 16, y = p.y + 14;
+  ctx.fillStyle = 'rgba(250,250,247,0.96)'; ctx.strokeStyle = INK.ink3; ctx.lineWidth = 0.5;
+  ctx.fillRect(x, y, w, h); ctx.strokeRect(x, y, w, h);
+  ctx.textBaseline = 'top';
+  lines.forEach((l, i) => {
+    ctx.fillStyle = p.war && i === lines.length - 1 ? '#9c3a30' : i === 0 ? INK.ink : INK.ink2;
+    ctx.font = `${i === 0 ? 600 : 500} 12px ${SANS}`;
+    ctx.fillText(l, x + 7, y + 5 + i * 15);
+  });
+}
+
+/** The site drawn under a screen point, or -1. */
+export function siteAt(s: State, v: View, sx: number, sy: number, look: Look): number {
+  let best = -1, bd = 9;
+  for (const k of s.sites) {
+    if (k.weight <= 0 && !(look.siteHint || k.health < 0.97 || v.k > 1.5)) continue;
+    const [x, y] = toScreen(v, k), d = Math.hypot(x - sx, y - sy);
+    if (d < bd) { bd = d; best = k.id; }
   }
   return best;
 }
