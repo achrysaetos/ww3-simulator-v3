@@ -195,6 +195,7 @@ function preview(x: number, y: number) {
   else lines.push(`there in ${hrs(d * 1.3 / (lead.arm === 'army' ? 10 : 28))}`);
   if (verb === 'land' || verb === 'attack' || verb === 'move') {
     const o = odds(s, 'CHN', ids, p);
+    if (o && !o.enemy && verb === 'land') lines.push('no defenders seen within 40 km');
     if (o && o.enemy) lines.push(`odds about ${o.ratio >= 1 ? `${o.ratio.toFixed(1)} to 1` : `1 to ${(1 / o.ratio).toFixed(1)}`} as Beijing sees it${o.why[0] ? `; ${o.why[0].text}` : ''}`);
   }
   const war = opensWar(s, verb, p, unit, site);

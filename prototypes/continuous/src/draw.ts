@@ -199,6 +199,8 @@ export function draw(ctx: CanvasRenderingContext2D, s: State, v: View, look: Loo
   }
 }
 
+const dist2 = (a: Pt, b: Pt) => (a.x - b.x) ** 2 + (a.y - b.y) ** 2;
+
 /** A framed token: own forces solid with an ink bar, enemies seen now dotted, enemies last seen faint with the age of the sighting. */
 function token(ctx: CanvasRenderingContext2D, u: Unit, [cx, cy]: [number, number], v: View, how: 'own' | 'seen' | 'ghost', hi: boolean, age = 0) {
   const s = tokenScale(u, v), w = TOKEN_W * s, h = TOKEN_H * s, x = cx - w / 2, y = cy - h / 2, ink = SIDE_INK[u.side];
@@ -227,7 +229,8 @@ function token(ctx: CanvasRenderingContext2D, u: Unit, [cx, cy]: [number, number
   ctx.textAlign = 'center';
   ctx.textBaseline = 'top';
   ctx.font = `500 ${Math.round(9.5 * Math.max(0.85, s))}px ${SANS}`;
-  if (how === 'own' && v.k > 0.55) {
+  const busy = u.arm === 'army' || u.legs.length > 0 || u.phase !== 'idle' || dist2(u, u.home) > 900 || u.reload > 0 || hi;
+  if (how === 'own' && v.k > 0.55 && busy) {
     ctx.fillStyle = INK.ink2;
     const note = u.waitingLift ? 'waiting for ships' : u.phase === 'embark' ? 'loading' : u.phase === 'landing' ? 'coming ashore'
       : u.posture === 'withdraw' ? 'pulling back' : u.arm === 'missile' ? (u.reload > 0 ? `reloading ${Math.ceil(u.reload)} h` : 'ready')
@@ -260,7 +263,7 @@ export function unitAt(s: State, v: View, sx: number, sy: number, alpha: number,
 
 /** A site: Taiwan's key points as quiet diamonds with their weight; airfields and batteries as small marks shown on demand; damage as a broken outline with what is left. */
 function site(ctx: CanvasRenderingContext2D, k: Site, [x, y]: [number, number], v: View, look: Look, t: number) {
-  const held = k.holder === 'CHN', hurt = k.health < 0.97, hi = look.hoverSite === k.id;
+  const held = k.holder === 'CHN' && k.owner !== 'CHN', hurt = k.health < 0.97, hi = look.hoverSite === k.id;
   if (k.weight > 0) {
     const r = 2.6 + Math.sqrt(k.weight) * 1.5;
     ctx.save();
@@ -271,11 +274,11 @@ function site(ctx: CanvasRenderingContext2D, k: Site, [x, y]: [number, number], 
     if (hurt) ctx.setLineDash([2, 1.5]);
     ctx.fillRect(-r, -r, 2 * r, 2 * r); ctx.strokeRect(-r, -r, 2 * r, 2 * r);
     ctx.restore();
-    if (k.weight >= 2.5 || v.k > 1.4) {
-      ctx.font = `600 10px ${SANS}`;
-      ctx.fillStyle = held ? SIDE_INK.CHN : INK.ink2;
+    if (hi) {
+      ctx.font = `500 11px ${SANS}`;
+      ctx.fillStyle = INK.ink2;
       ctx.textBaseline = 'middle';
-      ctx.fillText(k.weight >= 1 ? `${Math.round(k.weight)}` : k.weight.toFixed(1), x + r + 3, y + 0.5);
+      ctx.fillText(k.name, x + r + 4, y + 0.5);
     }
   } else {
     if (!(look.siteHint || hurt || hi || v.k > 1.5 || held)) return;
@@ -284,7 +287,7 @@ function site(ctx: CanvasRenderingContext2D, k: Site, [x, y]: [number, number], 
     ctx.lineWidth = hi ? 1.6 : 1.1;
     if (hurt) ctx.setLineDash([2, 1.5]);
     ctx.beginPath();
-    if (k.kind === 'airfield') { ctx.moveTo(x - 6, y + 2.5); ctx.lineTo(x + 6, y - 2.5); ctx.moveTo(x - 2, y - 3.5); ctx.lineTo(x + 2, y + 3.5); }
+    if (k.kind === 'airfield') { ctx.save(); ctx.translate(x, y); ctx.rotate(-0.4); ctx.rect(-7, -1.8, 14, 3.6); ctx.restore(); ctx.fill(); }
     else { ctx.moveTo(x, y - 5); ctx.lineTo(x + 4.5, y + 3.5); ctx.lineTo(x - 4.5, y + 3.5); ctx.closePath(); ctx.fill(); }
     ctx.stroke();
     ctx.setLineDash([]);

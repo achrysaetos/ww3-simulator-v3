@@ -1032,7 +1032,9 @@ function buildup(s: State) {
   if (s.alertAt >= 0) return;
   const loading = s.units.filter((u) => u.side === 'CHN' && alive(u) && u.tvisible && (u.waitingLift || u.phase === 'embark' || u.phase === 'afloat' || u.arm === 'lift' && u.legs.length)).length;
   const blockading = s.lanes.some((l) => blockade(s, l));
-  if (loading >= 2 || blockading) alert(s);
+  /** guess: six or more groups seen massing on the Fujian coast read as an invasion coming. */
+  const massing = s.units.filter((u) => u.side === 'CHN' && u.arm === 'army' && alive(u) && u.tvisible && FUJIAN_COAST.some((c) => dist(c, u) < 60)).length;
+  if (loading >= 2 || blockading || massing >= 6) alert(s);
 }
 
 // ---- The front ------------------------------------------------------------------------------------

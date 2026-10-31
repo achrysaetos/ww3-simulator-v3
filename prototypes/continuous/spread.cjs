@@ -41,6 +41,7 @@ const PLANS = {
   'wings forward, air first, Taichung': `demand('talks'); forward(); suppress(12); at(40, () => { land(ARMIES, TAICHUNG); cover(FIGHTERS, TAICHUNG); });`,
   'sea control first, then Taichung': `demand('talks'); hunt(); at(36, () => { land(ARMIES, TAICHUNG); cover(FIGHTERS, TAICHUNG); });`,
   'wings forward, air and sea first, port': `demand('talks'); forward(); hunt(); suppress(12); at(40, () => { land(ARMIES, TAICHUNG); cover(FIGHTERS, TAICHUNG); }); at(90, () => march(ARMIES, port(TAICHUNG_PORT)));`,
+  'mass on the coast, wings forward, air first': `demand('talks'); forward(); ARMIES.forEach((id, i) => march([id], [[118.1, 24.55], [119.3, 25.95], [118.7, 24.85]][i % 3])); at(60, () => suppress(60)); at(90, () => { land(ARMIES, TAICHUNG); cover(FIGHTERS, TAICHUNG); }); at(140, () => march(ARMIES, port(TAICHUNG_PORT)));`,
   'demand surrender, air first, Taichung': `demand('surrender'); suppress(0); at(30, () => { land(ARMIES, TAICHUNG); cover(FIGHTERS, TAICHUNG); });`,
 };
 

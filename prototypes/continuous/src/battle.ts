@@ -58,10 +58,10 @@ export function rankWhy(loser: Camp, l: ReturnType<typeof avg>, w: ReturnType<ty
   const other = loser === 'CHN' ? 'DEF' : 'CHN';
   const f: Factor[] = [
     { name: 'force', mult: Math.max(0.05, l.power / Math.max(1e-6, w.power)), text: l.power < 0.05 * w.power ? 'overwhelmed before it could fight' : `outnumbered 1 to ${(w.power / Math.max(1e-6, l.power)).toFixed(1)}` },
-    { name: 'air', mult: l.air / w.air, text: `${name(other)} held the air over it` },
+    { name: 'air', mult: l.air / w.air, text: `${name(other)}'s air over it` },
     { name: 'supply', mult: l.supply / w.supply, text: `supply down to ${Math.round(l.supply * 100)}%` },
-    { name: 'ground', mult: l.def / w.def, text: loser === 'CHN' ? 'fought coming ashore or in the open against troops dug in' : 'caught in the open' },
-    { name: 'readiness', mult: l.ready / w.ready, text: loser === 'DEF' ? 'caught before it was ready' : 'Taiwan was ready and waiting' },
+    { name: 'ground', mult: l.def / w.def, text: loser === 'CHN' ? 'coming ashore against troops dug in' : 'caught in the open' },
+    { name: 'readiness', mult: l.ready / w.ready, text: loser === 'DEF' ? 'caught unready' : 'Taiwan ready and waiting' },
   ];
   return f.filter((x) => x.mult < 0.92).sort((a, b) => a.mult - b.mult);
 }

@@ -96,6 +96,7 @@ function taiwan(s: State) {
     if (!alive(f) || f.side !== 'TWN' || f.arm !== 'fleet') continue;
     const prey = boats.filter((b) => dist(b, f) < 250).sort((a, b) => (a.phase === 'afloat' ? 0 : 1) - (b.phase === 'afloat' ? 0 : 1) || dist(a, f) - dist(b, f))[0];
     if (prey && f.orders[0]?.unit !== prey.id) command(s, [f.id], prey, prey.id);
+    else if (!prey && f.orders[0]?.unit >= 0) command(s, [f.id], f.home);
   }
 
   const big = th[0];
